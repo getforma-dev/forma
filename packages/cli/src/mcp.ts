@@ -334,9 +334,12 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   // transport leaves the console and process.stdin alone.
   const stdio = opts.transport === undefined;
   let error: string | null = null;
+  let frameTooLarge = false;
   let clientEnded = false;
   server.onerror = (err) => {
     error = failureMessage(err);
+    // The SDK's ReadBuffer throws this when one message passes maxBufferSize.
+    frameTooLarge = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
     if (stdio) process.stderr.write(`forma mcp: error: ${error}\n`);
   };
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
@@ -365,7 +368,9 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     process.stderr.write(
       error === null
         ? 'forma mcp: the session closed; the server exits\n'
-        : `forma mcp: the session closed on that error, so the server exits with status 1 (one message may be at most ${MAX_FRAME_BYTES} bytes, 10 MiB)\n`,
+        : frameTooLarge
+          ? `forma mcp: the session closed on that error, so the server exits with status 1 (one message may be at most ${MAX_FRAME_BYTES} bytes, 10 MiB)\n`
+          : 'forma mcp: the session closed on that error, so the server exits with status 1\n',
     );
   }
   return { error };
