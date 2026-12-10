@@ -52,5 +52,10 @@ jobs:
       # The packed knowledge/3.2.0 is checked against tag v3.2.0 (plan D41); the
       # checkout is shallow and tagless, so fetch that one tag first.
       - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
+      # The bug bash compiles the minimal app's Rust: pin the toolchain cli-qualify
+      # uses, so pull requests build with the release's Rust, not the runner image's.
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: '1.93.1'
       - name: Qualify the packed @getforma/cli tarball
         run: node packages/cli/scripts/qualify-bridge.mjs --e2e-apps minimal --out "$RUNNER_TEMP/cli"

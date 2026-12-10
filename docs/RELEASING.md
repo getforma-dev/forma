@@ -58,26 +58,40 @@ nine packages.
   on npm yet, and npm [requires a package to exist before trusted-publisher
   enrollment](https://docs.npmjs.com/cli/v11/commands/npm-trust/), as for the
   router ([router enrollment procedure](release/ROUTER-REGISTRY-ENROLLMENT.md)).
+  The steps run in this order. Steps 0a and 0b come first because the
+  main-ancestry and version checks run inside the tagged commit's own
+  `release.yml`: anyone who can push a `cli-v*` tag on a non-main commit can
+  supply a workflow without those checks. The environment's tag-name rule does
+  not check ancestry, and npm trusted publishing pins only the workflow file and
+  environment. So only the admin-only tag ruleset stops a `cli-v*` tag on a
+  non-main commit, and it must hold before the token exists.
+  0a. An admin-only tag ruleset covers `cli-v*`, like the one for `v*`: only
+     admins may create, update or delete `cli-v*` tags.
+  0b. The `npm-publish` environment's deployment rules allow `cli-v*` tags.
   1. Just before tagging, Victor creates a granular publish-only token scoped
      to `@getforma`, expiring within a day, in his own terminal, entering the
      password and OTP only at npm's prompts:
      `npm token create --name forma-cli-first-publish --scopes @getforma
      --packages-and-scopes-permission read-write --orgs-permission no-access
-     --expires 1 --bypass-2fa`; then stores it with
+     --expires 1 --bypass-2fa`.
+  2. He stores it with
      `gh secret set NPM_BOOTSTRAP_TOKEN --repo getforma-dev/forma --env npm-publish`,
      pasting it at the prompt, never into chat, a file or a command argument.
-  2. While that secret exists, `cli-publish` uses it as `NODE_AUTH_TOKEN` for
-     that one publish, through a private reference file it removes afterwards;
-     it never prints the token. Without the secret it uses trusted publishing
-     (OIDC) only, and with neither it fails.
-  3. After the first publish (and `npm view @getforma/cli@3.2.1
+  3. The first publish: tag `cli-v3.2.1` as in the bridge procedure above.
+     `cli-publish` reads the secret only on the ref `refs/tags/cli-v3.2.1`
+     (every other tag gets an empty value), uses it as `NODE_AUTH_TOKEN` for
+     that one publish through a private reference file it removes afterwards,
+     and never prints the token. Every later `cli-v*` tag publishes through
+     trusted publishing (OIDC) only, even if the secret were left behind; with
+     neither it fails.
+  4. After the first publish (and `npm view @getforma/cli@3.2.1
      dist.attestations` shows provenance), Victor adds the trusted publisher on
      npmjs.com (`getforma-dev/forma`, workflow `release.yml`, environment
-     `npm-publish`, **Allow npm publish**), sets the package to require 2FA and
-     disallow tokens, revokes the token, and deletes `NPM_BOOTSTRAP_TOKEN` from
-     the environment. Record only the token's ID, expiry and the removal
-     receipts. The new trust entry must publish within two days or be
-     recreated before the next bridge release.
+     `npm-publish`, **Allow npm publish**) and sets the package to require 2FA
+     and disallow tokens. The new trust entry must publish within two days or
+     be recreated before the next bridge release.
+  5. He revokes the token and deletes `NPM_BOOTSTRAP_TOKEN` from the
+     environment. Record only the token's ID, expiry and the removal receipts.
 - **Consequence: no 3.2.x runtime patch.** The runtime's next release is 3.3.0.
   Main already carries unreleased runtime features, and this process tags only
   exact main commits, so a runtime fix for 3.2 users ships in 3.3.x and apps

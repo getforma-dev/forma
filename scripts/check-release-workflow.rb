@@ -40,9 +40,10 @@ CLI_QUALIFY_RUN = 'node packages/cli/scripts/qualify-bridge.mjs --tag "$GITHUB_R
 CLI_QUALIFY_ACTIONS = %w[actions/checkout actions/setup-node dtolnay/rust-toolchain actions/upload-artifact].freeze
 CLI_UPLOAD = { 'name' => 'cli-packed', 'path' => '${{ runner.temp }}/cli/', 'if-no-files-found' => 'error', 'overwrite' => true }.freeze
 CLI_DOWNLOAD = { 'name' => 'cli-packed', 'path' => '${{ runner.temp }}/cli', 'digest-mismatch' => 'error' }.freeze
-# The first @getforma/cli publish may use a one-time scoped token (docs/RELEASING.md),
-# read only by the exact publish step below; without it the step uses OIDC or fails.
-CLI_BOOTSTRAP = '${{ secrets.NPM_BOOTSTRAP_TOKEN }}'.freeze
+# Only the first @getforma/cli publish (tag cli-v3.2.1) may use a one-time scoped token
+# (docs/RELEASING.md), read only by the exact publish step below; every later cli-v*
+# tag gets an empty value and publishes through OIDC or fails.
+CLI_BOOTSTRAP = "${{ github.ref == 'refs/tags/cli-v3.2.1' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}".freeze
 CLI_PUBLISH_ENV = { 'TARBALL_SHA256' => '${{ needs.cli-qualify.outputs.tarball-sha256 }}', 'NPM_BOOTSTRAP_TOKEN' => CLI_BOOTSTRAP }.freeze
 CLI_PUBLISH_RUN = <<~'SH'.freeze
   tarball="$RUNNER_TEMP/cli/getforma-cli-${GITHUB_REF_NAME#cli-v}.tgz"
@@ -474,6 +475,8 @@ if ARGV.include?('--self-test') && errors.empty?
     ['CLI bootstrap token in qualification', 'B11', ->(d) { d['jobs']['cli-qualify']['steps'].find { |s| s['run'] }['env'] = { 'NPM_BOOTSTRAP_TOKEN' => CLI_BOOTSTRAP } }],
     ['CLI bootstrap token in a runtime publisher', 'B11', ->(d) { d['jobs']['publish-npm']['steps'][0]['env'] = { 'TOKEN' => CLI_BOOTSTRAP } }],
     ['CLI publish step reads another environment', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env'].delete('NPM_BOOTSTRAP_TOKEN') }],
+    ['CLI bootstrap token on every cli-v* tag', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env']['NPM_BOOTSTRAP_TOKEN'] = '${{ secrets.NPM_BOOTSTRAP_TOKEN }}' }],
+    ['CLI bootstrap token on a later cli-v* tag', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env']['NPM_BOOTSTRAP_TOKEN'] = CLI_BOOTSTRAP.sub('cli-v3.2.1', 'cli-v3.2.2') }],
     ['dispatch trigger', 'T1', ->(d) { d['on']['workflow_dispatch'] = nil }],
     ['cancelling release', 'T2', ->(d) { d['concurrency']['cancel-in-progress'] = true }],
     ['new ungated job', 'J1', ->(d) { d['jobs']['other'] = {} }],
