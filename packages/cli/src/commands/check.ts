@@ -24,7 +24,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
+import { BUNDLE_FAILURE, checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
@@ -32,7 +32,16 @@ import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConf
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, findProject, type Project } from '../core/project.js';
+import {
+  containedPath,
+  containmentReason,
+  ContainmentRefusal,
+  deniedToRead,
+  existsNotRegular,
+  findProject,
+  PATH_DENIED_REASON,
+  type Project,
+} from '../core/project.js';
 import {
   checkText,
   guardBoundInfo,
@@ -88,6 +97,17 @@ interface CompilerLayer {
   catalogue: CatalogueLookup;
 }
 
+/**
+ * The page's own finding for an entry a permission denies (BB-029): a folder
+ * on its path that forma may not enter, or the file itself. The page is not
+ * skipped with an info line, as a path the check will not read is: the app's
+ * own build fails on this entry the same way (D43, D62b), so it is CHECK-001
+ * at the entry, with one sentence for the folder and the file.
+ */
+function deniedEntry(page: string, file: string): RawDiagnostic {
+  return { layer: 'compiler', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: PATH_DENIED_REASON };
+}
+
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
 export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
@@ -106,27 +126,42 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
+  // Entries a permission denies: findings, not skips (deniedEntry).
+  const denied: RawDiagnostic[] = [];
   const declared = ssrEntries(config);
   for (const entry of declared) {
+    const files = entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client];
     // The file that is refused is the one named, with the check's own reason (BB-029).
-    let refused: string | null = null;
-    for (const file of entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client]) {
+    let refused: ContainmentRefusal | null = null;
+    let refusedFile = '';
+    for (const file of files) {
       try {
         containedPath(project.root, file);
       } catch (err) {
         if (!(err instanceof ContainmentRefusal)) throw err;
-        refused = skippedEntryInfo(entry.page, file, ctx, containmentReason(err.why));
+        refused = err;
+        refusedFile = file;
         break;
       }
     }
     if (refused !== null) {
-      layer.info.push(refused);
+      // Only 'denied' is the page's own failure; a path that is outside, or
+      // through a link that does not resolve, is one the check will not read.
+      if (refused.why === 'denied') denied.push(deniedEntry(entry.page, refusedFile));
+      else layer.info.push(skippedEntryInfo(entry.page, refusedFile, ctx, containmentReason(refused.why)));
       continue;
     }
     // A FIFO or device at an entry would hang the compiler's read (BB-002).
     const odd = [entry.entry, entry.client].find(existsNotRegular);
     if (odd !== undefined) {
       layer.info.push(notRegularEntryInfo(entry.page, odd, ctx));
+      continue;
+    }
+    // An entry file forma may not open: the same finding as a folder on its
+    // path, not the errno's own text from the compiler's read.
+    const closed = files.find(deniedToRead);
+    if (closed !== undefined) {
+      denied.push(deniedEntry(entry.page, closed));
       continue;
     }
     // The same for what the compiler and esbuild read from the entry on: a
@@ -142,7 +177,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     }
     entries.push(entry);
   }
-  if (entries.length === 0) {
+  if (entries.length === 0 && denied.length === 0) {
     // Entries that were read and all skipped are not "no entries" (BB-002,
     // BB-022), and neither are entries that could not be read (BB-016).
     const unknown = entriesUnknown(config);
@@ -161,14 +196,20 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: ${reason}`);
     return layer;
   }
-  const esbuild = await toolchain.esbuild(project.npmDir);
-  try {
-    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
-      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
-    );
-  } finally {
-    await esbuild.stop?.();
+  let checked: RawDiagnostic[] = [];
+  if (entries.length > 0) {
+    const esbuild = await toolchain.esbuild(project.npmDir);
+    try {
+      checked = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
+        layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+      );
+    } finally {
+      await esbuild.stop?.();
+    }
   }
+  // In the order build.ts declares the pages (the sort is stable).
+  const order = new Map(declared.map((entry, i) => [entry.page, i]));
+  layer.diagnostics = [...denied, ...checked].sort((a, b) => (order.get(a.page) ?? 0) - (order.get(b.page) ?? 0));
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
   return layer;

@@ -173,8 +173,9 @@ function realpathAllowMissing(base: string, target: string): string {
  * - 'dangling-link': a link on the way whose target is missing (ENOENT, ENOTDIR);
  * - 'link-loop': a link loop, or more links in a row than the system follows
  *   (both are ELOOP, and the system does not say which);
- * - 'denied': a folder on the way may not be entered, through a link or with
- *   no link at all (EACCES, EPERM);
+ * - 'denied': a folder on the way, inside the root, may not be entered,
+ *   through a link or with no link at all (EACCES, EPERM); a denial met when
+ *   the path has already left the root is 'outside' (deniedOutside);
  * - 'unresolved': any other errno.
  */
 export type ContainmentWhy = 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'unresolved';
@@ -385,6 +386,20 @@ export function readRegular(file: string, cap: number): BoundedRead {
     return { ok: false, why: 'unreadable' };
   } finally {
     closeSync(fd);
+  }
+}
+
+/**
+ * True when a permission stops forma from opening `file` to read it (EACCES,
+ * EPERM). The file is opened and closed, and nothing of it is read; a FIFO
+ * does not block the open. A missing file is false.
+ */
+export function deniedToRead(file: string): boolean {
+  try {
+    closeSync(openSync(file, OPEN_FLAGS));
+    return false;
+  } catch (err) {
+    return isDenial((err as NodeJS.ErrnoException).code);
   }
 }
 
