@@ -137,7 +137,9 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
   const m = TARGET.exec(target.trim());
   const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    throw new CliRefusal('CLI-016', `no document ${shown(target.split('#')[0])} in the Forma ${bundle.version} docs`, ['forma docs']);
+    const slug = target.split('#')[0];
+    const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };

@@ -57,7 +57,7 @@ const withoutCodeSpans = (line) => line.replace(/(`+)[\s\S]*?\1/g, '');
 /**
  * Problems with one recipe (empty when it passes).
  * ctx: { version, docs: Map<slug, Set<anchor>>, recipes: Map<name, Set<anchor>>,
- *        siteSlugs: Set<slug>, repoFileExists?: (ref, path) => boolean | null }
+ *        siteSlugs: Set<slug>, repoFileExists?: (ref, decodedPath) => boolean | null }
  */
 export function checkRecipe(name, text, ctx) {
   const problems = [];
@@ -85,7 +85,15 @@ export function checkRecipe(name, text, ctx) {
         else if (!ctx.siteSlugs.has(site[2])) problems.push(`${at}: unknown site docs slug ${site[2]}`);
       } else if (blob) {
         if (blob[1] !== `v${ctx.version}`) problems.push(`${at}: repository link to ${blob[1]}, not v${ctx.version}: ${dest}`);
-        else if (ctx.repoFileExists && ctx.repoFileExists(blob[1], blob[2]) === false) problems.push(`${at}: ${blob[2]} does not exist at ${blob[1]}`);
+        else {
+          let file = null;
+          try {
+            file = decodeURI(blob[2]);
+          } catch {
+            problems.push(`${at}: repository link with a malformed % escape: ${dest}`);
+          }
+          if (file !== null && ctx.repoFileExists && ctx.repoFileExists(blob[1], file) === false) problems.push(`${at}: ${blob[2]} does not exist at ${blob[1]}`);
+        }
       } else if (/^[a-z][a-z0-9+.-]*:/i.test(dest)) {
         problems.push(`${at}: link outside the docs, the site's ${minor} docs and blob/v${ctx.version}: ${dest}`);
       } else {
@@ -140,7 +148,7 @@ export function recipeContext(bundleDir, packageDir) {
       return null; // the tag is not in this clone: cannot tell
     }
     try {
-      execFileSync('git', ['cat-file', '-e', `refs/tags/${ref}:${decodeURI(file)}`], { cwd: repoRoot, stdio: 'ignore' });
+      execFileSync('git', ['cat-file', '-e', `refs/tags/${ref}:${file}`], { cwd: repoRoot, stdio: 'ignore' });
       return true;
     } catch {
       return false;

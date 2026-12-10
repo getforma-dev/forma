@@ -38,4 +38,10 @@ describe('the forma-stack skill', () => {
     }
     expect(skill).not.toMatch(/@getforma\/cli@(latest|\^|~)/);
   });
+
+  it('marks MCP as arriving in 3.2.2 and names no client before it exists (D56)', () => {
+    expect(skill).toContain('MCP clients (from @getforma/cli 3.2.2)');
+    expect(skill).toContain('MCP `check` (from @getforma/cli 3.2.2)');
+    expect(skill).not.toMatch(/\b(cursor|vscode)\b/);
+  });
 });

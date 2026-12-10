@@ -19,7 +19,7 @@ function Settings(props: SettingsProps) {
 mount(() => Settings({ theme: '' }), '#app');
 ```
 
-## 2. Four places in the frontend
+## 2. Six edits in three frontend files
 
 - `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners (`['shell', 'home', 'about', 'settings']`); `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
 - `admin/src/navigation.ts`: add `{ id: 'settings', path: 'settings' }` to the shell's `children`.

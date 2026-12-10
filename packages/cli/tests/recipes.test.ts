@@ -95,6 +95,12 @@ describe('the recipe validator', () => {
     expect(problems(`${good}\n[x](islands#browser-only-components-browseronly) [y](recipes/testing) [z](https://getforma.dev/docs/3.2/islands/)\n`)).toEqual([]);
   });
 
+  it('reports a malformed % escape in a blob/v3.2.0 link as a problem line, not a crash', () => {
+    const bad = `${good}\n[x](https://github.com/getforma-dev/forma/blob/v3.2.0/docs/RO%ZZUTING.md)\n`;
+    expect(problems(bad).join('\n')).toMatch(/malformed % escape/);
+    expect(checkRecipe('add-page', bad, { ...ctx, repoFileExists: () => true }).join('\n')).toMatch(/^add-page:\d+: repository link with a malformed % escape/m);
+  });
+
   it.skipIf(skipTag)('checks a blob/v3.2.0 link against the tag', () => {
     expect(problems(`${good}\n[x](https://github.com/getforma-dev/forma/blob/v3.2.0/docs/ROUTING.md)\n`)).toEqual([]);
     expect(problems(`${good}\n[x](https://github.com/getforma-dev/forma/blob/v3.2.0/docs/NOPE.md)\n`).join('\n')).toMatch(/does not exist at v3\.2\.0/);
@@ -146,7 +152,7 @@ describe('forma docs recipes', () => {
 
   it('refuses an unknown recipe or anchor with CLI-016', () => {
     for (const [target, next] of [
-      ['recipes/add-route', 'forma docs'],
+      ['recipes/add-route', 'forma docs recipes'],
       ['recipes/add-page#nope', 'forma docs recipes/add-page'],
     ] as const) {
       let refusal: unknown;
