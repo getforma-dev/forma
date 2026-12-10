@@ -9,6 +9,15 @@
 // TypeScript builder program). Only a successful load is kept: a package that
 // is missing, broken or outside node_modules is looked up again on the next
 // call, so `npm ci` in the middle of a session needs no restart.
+//
+// esbuild (D57): one esbuild module, and so one esbuild service, serves every
+// call of a session, and the SDK runs tool calls concurrently. esbuild's stop()
+// abandons every build in flight (its promise never settles), so a session
+// never stops the service while a call holds it. Each esbuild() handle is a
+// reference: its stop() only releases it. close() marks the session closing and
+// stops the service once no handle is held, now or when the last one is
+// released. The shell door's freshToolchain hands out the module's own stop(),
+// which ends its one run.
 
 import { compilerReportsReactiveReads, loadCompiler, loadEsbuild, type LoadedCompiler, type LoadedEsbuild } from './compiler.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
@@ -22,6 +31,8 @@ export interface Toolchain {
   reactiveReads(npmDir: string): Promise<string | null>;
   /** The app's typescript, or null when it is not installed (types.ts loadTypeScript). */
   typescript(npmDir: string): LoadedTypeScript | null;
+  /** Ends the session: stops what it keeps running once no call holds it. Absent on the shell door's toolchain. */
+  close?(): Promise<void>;
 }
 
 /** Resolves every package each time it is asked for: the shell door's toolchain. */
@@ -37,6 +48,24 @@ export function sessionToolchain(): Toolchain {
   const compilers = new Map<string, Promise<{ compiler: LoadedCompiler | null; reason?: string }>>();
   const esbuilds = new Map<string, Promise<LoadedEsbuild>>();
   const typescripts = new Map<string, LoadedTypeScript>();
+  // esbuild handles held by running calls, and whether the session is closing.
+  let held = 0;
+  let closing = false;
+  let stopped: Promise<void> | null = null;
+
+  /** Stops every esbuild service this session loaded; only once nothing holds one. */
+  function stopEsbuilds(): Promise<void> {
+    stopped ??= (async () => {
+      for (const pending of esbuilds.values()) {
+        try {
+          await (await pending).stop?.();
+        } catch {
+          // A failed load or stop leaves nothing running to stop.
+        }
+      }
+    })();
+    return stopped;
+  }
 
   /** Keeps a pending load so concurrent calls share it; drops it when it fails or finds nothing. */
   function once<T>(cache: Map<string, Promise<T>>, npmDir: string, load: () => Promise<T>, keep: (value: T) => boolean): Promise<T> {
@@ -58,7 +87,22 @@ export function sessionToolchain(): Toolchain {
 
   const toolchain: Toolchain = {
     compiler: (npmDir) => once(compilers, npmDir, () => loadCompiler(npmDir), (loaded) => loaded.compiler !== null),
-    esbuild: (npmDir) => once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true),
+    async esbuild(npmDir) {
+      const { stop: _serviceStop, ...loaded } = await once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true);
+      held++;
+      stopped = null;
+      let released = false;
+      return {
+        ...loaded,
+        // Releases this call's hold; the service itself stops only at close().
+        stop() {
+          if (released) return undefined;
+          released = true;
+          held--;
+          return closing && held === 0 ? stopEsbuilds() : undefined;
+        },
+      };
+    },
     // Read from the session's compiler, so no second resolution: the loaded
     // module either exports analyzeReactiveReadsFrom (3.3 and later) or not.
     async reactiveReads(npmDir) {
@@ -78,6 +122,10 @@ export function sessionToolchain(): Toolchain {
       const loaded = loadTypeScript(npmDir);
       if (loaded) typescripts.set(npmDir, loaded);
       return loaded;
+    },
+    close() {
+      closing = true;
+      return held === 0 ? stopEsbuilds() : Promise.resolve();
     },
   };
   return toolchain;

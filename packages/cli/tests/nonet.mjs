@@ -7,6 +7,7 @@
 
 import dgram from 'node:dgram';
 import http from 'node:http';
+import http2 from 'node:http2';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
@@ -17,12 +18,16 @@ const TARGETS = [
   [net.Server.prototype, 'listen', 'net.Server.prototype.listen'],
   [net, 'connect', 'net.connect'],
   [net, 'createConnection', 'net.createConnection'],
+  [net.Socket.prototype, 'connect', 'net.Socket.prototype.connect'],
   [http, 'createServer', 'http.createServer'],
   [http, 'request', 'http.request'],
   [http, 'get', 'http.get'],
   [https, 'createServer', 'https.createServer'],
   [https, 'request', 'https.request'],
   [https, 'get', 'https.get'],
+  [http2, 'connect', 'http2.connect'],
+  [http2, 'createServer', 'http2.createServer'],
+  [http2, 'createSecureServer', 'http2.createSecureServer'],
   [tls, 'connect', 'tls.connect'],
   [tls, 'createServer', 'tls.createServer'],
   [dgram, 'createSocket', 'dgram.createSocket'],

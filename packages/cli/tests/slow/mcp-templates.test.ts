@@ -179,6 +179,25 @@ describe('mcp-templates: a scripted stdio client on the minimal template', () =>
   });
 });
 
+describe('mcp-templates: concurrent checks with the real esbuild (D57)', () => {
+  it('four checks sent at once all answer clean, and the server exits 0 on stdin close', async () => {
+    const foreign = mkdtempSync(path.join(tmpdir(), 'forma-cli-foreign-'));
+    try {
+      // Written together, so the server runs them at once on one esbuild service.
+      const calls = [20, 21, 22, 23].map((id) => ({ id, method: 'tools/call', params: { name: 'check', arguments: { noTypes: id % 2 === 0 } } }));
+      const s = await session(foreign, [...INIT, ...calls]);
+      for (const c of calls) {
+        const r = result(s, c.id) as { isError?: boolean; structuredContent: { ok: boolean; total: number; layers: Record<string, string> } };
+        expect(r.isError, JSON.stringify(r.structuredContent)).toBeFalsy();
+        expect(r.structuredContent).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran' } });
+      }
+      expect(s.exit).toBe(0);
+    } finally {
+      rmSync(foreign, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('mcp-templates: no network on the minimal template (step 5.2)', () => {
   // tests/nonet-preload.mjs patches every socket, listener and request function
   // to throw and reports attempts and listening handles on stdin close.

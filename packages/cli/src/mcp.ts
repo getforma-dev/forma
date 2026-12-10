@@ -32,6 +32,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { CliRefusal, UsageError } from './core/codes.js';
@@ -149,6 +150,9 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
   );
 }
 
+/** A version assertOwnInstall may echo into a next line: semver, no shell metacharacters. */
+export const STRICT_SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
 /**
  * Refuses with CLI-001 unless this CLI is the one installed at
  * <root>/admin/node_modules/@getforma/cli: the MCP door never hands over to
@@ -163,9 +167,11 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
     installed = undefined;
   }
   if (installed === cliVersion) return;
-  const shown = typeof installed === 'string' ? cap(stripUnsafe(installed), 40) : 'unreadable';
-  const next =
-    typeof installed === 'string' && majorMinor(installed) !== null ? [`npm i -D -E @getforma/cli@${shown}`] : nextLinesFor(majorMinor(cliVersion));
+  // Only a strict semver from package.json is echoed, in the message and the
+  // next line; anything else could carry shell text into a line an agent runs.
+  const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
+  const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
+  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}`] : nextLinesFor(majorMinor(cliVersion));
   throw new CliRefusal(
     'CLI-001',
     `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,
@@ -237,6 +243,9 @@ export function createMcpServer(opts: McpServerOptions): Server {
     { name: SERVER_NAME, version: opts.cliVersion },
     { capabilities: { tools: {} }, instructions: instructionsFor([...byTool.keys()], docsOnly) },
   );
+  // The session's esbuild service stops when the session closes, after the
+  // last call holding it (D57); never in the middle of another call's build.
+  server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
     const { name, arguments: args = {} } = req.params;
@@ -271,6 +280,8 @@ export interface ServeOptions {
   bin?: string;
   /** forma mcp --docs-only: serve explain and docs only. */
   docsOnly?: boolean;
+  /** The channel; stdin and stdout unless a test passes its own. */
+  transport?: Transport;
 }
 
 /** Serves forma-stack on stdin and stdout until the client goes away. */
@@ -279,9 +290,13 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
   assertOwnInstall(root, opts.cliVersion);
   const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
   const closed = new Promise<void>((resolve) => {
-    server.onclose = () => resolve();
+    const closeSession = server.onclose;
+    server.onclose = () => {
+      closeSession?.();
+      resolve();
+    };
   });
-  await server.connect(new StdioServerTransport());
+  await server.connect(opts.transport ?? new StdioServerTransport());
   const end = () => void server.close();
   process.stdin.once('end', end);
   process.stdin.once('close', end);

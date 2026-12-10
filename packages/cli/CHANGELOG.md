@@ -8,12 +8,19 @@
   every call, with TypeScript's warm builder program (`src/core/toolchain.ts`);
   a package that was missing is looked up again on the next call. The server
   never re-executes another CLI: a bin whose version is not the installed
-  `admin/node_modules/@getforma/cli` refuses at startup with `CLI-001` and its
-  install line. `forma mcp --docs-only` serves `explain` and `docs` only and
-  loads no compiler, TypeScript or app code; `check` and `info` stay listed and
-  answer `CLI-005` with the shell line that runs them. Tests prove no socket,
-  listener or request is opened (in memory and as a stdio child, both modes),
-  and that dist's MCP chunk bundles only the SDK's stdio server path.
+  `admin/node_modules/@getforma/cli` refuses at startup with `CLI-001`; its
+  install line echoes the installed version only when it is strict semver,
+  and otherwise gives the compatibility table's line for this CLI's minor. `forma mcp --docs-only` serves
+  `explain` and `docs` only and loads no compiler, TypeScript or app code;
+  `check` and `info` stay listed and answer `CLI-005` with the shell line that
+  runs them. A session keeps one esbuild service and stops it only when the
+  session closes and no call holds it (D57), so concurrent `check` calls no
+  longer hang; the shell door still stops it after its one run. Tests, in
+  memory and as a stdio child in both modes, patch Node's socket, listener and
+  request entry points (`net`, `http`, `https`, `http2`, `tls`, `dgram`,
+  `fetch`, and `net.Socket.prototype.connect`) to throw, and find no attempt
+  and no listening handle; a dist test finds no network import, and the MCP
+  chunk bundles only the SDK's stdio server path.
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
   `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or

@@ -10,6 +10,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import http2 from 'node:http2';
 import net, { createServer as namedCreateServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -87,6 +88,19 @@ describe('mcp-nonet: the patch bites', () => {
       blocked.restore();
     }
     expect(typeof net.createServer()).toBe('object');
+  });
+
+  it('a bare socket’s connect and http2 are covered too', () => {
+    const blocked = blockNetwork();
+    try {
+      expect(() => new net.Socket().connect(9, '127.0.0.1')).toThrow(/network is off/);
+      expect(() => http2.connect('http://127.0.0.1:9')).toThrow(/network is off/);
+      expect(() => http2.createServer()).toThrow(/network is off/);
+      expect(blocked.attempts).toEqual(['net.Socket.prototype.connect', 'http2.connect', 'http2.createServer']);
+    } finally {
+      blocked.restore();
+    }
+    expect(typeof net.Socket.prototype.connect).toBe('function');
   });
 
   it('listeners() sees a listening server', async () => {

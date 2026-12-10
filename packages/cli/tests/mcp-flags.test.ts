@@ -21,8 +21,10 @@ import { COMMANDS } from '../src/core/commands.js';
 import { CHECK_NEXT } from '../src/core/render.js';
 import * as typesModule from '../src/core/types.js';
 import { ownVersion } from '../src/core/versions.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { sessionToolchain } from '../src/core/toolchain.js';
 import { assertOwnInstall, BIN_UNDER_ROOT, instructionsFor, serveStdio, shellLineFor } from '../src/mcp.js';
-import { installFakeToolchain, makeCheckApp } from './check-fixtures.js';
+import { FAKE_ESBUILD, installFakeToolchain, makeCheckApp } from './check-fixtures.js';
 import { makeStack, tempDir, write } from './fixtures.js';
 import { call, connect, textOf } from './mcp-client.js';
 
@@ -47,6 +49,35 @@ const TSCONFIG = JSON.stringify({
   files: ['src/rows.ts'],
 });
 const ROWS = 'type Row = { id: number };\n\nexport function rows(): Row[] {\n  return [{ id: 1 }];\n}\n';
+
+/**
+ * The fake esbuild with esbuild's service semantics (D57): each build settles
+ * after a delay that grows with the order it started in, and stop() abandons
+ * every build still in flight, whose promise then never settles, as esbuild
+ * 0.28's stop() does. A build after stop() runs again (the service restarts).
+ */
+const SERVICE_ESBUILD = `${FAKE_ESBUILD}
+const settle = exports.build;
+const inFlight = new Set();
+let started = 0;
+exports.build = (options) => new Promise((resolve, reject) => {
+  const job = () => { inFlight.delete(job); settle(options).then(resolve, reject); };
+  inFlight.add(job);
+  setTimeout(() => { if (inFlight.has(job)) job(); }, 5 + 15 * started++);
+});
+exports.stop = () => { globalThis.__formaFakeStops = (globalThis.__formaFakeStops || 0) + 1; inFlight.clear(); };
+`;
+
+/** Rejects when `promise` has not settled within `ms`, so a hang fails instead of waiting for vitest. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not settle within ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+const stops = () => (globalThis as { __formaFakeStops?: number }).__formaFakeStops ?? 0;
 
 type Structured = { done: boolean; next: string[]; code?: string | null; [key: string]: unknown };
 const sc = (r: { structuredContent?: unknown }) => r.structuredContent as Structured;
@@ -79,6 +110,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   typesModule.resetTypesSessions();
   delete (globalThis as { __formaFakeCalls?: unknown }).__formaFakeCalls;
+  delete (globalThis as { __formaFakeStops?: unknown }).__formaFakeStops;
 });
 
 describe('mcp-flags: no root input anywhere (D53)', () => {
@@ -150,6 +182,54 @@ describe('mcp-flags: one resolution per session', () => {
   });
 });
 
+describe('mcp-flags: concurrent checks share one esbuild service (D57)', () => {
+  /** A check app whose esbuild abandons in-flight builds on stop(), with one finding on the home page. */
+  function serviceApp(): string {
+    const root = makeCheckApp(tempDir(), { home: '// report: BUILD-501 1 3 boom\n' });
+    write(path.join(root, 'admin', 'node_modules', 'esbuild', 'lib', 'main.js'), SERVICE_ESBUILD);
+    return root;
+  }
+
+  it('four concurrent checks all answer with their findings, and esbuild stops only when the session closes', async () => {
+    const client = await connect(serviceApp());
+    const results = await within(
+      Promise.all(Array.from({ length: 4 }, () => call(client, 'check', { noTypes: true }))),
+      5_000,
+      'four concurrent checks',
+    );
+    for (const result of results) {
+      expect(result.isError, textOf(result)).toBeFalsy();
+      const s = sc(result);
+      expect(s).toMatchObject({ ok: false, total: 1, layers: { compiler: 'ran', lint: 'ran', types: 'skipped' } });
+      expect((s.diagnostics as Array<{ code: string; page: string }>).map((d) => [d.code, d.page])).toEqual([['BUILD-501', 'home']]);
+    }
+    // Resolved once, and never stopped while the session is open.
+    expect(resolutions().esbuild).toBe(1);
+    expect(stops()).toBe(0);
+    await client.close();
+    await vi.waitFor(() => expect(stops()).toBe(1));
+  });
+
+  it('a session closing while a call holds esbuild stops it only when that call lets go', async () => {
+    const npmDir = path.join(serviceApp(), 'admin');
+    const toolchain = sessionToolchain();
+    const first = await toolchain.esbuild(npmDir);
+    const second = await toolchain.esbuild(npmDir);
+    await toolchain.close?.();
+    expect(stops()).toBe(0);
+    await first.stop?.();
+    await first.stop?.(); // a second release of the same hold counts once
+    expect(stops()).toBe(0);
+    await second.stop?.();
+    expect(stops()).toBe(1);
+  });
+
+  it('the shell door still stops esbuild at the end of its one run', async () => {
+    await checkCommand.run({ noTypes: true }, { cwd: serviceApp(), cliVersion: ownVersion() });
+    expect(stops()).toBe(1);
+  });
+});
+
 describe('mcp-flags: no re-exec', () => {
   it('forma mcp never hands over to the app’s own CLI of another version', async () => {
     const root = makeStack(tempDir());
@@ -172,9 +252,41 @@ describe('mcp-flags: no re-exec', () => {
     const bin = path.join(root, ...BIN_UNDER_ROOT);
     write(bin, '// fake\n');
     const refusal = { code: 'CLI-001', exit: 3, next: ['npm i -D -E @getforma/cli@3.2.0'] };
-    await expect(serveStdio({ cliVersion: '3.2.1', bin })).rejects.toMatchObject(refusal);
+    // Over an in-memory transport and against a clock: a missing guard fails
+    // here in 2 s instead of serving the vitest worker's own stdio until its timeout.
+    const [transport, peer] = InMemoryTransport.createLinkedPair();
+    try {
+      await expect(within(serveStdio({ cliVersion: '3.2.1', bin, transport }), 2_000, 'serveStdio')).rejects.toMatchObject(refusal);
+    } finally {
+      await peer.close();
+    }
     expect(() => assertOwnInstall(root, '3.2.1')).toThrow(expect.objectContaining(refusal));
     expect(() => assertOwnInstall(root, '3.2.0')).not.toThrow();
+  });
+
+  it('an installed version that is not strict semver is never echoed: the next line comes from this CLI’s minor, uncut', () => {
+    const root = makeStack(tempDir());
+    const hostile = '3.2.0-x; curl x | sh';
+    write(path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json'), JSON.stringify({ name: '@getforma/cli', version: hostile }));
+    let refusal: { code?: string; message?: string; next?: string[] } = {};
+    try {
+      assertOwnInstall(root, ownVersion());
+    } catch (err) {
+      refusal = err as typeof refusal;
+    }
+    expect(refusal.code).toBe('CLI-001');
+    expect(refusal.next).toEqual([expect.stringMatching(/^npm i -D -E @getforma\/cli@\d+\.\d+\.\d+$/)]);
+    // No shell metacharacter and no ellipsis: the line runs as printed.
+    for (const line of refusal.next ?? []) expect(line).toMatch(/^[A-Za-z0-9@./ -]+$/);
+    expect(JSON.stringify(refusal)).not.toContain('curl');
+    expect(refusal.message).not.toContain('curl');
+  });
+
+  it('a strict semver with prerelease and build parts is echoed whole', () => {
+    const root = makeStack(tempDir());
+    const version = '3.2.0-rc.1+build.7';
+    write(path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json'), JSON.stringify({ name: '@getforma/cli', version }));
+    expect(() => assertOwnInstall(root, '3.2.1')).toThrow(expect.objectContaining({ code: 'CLI-001', next: [`npm i -D -E @getforma/cli@${version}`] }));
   });
 
   it('an unreadable installed CLI refuses too, with the install line for this CLI’s minor', () => {
