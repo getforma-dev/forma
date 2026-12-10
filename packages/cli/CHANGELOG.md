@@ -13,6 +13,9 @@
   table's next lines. Every refusal message is stripped where it is printed,
   so no line break in quoted text can forge a `next:` line. `info` and the
   `CLI-001` refusal list `versions.*` and `message` in `untrusted_fields`.
+- `info` renders the app root (BB-010): stripped in the JSON and MCP answer,
+  stripped, capped and quoted in the text form, and listed as `root` in
+  `untrusted_fields`.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

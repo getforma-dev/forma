@@ -96,6 +96,7 @@ export interface InfoData {
 
 /** The fields of a forma-info/1 answer that quote project text. */
 export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
+  'root',
   'pages[].name',
   'pages[].route',
   'pages[].entry',
@@ -300,7 +301,8 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
     const report = readVersions(project, ctx.cliVersion);
     const data: InfoData = {
       schema: 'forma-info/1',
-      root: project.root,
+      // The root is a directory name the user chose: stripped, still absolute (plan §5).
+      root: stripUnsafe(project.root),
       mode: project.mode,
       versions: report.versions,
       match: report.match,
@@ -391,7 +393,7 @@ export function infoText(data: InfoData): string {
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
-  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${data.root}`, `versions: ${versions}`);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripUnsafe(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
   if (data.match) {
     lines.push('match: yes');
   } else {
