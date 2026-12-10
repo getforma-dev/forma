@@ -184,3 +184,19 @@ describe('BB-011: stripped project text is quoted in the text form', () => {
     expect(textOf(result)).not.toContain('`');
   });
 });
+
+describe('BB-012: forma --json with no command', () => {
+  it('prints a forma-refusal/1 usage refusal on stdout and exits 2', async () => {
+    const r = await runIn(tempDir(), ['--json']);
+    expect(r.exit).toBe(2);
+    expect(JSON.parse(r.out)).toMatchObject({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', next: ['forma --help'] });
+    expect(r.err).toBe('');
+  });
+
+  it('keeps help on stderr with exit 2 without --json', async () => {
+    const r = await runIn(tempDir(), []);
+    expect(r.exit).toBe(2);
+    expect(r.out).toBe('');
+    expect(r.err).toContain('Usage: forma');
+  });
+});
