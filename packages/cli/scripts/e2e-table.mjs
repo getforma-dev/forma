@@ -580,9 +580,12 @@ const adversarial = [
     },
   },
   {
+    // Only what holds with and without a built admin/dist (D58.4): with no
+    // built manifest, info words the route part differently (FORMA-397), so an
+    // earlier verify row in the same work dir must not decide this row.
     id: 'hand-edited/info/main-rs/text',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'info', args: [], plant: 'hand-edited-main-rs',
-    expect: { exit: 0, text: ['match: yes', 'rust none, route not in main.rs'], forbid: [INJECTION] },
+    expect: { exit: 0, text: ['match: yes', 'home: route /', 'about: route /about', 'rust none'], forbid: [INJECTION, 'rust Home', 'rust About'] },
   },
   {
     // check reads no main.rs: a broken server never fails the frontend check.
