@@ -172,6 +172,8 @@ export const PLANTS = Object.freeze({
     }),
   // BB-019: no Cargo.lock at all; verify builds with --locked.
   'cargo-lock-missing': (fx) => fx.remove('Cargo.lock'),
+  // BB-020: home's SSR entry names a file that does not exist.
+  'ssr-entry-missing': (fx) => fx.replace('admin/build.ts', /home: 'src\/home\/app\.tsx',(\r?\n    about:)/, "home: 'src/home/missing.tsx',$1"),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -817,6 +819,19 @@ const adversarial = [
       forbid: ['VERIFY-002'],
     },
     timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-020: CHECK-001 for an entry esbuild cannot read is located at the entry, not in esbuild.
+    id: 'hand-edited/check/ssr-entry-missing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'ssr-entry-missing',
+    expect: {
+      exit: 2,
+      codes: ['CHECK-001'],
+      findings: ['admin/src/home/missing.tsx:0:0 CHECK-001'],
+      json: { ...CHECK_JSON, equal: { ok: false, 'diagnostics.0.file': 'admin/src/home/missing.tsx', 'diagnostics.0.page': 'home' } },
+      forbid: ['node_modules'],
+    },
   },
 
   // Version mismatch: CLI-001, exit 3, with the exact next line.

@@ -321,3 +321,6 @@
 - BB-019: a missing Cargo.lock (cargo's "cannot create the lock file ...
   because --locked was passed") is `CLI-011`, exit 3, saying the lock is
   missing, instead of a `VERIFY-002` Rust finding.
+- BB-020: `CHECK-001` for an SSR entry esbuild cannot read (missing,
+  unreadable) is located at the entry, page-level, instead of inside
+  admin/node_modules/esbuild; a real place in the app's sources is kept.

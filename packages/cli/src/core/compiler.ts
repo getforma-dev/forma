@@ -270,17 +270,34 @@ function fromCompiler(d: CompilerDiagnostic, page: string): RawDiagnostic {
   return out;
 }
 
+/** A Node file-system error code leading a message: esbuild or a plugin could not read a file. */
+const FS_ERROR = /^\s*(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|ELOOP|EMFILE|ENAMETOOLONG)\b/;
+
+/**
+ * Whether esbuild's location for an error is not the app's: a place inside
+ * node_modules (esbuild builds it from the JS stack of an fs error thrown
+ * while loading the entry, BB-020) or any place for an fs error.
+ */
+function foreignLocation(file: string, text: string): boolean {
+  return FS_ERROR.test(text) || file.split(/[\\/]/).includes('node_modules');
+}
+
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
-function fromEsbuild(m: EsbuildMessage, page: string, npmDir: string): RawDiagnostic {
+function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
   const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
-  const loc = m.location ?? null;
-  const file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  let loc = m.location ?? null;
+  let file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  if (!coded && foreignLocation(file, text)) {
+    // Not the app's place: the finding belongs to the entry itself, page-level.
+    loc = null;
+    file = entry.entry;
+  }
   return {
     layer: 'compiler',
     code: coded ?? BUNDLE_FAILURE,
     strict: true,
-    page,
+    page: entry.page,
     file,
     line: Number(loc?.line) || 0,
     column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
@@ -363,7 +380,7 @@ export async function checkEntry(
   for (const d of reported) add(fromCompiler(d, entry.page));
   if (thrown !== null) {
     for (const m of thrownMessages(thrown)) {
-      const d = fromEsbuild(m, entry.page, npmDir);
+      const d = fromEsbuild(m, entry, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's
       // copy of it adds nothing: the same code at the same line, or, for a copy
       // with no location, the same code and message. A page-level error the
