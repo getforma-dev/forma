@@ -54,7 +54,7 @@ describe('relative paths and numbers in every finding: the rest of the class (BB
 
   it('a relative path is normalised only when it has a .. segment, and named outside only when it climbs out', () => {
     const table: Array<[string, string]> = [
-      ['..', '<outside-root>/'],
+      ['..', '<outside-root>/..'],
       ['../x.rs', '<outside-root>/x.rs'],
       ['./../x.rs', '<outside-root>/x.rs'],
       ['a/b/../../../x.rs', '<outside-root>/x.rs'],
@@ -146,5 +146,62 @@ describe('relative paths and numbers in every finding: the rest of the class (BB
     const [d] = r.data.diagnostics;
     expect([d.line, d.column, d.rust?.line, d.rust?.col]).toEqual([4, 0, 0, 8]);
     expect(r.text).not.toMatch(/e\+\d/);
+  });
+});
+
+// The review's nits (PR #259): a path that is `..` alone was shown with an
+// empty basename (`<outside-root>/`), and a drive-relative path
+// (`C:..\\..\\z.tsx`: relative to drive C's working folder, which is not the
+// root) lost its climb and was shown as a bare name (`z.tsx`).
+describe('a path of .. alone, and a drive-relative path (BB-041)', () => {
+  const ctx = { root: path.resolve('/srv/app') };
+
+  it('a path that is only .. segments is <outside-root>/.., never an empty basename', () => {
+    for (const file of ['..', '../', '..\\', '../..', '..\\..', 'a/../..', './..', '../.', 'a/b/../../../..']) {
+      expect(displayPath(file, ctx), JSON.stringify(file)).toBe('<outside-root>/..');
+    }
+    expect(displayPath('../x/', ctx)).toBe('<outside-root>/x');
+  });
+
+  it('a drive-relative path with a .. segment is <outside-root>/<basename>, never a bare name', () => {
+    const table: Array<[string, string]> = [
+      ['C:..\\..\\z.tsx', '<outside-root>/z.tsx'],
+      ['C:../../z.tsx', '<outside-root>/z.tsx'],
+      ['c:..\\z.tsx', '<outside-root>/z.tsx'],
+      ['C:..', '<outside-root>/..'],
+      ['C:..\\..', '<outside-root>/..'],
+      // Normalised it names a file under drive C's working folder: still not the root.
+      ['C:a\\..\\b.tsx', '<outside-root>/b.tsx'],
+      ['C:a\\..', '<outside-root>/.'],
+      // An invisible character does not hide the drive or the climb.
+      ['C\u200b:.\u200b.\\z.tsx', '<outside-root>/z.tsx'],
+      // No .. segment: as written, as any relative path is.
+      ['C:z.tsx', 'C:z.tsx'],
+      ['C:src/app.tsx', 'C:src/app.tsx'],
+      // Not a drive (two letters): the rule every relative path takes, and `ab:..` is a name.
+      ['ab:../x.tsx', 'ab:../x.tsx'],
+      ['ab:c/../x.tsx', 'x.tsx'],
+      ['ab:c/../../x.tsx', '<outside-root>/x.tsx'],
+    ];
+    for (const [file, want] of table) expect(displayPath(file, ctx), JSON.stringify(file)).toBe(want);
+  });
+
+  it('no relative path is shown with an empty basename or, when it climbs out, as a bare name', () => {
+    const climbs = ['..', '../', '../..', 'C:..', 'C:..\\..\\z.tsx', 'C:../', '../x/', '..//', 'a/../../', 'C:a/../../'];
+    for (const file of climbs) {
+      const shown = displayPath(file, ctx);
+      expect(shown, JSON.stringify(file)).toMatch(/^<outside-root>\/[^/]+$/);
+    }
+  });
+
+  it('forma check --log shows both in file and ts.file', async () => {
+    const dots = await check('BIND-101 route / props label: msg; TypeScript ..:4:39\n');
+    expect(dots.data.diagnostics[0].file).toBe('<outside-root>/..');
+    expect(dots.data.diagnostics[0].ts).toEqual({ file: '<outside-root>/..', line: 4, col: 39 });
+    const drive = await check('BIND-101 route / props label: msg; TypeScript C:..\\..\\z.tsx:4:39\n');
+    const [d] = drive.data.diagnostics;
+    expect(d.file).toBe('<outside-root>/z.tsx');
+    expect(d.ts).toEqual({ file: '<outside-root>/z.tsx', line: 4, col: 39 });
+    for (const s of [drive.json, drive.text]) expect(s).not.toContain('C:');
   });
 });
