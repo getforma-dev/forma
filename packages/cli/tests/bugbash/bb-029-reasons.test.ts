@@ -12,10 +12,19 @@
 // It also holds the regression e943130a introduced: admin/dist as a link to
 // an existing folder outside the root that holds no manifest.json dangles
 // nowhere, and was called a dangling link.
+//
+// Round 4 (review of #261 at 066b5129, B1): a permission denied with NO link
+// on the way is the same refusal as one through a link. A folder forma may
+// not enter (mode 000) was read as "missing", so check --log let a raw EACCES
+// out as "forma: internal error" (exit 1), info said "it could not be read",
+// and the lint layer dropped the entry with no line. A log file of mode 000
+// was a usage refusal (exit 2). Each is CLI-019 (exit 3) where the caller
+// refuses, and "permission was denied on its path" where it gives a line.
 
 import { chmodSync, closeSync, ftruncateSync, mkdirSync, openSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
 import { checkCommand } from '../../src/commands/check.js';
 import { infoCommand, type InfoData } from '../../src/commands/info.js';
 import { CliRefusal, UsageError } from '../../src/core/codes.js';
@@ -31,6 +40,20 @@ import { MINIMAL_MAIN_RS } from '../rust-fixtures.js';
 const POSIX = process.platform !== 'win32';
 const ROOT_USER = POSIX && process.getuid?.() === 0;
 const CLI = ownVersion();
+// The mode-000 cases are skipped where a mode stops nobody: win32 has no
+// POSIX modes (chmod 000 leaves a folder open to its owner), and root enters
+// and reads everything whatever the mode.
+const NO_MODE_000 = !POSIX || ROOT_USER;
+
+/** Runs `use` with `target` (a file or a folder) at mode 000, then gives its mode back so the temp folder can be removed. */
+async function locked<T>(target: string, use: () => T | Promise<T>): Promise<T> {
+  chmodSync(target, 0o000);
+  try {
+    return await use();
+  } finally {
+    chmodSync(target, 0o755);
+  }
+}
 
 type Global = { __formaFakeCalls?: unknown[]; __formaFakeStops?: number };
 beforeEach(() => {
@@ -162,6 +185,32 @@ describe('BB-029: the containment check says which refusal it is', () => {
       undo();
     }
   });
+
+  it.skipIf(NO_MODE_000)('a folder on the way that forma may not enter, with no link: CLI-019, not a missing path', async () => {
+    const root = stackApp();
+    write(path.join(root, 'locked', 'x.ts'), '');
+    await locked(path.join(root, 'locked'), () => {
+      const r = refusal(() => containedPath(root, 'locked/x.ts'));
+      expect([r.code, r.exit, r.why]).toEqual(['CLI-019', 3, 'denied']);
+      expect(r.message).toBe('forma cannot follow the path locked/x.ts: permission was denied on its path');
+    });
+  });
+
+  it('a path below a missing folder is still a path inside the root (only ENOENT and ENOTDIR mean missing)', () => {
+    const root = stackApp();
+    write(path.join(root, 'file'), '');
+    expect(containedPath(root, 'gone/deeper/x.ts')).toMatch(/gone[\\/]deeper[\\/]x\.ts$/);
+    expect(containedPath(root, 'file/x.ts')).toMatch(/file[\\/]x\.ts$/);
+  });
+
+  // A name longer than the system takes (ENAMETOOLONG on POSIX): neither
+  // missing nor a permission, so the check's "could not be resolved".
+  it.skipIf(!POSIX)('any other errno: the path could not be resolved', () => {
+    const root = stackApp();
+    const r = refusal(() => containedPath(root, `${'n'.repeat(300)}/x.ts`));
+    expect([r.code, r.why]).toEqual(['CLI-002', 'unresolved']);
+    expect(r.message).toMatch(/^Path could not be resolved \(ENAMETOOLONG\): n+\/x\.ts$/);
+  });
 });
 
 describe('BB-029: info names the true reason for admin/dist/manifest.json', () => {
@@ -204,6 +253,15 @@ describe('BB-029: info names the true reason for admin/dist/manifest.json', () =
       }
     });
   }
+
+  it.skipIf(NO_MODE_000)('admin/dist is a folder forma may not enter (mode 000, no link): permission was denied on its path', async () => {
+    const root = stackApp();
+    const dist = path.join(root, 'admin', 'dist');
+    write(path.join(dist, 'manifest.json'), '{"routes":{}}');
+    await locked(dist, () => {
+      expect(info(root)).toEqual([LINE('permission was denied on its path')]);
+    });
+  });
 });
 
 describe('BB-029: admin/build.ts that is not read is named with the true reason', () => {
@@ -329,6 +387,20 @@ describe('BB-029: a page entry that is not read is named with the true reason (l
     expect(lines).toEqual([expect.stringMatching(line(ENTRY_WHY('dangling')))]);
   });
 
+  // Review S1: the lint layer dropped this entry with no line at all.
+  it.skipIf(NO_MODE_000)('an entry in a folder forma may not enter (mode 000, no link) is named, not dropped', async () => {
+    const root = makeCheckApp(tempDir());
+    await locked(path.join(root, 'admin', 'src', 'about'), async () => {
+      const project = findProject(root);
+      const lint = lintLayer(project, readBuildConfig(project), { root: project.root });
+      expect(lint.info).toEqual([expect.stringMatching(line('was not resolved: permission was denied on its path'))]);
+      // forma check: one line for the page, from whichever layer meets it first.
+      expect((await check(root)).filter((l) => l.startsWith('page about'))).toEqual([
+        expect.stringMatching(line('was not resolved: permission was denied on its path')),
+      ]);
+    });
+  });
+
   it('a directory at the entry: not a regular file', async () => {
     const root = makeCheckApp(tempDir());
     const entry = path.join(root, 'admin', 'src', 'about', 'app.tsx');
@@ -382,15 +454,71 @@ describe('BB-029: forma check --log refuses a log it will not read with the true
     expect(await refused(root)).toEqual({ code: null, message: 'the log server.log is not a regular file' });
   });
 
-  it.skipIf(!POSIX || ROOT_USER)('a file it may not open names the errno', async () => {
+  // B1: both were outside CLI-019. (a) was a raw EACCES from the stat, so
+  // "forma: internal error" with exit 1; (b) was a usage refusal with exit 2.
+  const denied = async (root: string, log: string): Promise<{ code: string | null; exit: number | null; message: string }> => {
+    try {
+      await readLog({ log, cwd: root, root });
+    } catch (err) {
+      if (err instanceof CliRefusal) return { code: err.code, exit: err.exit, message: err.message };
+      if (err instanceof UsageError) return { code: null, exit: 2, message: err.message };
+      return { code: null, exit: null, message: `not a refusal: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    throw new Error('not refused');
+  };
+
+  it.skipIf(NO_MODE_000)('(a) a folder on the way that forma may not enter, with no link: CLI-019, exit 3', async () => {
+    const root = stackApp();
+    write(path.join(root, 'locked', 'server.log'), 'x\n');
+    await locked(path.join(root, 'locked'), async () => {
+      expect(await denied(root, 'locked/server.log')).toEqual({
+        code: 'CLI-019',
+        exit: 3,
+        message: 'forma cannot read the log file locked/server.log: permission was denied on its path',
+      });
+    });
+  });
+
+  it.skipIf(NO_MODE_000)('(b) a log file forma may not open (mode 000): CLI-019, exit 3', async () => {
     const root = stackApp();
     const file = path.join(root, 'server.log');
     write(file, 'x\n');
-    chmodSync(file, 0o000);
-    try {
-      expect(await refused(root)).toEqual({ code: null, message: 'cannot read the log file server.log (EACCES)' });
-    } finally {
-      chmodSync(file, 0o644);
-    }
+    await locked(file, async () => {
+      expect(await denied(root, 'server.log')).toEqual({
+        code: 'CLI-019',
+        exit: 3,
+        message: 'forma cannot read the log file server.log: permission was denied on its path',
+      });
+    });
   });
+
+  // The whole command, as a shell runs it: the refusal, never "forma: internal error".
+  for (const [name, log, lock] of [
+    ['(a) a locked folder on the way', 'locked/server.log', 'locked'],
+    ['(b) a locked log file', 'server.log', 'server.log'],
+  ] as const) {
+    it.skipIf(NO_MODE_000)(`forma check --log, ${name}: exit 3 with CLI-019 and its next line`, async () => {
+      const root = makeCheckApp(tempDir());
+      write(path.join(root, log), 'x\n');
+      let out = '';
+      let err = '';
+      const exit = await locked(path.join(root, lock), () =>
+        run(['check', '--log', log, '--no-types', '--json'], {
+          cwd: root,
+          env: { ...process.env },
+          reexec: false,
+          stdout: { write: (s: string) => (out += s) },
+          stderr: { write: (s: string) => (err += s) },
+        }),
+      );
+      expect(`${out}${err}`).not.toContain('internal error');
+      expect(exit).toBe(3);
+      expect(JSON.parse(out)).toMatchObject({
+        ok: false,
+        code: 'CLI-019',
+        message: `forma cannot read the log file ${log}: permission was denied on its path`,
+        next: ["Fix the file's permissions, or pick a folder you can write to"],
+      });
+    });
+  }
 });

@@ -104,7 +104,7 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(data).toMatchObject({ code: 'CLI-019', family: 'CLI', title: 'Permission denied (cannot read or write here)' });
     expect(data.title).toBe(CODES['CLI-019'].meaning);
     // Reads as well as writes (D62c), each with the command that meets it.
-    for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'exit 3']) {
+    for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'forma check --log', 'exit 3']) {
       expect(data.why, part).toContain(part);
     }
     expect(data.fix).toContain("The refusal's next line: Fix the file's permissions, or pick a folder you can write to");
