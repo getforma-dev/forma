@@ -20,7 +20,7 @@ import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
-import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
+import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
 import { containedPath, findProject, type Project } from '../core/project.js';
@@ -84,7 +84,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
     return layer;
   }
-  for (const key of config.unread) layer.info.push(`build.ts: ${key} is not a literal the check can read without running build.ts; it was skipped`);
+  layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
   for (const entry of ssrEntries(config)) {
     try {
@@ -97,7 +97,13 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     }
   }
   if (entries.length === 0) {
-    layer.info.push('compiler layer n/a: build.ts declares no server-rendered entry');
+    // Entries that could not be read are not "no entries" (BB-016).
+    const unknown = entriesUnknown(config);
+    layer.info.push(
+      unknown
+        ? `compiler layer n/a: it could not run, because ${unknown}; forma verify build runs the real build`
+        : 'compiler layer n/a: build.ts declares no server-rendered entry',
+    );
     return layer;
   }
   // Imported only now that there is a page to check.

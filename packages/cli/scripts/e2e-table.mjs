@@ -755,6 +755,17 @@ const adversarial = [
       text: ['does not parse', 'skipped'],
     },
   },
+  {
+    // BB-016: entries check could not read are not "no entries".
+    id: 'hand-edited/check/build-ts/text',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-build-ts',
+    expect: {
+      exit: 0,
+      findings: [],
+      text: ['info: build.ts (does not parse) at ', 'compiler layer n/a: it could not run, because build.ts does not parse'],
+      forbid: ['declares no server-rendered entry', 'is not a literal'],
+    },
+  },
 
   {
     // BB-015: verify proves this run wrote admin/dist; a script that writes

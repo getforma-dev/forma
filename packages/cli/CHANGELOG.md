@@ -304,3 +304,8 @@
   build script that exits 0 without writing `dist/manifest.json` in this run
   is `CLI-007` (layer build, steps.dist failed), so verify full no longer says
   done on an earlier build's dist.
+- BB-016: when `forma check` cannot read build.ts's entries without running
+  it (a non-literal entry, or a build.ts that does not parse), the compiler
+  layer says it could not run and why, instead of claiming build.ts declares
+  no server-rendered entry. A build.ts that does not parse is named with
+  Babel's line:col and message, in `check` and `info`.

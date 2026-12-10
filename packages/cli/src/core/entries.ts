@@ -47,7 +47,15 @@ export interface BuildConfig {
   outputDir?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
+  /** Where and why build.ts does not parse (then `unread` holds PARSE_FAILURE). */
+  parseError?: { line: number; column: number; message: string };
 }
+
+/** The `unread` key of a build.ts that does not parse. */
+export const PARSE_FAILURE = 'build.ts (does not parse)';
+
+/** The `unread` keys that hold the entries: when one is unread, the SSR entries are not known. */
+const ENTRY_KEYS = ['build call', 'entryPoints', 'entryPoints[]', 'ssrEntryPoints'];
 
 /** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
 export interface SsrEntry {
@@ -193,8 +201,15 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
-  } catch {
-    config.unread.push('build.ts (does not parse)');
+  } catch (err) {
+    config.unread.push(PARSE_FAILURE);
+    const loc = (err as { loc?: { line?: unknown; column?: unknown } }).loc;
+    const raw = err instanceof Error ? err.message : String(err);
+    config.parseError = {
+      line: typeof loc?.line === 'number' ? loc.line : 0,
+      column: typeof loc?.column === 'number' ? loc.column + 1 : 0,
+      message: raw.replace(/\s*\(\d+:\d+\)\s*$/, '').split('\n')[0],
+    };
     return config;
   }
   const scope: Scope = { consts: new Map(), resolving: new Set() };
@@ -323,4 +338,31 @@ export function ssrEntries(config: BuildConfig): SsrEntry[] {
       client: path.resolve(base, e.entry),
       navigationOwner: owners.has(e.page),
     }));
+}
+
+/**
+ * One info line per key of build.ts that `who` (check, info) could not read
+ * statically; a parse failure names Babel's line:col and message.
+ */
+export function unreadInfo(config: BuildConfig, who: string): string[] {
+  return config.unread.map((key) => {
+    if (key === PARSE_FAILURE) {
+      const e = config.parseError;
+      const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
+      return `${PARSE_FAILURE}${at}${e?.message ? `: ${e.message}` : ''}; ${who} skipped its entries`;
+    }
+    return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
+  });
+}
+
+/**
+ * Why the SSR entries of build.ts are not known without running it (BB-016),
+ * or null when they were read (an empty list then means there are none).
+ */
+export function entriesUnknown(config: BuildConfig): string | null {
+  if (config.unread.includes(PARSE_FAILURE)) return 'build.ts does not parse';
+  if (config.ssrMode === 'off' && !config.unread.includes('build call')) return null;
+  const keys = config.unread.filter((k) => ENTRY_KEYS.includes(k));
+  if (!keys.length) return null;
+  return `build.ts names its entries in a form the check cannot read without running it (${[...new Set(keys)].join(', ')})`;
 }

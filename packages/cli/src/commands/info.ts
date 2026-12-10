@@ -14,7 +14,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
@@ -313,7 +313,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
     if (config) {
       const pathCtx: PathContext = { root: project.root };
       const info: string[] = [];
-      for (const key of config.unread) info.push(`build.ts: ${key} is not a literal info can read without running build.ts; it was skipped`);
+      info.push(...unreadInfo(config, 'info'));
       const manifest = readManifest(project, pathCtx);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
