@@ -60,3 +60,12 @@ describe('BB-020: CHECK-001 for an entry esbuild cannot read is located at the e
     expect([d.file, d.line, d.column]).toEqual([path.join(NPM_DIR, 'src', 'home', 'app.tsx'), 1, 8]);
   });
 });
+
+describe('BB-020: the message keeps the name the user wrote', () => {
+  it.skipIf(process.platform === 'win32')('a backslash in a POSIX path tail is not rewritten to /, so a missing src\\home\\app.tsx does not read as src/home/app.tsx', async () => {
+    const { relativizeText } = await import('../../src/core/render.js');
+    const ctx = { root: path.join(path.sep, 'work', 'app') };
+    const text = `ENOENT: no such file or directory, lstat '${path.join(ctx.root, 'admin')}/src\\home\\app.tsx'`;
+    expect(relativizeText(text, ctx)).toBe("ENOENT: no such file or directory, lstat 'admin/src\\home\\app.tsx'");
+  });
+});
