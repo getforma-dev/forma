@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Release wiring for the 3.2.N bridge line (FORMA-377, plan step 4.1): the
+  package is publishable (no `"private"`, `publishConfig` public with
+  provenance) and its tarball now carries `npm-shrinkwrap.json`.
+  `scripts/qualify-bridge.mjs` builds and packs it and checks the packed
+  tarball: the shrinkwrap, no locked runtime install script, a dated
+  dependency budget (5 runtime packages and 11,064,173 unpacked bytes measured
+  2026-12-10, plus 10%), no runtime MCP SDK (D38), the third-party notices,
+  `npm audit signatures` on a clean install, the bundled `knowledge/3.2.0`
+  against tag v3.2.0, and the bug bash (`scripts/e2e.mjs`). `release.yml` runs
+  it and then publishes on a `cli-v3.2.N` tag; the `cli-bridge` workflow runs
+  it on pull requests on Linux, Windows and macOS.
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
   `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or

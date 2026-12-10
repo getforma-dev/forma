@@ -1,7 +1,6 @@
 {
   "name": "@getforma/cli",
   "version": "3.2.1",
-  "private": true,
   "description": "The forma command for Forma Stack applications and the coding agents that work in them.",
   "license": "MIT",
   "type": "module",
@@ -15,8 +14,13 @@
     "templates",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "npm-shrinkwrap.json"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/getforma-dev/forma.git",

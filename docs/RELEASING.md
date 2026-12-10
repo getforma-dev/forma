@@ -30,8 +30,54 @@ nine packages.
   on an exact main commit and published through `release.yml` with npm
   provenance. The eight runtime packages are not versioned, packed or published
   by a bridge release.
-- **Workflow.** The `release.yml` wiring for `cli-v*` tags is not on main yet;
-  it lands as its own change. Until it does, do not push a `cli-v*` tag.
+- **Workflow.** A `cli-v*` tag runs only `release.yml`'s two CLI jobs; a `v*`
+  tag never runs them, and a `cli-v*` tag runs none of the runtime jobs.
+  `cli-qualify` requires the tag to be `cli-v3.2.N` (N≥1) on a commit on main,
+  with `packages/cli/package.json` at `3.2.N`, then runs
+  `node packages/cli/scripts/qualify-bridge.mjs --tag cli-v3.2.N`: the locked
+  install with scripts off, the build and `npm pack`, then on the packed tarball
+  the shrinkwrap, no locked runtime install script, the dated dependency budget,
+  no runtime MCP SDK, the third-party notices, `npm audit signatures` on a clean
+  install, the bundled `knowledge/3.2.0` check and the bug bash
+  (`packages/cli/scripts/e2e.mjs`, every app; a missing harness fails). Then
+  `cli-publish`, behind the `npm-publish` environment, checks the tarball's
+  SHA-256 and runs `npm publish <tarball> --provenance --access public`. Pull
+  requests that touch `packages/cli` run the same qualification in the
+  `cli-bridge` workflow on Linux, Windows and macOS, with the bug bash limited
+  to the minimal app.
+- **Procedure for a bridge release.**
+  1. The bug bash gate (plan D35): the packed tarball's bash is dry for two
+     rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
+  2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
+     main; `cli-bridge` and `node packages/cli/scripts/qualify-bridge.mjs` pass
+     on that commit.
+  3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
+     The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
+     carry the same admin-only tag rule as `v*`.
+- **First publish only (3.2.1): the one-time bootstrap.** `@getforma/cli` is not
+  on npm yet, and npm [requires a package to exist before trusted-publisher
+  enrollment](https://docs.npmjs.com/cli/v11/commands/npm-trust/), as for the
+  router ([router enrollment procedure](release/ROUTER-REGISTRY-ENROLLMENT.md)).
+  1. Just before tagging, Victor creates a granular publish-only token scoped
+     to `@getforma`, expiring within a day, in his own terminal, entering the
+     password and OTP only at npm's prompts:
+     `npm token create --name forma-cli-first-publish --scopes @getforma
+     --packages-and-scopes-permission read-write --orgs-permission no-access
+     --expires 1 --bypass-2fa`; then stores it with
+     `gh secret set NPM_BOOTSTRAP_TOKEN --repo getforma-dev/forma --env npm-publish`,
+     pasting it at the prompt, never into chat, a file or a command argument.
+  2. While that secret exists, `cli-publish` uses it as `NODE_AUTH_TOKEN` for
+     that one publish, through a private reference file it removes afterwards;
+     it never prints the token. Without the secret it uses trusted publishing
+     (OIDC) only, and with neither it fails.
+  3. After the first publish (and `npm view @getforma/cli@3.2.1
+     dist.attestations` shows provenance), Victor adds the trusted publisher on
+     npmjs.com (`getforma-dev/forma`, workflow `release.yml`, environment
+     `npm-publish`, **Allow npm publish**), sets the package to require 2FA and
+     disallow tokens, revokes the token, and deletes `NPM_BOOTSTRAP_TOKEN` from
+     the environment. Record only the token's ID, expiry and the removal
+     receipts. The new trust entry must publish within two days or be
+     recreated before the next bridge release.
 - **Consequence: no 3.2.x runtime patch.** The runtime's next release is 3.3.0.
   Main already carries unreleased runtime features, and this process tags only
   exact main commits, so a runtime fix for 3.2 users ships in 3.3.x and apps
