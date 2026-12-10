@@ -471,7 +471,10 @@
 - Bug bash round 2 (BB-029): `forma info` names `admin/dist/manifest.json`
   and the reason when it exists and was not read (not a regular file, larger
   than the CLI reads, could not be read), instead of an empty `info`. A
-  missing manifest stays silent.
+  missing manifest stays silent. A link there that leads nowhere, or back to
+  itself, is named as that ("its path goes through a dangling link", "its
+  path goes through a link loop"), no longer as "is outside the app root",
+  which is kept for a link that does resolve to a place outside the root.
 - Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
   as bytes, so every byte outside its marker region (or before the added
   `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8

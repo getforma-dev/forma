@@ -9,13 +9,14 @@
 // and the Rust is scanned as text (rust-scan.ts). What cannot be read is
 // 'unknown' or 'missing', never a guess.
 
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
-import { containedPath, findProject, notReadInfo, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
+import { containedPath, findProject, notReadInfo, notReadReason, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
@@ -148,6 +149,19 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** Why the real path of `file` cannot be found, or null when it can: a link on the way leads nowhere, or in a circle. */
+function unresolvedWhy(file: string): string | null {
+  try {
+    realpathSync.native(file);
+    return null;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ELOOP') return 'its path goes through a link loop';
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'its path goes through a dangling link';
+    return notReadReason('unreadable');
+  }
+}
+
 /** Reads admin/dist/manifest.json (outputDir 'dist' beside build.ts); routes is null when there is none. */
 export function readManifest(project: Project, ctx: PathContext): Manifest {
   const file = path.join(project.npmDir, 'dist', 'manifest.json');
@@ -157,7 +171,13 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
     real = containedPath(project.root, file);
   } catch (err) {
     if (!(err instanceof CliRefusal)) throw err;
-    return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    // The containment check also refuses a path it cannot resolve. Only a
+    // path that does resolve, to a place outside the root, is "outside"
+    // (BB-029, round 2): a link that leads nowhere or back to itself is named
+    // as that.
+    const unresolved = unresolvedWhy(file);
+    if (unresolved === null) return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    return { routes: null, info: [`${shown} was not read: ${unresolved}; built modes were not read`] };
   }
   // One descriptor, regular files only, capped (BB-026): nothing between a stat and the read.
   const read = readRegular(real, MANIFEST_CAP);
