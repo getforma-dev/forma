@@ -1,0 +1,72 @@
+// verify's own codes (D46): VERIFY-001 to VERIFY-005 for failures no Forma
+// code names, and the catalogue entries (title, why, fix) for them and for the
+// CLI codes verify reports as findings. Constants only, so forma explain reads
+// them (D50) without reaching the process code (exec.ts).
+
+import { VERIFY_BUILD_FAILED } from './build-report.js';
+import { VERIFY_CARGO_FAILED } from './cargo.js';
+import { CODES } from './codes.js';
+import type { CatalogueEntry } from './render.js';
+
+export const VERIFY_SERVER_EXITED = 'VERIFY-003';
+export const VERIFY_PAGE_STATUS = 'VERIFY-004';
+export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
+
+/** Codes verify reports that no Forma catalogue has: its own failures, and CLI codes reported as findings. */
+export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
+  [VERIFY_BUILD_FAILED]: {
+    title: 'The build failed without a Forma code',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. The previous admin/dist stays in place.',
+    fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
+  },
+  [VERIFY_CARGO_FAILED]: {
+    title: 'The Rust build failed',
+    why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
+    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
+  },
+  [VERIFY_SERVER_EXITED]: {
+    title: 'The server exited before it listened',
+    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT).',
+    fix: 'Run the binary yourself (cargo run) to read its whole output, fix the cause, then run forma verify full again.',
+  },
+  [VERIFY_PAGE_STATUS]: {
+    title: 'A page did not answer 200',
+    why: 'A GET of a parameterless route from the manifest answered another status, or nothing. A RENDER finding for the same route names the cause when the server logged one.',
+    fix: "Check the route's handler in src/main.rs and the route in build.ts, then run forma verify full again.",
+  },
+  [VERIFY_NEVER_LISTENED]: {
+    title: 'The server never listened',
+    why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
+    fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
+  },
+  'CLI-006': {
+    title: CODES['CLI-006'].meaning,
+    why: 'A step of verify ran past the bound (540 s unless --timeout says otherwise); its process tree was stopped.',
+    fix: 'Run verify in the background, or with a longer --timeout; a cold cargo build is the slow step.',
+  },
+  'CLI-007': {
+    title: CODES['CLI-007'].meaning,
+    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script.',
+    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts), then run forma verify full again.',
+  },
+  'CLI-008': {
+    title: CODES['CLI-008'].meaning,
+    why: 'verify runs the binary with FORMA_HOST=127.0.0.1, and it listened on another address, which other machines may reach.',
+    fix: 'Bind the listener to 127.0.0.1 (Ipv4Addr::LOCALHOST) in src/main.rs, or read FORMA_HOST as the dashboard template does.',
+  },
+  'CLI-010': {
+    title: CODES['CLI-010'].meaning,
+    why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
+    fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
+  },
+  'CLI-014': {
+    title: CODES['CLI-014'].meaning,
+    why: 'npm or cargo ended by a signal that verify did not send: the out-of-memory killer, or a kill from another process. Nothing is known about the code yet.',
+    fix: 'Free memory or stop other builds (CARGO_BUILD_JOBS lowers cargo\'s peak), then run forma verify full again.',
+  },
+  'CLI-011': {
+    title: CODES['CLI-011'].meaning,
+    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
+    fix: 'Run cargo build once to update Cargo.lock, then run forma verify full again.',
+  },
+});

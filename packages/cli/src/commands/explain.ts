@@ -12,14 +12,25 @@
 // and the other way round, so they show the fault and its fix. `doc` points at the
 // bundled section that documents the code, at most 60 lines, or else at the
 // code's own entry in diagnostics.json (step 3.1).
+//
+// The CLI's own codes are explained from the tables that ship with it, not
+// from the tag-sourced bundle (D50): CLI-001 to CLI-018 from codes.ts (meaning,
+// exit status, next line), CHECK-101 and CHECK-102 from the lint catalogue,
+// VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
+// explain entry itself (`forma explain <code>`, no file). A TypeScript code
+// (TS2322) stays unknown: TypeScript owns it, and the next line says so.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { EXIT, UsageError } from '../core/codes.js';
+import { CODES, EXIT, UsageError, type CliCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
+import { LINT_CATALOGUE } from '../core/lint.js';
+import type { CatalogueEntry } from '../core/render.js';
+import { TS_CODE } from '../core/types.js';
+import { VERIFY_CATALOGUE } from '../core/verify-codes.js';
 
 /** The most characters an answer may take, as JSON and as text (plan §5). */
 export const EXPLAIN_MAX_CHARS = 1500;
@@ -64,6 +75,64 @@ export interface ExplainData {
   /** The bundled section that documents the code (at most 60 lines), or its diagnostics.json entry. */
   doc: DocPointer | null;
   related: string[];
+}
+
+/** The doc pointer of a code the CLI itself defines: this explain entry. */
+export interface OwnDocPointer {
+  see: string;
+  path: null;
+  lines: null;
+}
+
+/** The answer for a code the CLI defines: forma-explain/1, its doc the explain entry itself, with no file (D50). */
+export type OwnExplainData = Omit<ExplainData, 'doc'> & { doc: OwnDocPointer };
+
+/** Any forma-explain/1 answer. */
+export type ExplainAnswer = ExplainData | OwnExplainData;
+
+/** The next line of a TypeScript code's refusal (D50). */
+export const TS_CODE_NEXT = 'TypeScript codes come from TypeScript: fix the file:line that forma check reported';
+
+const EXIT_WORDS: Record<2 | 3, string> = {
+  2: 'exit 2: the request was refused',
+  3: 'exit 3: the environment is wrong (versions, install, timeouts, network, a running verify, a killed build step)',
+};
+
+/** What to change for the CLI codes whose refusal has no next line to run. */
+const CLI_FIX: Partial<Record<CliCode, string>> = {
+  'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
+  'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
+};
+
+const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);
+
+/**
+ * The catalogue entry of a code the CLI defines (CLI, CHECK, VERIFY), with its
+ * family and how the CLI reports it; null for any other code.
+ */
+export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }) | null {
+  if (isCliCode(code)) {
+    const info = CODES[code];
+    const richer = VERIFY_CATALOGUE[code];
+    const why = `${richer?.why ?? `${info.meaning}.`} A refusal with this code ends the command with ${EXIT_WORDS[info.exit]}.`;
+    const fix = richer?.fix ?? CLI_FIX[code] ?? 'Follow the refusal\'s message and its next line.';
+    return { family: 'CLI', title: info.meaning, why, fix: info.next === null ? fix : `${fix} The refusal's next line: ${info.next}` };
+  }
+  const lint = LINT_CATALOGUE[code];
+  if (lint && code.startsWith('CHECK-')) {
+    const how = code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
+    return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
+  }
+  const verify = VERIFY_CATALOGUE[code];
+  if (verify && code.startsWith('VERIFY-')) {
+    return { family: 'VERIFY', title: verify.title, why: `${verify.why} forma verify reports it as an error finding (exit 2).`, fix: verify.fix };
+  }
+  return null;
+}
+
+/** Every code the CLI defines and explains (D50). */
+export function ownCodes(): string[] {
+  return [...Object.keys(CODES), ...Object.keys(LINT_CATALOGUE), ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-'))];
 }
 
 const input = z
@@ -177,7 +246,7 @@ function side(c: Candidate, keep: number, clip = MAX_LINE): ExampleSide {
   return { path: `${c.dir}/${c.file}`, files: c.files, excerpt: kept.join('\n') };
 }
 
-export function explainText(data: ExplainData): string {
+export function explainText(data: ExplainAnswer): string {
   const out = [`${data.code} (${data.family}): ${data.title}`, `why: ${data.why}`, `fix: ${data.fix}`];
   if (data.example !== null) out.push('example:', ...data.example.split('\n').map((l) => `  | ${l}`));
   else if (data.examples === null) out.push('example: none yet');
@@ -187,17 +256,48 @@ export function explainText(data: ExplainData): string {
       if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
     }
   }
-  if (data.doc) out.push(`doc: ${data.doc.see} (${data.doc.path}:${data.doc.lines[0]}-${data.doc.lines[1]})`);
+  if (data.doc) out.push(data.doc.path === null ? `doc: ${data.doc.see}` : `doc: ${data.doc.see} (${data.doc.path}:${data.doc.lines[0]}-${data.doc.lines[1]})`);
   if (data.related.length) out.push(`related: ${data.related.join(' ')}`);
   out.push(`(Forma ${data.forma_version} knowledge; paths are in the @getforma/cli package)`);
   return out.join('\n');
 }
 
-const size = (data: ExplainData) => Math.max(JSON.stringify(data).length, explainText(data).length);
+const size = (data: ExplainAnswer) => Math.max(JSON.stringify(data).length, explainText(data).length);
 
-/** The answer for `wanted` from `bundle`; throws UsageError for an unknown code. */
+/** The answer for a code the CLI defines (D50); null for any other code. */
+export function explainOwnCode(bundle: Bundle, wanted: string): OwnExplainData | null {
+  const code = wanted.trim().toUpperCase();
+  const own = ownCodeEntry(code);
+  if (!own) return null;
+  const data: OwnExplainData = {
+    done: false,
+    next: [],
+    schema: 'forma-explain/1',
+    forma_version: bundle.version,
+    knowledge: bundle.rel,
+    code,
+    family: own.family,
+    title: own.title,
+    why: own.why,
+    fix: own.fix,
+    examples: null,
+    example: null,
+    doc: { see: `forma explain ${code}`, path: null, lines: null },
+    related: [],
+  };
+  if (size(data) > EXPLAIN_MAX_CHARS) throw new Error(`${code}: the answer is over ${EXPLAIN_MAX_CHARS} characters`);
+  return data;
+}
+
+/**
+ * The answer for `wanted` from `bundle`; throws UsageError for an unknown code
+ * and for a TypeScript code. The CLI's own codes are explainOwnCode's.
+ */
 export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const code = wanted.trim().toUpperCase();
+  if (TS_CODE.test(code)) {
+    throw new UsageError(`${code} is a TypeScript code, not a Forma code: forma explain has no entry for it`, [TS_CODE_NEXT]);
+  }
   const codes = bundle.diagnostics.codes;
   const row = codes.find((c) => c.code === code);
   if (!row) {
@@ -258,7 +358,7 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   return data;
 }
 
-export const explainCommand: CommandSpec<typeof input, ExplainData> = {
+export const explainCommand: CommandSpec<typeof input, ExplainAnswer> = {
   name: 'explain',
   summary: 'Explain a diagnostic code: why, fix, and a fail/pass example from this Forma version',
   mcpTool: 'explain',
@@ -269,7 +369,7 @@ export const explainCommand: CommandSpec<typeof input, ExplainData> = {
   caps: { writes: false, execs: false },
   run(args, ctx) {
     const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
-    return { exit: EXIT.ok, data: explainCode(bundle, args.code) };
+    return { exit: EXIT.ok, data: explainOwnCode(bundle, args.code) ?? explainCode(bundle, args.code) };
   },
   text: explainText,
 };

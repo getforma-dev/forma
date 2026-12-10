@@ -172,8 +172,11 @@ export function quote(text: string): string {
 // forma check
 // ---------------------------------------------------------------------------
 
-/** The layers of a check, in the order they run and report: compiler, lint, types. */
-export type Layer = 'compiler' | 'lint' | 'types';
+/**
+ * The layers of a check, in the order they run and report: compiler, lint,
+ * types, and log (a captured server log, `--log`, step 2.4) when one is given.
+ */
+export type Layer = 'compiler' | 'lint' | 'types' | 'log';
 
 /** One finding as an engine reports it, before rendering. */
 export interface RawDiagnostic {
@@ -188,6 +191,11 @@ export interface RawDiagnostic {
   column: number;
   message: string;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
+  /** A log finding's route, props path and both locations, as verify full gives them. */
+  route?: string;
+  prop_path?: string;
+  ts?: SourceLocation | null;
+  rust?: SourceLocation | null;
 }
 
 export interface CatalogueEntry {
@@ -217,6 +225,11 @@ export interface CheckDiagnostic {
   /** The bundled docs section for the code (at most 60 lines) or its diagnostics.json entry; null when the bundle has neither. */
   doc: DocLines | null;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
+  /** Log findings only (layer log): the route, the props path, and both locations, each null when the line names none. */
+  route?: string;
+  prop_path?: string;
+  ts?: SourceLocation | null;
+  rust?: SourceLocation | null;
 }
 
 /** ran; n/a: the app has nothing for it (no compiler, no build.ts, no typescript); skipped: turned off (--no-types). */
@@ -250,6 +263,14 @@ export const CHECK_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'info[]',
 ]);
 
+/** The fields a log finding adds, listed only when the log layer ran. */
+export const CHECK_LOG_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
+  'diagnostics[].route',
+  'diagnostics[].prop_path',
+  'diagnostics[].ts.file',
+  'diagnostics[].rust.file',
+]);
+
 /** The next lines a check answer may carry: constants, and one validated token. */
 export const CHECK_NEXT = Object.freeze({
   fixThenRecheck: 'Fix each finding at its file:line, then run forma check again',
@@ -257,6 +278,7 @@ export const CHECK_NEXT = Object.freeze({
   oneAtATime:
     'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix',
   more: (cursor: number) => `forma check --cursor ${Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0}`,
+  newLog: 'A log is one past run: after the fix, run the server again for a new log, or forma verify full',
 });
 
 /** A code token: a Forma code (BUILD-610, CHECK-101) or a TypeScript code (TS2322). */
@@ -292,6 +314,12 @@ export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue
       column: int(link.column),
     }));
   }
+  if (raw.route !== undefined) out.route = cap(stripUnsafe(raw.route), 200);
+  if (raw.prop_path !== undefined) out.prop_path = cap(stripUnsafe(raw.prop_path), 200);
+  const ts = renderLocation(raw.ts, ctx);
+  const rust = renderLocation(raw.rust, ctx);
+  if (ts !== undefined) out.ts = ts;
+  if (rust !== undefined) out.rust = rust;
   return out;
 }
 
@@ -313,10 +341,11 @@ export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic
   return diagnostics.some((d) => d.severity === 'error');
 }
 
-function checkNext(errors: boolean, nextCursor: number | undefined): string[] {
+function checkNext(errors: boolean, nextCursor: number | undefined, logErrors = false): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor));
   next.push(errors ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
+  if (logErrors) next.push(CHECK_NEXT.newLog);
   next.push(CHECK_NEXT.oneAtATime);
   return next;
 }
@@ -328,7 +357,7 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
   const errors = hasErrors(all);
   const data: CheckData = {
     done: false,
-    next: checkNext(errors, truncated ? end : undefined),
+    next: checkNext(errors, truncated ? end : undefined, hasErrors(all.filter((d) => d.layer === 'log'))),
     schema: 'forma-check/1',
     ok: !errors,
     level: 'fast',
@@ -338,7 +367,7 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
     total: all.length,
     diagnostics: page,
     truncated,
-    untrusted_fields: [...CHECK_UNTRUSTED_FIELDS],
+    untrusted_fields: [...CHECK_UNTRUSTED_FIELDS, ...(input.layers.log ? CHECK_LOG_UNTRUSTED_FIELDS : [])],
   };
   if (truncated) data.cursor = end;
   return data;
@@ -381,6 +410,9 @@ export function checkText(data: CheckData): string {
     lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
     lines.push(`  message: ${toJson(d.message)}`);
     if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
+    if (d.route !== undefined) lines.push(`  route: ${quote(d.route)}${d.prop_path !== undefined ? ` props ${quote(d.prop_path)}` : ''}`);
+    if (d.ts) lines.push(`  ts: ${quote(d.ts.file)}:${d.ts.line}:${d.ts.col}`);
+    if (d.rust) lines.push(`  rust: ${quote(d.rust.file)}:${d.rust.line}:${d.rust.col}`);
     if (d.fix) lines.push(`  fix: ${d.fix}`);
     if (d.doc) lines.push(`  doc: ${d.doc.path}:${d.doc.lines[0]}-${d.doc.lines[1]}`);
   }

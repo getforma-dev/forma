@@ -29,6 +29,8 @@ export interface CommandContext {
    * session's, resolved once (src/core/toolchain.ts).
    */
   toolchain?: Toolchain;
+  /** The shell door's stdin, for `forma check --log -`; the MCP door has none (its stdin is the protocol). */
+  stdin?: () => NodeJS.ReadableStream;
 }
 
 export interface CommandResult<O> {

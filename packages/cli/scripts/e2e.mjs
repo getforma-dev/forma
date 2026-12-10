@@ -516,7 +516,15 @@ async function runRow(row, app, apps, work) {
     if (row.door === 'mcp') {
       r = await runMcp(row, launch, timeoutMs);
     } else {
-      const p = spawnSync(process.execPath, launch.argv, { cwd: launch.cwd, env: baseEnv(), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+      const p = spawnSync(process.execPath, launch.argv, {
+        cwd: launch.cwd,
+        env: baseEnv(),
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        maxBuffer: 16 * 1024 * 1024,
+        // A row's stdin (check --log -).
+        ...(row.stdin !== undefined ? { input: row.stdin } : {}),
+      });
       r = { exit: p.status, signal: p.signal, error: p.error?.code ?? p.error?.message, stdout: p.stdout ?? '', stderr: p.stderr ?? '' };
     }
     r.ms = Math.round(performance.now() - t0);

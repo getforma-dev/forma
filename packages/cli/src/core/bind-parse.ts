@@ -10,6 +10,12 @@
 // codes even when piped, and the server still starts: a warning. A RENDER code
 // at request time is a tracing ERROR line on stdout in the same Display form.
 // Module load failures (`route R: IR file F: LOAD-10x reason`) are stderr too.
+// Any other coded line of the server's families (a MANIFEST code in the
+// template's `Error: admin/dist/manifest.json: MANIFEST-101 ...` line, a FRAME
+// or HEAD refusal in its Display form `CODE detail`, a RENDER or LOAD code not
+// in the forms above) is a finding with its code and the text after it, and no
+// location (step 2.4, D59). `forma check --log` reads a captured log through
+// parseServerLog, so it and `verify full` give the same findings.
 
 import path from 'node:path';
 import type { Manifest } from './build-report.js';
@@ -24,10 +30,14 @@ export const BIND_LINE =
 const PROPS_LINE =
   /^((?:BIND|RENDER)-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
+/** A server family's code as a word, then the rest of the line: the fallback for coded lines in no fixed form. */
+const CODED_LINE = /(?:^|[\s:])((?:LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3})(?![\w-])[\s:]*(.*)$/;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 /** A tracing line: timestamp, level, target, then the message and its fields. */
 const TRACING = /^\S+\s+(WARN|ERROR)\s+[\w:]+:\s+(.*)$/;
+/** Any tracing line, whatever its level. */
+const TRACING_ANY = /^\S+\s+(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+[\w:]+:\s/;
 /** tracing's structured fields after the message: ` code="BIND-201" route=/ path=extra`. */
 const FIELDS = /\s+code="?[A-Z]{2,8}-\d{3}"?(?:\s+\w+=(?:"[^"]*"|\S+))*\s*$/;
 
@@ -60,6 +70,19 @@ export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message
   const m = TRACING.exec(line.replace(ANSI, '').trim());
   if (!m) return null;
   return { level: m[1] as 'WARN' | 'ERROR', message: m[2].replace(FIELDS, '') };
+}
+
+/**
+ * A coded line in no fixed form; null when the line names no server code.
+ * MANIFEST and FRAME-1xx stop the server at start (layer bind); HEAD, FRAME-2xx,
+ * RENDER and LOAD outside their forms are the serve layer's.
+ */
+export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
+  const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
+  if (!m) return null;
+  const code = m[1];
+  const startup = code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
+  return { layer: startup ? 'bind' : 'serve', code, severity, file: '', line: 0, column: 0, message: m[2].trim() || code };
 }
 
 /** How the finding's TypeScript basename becomes a path: the route's pages, then their entries. */
@@ -139,13 +162,37 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
       continue;
     }
     const m = LOAD_LINE.exec(line.replace(ANSI, '').trim());
-    if (m) add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
+    if (m) {
+      add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
+      continue;
+    }
+    // A tracing line is the stdout pass's, read by its level; INFO and below are never findings.
+    if (TRACING_ANY.test(line.replace(ANSI, '').trim())) continue;
+    const coded = parseCodedLine(line, 'error');
+    if (coded) add(coded);
   }
   for (const line of stdout.split(/\r?\n/)) {
     const t = tracingMessage(line);
     if (!t) continue;
+    const severity = t.level === 'WARN' ? 'warning' : 'error';
     const bind = parseBindLine(t.message);
-    if (bind) add(toFinding(bind, t.level === 'WARN' ? 'warning' : 'error', ctx));
+    if (bind) {
+      add(toFinding(bind, severity, ctx));
+      continue;
+    }
+    const coded = parseCodedLine(t.message, severity);
+    if (coded) add(coded);
   }
   return out;
+}
+
+/**
+ * Findings in one captured server log (`forma check --log`, step 2.4): the
+ * binary's stderr, or stdout and stderr together as `2>&1` writes them. Both
+ * passes of parseServerOutput read the whole text; a bare line matches only
+ * the stderr forms and a tracing line only the stdout pass, so the findings
+ * are those verify full gives for the same lines.
+ */
+export function parseServerLog(text: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
+  return parseServerOutput(text, text, ctx);
 }

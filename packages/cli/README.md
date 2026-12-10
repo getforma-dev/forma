@@ -74,7 +74,7 @@ marker pair (keep one pair, then re-run); `CLI-009` when a different
 hard link; and `CLI-018` when `forma new`'s folder already exists (it is left
 untouched). Every code is in the table below.
 
-`forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
+`forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
 
@@ -94,6 +94,18 @@ and escapes all quoted project text. A layer the app has nothing for (no
 compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
 a types layer that fails (a `typescript` without the JS API, an exception
 inside TypeScript), and the compiler and lint findings are kept.
+
+`forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
+server startup log the agent captured (the app binary's stderr, or both streams
+as `2>&1` writes them). Its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines
+become findings through verify's parser (`src/core/bind-parse.ts`), so
+`forma verify full` and `forma check --log` give the same findings for the same
+lines, a BIND finding with its route, props path and both locations (`ts` and
+`rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
+inside the app root (`CLI-002` otherwise), `-` reads stdin (the MCP `check`
+tool takes a path only), at most 1 MiB is read (a longer log is cut at its last
+whole line, with an info line), invalid UTF-8 becomes U+FFFD, lines without a
+code are never echoed, and nothing in it runs.
 
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
 and warnings (`CHECK-102`, a non-strict compiler note, a TypeScript warning)
