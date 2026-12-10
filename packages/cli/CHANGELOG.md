@@ -6,6 +6,13 @@
   a stray argument and an unknown `explain` code are stripped, capped at 80
   characters and quoted, and every usage message is stripped and capped at
   300 again where it is printed, on the CLI (text and `--json`) and over MCP.
+- Versions read from the project are validated before any use (BB-009): an
+  installed `package.json` or `Cargo.lock` version that is not strict semver
+  (at most 64 characters) never matches this CLI, is shown stripped, capped at
+  40 and quoted in `info` and `CLI-001`, and gives only the compatibility
+  table's next lines. Every refusal message is stripped where it is printed,
+  so no line break in quoted text can forge a `next:` line. `info` and the
+  `CLI-001` refusal list `versions.*` and `message` in `untrusted_fields`.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { Project } from './project.js';
+import { cap, quote, stripUnsafe } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -23,6 +24,29 @@ export const UPGRADE_GUIDE_LINE =
   'Upgrade the app to Forma 3.2 first: https://github.com/getforma-dev/forma/blob/v3.2.0/docs/UPGRADING-3.2.md';
 
 export const LIST_VERSIONS_LINE = 'npm view @getforma/cli versions';
+
+/**
+ * A version the CLI may use or echo: semver, no shell metacharacters, at most
+ * 64 characters. Every version read from the project (installed package.json,
+ * Cargo.lock) is checked against it before any use (plan §10 "Untrusted output").
+ */
+export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
+/** Cap on a version that is not strict semver, as the doors show it. */
+export const VERSION_CAP = 40;
+
+/** The CLI-001 and forma-info/1 fields that quote project text. */
+export const VERSION_UNTRUSTED_FIELDS: readonly string[] = Object.freeze(['versions.*', 'message']);
+
+/** A version read from the project as the doors show it: strict semver as is, anything else stripped and capped. */
+export function shownVersion(version: string): string {
+  return STRICT_SEMVER.test(version) ? version : cap(stripUnsafe(version), VERSION_CAP);
+}
+
+/** The major.minor of a version read from the project; null unless it is strict semver. */
+function projectMinor(version: string): string | null {
+  return STRICT_SEMVER.test(version) ? majorMinor(version) : null;
+}
 
 /** Set on a re-executed child so it never re-executes again. */
 export const REEXEC_ENV = 'FORMA_CLI_REEXEC';
@@ -155,9 +179,14 @@ export function nextLinesFor(appMinor: string | null): string[] {
 export function readVersions(project: Project, cliVersion: string = ownVersion()): VersionReport {
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   const versions: Partial<Versions> = { cli: cliVersion };
+  // What each version said, for the match; `versions` holds them as shown.
+  const raw: Partial<Record<keyof Versions, string>> = {};
   for (const name of [...REQUIRED, ...OPTIONAL]) {
     const pkg = readJson(path.join(project.npmDir, 'node_modules', '@getforma', name, 'package.json'));
-    if (typeof pkg?.version === 'string') versions[name] = pkg.version;
+    if (typeof pkg?.version === 'string') {
+      raw[name] = pkg.version;
+      versions[name] = shownVersion(pkg.version);
+    }
   }
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
@@ -169,10 +198,16 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     );
   }
   const mismatched: Mismatch[] = [];
+  // The minor of the first mismatch picks the next lines; only a strict semver has one.
+  let firstMinor: string | null = null;
+  const mismatch = (name: string, version: string) => {
+    if (mismatched.length === 0) firstMinor = projectMinor(version);
+    mismatched.push({ name, version: shownVersion(version) });
+  };
   const cliMinor = majorMinor(cliVersion);
   for (const name of [...REQUIRED, ...OPTIONAL]) {
-    const v = versions[name];
-    if (v !== undefined && majorMinor(v) !== cliMinor) mismatched.push({ name: `@getforma/${name}`, version: v });
+    const v = raw[name];
+    if (v !== undefined && projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
   }
   if (project.mode === 'stack') {
     let lock: string | null = null;
@@ -186,10 +221,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
         if (!found) continue;
-        versions[key] = found[0];
+        versions[key] = shownVersion(found[0]);
         for (const v of found) {
-          if (majorMinor(v) !== cliMinor) {
-            mismatched.push({ name: crate, version: v });
+          if (projectMinor(v) !== cliMinor) {
+            mismatch(crate, v);
             break;
           }
         }
@@ -198,14 +233,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   }
   const full = versions as Versions;
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '' };
-  const first = mismatched[0];
-  const appMinor = majorMinor(first.version);
-  const list = mismatched.map((m) => `${m.name} ${m.version}`).join(', ');
+  // A shown version that is not strict semver is quoted: it cannot end the
+  // message's line or pose as a next line.
+  const list = mismatched.map((m) => `${m.name} ${quote(m.version)}`).join(', ');
   return {
     versions: full,
     match: false,
     mismatched,
-    next: nextLinesFor(appMinor),
+    next: nextLinesFor(firstMinor),
     message: `Installed ${list} does not match this CLI (${cliVersion}, for Forma ${cliMinor}.x); run the next line in ${where}`,
   };
 }
@@ -213,7 +248,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
 /** Refuses with CLI-001 when the report does not match. */
 export function assertVersionsMatch(report: VersionReport): void {
   if (!report.match) {
-    throw new CliRefusal('CLI-001', report.message, report.next, { versions: report.versions });
+    throw new CliRefusal('CLI-001', report.message, report.next, { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
   }
 }
 

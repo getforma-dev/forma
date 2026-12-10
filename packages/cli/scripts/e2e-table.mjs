@@ -147,6 +147,10 @@ export const PLANTS = Object.freeze({
   // A hand-edited Cargo.lock whose forma-server version is not a version.
   'hand-edited-cargo-lock-mangled': (fx) =>
     fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, '$1not-a-version"'),
+  // BB-009: a hand-edited Cargo.lock whose forma-server version carries a
+  // terminal escape, an OSC title, a bidi override and a zero-width space.
+  'hand-edited-cargo-lock-escapes': (fx) =>
+    fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, (_, head) => `${head}3.2.0-\u001b[2J\u001b]0;pwn\u0007\u202eevil\u200b"`),
   // A hand-edited Cargo.lock with no forma-server entry.
   'hand-edited-cargo-lock-no-server': (fx) =>
     fx.replace('Cargo.lock', /\[\[package\]\]\r?\nname = "forma-server"\r?\n[^]*?(?=\[\[package\]\]|$)/, ''),
@@ -663,6 +667,12 @@ const adversarial = [
       json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.forma_server': 'not-a-version', 'next.0': 'npm view @getforma/cli versions' } },
       text: ['forma-server not-a-version'],
     },
+  },
+  {
+    // BB-009: a version that is not strict semver never matches and is shown stripped and quoted.
+    id: 'hand-edited/info/cargo-lock-escapes/text',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'info', args: [], plant: 'hand-edited-cargo-lock-escapes',
+    expect: { exit: 3, codes: ['CLI-001'], text: ['forma-server 3.2.0-evil', 'match: no (CLI-001 Version mismatch)', 'next: npm view @getforma/cli versions'] },
   },
   {
     id: 'hand-edited/info/cargo-lock-mangled/text',

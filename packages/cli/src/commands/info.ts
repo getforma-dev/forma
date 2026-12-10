@@ -18,7 +18,7 @@ import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
-import { readVersions, type Versions } from '../core/versions.js';
+import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
 export type BuiltMode = 'ssr' | 'browser' | 'missing';
@@ -102,6 +102,7 @@ export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'pages[].rust_struct',
   'navigation_groups[]',
   'info[]',
+  ...VERSION_UNTRUSTED_FIELDS,
 ]);
 
 /** Most pages, fields per struct, owners and outlets per group, groups and info lines an answer carries. */
@@ -386,7 +387,7 @@ export function fitInfo(
 /** The text form of a forma-info/1 answer; it starts with the untrusted banner when it quotes project text. */
 export function infoText(data: InfoData): string {
   const versions = LABELS.filter(([key]) => data.versions[key] !== undefined)
-    .map(([key, label]) => `${label} ${data.versions[key]}`)
+    .map(([key, label]) => `${label} ${quote(data.versions[key] ?? '')}`)
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
@@ -394,7 +395,7 @@ export function infoText(data: InfoData): string {
   if (data.match) {
     lines.push('match: yes');
   } else {
-    lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${data.message}`);
+    lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${stripUnsafe(data.message ?? '')}`);
   }
   if (data.pages) {
     const total = data.pages_total ?? data.pages.length;

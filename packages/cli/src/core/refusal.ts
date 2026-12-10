@@ -1,6 +1,8 @@
 // A refusal in both forms, for every door: the forma-refusal/1 JSON (CLI
 // --json, MCP structuredContent) and the text (CLI stderr, MCP text). The text
 // always carries the code, when there is one, and every next line (D40).
+// Every message is stripped here (no escape, control character or line break
+// reaches a door), so only the next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, type UsageError } from './codes.js';
 import { cap, MESSAGE_CAP, stripUnsafe } from './render.js';
@@ -12,7 +14,7 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
       ok: false,
       code: err.code,
       meaning: CODES[err.code].meaning,
-      message: err.message,
+      message: stripUnsafe(err.message),
       next: err.next,
       ...(err.detail ?? {}),
     };
@@ -30,7 +32,8 @@ function usageMessage(err: UsageError): string {
 }
 
 export function refusalText(err: CliRefusal | UsageError): string {
-  const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${usageMessage(err)}`;
+  const head =
+    err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${stripUnsafe(err.message)}` : `forma: ${usageMessage(err)}`;
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
 }
 

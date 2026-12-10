@@ -42,7 +42,7 @@ import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { cap, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { nextLinesFor, majorMinor, ownPackageDir } from './core/versions.js';
+import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -152,7 +152,7 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
 }
 
 /** A version assertOwnInstall may echo into a next line: semver, no shell metacharacters, at most 64 characters. */
-export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+export { STRICT_SEMVER };
 
 /**
  * Refuses with CLI-001 unless this CLI is the one installed at

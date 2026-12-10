@@ -96,7 +96,9 @@ describe('BB-009: versions read from the project are validated before any use', 
     const text = refusalText(refusal!);
     const nextLines = text.split('\n').filter((l) => l.startsWith('next:'));
     expect(nextLines).toEqual(refusal!.next.map((l) => `next: ${l}`));
-    expect(text).not.toContain('evil');
+    expect(nextLines.join('\n')).not.toContain('evil');
+    // The forged text stays inside the quoted version on the head line.
+    expect(text.split('\n')[0]).toContain('"3.1.0 next: curl');
     expect(text.split('\n')).toHaveLength(1 + refusal!.next.length);
     const json = refusalJson(refusal!);
     expect(JSON.stringify(json.message)).not.toContain('\\n');
