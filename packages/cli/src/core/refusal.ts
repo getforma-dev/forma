@@ -6,7 +6,7 @@
 // next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, type UsageError } from './codes.js';
-import { cap, MESSAGE_CAP, quote, stripUnsafe } from './render.js';
+import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.js';
 
 /**
  * A refusal's detail as the JSON carries it (BB-048): every string in it, at
@@ -48,7 +48,17 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
  * prints a refusal past the message cap (BB-043, plan §10 "Untrusted output").
  */
 function refusalMessage(err: CliRefusal): string {
-  return cap(stripUnsafe(err.message), MESSAGE_CAP);
+  return cap(oneLine(err.message), MESSAGE_CAP);
+}
+
+/**
+ * A message as one line: escapes and invisible characters stripped, a line
+ * break as a space. Runs of spaces are kept (BB-049): a value a site echoes
+ * exactly (quoteExact: a padded cursor, a path with two spaces) must reach
+ * the door as the site quoted it, or the sentence is no longer true.
+ */
+function oneLine(message: string): string {
+  return stripKeepSpaces(message).trim();
 }
 
 /**
@@ -57,7 +67,7 @@ function refusalMessage(err: CliRefusal): string {
  * here, so no door prints it raw (plan §10 "Untrusted output").
  */
 function usageMessage(err: UsageError): string {
-  return cap(stripUnsafe(err.message), MESSAGE_CAP);
+  return cap(oneLine(err.message), MESSAGE_CAP);
 }
 
 export function refusalText(err: CliRefusal | UsageError): string {

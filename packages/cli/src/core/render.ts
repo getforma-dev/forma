@@ -67,6 +67,16 @@ export function stripUnsafeLine(text: string): string {
   return String(text).replace(ANSI, '').replace(/\t/g, '  ').replace(SPACES, ' ').replace(INVISIBLE, '').trimEnd();
 }
 
+/**
+ * stripUnsafe without the fold and the trim: escapes and invisible characters
+ * go, a line break or tab becomes a space, and every space stays where the
+ * caller put it (leading, trailing, runs). For an echo that must stay true to
+ * a padded value (BB-049).
+ */
+export function stripKeepSpaces(text: string): string {
+  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '');
+}
+
 /** Caps `text` at `max` code points, ending a cut text with an ellipsis. */
 export function cap(text: string, max: number): string {
   const points = Array.from(text);
@@ -248,6 +258,17 @@ export const ARG_CAP = 80;
 /** An argument a door echoes back (argv, a tool name): stripped, capped and quoted. */
 export function quoteArg(text: string, max = ARG_CAP): string {
   return quote(cap(stripUnsafe(text), max));
+}
+
+/**
+ * A value a refusal echoes back exactly as it was given (BB-049): stripped of
+ * escapes and invisible characters but with its spaces kept, capped and
+ * quoted. quoteArg trims and folds, so a padded value was echoed without the
+ * padding that made it wrong ("no log file server.log" for ' server.log');
+ * here the padding stays, inside a JSON string.
+ */
+export function quoteExact(text: string, max = ARG_CAP): string {
+  return quote(cap(stripKeepSpaces(text), max));
 }
 
 // ---------------------------------------------------------------------------

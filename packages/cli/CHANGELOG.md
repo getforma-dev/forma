@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Bug bash round 2 (BB-049): a flag-value refusal stays true to what was
+  passed and is in the CLI's own words. A padded number flag is echoed as one
+  JSON string with its spaces kept and gets its own reason (`invalid cursor:
+  " 2" has spaces around the number; pass plain digits`); before, the echo was
+  trimmed and read `2 is not a whole number`. A value the flag's schema
+  refuses is worded by the CLI (`it must be 1 or more`, `it must be at most
+  200 characters`, `it must be one of: build, full`), never by the schema
+  library. A `--log` path and a docs slug or anchor are echoed with their
+  spaces kept, and the doors no longer fold runs of spaces in a refusal
+  message.
 - Bug bash round 2, output safety (BB-048): every string a refusal's JSON
   detail carries is stripped and capped where the JSON is built, so the
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi

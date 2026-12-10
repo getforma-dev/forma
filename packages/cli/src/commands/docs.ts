@@ -19,7 +19,7 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
-import { ANSWER_CAP, cap, quote, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+import { ANSWER_CAP, cap, quoteExact, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
 /** The most characters the index and a search answer take, as JSON and as text. */
 export const DOCS_SMALL_CAP = 1500;
@@ -99,7 +99,8 @@ function requireIndex(bundle: Bundle) {
   return index;
 }
 
-const shown = (s: string) => quote(cap(stripUnsafe(s), 60));
+/** A slug or anchor as it was given, its spaces kept (BB-049). */
+const shown = (s: string) => quoteExact(s, 60);
 
 // ---------------------------------------------------------------------------
 // Index
@@ -137,7 +138,8 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
   const m = TARGET.exec(target.trim());
   const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    const slug = target.split('#')[0];
+    // The slug as it was looked up: trimmed, its inner spaces kept (BB-049).
+    const slug = target.split('#')[0].trim();
     const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
     throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
   }

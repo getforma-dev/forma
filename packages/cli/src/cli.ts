@@ -6,6 +6,7 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
 import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
@@ -253,7 +254,8 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
         throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
       }
-      throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
+      // The CLI's own words, never the schema library's message (BB-049).
+      throw new UsageError(`invalid ${issueWhere(issue, 'input')}: ${issueReason(issue, parsed.raw)}`, [`forma ${spec.name} --help`]);
     }
     const result = await spec.run(checked.data, { cwd, cliVersion, env, ...(spec.ownsStdio ? {} : { stdin: () => opts.stdin ?? process.stdin }) });
     // A command that owns stdin and stdout (the MCP server) has printed all it prints.

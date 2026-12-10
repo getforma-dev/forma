@@ -1216,6 +1216,18 @@ const adversarial = [
     expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor', 'not a whole number'] },
   },
   {
+    // BB-049: a padded cursor is echoed with its padding, so the sentence is true as printed.
+    id: 'bad-input/info/padded-cursor',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'info', args: ['--cursor', ' 2'],
+    expect: { exit: 2, text: ['invalid cursor: " 2" has spaces around the number; pass plain digits', 'next: forma info --help'], forbid: [': 2 is not a whole number'] },
+  },
+  {
+    // BB-049: a value the schema refuses is told in the CLI's own words.
+    id: 'bad-input/docs/cursor-zero',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'docs', args: ['diagnostics', '--cursor', '0'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor: it must be 1 or more'], forbid: ['Too small', 'expected number'] },
+  },
+  {
     // ... and a cursor past the end is an empty page that says so, with the total.
     id: 'bad-input/check/past-end-cursor',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: ['--cursor', '999'],

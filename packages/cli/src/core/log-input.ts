@@ -16,7 +16,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'n
 import path from 'node:path';
 import { CliRefusal, UsageError } from './codes.js';
 import { containedPath } from './project.js';
-import { cap, displayPath, quote, stripUnsafe } from './render.js';
+import { displayPath, quoteExact } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
 export const LOG_MAX_BYTES = 1024 * 1024;
@@ -40,7 +40,8 @@ export interface LogSource {
   stdin?: () => NodeJS.ReadableStream;
 }
 
-const shown = (value: string) => quote(cap(stripUnsafe(value), 120));
+/** The path as it was given, its spaces kept (BB-049): ' server.log' is not server.log. */
+const shown = (value: string) => quoteExact(value, 120);
 
 /** The NEXT line of a log refusal: constants only. */
 export const LOG_NEXT = 'Write the server log to a file inside the app root and pass its path (forma check --log <file>), or pipe it to forma check --log -';
