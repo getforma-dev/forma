@@ -209,9 +209,18 @@ export function readRegular(file: string, cap: number): BoundedRead {
     const st = fstatSync(fd);
     if (!st.isFile()) return { ok: false, why: 'not-file' };
     if (st.size > cap) return { ok: false, why: 'too-large' };
-    const buf = Buffer.alloc(cap + 1);
+    // Sized from the file, not the cap (a 16 MiB cap would otherwise cost
+    // 16 MiB for a 2 KiB Cargo.lock); one byte over, so a full read ends on
+    // n === 0. A file that grew after the fstat gets more room, never past
+    // the cap.
+    let buf = Buffer.alloc(st.size + 1);
     let got = 0;
     for (;;) {
+      if (got === buf.length) {
+        const bigger = Buffer.alloc(Math.min(cap + 1, Math.max(buf.length * 2, 4096)));
+        buf.copy(bigger, 0, 0, got);
+        buf = bigger;
+      }
       const n = readSync(fd, buf, got, buf.length - got, null);
       if (n === 0) break;
       got += n;

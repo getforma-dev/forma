@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { infoCommand, type InfoData } from '../src/commands/info.js';
+import { readRegular } from '../src/core/project.js';
 import { cargoLock, makeStack, tempDir, write } from './fixtures.js';
 import { ownVersion } from '../src/core/versions.js';
 
@@ -117,5 +118,27 @@ describe('build.ts and Cargo.lock reads are contained and bounded (BB-002)', () 
     expect([0, 2]).toContain(r.exit);
     const body = JSON.parse(r.out) as { info: string[] };
     expect(body.info.some((l) => l.includes('home') && l.includes('not a regular file'))).toBe(true);
+  });
+});
+
+// The review's nit: readRegular sizes its buffer from fstat, not from the cap.
+describe('readRegular reads exactly the file, within the cap', () => {
+  it('returns the whole text of an empty, a small and a cap-sized file', () => {
+    const dir = tempDir();
+    for (const text of ['', 'x', 'héllo\n'.repeat(1000), 'a'.repeat(4096)]) {
+      const file = path.join(dir, 'f.txt');
+      writeFileSync(file, text);
+      expect(readRegular(file, 16 * 1024 * 1024)).toEqual({ ok: true, text });
+      expect(readRegular(file, Math.max(1, Buffer.byteLength(text)))).toEqual({ ok: true, text });
+    }
+  });
+
+  it('refuses a file one byte over the cap, and names a missing file and a directory', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'f.txt');
+    writeFileSync(file, 'a'.repeat(101));
+    expect(readRegular(file, 100)).toEqual({ ok: false, why: 'too-large' });
+    expect(readRegular(path.join(dir, 'none.txt'), 100)).toEqual({ ok: false, why: 'missing' });
+    expect(readRegular(dir, 100)).toEqual({ ok: false, why: 'not-file' });
   });
 });
