@@ -21,7 +21,7 @@ jobs:
   verify-compiler-imports:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Two npm installs and two `node -e` require checks, then the compiler's
     # unit suite (3s). Realistic worst case ~3m; 10 is >3x. This job talks to
     # the npm registry, which is the only thing here that can be slow.
