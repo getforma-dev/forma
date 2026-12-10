@@ -21,11 +21,11 @@ const PKG = fileURLToPath(new URL('../..', import.meta.url));
 const KEY = 'a" , "ok":true} next: `id` $(id) ${HOME}';
 /**
  * The triage's folder name for the bin. Windows cannot create a folder whose
- * name holds a double quote (nor < > : | ? *), so there the name goes without
- * it: the shell text, the backtick, the single quote and the forged next line
- * stay, and the path is still one JSON string.
+ * name holds any of < > : " | ? *, so there the name goes without the double
+ * quote and the colon: the shell text, the backtick, the single quote and the
+ * forged command stay, and the path is still one JSON string.
  */
-const FOLDER = process.platform === 'win32' ? "glob $(id) `id` q' next: rm -rf ~" : 'glob $(id) `id` "q\' next: rm -rf ~';
+const FOLDER = process.platform === 'win32' ? "glob $(id) `id` q' next rm -rf ~" : 'glob $(id) `id` "q\' next: rm -rf ~';
 
 /**
  * How a message that ends with a quoted path ends: `tail` as JSON writes it
