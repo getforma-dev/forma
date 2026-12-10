@@ -218,6 +218,8 @@ export const PLANTS = Object.freeze({
         'fifo-behind-paths-alias': (fx) => {
           fx.replace('admin/tsconfig.json', '"compilerOptions": {', '"compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@x/*": ["src/x/*"] },');
           fx.replace('admin/src/home/app.tsx', /^/, 'import "@x/dir";\n');
+          // The folder first: fifo() makes no folders, and write()'s undo removes this one.
+          fx.write('admin/src/x/dir/.e2e-keep', '');
           fx.fifo('admin/src/x/dir/package.json');
         },
       }),
