@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Bug bash round 2 (BB-045): when an MCP session ends on the SDK's read
+  buffer, `forma mcp`'s stderr line no longer says "one message may be at most
+  10485760 bytes". It says what the limit is: the server holds at most
+  10485760 bytes (10 MiB) of unread input, so one message of that size, or a
+  smaller one with more input right behind it, passes it. The behaviour is
+  the SDK's and is unchanged (D38, FORMA-378).
 - Bug bash round 2 (BB-044): an app root whose name the output strip changes
   (two spaces in a row, a tab, a zero-width character, a terminal escape) is
   matched in its stripped spelling too, so a file inside it is shown

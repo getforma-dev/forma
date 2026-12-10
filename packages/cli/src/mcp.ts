@@ -300,8 +300,19 @@ export function routeConsoleToStderr(): () => void {
   };
 }
 
-/** The largest JSON-RPC message the server reads: the SDK's default, named here. */
+/**
+ * The most unread input the server holds: the size of the SDK's read buffer
+ * (its default, named here). The SDK enforces it, not the CLI (D38), and it
+ * counts the bytes buffered plus the read that just arrived, before any
+ * complete message is taken out (BB-045). So one message of this size passes
+ * it, and so does a smaller one (within one stdin read, about 64 KiB) when
+ * more input arrives in the same read. It is not a per-message limit, and no
+ * sentence of the CLI calls it one.
+ */
 export const MAX_FRAME_BYTES = 10 * 1024 * 1024;
+
+/** What the stderr line says about MAX_FRAME_BYTES when the session ends on it. */
+export const READ_BUFFER_NOTE = `the server holds at most ${MAX_FRAME_BYTES} bytes (10 MiB) of unread input; one message of that size, or a smaller one with more input right behind it, passes it`;
 
 export interface ServeResult {
   /** The error the session ended on (stripped and capped); null when the client ended it. */
@@ -310,7 +321,7 @@ export interface ServeResult {
 
 /**
  * Serves forma-stack on stdin and stdout until the client goes away, or until
- * the transport fails (a message over MAX_FRAME_BYTES closes it). Every error
+ * the transport fails (unread input over MAX_FRAME_BYTES closes it). Every error
  * is one line on stderr, never stdout (the JSON-RPC channel). When the session
  * ends, stdin is destroyed so the process exits rather than living on with a
  * dead session; a session that ended on an error, not on the client's end of
@@ -331,12 +342,13 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   // transport leaves the console and process.stdin alone.
   const stdio = opts.transport === undefined;
   let error: string | null = null;
-  let frameTooLarge = false;
+  let bufferFull = false;
   let clientEnded = false;
   server.onerror = (err) => {
     error = failureMessage(err);
-    // The SDK's ReadBuffer throws this when one message passes maxBufferSize.
-    frameTooLarge = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
+    // The SDK's ReadBuffer throws this when the bytes it holds plus the read
+    // that just arrived pass maxBufferSize, complete messages included.
+    bufferFull = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
     if (stdio) process.stderr.write(`forma mcp: error: ${error}\n`);
   };
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
@@ -365,8 +377,8 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     process.stderr.write(
       error === null
         ? 'forma mcp: the session closed; the server exits\n'
-        : frameTooLarge
-          ? `forma mcp: the session closed on that error, so the server exits with status 1 (one message may be at most ${MAX_FRAME_BYTES} bytes, 10 MiB)\n`
+        : bufferFull
+          ? `forma mcp: the session closed on that error, so the server exits with status 1 (${READ_BUFFER_NOTE})\n`
           : 'forma mcp: the session closed on that error, so the server exits with status 1\n',
     );
   }
