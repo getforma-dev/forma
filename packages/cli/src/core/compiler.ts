@@ -129,8 +129,12 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
   try {
     file = realpathSync.native(path.join(pkgDir, target));
     realModules = realpathSync.native(nodeModules);
-  } catch {
-    throw new CliRefusal('CLI-003', `${name}'s entry ${target} is missing from node_modules; run npm ci`, ['npm ci']);
+  } catch (err) {
+    // "Missing" only when it is (BB-059): a folder without permission or a link loop is named by its errno.
+    const code = (err as NodeJS.ErrnoException).code;
+    const gone = code === 'ENOENT' || code === 'ENOTDIR';
+    const why = gone ? 'is missing from node_modules' : `could not be resolved in node_modules (${typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error'})`;
+    throw new CliRefusal('CLI-003', `${name}'s entry ${target} ${why}; run npm ci`, ['npm ci']);
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {

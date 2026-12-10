@@ -13,7 +13,7 @@ import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, stripUnsafe } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -210,6 +210,12 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       versions[name] = shownVersion(pkg.version);
     }
   }
+  // BB-059: the app's own package.json, when it is there and is not a JSON
+  // object the CLI can read. Nothing here needs it, but what reads it later
+  // (the build script, npm, Node's resolver) does, and check and info said
+  // nothing about it.
+  const appPackage = appPackageInfo(project);
+  if (appPackage !== null) info.push(appPackage);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     const what = missing.some((n) => notRead.has(n))

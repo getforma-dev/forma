@@ -533,3 +533,12 @@
   sections" (or pages) and the next line `forma docs recipes`, instead of "no
   document recipes" and `forma docs`. `recipes.md` and `recipes#` are the
   list, like `recipes` and `recipes/`.
+- Bug bash round 2 (BB-059): with a broken `admin/package.json` (`null`, a
+  truncated file, no read permission) `forma check` no longer says "types
+  layer n/a: typescript in the app's node_modules cannot be resolved". The
+  types layer finds typescript through typescript's own `package.json`, so it
+  runs as `tsc` would, and check, info and verify carry one info line naming
+  the app's `package.json` and why it was not read. A typescript whose own
+  `package.json` or entry file is broken is named as that, and a compiler
+  entry that cannot be resolved for a reason other than being missing names
+  the errno.

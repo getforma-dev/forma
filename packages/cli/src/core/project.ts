@@ -295,6 +295,22 @@ export function notReadInfo(label: string, why: Exclude<NotRead, 'missing'>): st
   return `${label} was not read: ${NOT_READ_REASON[why]}`;
 }
 
+/**
+ * The info line for an app whose own package.json (admin/package.json in a
+ * stack app) is there and is not a JSON object the CLI can read (BB-059), or
+ * null: `admin/package.json was not read: it is not valid JSON`.
+ */
+export function appPackageInfo(project: Project): string | null {
+  const label = project.mode === 'stack' ? 'admin/package.json' : 'package.json';
+  const read = readJsonFile(path.join(project.npmDir, 'package.json'));
+  if (!read.ok) {
+    if (read.why === 'missing') return null;
+    return read.why === 'not-json' ? `${label} was not read: it is not valid JSON` : notReadInfo(label, read.why);
+  }
+  const isObject = read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value);
+  return isObject ? null : `${label} was not read: it is not a JSON object`;
+}
+
 /** True when `file` exists and is not a regular file (a FIFO, device, socket or directory). Never opens it. */
 export function existsNotRegular(file: string): boolean {
   try {

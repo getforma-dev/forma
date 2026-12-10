@@ -179,6 +179,9 @@ export const PLANTS = Object.freeze({
   // A hand-edited admin/package.json that no longer parses. Discovery needs only
   // the file; the versions come from node_modules.
   'hand-edited-admin-package-json': (fx) => fx.write('admin/package.json', '{ "private": true, "dependencies": { "@getforma/core": \n'),
+  // BB-059: admin/package.json is valid JSON and not an object. Node's resolver
+  // refuses it as a package scope; typescript is installed all the same.
+  'admin-package-json-null': (fx) => fx.write('admin/package.json', 'null\n'),
   // A TypeScript-only package.json that no longer parses: nothing says it
   // depends on @getforma/core any more.
   'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
@@ -964,6 +967,18 @@ const adversarial = [
     id: 'hand-edited/info/admin-package-json',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-admin-package-json',
     expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, mode: 'stack', 'versions.core': '3.2.0' } } },
+  },
+  {
+    // BB-059: the types layer still finds typescript, and check names the file
+    // it could not read instead of "typescript ... cannot be resolved".
+    id: 'hand-edited/check/admin-package-json-null',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'admin-package-json-null',
+    expect: {
+      exit: 0,
+      findings: [],
+      json: { ...CHECK_JSON, equal: { 'layers.types': 'ran' }, contains: { info: ['admin/package.json was not read: it is not a JSON object'] } },
+      forbid: ['cannot be resolved'],
+    },
   },
   {
     // A TypeScript-only package.json that does not parse no longer names @getforma/core.

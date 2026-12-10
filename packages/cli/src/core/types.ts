@@ -44,9 +44,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, readRegular, type Project } from './project.js';
+import { notReadInfo, notReadReason, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
-import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
+import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
@@ -129,13 +129,31 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   // would block it for good (BB-026), so the layer is n/a instead.
   const oddPackage = oddFile(packageJson, TYPES_FILE_CAP);
   if (oddPackage !== null) throw new TypesUnavailable(notReadInfo('node_modules/typescript/package.json', oddPackage));
+  // BB-059: the entry comes from typescript's own package.json. Asking Node to
+  // resolve 'typescript' from admin/package.json makes its resolver read that
+  // file as the requiring package's scope, so a broken admin/package.json
+  // failed the lookup of a typescript that is installed, and the reason given
+  // named the wrong thing. Each failure below names its own cause.
+  const read = readJsonFile(packageJson, TYPES_FILE_CAP);
+  if (!read.ok) {
+    const why = read.why === 'not-json' ? 'it is not valid JSON' : notReadReason(read.why === 'missing' ? 'unreadable' : read.why);
+    throw new TypesUnavailable(`node_modules/typescript/package.json was not read: ${why}`);
+  }
+  const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
+  if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  const shownMain = cap(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;
   try {
-    file = realpathSync.native(createRequire(path.join(npmDir, 'package.json')).resolve('typescript'));
+    file = realpathSync.native(path.resolve(path.dirname(packageJson), main));
     realModules = realpathSync.native(nodeModules);
-  } catch {
-    throw new TypesUnavailable("typescript in the app's node_modules cannot be resolved");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    throw new TypesUnavailable(
+      code === 'ENOENT' || code === 'ENOTDIR'
+        ? `typescript's entry ${shownMain} is missing from node_modules`
+        : `typescript's entry ${shownMain} could not be resolved (${errnoName(err)})`,
+    );
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
@@ -143,7 +161,8 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   let ts: TypeScript;
   try {
-    ts = createRequire(path.join(npmDir, 'package.json'))(file) as TypeScript;
+    // Required from its own file: no other package's package.json is read on the way.
+    ts = createRequire(file)(file) as TypeScript;
   } catch (err) {
     throw new TypesUnavailable(`the installed typescript failed to load (${errorName(err)})`);
   }
@@ -151,6 +170,12 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     throw new TypesUnavailable('the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)');
   }
   return { ts, file };
+}
+
+/** An errno code for an info line (EACCES, ELOOP), or `error`: never the message, which may hold a path. */
+function errnoName(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
 }
 
 /** An error's class name for an info line: never its message, which may quote project text or paths. */
