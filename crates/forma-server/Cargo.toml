@@ -38,6 +38,10 @@ navigation = []
 experimental-router = ["navigation"]
 # Explicitly enabled at compile time and per response; never a blanket layer.
 compression = ["dep:brotli", "dep:flate2"]
+# One-line JSON for refusals: `Serialize` and `to_json()` on `RenderError`,
+# `IrLoadError`, `HeadLinkError` and `FrameError`, and forma-ir's `PropsError`
+# (FORMA-384). Off by default; the `Display` text is the same either way.
+json = ["forma-ir/json"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
