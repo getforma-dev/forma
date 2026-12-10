@@ -28,7 +28,7 @@ import type { CommandSpec } from '../core/commands.js';
 import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
 import { LINT_CATALOGUE } from '../core/lint.js';
-import type { CatalogueEntry } from '../core/render.js';
+import { type CatalogueEntry, cap, stripUnsafe, toJson } from '../core/render.js';
 import { TS_CODE } from '../core/types.js';
 import { VERIFY_CATALOGUE } from '../core/verify-codes.js';
 
@@ -301,7 +301,8 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const codes = bundle.diagnostics.codes;
   const row = codes.find((c) => c.code === code);
   if (!row) {
-    const shown = JSON.stringify(wanted.length > 40 ? `${wanted.slice(0, 39)}…` : wanted);
+    // Stripped before it is quoted: JSON escapes C0 but keeps bidi, zero-width and tag characters.
+    const shown = toJson(cap(stripUnsafe(wanted), 40));
     throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [
       `forma explain ${nearestCode(code, codes.map((c) => c.code))}`,
     ]);

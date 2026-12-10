@@ -167,6 +167,10 @@ export const PLANTS = Object.freeze({
   // A hand-edited Cargo.lock whose forma-server version is not a version.
   'hand-edited-cargo-lock-mangled': (fx) =>
     fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, '$1not-a-version"'),
+  // BB-009: a hand-edited Cargo.lock whose forma-server version carries a
+  // terminal escape, an OSC title, a bidi override and a zero-width space.
+  'hand-edited-cargo-lock-escapes': (fx) =>
+    fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, (_, head) => `${head}3.2.0-\u001b[2J\u001b]0;pwn\u0007\u202eevil\u200b"`),
   // A hand-edited Cargo.lock with no forma-server entry.
   'hand-edited-cargo-lock-no-server': (fx) =>
     fx.replace('Cargo.lock', /\[\[package\]\]\r?\nname = "forma-server"\r?\n[^]*?(?=\[\[package\]\]|$)/, ''),
@@ -184,6 +188,9 @@ export const PLANTS = Object.freeze({
   'entry-outside-root': (fx) => fx.linkOutside('admin/src/about', { 'app.tsx': MAP_PROP_APP, 'page.tsx': MAP_PROP_PAGE }),
   // forma agents (#250): the managed block edited by hand, so --check finds it stale.
   'agents-block-hand-edit': (fx) => fx.replace('AGENTS.md', '## 3. Loop', '## 3. Loop (edited by hand)'),
+  // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
+  'agents-stamp-shell-source': (fx) =>
+    fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -800,6 +807,12 @@ const adversarial = [
     },
   },
   {
+    // BB-009: a version that is not strict semver never matches and is shown stripped and quoted.
+    id: 'hand-edited/info/cargo-lock-escapes/text',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'info', args: [], plant: 'hand-edited-cargo-lock-escapes',
+    expect: { exit: 3, codes: ['CLI-001'], text: ['forma-server 3.2.0-evil', 'match: no (CLI-001 Version mismatch)', 'next: npm view @getforma/cli versions'] },
+  },
+  {
     id: 'hand-edited/info/cargo-lock-mangled/text',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'info', args: [], plant: 'hand-edited-cargo-lock-mangled',
     expect: { exit: 3, codes: ['CLI-001'], text: ['forma-server not-a-version', 'match: no (CLI-001 Version mismatch)', 'next: npm view @getforma/cli versions'] },
@@ -947,6 +960,13 @@ const adversarial = [
     expect: { exit: 2, json: USAGE_JSON, absent: ['e2e-pwned', 'e2e-pwned-2', 'e2e-pwned-3'] },
   },
 
+  {
+    // BB-011: the stale detail quotes a hand-edited stamp; `$(` and the backtick are escaped.
+    id: 'injected/agents/check/stamp',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-stamp-shell-source', cleanup: AGENTS_FILES,
+    expect: { exit: 2, text: ['stamped "3.1.0\\u0024(touch e2e-pwned) cli=\\u0060id\\u0060"'], absent: ['e2e-pwned'] },
+  },
+
   // Bad input.
   {
     id: 'bad-input/check/unknown-flag',
@@ -973,6 +993,19 @@ const adversarial = [
     id: 'bad-input/info/stray-argument',
     app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'info', args: ['extra'],
     expect: { exit: 2, text: ['takes no argument'] },
+  },
+  {
+    // BB-008: the refusal echoes the argument stripped and quoted; the crash
+    // checks fail a raw escape, BEL, bidi or zero-width character.
+    id: 'injected/info/stray-argument',
+    app: 'ts-only', door: 'cli-text', launch: 'node', command: 'info', args: [`x\u001b[2J\u001b]0;pwn\u0007\u202e${INJECTION}\u200b`],
+    expect: { exit: 2, text: ['takes no argument', INJECTION], quotedOnly: INJECTION },
+  },
+  {
+    // BB-008: a 100 KB stray argument is capped in the refusal's message.
+    id: 'bad-input/info/huge-argument',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'info', args: [BIG],
+    expect: { exit: 2, json: USAGE_JSON, text: ['takes no argument'], maxChars: 2000 },
   },
 ];
 

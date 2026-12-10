@@ -26,6 +26,33 @@
   `VERIFY-001` to `VERIFY-005`, in the `forma-explain/1` shape, with the
   explain entry itself as the doc pointer (`doc.path` null). A TypeScript code
   stays a usage refusal whose next line says TypeScript owns it.
+- Usage refusals render what they echo (BB-008): an unknown command or flag,
+  a stray argument and an unknown `explain` code are stripped, capped at 80
+  characters and quoted, and every usage message is stripped and capped at
+  300 again where it is printed, on the CLI (text and `--json`) and over MCP.
+- Versions read from the project are validated before any use (BB-009): an
+  installed `package.json` or `Cargo.lock` version that is not strict semver
+  (at most 64 characters) never matches this CLI, is shown stripped, capped at
+  40 and quoted in `info` and `CLI-001`, and gives only the compatibility
+  table's next lines. Every refusal message is stripped where it is printed,
+  so no line break in quoted text can forge a `next:` line. `info` and the
+  `CLI-001` refusal list `versions.*` and `message` in `untrusted_fields`.
+- `info` renders the app root (BB-010): stripped in the JSON and MCP answer,
+  stripped, capped and quoted in the text form, and listed as `root` in
+  `untrusted_fields`.
+- Stripped project text is quoted in the text form too (BB-011): a
+  hand-edited stamp in `agents --check`'s stale detail (unless it is a stamp
+  this CLI writes, of strict semver versions) and the tool name in the MCP
+  `unknown tool` refusal, so no `$(` or backtick reaches the text bare.
+- `forma --json` with no command prints a `forma-refusal/1` usage refusal
+  (`code: null`, `kind: "usage"`, next `forma --help`) on stdout with exit 2
+  (BB-012); without `--json` the help still goes to stderr with exit 2.
+- `forma mcp` no longer lives on with a dead session (BB-013): a message over
+  the 10 MiB read buffer (now named as `MAX_FRAME_BYTES` and passed to the
+  SDK's stdio transport) or any other transport or server error is one line
+  on stderr, never stdout; when the session closes, stdin is destroyed so the
+  process exits, with status 1 when the session ended on an error rather than
+  on the client's end of stdin.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

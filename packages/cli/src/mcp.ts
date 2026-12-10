@@ -40,9 +40,9 @@ import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
-import { cap, stripUnsafe } from './core/render.js';
+import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { nextLinesFor, majorMinor, ownPackageDir } from './core/versions.js';
+import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -152,7 +152,7 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
 }
 
 /** A version assertOwnInstall may echo into a next line: semver, no shell metacharacters, at most 64 characters. */
-export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+export { STRICT_SEMVER };
 
 /**
  * Refuses with CLI-001 unless this CLI is the one installed at
@@ -253,7 +253,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
     const spec = byTool.get(name);
     try {
       if (!spec) {
-        throw new UsageError(`unknown tool ${cap(stripUnsafe(name), 80)}`, [`call one of: ${[...byTool.keys()].join(', ')}`]);
+        throw new UsageError(`unknown tool ${quoteArg(name)}`, [`call one of: ${[...byTool.keys()].join(', ')}`]);
       }
       const checked = spec.input.safeParse(args);
       if (!checked.success) {
@@ -303,8 +303,23 @@ export function routeConsoleToStderr(): () => void {
   };
 }
 
-/** Serves forma-stack on stdin and stdout until the client goes away. */
-export async function serveStdio(opts: ServeOptions): Promise<void> {
+/** The largest JSON-RPC message the server reads: the SDK's default, named here. */
+export const MAX_FRAME_BYTES = 10 * 1024 * 1024;
+
+export interface ServeResult {
+  /** The error the session ended on (stripped and capped); null when the client ended it. */
+  error: string | null;
+}
+
+/**
+ * Serves forma-stack on stdin and stdout until the client goes away, or until
+ * the transport fails (a message over MAX_FRAME_BYTES closes it). Every error
+ * is one line on stderr, never stdout (the JSON-RPC channel). When the session
+ * ends, stdin is destroyed so the process exits rather than living on with a
+ * dead session; a session that ended on an error, not on the client's end of
+ * stdin, returns that error and `forma mcp` exits 1.
+ */
+export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
   assertOwnInstall(root, opts.cliVersion);
   const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
@@ -315,13 +330,25 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
       resolve();
     };
   });
-  // Only the real stdio path owns stdin and stdout; a test's own transport
-  // leaves the console and process.stdin alone.
+  // Only the real stdio path owns stdin, stdout and stderr; a test's own
+  // transport leaves the console and process.stdin alone.
   const stdio = opts.transport === undefined;
+  let error: string | null = null;
+  let frameTooLarge = false;
+  let clientEnded = false;
+  server.onerror = (err) => {
+    error = failureMessage(err);
+    // The SDK's ReadBuffer throws this when one message passes maxBufferSize.
+    frameTooLarge = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
+    if (stdio) process.stderr.write(`forma mcp: error: ${error}\n`);
+  };
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
-  const end = () => void server.close();
+  const end = () => {
+    clientEnded = true;
+    void server.close();
+  };
   try {
-    await server.connect(opts.transport ?? new StdioServerTransport());
+    await server.connect(opts.transport ?? new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_FRAME_BYTES }));
     if (stdio) {
       process.stdin.once('end', end);
       process.stdin.once('close', end);
@@ -331,7 +358,20 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
     if (stdio) {
       process.stdin.off('end', end);
       process.stdin.off('close', end);
+      // A paused stdin pipe would keep the process alive after the session.
+      process.stdin.destroy();
     }
     restoreConsole();
   }
+  if (clientEnded) return { error: null };
+  if (stdio) {
+    process.stderr.write(
+      error === null
+        ? 'forma mcp: the session closed; the server exits\n'
+        : frameTooLarge
+          ? `forma mcp: the session closed on that error, so the server exits with status 1 (one message may be at most ${MAX_FRAME_BYTES} bytes, 10 MiB)\n`
+          : 'forma mcp: the session closed on that error, so the server exits with status 1\n',
+    );
+  }
+  return { error };
 }

@@ -23,9 +23,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, stripUnsafe } from './render.js';
+import { cap, quote, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
-import { majorMinor, nextLinesFor, ownPackageDir } from './versions.js';
+import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -94,6 +94,20 @@ export function renderBlock(cliVersion: string, templateText?: string): string {
   return lines.join('\n');
 }
 
+/** A stamp as this CLI writes it: `<forma version> cli=<cli version>`, or `<forma version> v0`. */
+const STAMP = /^(\S+) (?:cli=(\S+)|v0)$/;
+
+/**
+ * A stamp read from AGENTS.md as the doors show it: a well-formed stamp of
+ * strict semver versions as is, anything else stripped, capped and quoted,
+ * so no `$(` or backtick in it reaches the text form bare.
+ */
+function shownStamp(stamp: string): string {
+  const m = STAMP.exec(stamp);
+  if (m && STRICT_SEMVER.test(m[1]) && (m[2] === undefined || STRICT_SEMVER.test(m[2]))) return stamp;
+  return quote(cap(stripUnsafe(stamp), 60));
+}
+
 /** `3.2.0 cli=3.2.1` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
@@ -160,7 +174,7 @@ export function mergeBlock(existing: string | null, block: string): Merge {
   if (region === block) return { text: existing, state: 'current' };
   const oldStamp = stampOf(begins[0].text);
   const newStamp = stampOf(block.split('\n')[0]);
-  const detail = oldStamp !== newStamp ? `stamped ${cap(stripUnsafe(oldStamp), 60)}, this CLI writes ${newStamp}` : 'text differs';
+  const detail = oldStamp !== newStamp ? `stamped ${shownStamp(oldStamp)}, this CLI writes ${newStamp}` : 'text differs';
   return { text: `${existing.slice(0, from)}${withEol}${existing.slice(to)}`, state: 'stale', detail };
 }
 
