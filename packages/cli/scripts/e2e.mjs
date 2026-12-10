@@ -16,8 +16,16 @@
 //
 // FORMA_CLI_E2E_WORK=<dir> keeps and reuses the scaffolded apps between runs
 // (as FORMA_CLI_SLOW_WORK does for the slow suite). Node built-ins only.
+//
+// `forma verify full` compiles each Stack app's Rust. The apps share one
+// CARGO_TARGET_DIR under the work directory (as in the slow suite), unless the
+// environment names one, so the dependencies compile once per run.
+//
+// The mcp door is a minimal JSON-RPC client over the server's stdio: it spawns
+// the plan §7 node line with `mcp` from the app root, then sends initialize,
+// notifications/initialized, tools/list and one tools/call.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -41,6 +49,7 @@ import { APPS, coverageProblems, PLANTS, ROWS } from './e2e-table.mjs';
 const CLI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN_REL = path.join('node_modules', '@getforma', 'cli', 'bin', 'forma.js');
 const CLI_TIMEOUT_MS = 120_000;
+const MCP_PROTOCOL_VERSION = '2025-06-18';
 const NPM_TIMEOUT_MS = 600_000;
 
 // ---------------------------------------------------------------------------
@@ -100,8 +109,12 @@ function npmCli(name) {
 const NPM = npmCli('npm');
 const NPX = npmCli('npx');
 
+/** The shared cargo target directory of this run, set once the work directory is known. */
+let cargoTargetDir = null;
+
 function baseEnv() {
   const env = { ...process.env, npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
+  if (cargoTargetDir && !env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = cargoTargetDir;
   // A re-executed child never re-executes; the harness starts fresh.
   delete env.FORMA_CLI_REEXEC;
   return env;
@@ -165,7 +178,8 @@ function tsOnlyBuild(name) {
     'await build({',
     `  app: '${name}',`,
     "  entryPoints: [{ entry: 'src/main.ts', outfile: 'app.js', ssr: false }],",
-    "  routes: { '/': { js: ['app'] } },",
+    // @getforma/build 3.2.0 refuses a route without css; verify full runs this build.
+    "  routes: { '/': { js: ['app'], css: [] } },",
     "  outputDir: 'dist',",
     '});',
     '',
@@ -221,6 +235,9 @@ function prepareApp(work, name, tgz, log) {
   if (!ready || app.spec.fakeCore) {
     if (app.spec.kind === 'stack') scaffoldStack(work, app);
     else scaffoldTsOnly(app);
+  } else if (app.spec.kind === 'ts-only') {
+    // A reused TS-only package gets the current build.ts (verify full runs it).
+    writeFileSync(path.join(app.root, 'build.ts'), tsOnlyBuild(`forma-e2e-${app.name.replace(/[^a-z0-9-]/g, '-')}`));
   }
   // The tarball goes in as a user would put it in. This install deliberately
   // runs without --ignore-scripts, unlike every other install here: it mirrors
@@ -313,6 +330,8 @@ function plantFixture(app, work) {
 // ---------------------------------------------------------------------------
 
 function launchFor(row, app, apps) {
+  // The mcp door: the plan §7 node line with `mcp`, from the app root.
+  if (row.door === 'mcp') return { argv: [app.binRel, 'mcp'], cwd: app.root, line: `node ${app.binRel.split(path.sep).join('/')} mcp` };
   const args = [row.command, ...row.args, ...(row.door === 'cli-json' ? ['--json'] : [])];
   if (row.launch === 'npx') return { argv: [NPX, '--offline', '--no-install', '@getforma/cli', ...args], cwd: app.npmDir, line: 'npx --offline --no-install @getforma/cli' };
   if (row.launch === 'node') return { argv: [app.binRel, ...args], cwd: app.root, line: `node ${app.binRel.split(path.sep).join('/')}` };
@@ -323,15 +342,108 @@ function launchFor(row, app, apps) {
   throw new Error(`${row.id}: the ${row.door} door is not built yet`);
 }
 
-function runRow(row, app, apps, work) {
+/**
+ * One tools/call through the MCP server over stdio, as a client would make it.
+ * Returns the run in the CLI doors' shape: stdout is the call's
+ * structuredContent as JSON, stderr its text content and the server's stderr,
+ * and exit is 0 for an answer, 2 for ok:false or an isError refusal, and 1 for
+ * an internal failure or a protocol fault.
+ */
+function runMcp(row, launch, timeoutMs) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, launch.argv, { cwd: launch.cwd, env: baseEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {});
+    const pending = new Map();
+    let nextId = 1;
+    let buf = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      for (const { reject } of pending.values()) reject(new Error('the server closed'));
+      child.stdin.end();
+      // The server ends when its stdin closes; a hang past 5 s is killed.
+      const kill = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      child.once('exit', () => {
+        clearTimeout(kill);
+        resolve({ ...r, stderr: `${r.stderr ?? ''}\n${stderr}` });
+      });
+      if (child.exitCode !== null || child.signalCode !== null) child.emit('exit');
+    };
+    const timer = setTimeout(() => finish({ exit: null, error: 'ETIMEDOUT', stdout: '', stderr: '' }), timeoutMs);
+    child.on('error', (err) => finish({ exit: null, error: err.code ?? err.message, stdout: '', stderr: '' }));
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => (stderr += d));
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          finish({ exit: 1, stdout: '', stderr: `the server wrote a line that is not JSON-RPC: ${line.slice(0, 200)}` });
+          return;
+        }
+        const waiter = pending.get(msg.id);
+        if (!waiter) continue;
+        pending.delete(msg.id);
+        if (msg.error) waiter.reject(new Error(`JSON-RPC error ${msg.error.code}: ${msg.error.message}`));
+        else waiter.resolve(msg.result);
+      }
+    });
+    child.on('exit', (code, signal) => {
+      if (!settled) finish({ exit: code, signal, stdout: '', stderr: 'the server exited before answering' });
+    });
+    const send = (method, params, notify = false) => {
+      const msg = { jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }) };
+      if (notify) {
+        child.stdin.write(`${JSON.stringify(msg)}\n`);
+        return Promise.resolve();
+      }
+      const id = nextId++;
+      child.stdin.write(`${JSON.stringify({ ...msg, id })}\n`);
+      return new Promise((res, rej) => pending.set(id, { resolve: res, reject: rej }));
+    };
+    const tool = row.tool ?? row.command;
+    (async () => {
+      const init = await send('initialize', { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'forma-cli-e2e', version: '0.0.0' } });
+      if (init?.serverInfo?.name !== 'forma-stack') throw new Error(`server name ${JSON.stringify(init?.serverInfo?.name)}, expected forma-stack`);
+      await send('notifications/initialized', undefined, true);
+      const list = await send('tools/list', {});
+      const listed = (list?.tools ?? []).find((t) => t.name === tool);
+      if (!listed) throw new Error(`tools/list has no ${tool} (tools: ${(list?.tools ?? []).map((t) => t.name).join(', ')})`);
+      if (listed.annotations?.readOnlyHint !== true) throw new Error(`tool ${tool} is not readOnlyHint:true`);
+      const result = await send('tools/call', { name: tool, arguments: row.arguments ?? {} });
+      const sc = result?.structuredContent ?? null;
+      const text = (result?.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+      const exit = result?.isError ? (sc?.kind === 'failure' ? 1 : 2) : sc?.ok === false ? 2 : 0;
+      finish({ exit, stdout: JSON.stringify(sc), stderr: text });
+    })().catch((err) => finish({ exit: 1, stdout: '', stderr: `mcp door: ${err.message}` }));
+  });
+}
+
+async function runRow(row, app, apps, work) {
   const launch = launchFor(row, app, apps);
+  const timeoutMs = row.timeoutMs ?? CLI_TIMEOUT_MS;
   const planted = row.plant ? plantFixture(app, work) : null;
   let r;
   try {
     if (planted) PLANTS[row.plant](planted.fx);
     const t0 = performance.now();
-    const p = spawnSync(process.execPath, launch.argv, { cwd: launch.cwd, env: baseEnv(), encoding: 'utf8', timeout: CLI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
-    r = { exit: p.status, signal: p.signal, error: p.error?.code ?? p.error?.message, stdout: p.stdout ?? '', stderr: p.stderr ?? '', ms: Math.round(performance.now() - t0) };
+    if (row.door === 'mcp') {
+      r = await runMcp(row, launch, timeoutMs);
+    } else {
+      const p = spawnSync(process.execPath, launch.argv, { cwd: launch.cwd, env: baseEnv(), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+      r = { exit: p.status, signal: p.signal, error: p.error?.code ?? p.error?.message, stdout: p.stdout ?? '', stderr: p.stderr ?? '' };
+    }
+    r.ms = Math.round(performance.now() - t0);
   } finally {
     planted?.restore();
   }
@@ -343,7 +455,7 @@ function runRow(row, app, apps, work) {
     door: row.door,
     launch: launch.line,
     command: row.command,
-    args: row.args.map((a) => (a.length > 120 ? `<${a.length} chars>` : a)),
+    args: row.door === 'mcp' ? [JSON.stringify({ tool: row.tool ?? row.command, arguments: row.arguments ?? {} })] : row.args.map((a) => (a.length > 120 ? `<${a.length} chars>` : a)),
     plant: row.plant ?? null,
     exit: r.exit,
     expected_exit: row.expect.exit,
@@ -389,6 +501,14 @@ function summary(report) {
     `| explain | ${timing('explain', 'npx')} | ${timing('explain', 'node')} |`,
     '',
   ];
+  // verify full per app, clean, in run order: the first Stack app compiles the
+  // shared cargo dependencies (cold), the later ones reuse them.
+  const verifyRows = results.filter((r) => r.timing === 'verify');
+  if (verifyRows.length) {
+    lines.push('| verify full (clean) | wall | result |', '|---|---|---|');
+    for (const r of verifyRows) lines.push(`| ${r.app} | ${(r.duration_ms / 1000).toFixed(1)} s | ${r.pass ? 'pass' : 'FAIL'} |`);
+    lines.push('');
+  }
   if (report.guard.length) lines.push('### Coverage guard', '', ...report.guard.map((p) => `- ${p}`), '');
   const failed = results.filter((r) => !r.pass);
   if (failed.length) {
@@ -412,6 +532,7 @@ async function main() {
   const keepWork = process.env.FORMA_CLI_E2E_WORK;
   const work = keepWork ? path.resolve(keepWork) : mkdtempSync(path.join(tmpdir(), 'forma-cli-e2e-'));
   mkdirSync(work, { recursive: true });
+  cargoTargetDir = path.join(realpathSync.native(work), 'cargo-target');
   const t0 = performance.now();
   let report;
   try {
@@ -448,7 +569,7 @@ async function main() {
     const t1 = performance.now();
     const results = [];
     for (const row of rows) {
-      const result = runRow(row, apps.get(row.app), apps, work);
+      const result = await runRow(row, apps.get(row.app), apps, work);
       results.push(result);
       log(`  ${result.pass ? 'pass' : 'FAIL'} ${row.id} (exit ${result.exit}, ${result.duration_ms} ms)${result.pass ? '' : `\n       ${result.failures.join('\n       ')}`}`);
     }
@@ -466,6 +587,8 @@ async function main() {
       filters: { apps: flags.apps, only: flags.only },
       setup_ms: setupMs,
       run_ms: Math.round(performance.now() - t1),
+      cargo_target_dir: process.env.CARGO_TARGET_DIR ? 'from the environment' : 'shared, under the work directory',
+      verify_full_ms: Object.fromEntries(results.filter((r) => r.timing === 'verify').map((r) => [r.app, r.duration_ms])),
       skipped,
       results,
     };

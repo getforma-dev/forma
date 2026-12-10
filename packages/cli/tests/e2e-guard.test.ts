@@ -47,9 +47,15 @@ describe('e2e coverage guard', () => {
   });
 
   it('asks for an mcp-door row per MCP tool once the build has the mcp command', () => {
-    const problems: string[] = coverageProblems([...table, { name: 'mcp' }]);
+    const problems: string[] = coverageProblems(table, rows.filter((r) => r.door !== 'mcp'));
+    expect(table.map((c) => c.name)).toContain('mcp');
     expect(problems).toContain('mcp: the build has the MCP door but no row goes through it');
     for (const c of table.filter((c) => c.mcpTool)) expect(problems).toContain(`${c.name}: MCP tool ${c.mcpTool} has no mcp-door scenario`);
+  });
+
+  it('asks for a CLI-015 refusal row for forma mcp itself', () => {
+    const copy = rows.filter((r) => !(r.command === 'mcp' && r.door !== 'mcp'));
+    expect(coverageProblems(table, copy)).toEqual(['mcp: no CLI-015 refusal row (forma mcp from a bin outside <root>/admin/node_modules, exit 3)']);
   });
 
   it('rejects a row with an unknown app, door, launch, plant or exit', () => {
@@ -65,7 +71,7 @@ describe('e2e coverage guard', () => {
 
   it('runs every primary app through both launch lines and both CLI doors, and every plant is used', () => {
     for (const app of PRIMARY_APPS as string[]) {
-      const mine = rows.filter((r) => r.app === app);
+      const mine = rows.filter((r) => r.app === app && r.door !== 'mcp');
       expect(new Set(mine.map((r) => r.launch))).toEqual(new Set(['npx', 'node']));
       expect(new Set(mine.map((r) => r.door))).toEqual(new Set(['cli-json', 'cli-text']));
     }

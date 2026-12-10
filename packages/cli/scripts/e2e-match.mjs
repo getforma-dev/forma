@@ -4,7 +4,8 @@
 //
 // Codes come only from where findings and refusals live (plan D55), never from
 // `next` lines, messages or paths:
-// - the json door: the answer's `code` field and `diagnostics[].code`;
+// - the json door, and the mcp door's structuredContent: the answer's `code`
+//   field and `diagnostics[].code`;
 // - the text door: a finding line (`<file>:L:C CODE`, the file quoted when it
 //   needs it), a refusal or answer line that starts with the code (`forma:
 //   CLI-001 Version mismatch: ...`, `BUILD-610 (BUILD): ...`), and info's
@@ -42,7 +43,7 @@ function unquote(file) {
 export function extract(door, json, stdout, stderr) {
   const codes = new Set();
   const findings = [];
-  if (door === 'cli-json') {
+  if (door === 'cli-json' || door === 'mcp') {
     if (json && typeof json === 'object') {
       if (typeof json.code === 'string') codes.add(json.code);
       for (const d of Array.isArray(json.diagnostics) ? json.diagnostics : []) {
@@ -106,7 +107,8 @@ export function judge(row, r, cwd, workDirs) {
   if (/internal error|"kind":"failure"/.test(all)) failures.push('crash: an internal error');
   if (RAW_CONTROL.test(all)) failures.push('a raw control, bidi, zero-width or tag character in the output');
   let json = null;
-  if (row.door === 'cli-json') {
+  // The mcp door's stdout is the call's structuredContent, as the runner wrote it.
+  if (row.door === 'cli-json' || row.door === 'mcp') {
     try {
       json = JSON.parse(r.stdout);
     } catch {
@@ -119,7 +121,7 @@ export function judge(row, r, cwd, workDirs) {
   if (expect.findings && JSON.stringify(findings) !== JSON.stringify(expect.findings)) {
     failures.push(`findings ${JSON.stringify(findings)}, expected ${JSON.stringify(expect.findings)}`);
   }
-  if (expect.json && row.door === 'cli-json' && json !== null) {
+  if (expect.json && json !== null) {
     if (json.schema !== expect.json.schema) failures.push(`schema ${json.schema}, expected ${expect.json.schema}`);
     for (const key of expect.json.required ?? []) if (!Object.hasOwn(json, key)) failures.push(`JSON field ${key} missing`);
     for (const [key, want] of Object.entries(expect.json.equal ?? {})) {
@@ -128,6 +130,12 @@ export function judge(row, r, cwd, workDirs) {
     }
     for (const [key, parts] of Object.entries(expect.json.contains ?? {})) {
       for (const p of containsAll(getPath(json, key), parts)) failures.push(`JSON ${key} lacks ${JSON.stringify(p)}`);
+    }
+    if (expect.json.firstKeys) {
+      const first = Object.keys(json).slice(0, expect.json.firstKeys.length);
+      if (JSON.stringify(first) !== JSON.stringify(expect.json.firstKeys)) {
+        failures.push(`JSON starts with ${JSON.stringify(first)}, expected ${JSON.stringify(expect.json.firstKeys)}`);
+      }
     }
   }
   for (const s of expect.text ?? []) if (!all.includes(s)) failures.push(`output lacks ${JSON.stringify(s)}`);

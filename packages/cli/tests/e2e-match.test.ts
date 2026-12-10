@@ -62,6 +62,15 @@ describe('e2e matcher', () => {
     expect(extract('cli-json', JSON.parse(answer([])), answer([]), '').codes).toEqual([]);
   });
 
+  it('reads the mcp door from structuredContent only, and checks that done and next come first (D40)', () => {
+    const mcp = { ...row('mcp', 2), expect: { ...row('mcp', 2).expect, json: { schema: 'forma-check/1', firstKeys: ['done', 'next'] } } };
+    // The text content names BUILD-610 in a next line: it is not where the codes come from.
+    expect(judge(mcp, run(answer([]), 2, `next: ${NEXT_610}`), '.', ['/nowhere']).failures).toContain('code BUILD-610 missing (found: none)');
+    expect(judge(mcp, run(answer([FINDING]), 2, ''), '.', ['/nowhere']).failures).toEqual([]);
+    const late = JSON.stringify({ schema: 'forma-check/1', done: false, next: [], ok: false, diagnostics: [FINDING] });
+    expect(judge(mcp, run(late, 2), '.', ['/nowhere']).failures).toEqual(['JSON starts with ["schema","done"], expected ["done","next"]']);
+  });
+
   it('flags zero-width, bidi and tag characters in the output', () => {
     for (const ch of ['\u200b', '\u202e', '\u2066', '\u{e0041}']) {
       const failures = judge(row('cli-text', 2), run(FINDING_TEXT.replace('Invalid', `In${ch}valid`), 2), '.', ['/nowhere']).failures;

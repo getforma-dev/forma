@@ -34,9 +34,12 @@ jobs:
           - os: ubuntu-24.04
             node-version: 22
     runs-on: ${{ matrix.os }}
-    # Locally on macOS: setup about 20 s with a warm npm cache, 52 scenarios
-    # about 15 s. 60 bounds a cold Windows runner and a slow registry.
-    timeout-minutes: 60
+    # Locally on macOS: setup about 20 s with a warm npm cache; the scenarios
+    # now include verify full on the three Stack apps, which compile Rust (one
+    # shared CARGO_TARGET_DIR under the work dir, so the dependencies compile
+    # once). The summary records the verify full time per app. 90 bounds a
+    # cold Windows runner and a slow registry.
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: packages/cli

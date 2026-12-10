@@ -233,3 +233,12 @@
   paths; planted faults assert their exact `<file>:L:C CODE`. The `cli-e2e`
   workflow runs it on Ubuntu, Windows and macOS. `dist/cli.js` now also
   exports `COMMANDS` for the guard.
+- The harness covers the wave 5/6 commands (integration): `forma verify full`
+  clean on each primary app and the plan §8 loop (a) `BIND-101` with both
+  locations; `forma docs` (index, section, search, `CLI-016`); `forma check`'s
+  `TS2322` and `CHECK-101` plants; and the mcp door, a JSON-RPC client over the
+  server's stdio that calls every tool and checks that `structuredContent`
+  starts with `done` and `next` (D40). `forma mcp` itself is covered by an
+  mcp-door row and a `CLI-015` refusal row, which the coverage guard now asks
+  for. The Stack apps share one `CARGO_TARGET_DIR` under the work directory,
+  and the summary records the `verify full` time per app.
