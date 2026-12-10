@@ -14,8 +14,8 @@
 // code's own entry in diagnostics.json (step 3.1).
 //
 // The CLI's own codes are explained from the tables that ship with it, not
-// from the tag-sourced bundle (D50): CLI-001 to CLI-018 from codes.ts (meaning,
-// exit status, next line), CHECK-101 and CHECK-102 from the lint catalogue,
+// from the tag-sourced bundle (D50): CLI-001 to CLI-019 from codes.ts (meaning,
+// exit status, next line), CHECK-101 to CHECK-103 from the lint catalogue,
 // VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
 // (TS2322) stays unknown: TypeScript owns it, and the next line says so.
@@ -95,13 +95,21 @@ export const TS_CODE_NEXT = 'TypeScript codes come from TypeScript: fix the file
 
 const EXIT_WORDS: Record<2 | 3, string> = {
   2: 'exit 2: the request was refused',
-  3: 'exit 3: the environment is wrong (versions, install, timeouts, network, a running verify, a killed build step)',
+  3: 'exit 3: the environment is wrong (versions, install, permissions, timeouts, network, a running verify, a killed build step)',
 };
 
 /** What to change for the CLI codes whose refusal has no next line to run. */
 const CLI_FIX: Partial<Record<CliCode, string>> = {
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
+  'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
+};
+
+/** Why, for the CLI codes whose meaning alone does not say what happened. */
+const CLI_WHY: Partial<Record<CliCode, string>> = {
+  // D61 as D62(c) widened it: reads as well as writes.
+  'CLI-019':
+    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission. Nothing was half-written; the refusal names the file or folder.',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);
@@ -114,12 +122,13 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   if (isCliCode(code)) {
     const info = CODES[code];
     const richer = VERIFY_CATALOGUE[code];
-    const why = `${richer?.why ?? `${info.meaning}.`} A refusal with this code ends the command with ${EXIT_WORDS[info.exit]}.`;
+    const why = `${richer?.why ?? CLI_WHY[code] ?? `${info.meaning}.`} A refusal with this code ends the command with ${EXIT_WORDS[info.exit]}.`;
     const fix = richer?.fix ?? CLI_FIX[code] ?? 'Follow the refusal\'s message and its next line.';
     return { family: 'CLI', title: info.meaning, why, fix: info.next === null ? fix : `${fix} The refusal's next line: ${info.next}` };
   }
   const lint = LINT_CATALOGUE[code];
   if (lint && code.startsWith('CHECK-')) {
+    // CHECK-103 is a note (D62b): the build.ts parses, but its entries are not a plain literal.
     const how = code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }

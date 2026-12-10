@@ -26,6 +26,10 @@
   `VERIFY-001` to `VERIFY-005`, in the `forma-explain/1` shape, with the
   explain entry itself as the doc pointer (`doc.path` null). A TypeScript code
   stays a usage refusal whose next line says TypeScript owns it.
+- `forma explain CLI-019` and `forma explain CHECK-103` answer too, each
+  within 1,500 characters: `CLI-019` with D62(c)'s meaning (permission denied
+  on a read or a write, exit 3, with the commands that meet it), `CHECK-103`
+  as D62(b)'s note (pages not found without running build.ts, exit 0).
 - Usage refusals render what they echo (BB-008): an unknown command or flag,
   a stray argument and an unknown `explain` code are stripped, capped at 80
   characters and quoted, and every usage message is stripped and capped at
