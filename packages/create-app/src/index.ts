@@ -165,7 +165,7 @@ ${bold('Examples:')}
 
   // ── Success output ──
 
-  const runCmd = pm === 'npm' ? 'npm run' : pm;
+  const runCmd = `${pm} run`;
 
   say();
   say(green('  ✓') + bold(` Created ${projectName}`));

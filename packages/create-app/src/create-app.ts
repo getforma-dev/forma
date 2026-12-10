@@ -147,7 +147,8 @@ function nextSteps(dir: string, pm: PackageManager): CreateAppNextStep[] {
   // other managers do not read that lockfile, so they install.
   return [
     { cwd: admin, command: pm === 'npm' ? 'npm ci' : `${pm} install` },
-    { cwd: admin, command: `${pm === 'npm' ? 'npm run' : pm} build` },
+    // `run` for every manager: bare `bun build` is bun's bundler, not the script.
+    { cwd: admin, command: `${pm} run build` },
     { cwd: dir, command: 'cargo run' },
   ];
 }
