@@ -303,7 +303,12 @@
 - BB-015: `forma verify` proves that this run's build wrote admin/dist. A
   build script that exits 0 without writing `dist/manifest.json` in this run
   is `CLI-007` (layer build, steps.dist failed), so verify full no longer says
-  done on an earlier build's dist.
+  done on an earlier build's dist. "In this run" means the manifest changed
+  since verify looked at it just before the script ran (mtime, size or a hash
+  of its bytes; a manifest that was not there counts), never the wall clock
+  alone, so 2 s mtimes or a remote file system's clock give no false
+  `CLI-007`, and a dist written a moment before the run does not pass for
+  this run's. With no manifest at all the message says so.
 - BB-016: when `forma check` cannot read build.ts's entries without running
   it (a non-literal entry, or a build.ts that does not parse), the compiler
   layer says it could not run and why, instead of claiming build.ts declares
