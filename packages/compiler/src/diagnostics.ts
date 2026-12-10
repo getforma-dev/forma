@@ -122,6 +122,9 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
   entry('BUILD-302', 'Conditional the compiler cannot evaluate',
     'The conditional has no proved native value. Publishing its default ELSE branch could differ from the browser, so publication is refused.',
     'Initialize the signals the condition reads with literal defaults.'),
+  entry('BUILD-304', 'Signal read once in a reactive position',
+    "A component runs once, so a signal or memo called directly as a JSX child or a non-event attribute value is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes. A component that a parent's function child renders (`{() => tab() === 'a' ? <Panel /> : null}`) is no exception: its text appears to update, but only because the parent recreates the component's whole DOM, and its local state, on every change.",
+    "Wrap the read so core re-runs it: `{() => count()}` for a child, `class={() => cls()}` for a non-event attribute. In a component that a parent's function child rebuilds, read the signal through an accessor too, so only that text updates; for an intentional one-time read, assign it to a local first (`const initial = count()`)."),
 
   // ── 4xx: components ──────────────────────────────────────────────────────
   entry('BUILD-401', 'Component imported from a package',

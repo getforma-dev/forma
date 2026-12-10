@@ -52,5 +52,6 @@ it('exports only documented compilation, emission and diagnostic entrypoints', (
     'baseWriterVersion', 'collectDiagnostics', 'crc32', 'diagnosticEntry', 'dumpFmir',
     'encodeFmirSections', 'formaClientPlugin', 'formaSsrPlugin', 'formatDiagnostic', 'generateRealIr', 'getSsrEntryProducts', 'makeDiagnostic', 'readFmirContainer', 'transformClientTemplates',
     'PropsSchemaError', 'pagePropsRust', 'readPageProps',
+    'analyzeReactiveReads', 'analyzeReactiveReadsFrom',
   ].sort());
 });

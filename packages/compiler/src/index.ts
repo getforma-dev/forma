@@ -27,3 +27,4 @@ export {
   type PagePropsRustDiagnostic,
   type PagePropsRustNumeric,
 } from './props-rust.js';
+export { analyzeReactiveReads, analyzeReactiveReadsFrom } from './reactive-reads.js';
