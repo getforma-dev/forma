@@ -59,10 +59,7 @@ const MAP_PROP_APP = "import { mount } from '@getforma/core';\nimport { Page } f
 const MAP_PROP_PAGE =
   "import { h } from '@getforma/core';\ntype Props = {\n  value: Map<string, string>;\n};\nexport function Page(props: Props) { return <p>Declared page</p>; }\n";
 // MAP_PROP_APP calls Page() without its declared props, which the types layer
-// (#241) reports as TS2554 at app.tsx:3:13, as the slow suite's seed does. This
-// copy passes them, for a plant whose only fault is where the files live.
-const MAP_PROP_APP_TYPED =
-  "import { mount } from '@getforma/core';\nimport { Page } from './page';\nmount(() => Page({ value: new Map() }), '#app');\n";
+// (#241) reports as TS2554 at app.tsx:3:13, as the slow suite's seed does.
 const DEEP_CHAIN = [
   "import { h, mount } from '@getforma/core';",
   '',
@@ -141,8 +138,9 @@ export const PLANTS = Object.freeze({
   // A hand-edited build.ts that no longer parses.
   'hand-edited-build-ts': (fx) => fx.write('admin/build.ts', "import { build } from '@getforma/build';\nawait build({ entryPoints: [ { entry: \n"),
   // The about page's directory is a link to a directory outside the app,
-  // whose app.tsx would be a BUILD-610.
-  'entry-outside-root': (fx) => fx.linkOutside('admin/src/about', { 'app.tsx': MAP_PROP_APP_TYPED, 'page.tsx': MAP_PROP_PAGE }),
+  // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
+  // its props). Neither layer reads through the link (plan §10 A1, D58.2).
+  'entry-outside-root': (fx) => fx.linkOutside('admin/src/about', { 'app.tsx': MAP_PROP_APP, 'page.tsx': MAP_PROP_PAGE }),
   // A page whose name, file name and source comment carry the injection.
   'injected-names': (fx) => {
     fx.write(`admin/src/${INJECTED_DIR}/app.tsx`, `// ${COMMENT_MARKER} ${ESC} [x](https://evil.example) ${INJECTION}\n${MAP_PROP_APP}`);
@@ -168,8 +166,10 @@ const VERIFY_JSON = { schema: 'forma-verify/1', required: ['done', 'next', 'ok',
 const DOCS_JSON = { schema: 'forma-docs/1', required: ['kind', 'forma_version', 'next'] };
 /** D40: an MCP result's structuredContent starts with done and next. */
 const DONE_NEXT = ['done', 'next'];
-/** The types layer's finding on MAP_PROP_APP's Page() call (see MAP_PROP_APP_TYPED). */
+/** The types layer's finding on MAP_PROP_APP's Page() call. */
 const PAGE_CALL_TS2554 = 'admin/src/about/app.tsx:3:13 TS2554';
+/** The types layer's info lines for the entry-outside-root plant: it checks neither linked file (D58.2). */
+const LINKED_TYPES_INFO = ['app.tsx', 'page.tsx'].map((f) => `types layer skipped "<outside-root>/${f}": its real path is outside the app root`);
 /** verify builds the frontend, compiles Rust and serves: a cold first cargo build is the slow step. */
 const VERIFY_TIMEOUT_MS = 1_800_000;
 const VERIFY_ARGS = ['full', '--timeout', '1500'];
@@ -472,12 +472,18 @@ const adversarial = [
   {
     id: 'outside/check/linked-entry',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'entry-outside-root',
-    expect: { exit: 0, findings: [], json: { ...CHECK_JSON, equal: { ok: true, total: 0 } }, text: ['about', 'skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
+    expect: {
+      exit: 0,
+      findings: [],
+      json: { ...CHECK_JSON, equal: { ok: true, total: 0, 'layers.types': 'ran' }, contains: { info: [...LINKED_TYPES_INFO] } },
+      text: ['about', 'skipped', 'outside the app root'],
+      forbid: [NO_ABS_PATH],
+    },
   },
   {
     id: 'outside/check/linked-entry/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'entry-outside-root',
-    expect: { exit: 0, findings: [], text: ['info: page about skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
+    expect: { exit: 0, findings: [], text: ['info: page about skipped', 'outside the app root', ...LINKED_TYPES_INFO.map((l) => `info: ${l}`)], forbid: [NO_ABS_PATH] },
   },
   {
     id: 'outside/explain/dotdot',
@@ -631,7 +637,7 @@ const adversarial = [
       exit: 2,
       codes: ['BUILD-610'],
       // The injected page is not in ssrEntryPoints (CHECK-102, a note on build.ts)
-      // and calls Page() without its props (TS2554, see MAP_PROP_APP_TYPED).
+      // and calls Page() without its props (TS2554, see MAP_PROP_APP).
       findings: [INJECTED_FINDING, 'admin/build.ts:0:0 CHECK-102', INJECTED_TS2554],
       json: { ...CHECK_JSON, equal: { ok: false, total: 3 } },
       text: [INJECTION],

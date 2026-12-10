@@ -22,6 +22,12 @@
 //
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
+//
+// Containment (plan §10 A1, D58.2): TypeScript may read through a link out of
+// the root (an import, a declaration), but a file whose real path is outside
+// the app root is never type-checked and never reported. A source file there
+// (not a declaration file) gets one info line naming it as
+// `<outside-root>/<basename>`, as the compiler layer names a skipped entry.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -30,7 +36,7 @@ import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
 import type { Project } from './project.js';
-import { isInsideRel, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
+import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
@@ -191,6 +197,28 @@ export function typesLayer(project: Project): TypesLayer {
   }
 }
 
+/** The real path of a file, or null when it cannot be resolved (missing, a dangling link). */
+function realOrNull(file: string): string | null {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a file's real path is outside the real app root (memoized for one call). */
+function outsideRoot(root: string): (file: string) => string | null {
+  const realRoot = realOrNull(root) ?? root;
+  const memo = new Map<string, string | null>();
+  return (file) => {
+    if (memo.has(file)) return memo.get(file)!;
+    const real = realOrNull(file);
+    const out = real !== null && !isInsideRel(path.relative(realRoot, real)) ? real : null;
+    memo.set(file, out);
+    return out;
+  };
+}
+
 function runTypes(project: Project, onSession: (key: string) => void): TypesLayer {
   const layer: TypesLayer = { state: 'n/a', info: [], diagnostics: [] };
   const npmDir = project.npmDir;
@@ -222,24 +250,40 @@ function runTypes(project: Project, onSession: (key: string) => void): TypesLaye
   }
   const s = session!;
   const configErrors = [...(read.error ? [read.error] : []), ...parsed.errors];
-  s.builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
+  const outside = outsideRoot(project.root);
+  const skipped = new Set<string>();
+  const skip = (real: string) => skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
+  const rootNames = parsed.fileNames.filter((f) => {
+    const real = outside(f);
+    if (real !== null) skip(real);
+    return real === null;
+  });
+  s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
   const b = s.builder;
+  const inside: TS.SourceFile[] = [];
+  for (const sf of b.getProgram().getSourceFiles()) {
+    const real = outside(sf.fileName);
+    if (real === null) inside.push(sf);
+    else if (!sf.isDeclarationFile) skip(real);
+  }
   const all = [
     ...b.getConfigFileParsingDiagnostics(),
     ...b.getOptionsDiagnostics(),
     ...b.getGlobalDiagnostics(),
-    ...b.getSyntacticDiagnostics(),
-    ...b.getSemanticDiagnostics(),
+    ...inside.flatMap((sf) => b.getSyntacticDiagnostics(sf)),
+    ...inside.flatMap((sf) => b.getSemanticDiagnostics(sf)),
   ];
   const seen = new Set<string>();
   for (const d of all) {
     const raw = toRaw(ts, d, configPath);
     if (!raw) continue;
+    if (d.file && outside(d.file.fileName) !== null) continue;
     const k = JSON.stringify([raw.code, raw.file, raw.line, raw.column, raw.message]);
     if (seen.has(k)) continue;
     seen.add(k);
     layer.diagnostics.push(raw);
   }
+  layer.info.push(...[...skipped].sort());
   layer.state = 'ran';
   layer.ms = Math.round((performance.now() - t0) * 10) / 10;
   layer.warm = warm;
