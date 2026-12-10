@@ -289,16 +289,37 @@ export const ARG_CAP = 80;
 /** A code point by its name, `<U+200B>`: plain ASCII, so it passes every door. */
 const codePointName = (ch: string) => `<U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
 
+// What an echo names (BB-049): everything INVISIBLE holds (a tab and a line
+// break are in it), the line and paragraph separators, and the blanks a reader
+// takes for a plain space: every space separator but U+0020 (the no-break
+// space, the figure, thin and narrow no-break spaces, the ideographic space,
+// the Ogham space mark ...) and the blank braille pattern. The blanks are
+// visible characters, so the strip leaves them in a text; in an echo of a
+// caller's value they would read as the plain value.
+const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}/gu;
+
 /**
- * A caller's value with what a reader cannot see made visible (BB-049): each
- * control, format, bidi or other invisible character (the set stripUnsafe
- * removes, an escape's ESC too) becomes its name, `<U+200B>`, in its place.
- * A line break or tab becomes a space, and every space stays where the caller
- * put it. Nothing invisible is left, so the result is as safe to print as a
- * stripped text, and it is never the plain value when the value was not plain.
+ * A caller's value with what a reader cannot tell from the plain value made
+ * visible (BB-049): each control, format, bidi or other invisible character
+ * (the set stripUnsafe removes, an escape's ESC too), each tab and line
+ * break, and each blank that is not the plain space (U+00A0, U+2007, U+202F,
+ * U+3000 ...) becomes its name, `<U+200B>`, in its place. Every plain space
+ * stays where the caller put it. The result is printable and holds nothing
+ * invisible, so it is as safe to print as a stripped text, and it is never
+ * the plain value when the value was not plain: `my<U+00A0>log.txt` is not
+ * echoed as "my log.txt", the name of another file.
  */
 export function showInvisible(text: string): string {
-  return String(text).replace(SPACES, ' ').replace(INVISIBLE, codePointName);
+  return String(text).replace(NOT_PLAIN, codePointName);
+}
+
+/**
+ * showInvisible for a text read from the project that a sentence holds on one
+ * line (an installed version): a tab or line break is a space, as the doors'
+ * strip makes it, and everything else is named as showInvisible names it.
+ */
+export function showInvisibleLine(text: string): string {
+  return showInvisible(String(text).replace(SPACES, ' '));
 }
 
 /**

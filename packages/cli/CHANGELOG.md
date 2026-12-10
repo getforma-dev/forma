@@ -18,7 +18,13 @@
   value (a number flag, a `--log` path, a docs slug or anchor, an explain
   code, an unknown command, flag, argument or tool) names each such character
   in its place (`"server.log<U+200B>"`, `"2<U+200B>" is not a whole number`)
-  and keeps the value's spaces.
+  and keeps the value's spaces. From the second review: a blank that is
+  not the plain space is named too (the no-break space, the figure, thin,
+  narrow no-break and ideographic spaces, every other space separator, the
+  blank braille pattern, a tab and a line break), so with `my log.txt` in
+  the root `forma check --log 'my<U+00A0>log.txt'` answers `no log file
+  "my<U+00A0>log.txt"`, never `no log file "my log.txt"`. Only U+0020 is
+  echoed as a space.
 - Bug bash round 2, output safety (BB-048): every string a refusal's JSON
   detail carries is stripped and capped where the JSON is built, so the
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
-import { cap, quote, showInvisible, stripKeepSpaces } from './render.js';
+import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -61,7 +61,7 @@ export const UNREADABLE_VERSION_NOTE = '(not a version forma can read)';
  * @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules".
  */
 export function versionInText(version: string): string {
-  return STRICT_SEMVER.test(version) ? version : `${quote(cap(showInvisible(version), VERSION_CAP))} ${UNREADABLE_VERSION_NOTE}`;
+  return STRICT_SEMVER.test(version) ? version : `${quote(cap(showInvisibleLine(version), VERSION_CAP))} ${UNREADABLE_VERSION_NOTE}`;
 }
 
 /** The major.minor of a version read from the project; null unless it is strict semver. */
