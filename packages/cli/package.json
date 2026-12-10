@@ -1,0 +1,50 @@
+{
+  "name": "@getforma/cli",
+  "version": "3.2.1",
+  "private": true,
+  "description": "The forma command for Forma Stack applications and the coding agents that work in them.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "forma": "bin/forma.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "templates",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getforma-dev/forma.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://getforma.dev",
+  "scripts": {
+    "build": "tsc --noEmit && tsup",
+    "test": "npm run build && vitest run",
+    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "esbuild": "0.28.1",
+    "vite": "7.3.7"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "fsevents": false
+  }
+}

@@ -7,6 +7,10 @@ packages. `packages/` contains the four npm packages, `crates/` the three Rust
 crates, `e2e/` the cross-package fixtures, and `scripts/` the verification and
 release tooling. Package/crate READMEs are the entry points for their APIs.
 
+`packages/cli` (`@getforma/cli`, unreleased) is the `forma` command and the home
+of the user-facing agent files (the managed AGENTS.md block); it stays outside
+the root npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json` and CI job.
+
 ## Public documentation and internal records
 
 | Material | Location and policy |

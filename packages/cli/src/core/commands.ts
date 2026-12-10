@@ -1,0 +1,72 @@
+// The command table (plan §4, commands.ts). One CommandSpec per command; the
+// doors only parse and print. Capabilities are declared, and the guard
+// (commandTableProblems) holds the security model's two rules (plan §10 A1, A2):
+// nothing an MCP tool runs may write or execute, and only verify, new, upgrade
+// and dev may execute anything.
+
+import type { z } from 'zod';
+import type { ExitCode } from './codes.js';
+import { infoCommand } from '../commands/info.js';
+
+export interface CommandContext {
+  /** The directory the command was run from. */
+  cwd: string;
+  /** This CLI's own version. */
+  cliVersion: string;
+}
+
+export interface CommandResult<O> {
+  exit: ExitCode;
+  data: O;
+}
+
+export interface CommandCaps {
+  /** Writes files (outside its own caches). */
+  writes: boolean;
+  /** Starts processes. */
+  execs: boolean;
+}
+
+export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
+  name: string;
+  summary: string;
+  /** The MCP tool that serves this command, if any (step 5.1). */
+  mcpTool?: string;
+  /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
+  input: I;
+  caps: CommandCaps;
+  run(input: z.infer<I>, ctx: CommandContext): CommandResult<O> | Promise<CommandResult<O>>;
+  /** The short text form of a result. */
+  text(data: O): string;
+}
+
+/** The only commands that may start processes (plan §10 A2). */
+export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgrade', 'dev']);
+
+// Specs are stored with their input and output types erased; each spec's own
+// run and text agree with each other.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
+
+export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand];
+
+/** Every way a table breaks the capability rules; empty when it holds. */
+export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const spec of specs) {
+    if (seen.has(spec.name)) problems.push(`${spec.name}: duplicate command name`);
+    seen.add(spec.name);
+    if (spec.mcpTool !== undefined && (spec.caps.writes || spec.caps.execs)) {
+      problems.push(`${spec.name}: an MCP tool (${spec.mcpTool}) may not write or execute`);
+    }
+    if (spec.caps.execs && !EXEC_ALLOWED.has(spec.name)) {
+      problems.push(`${spec.name}: only ${[...EXEC_ALLOWED].join(', ')} may execute`);
+    }
+  }
+  return problems;
+}
+
+export function findCommand(name: string): AnyCommandSpec | undefined {
+  return COMMANDS.find((spec) => spec.name === name);
+}

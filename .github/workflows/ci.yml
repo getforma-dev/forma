@@ -302,6 +302,41 @@ jobs:
       # through npm's .cmd shim.
       - run: node packages/build/scripts/test-raw-lint-bin.mjs
 
+  # @getforma/cli (FORMA-374, agent tooling plan step 1.1) is outside the root
+  # workspaces until 3.3.0 (plan D12): its own npm-shrinkwrap.json, its own
+  # install, on the three operating systems its users run agents on and the
+  # published packages' Node 22 floor beside Node 24. The suite runs bin/forma.js
+  # itself, so the LF launcher and the realpath containment are exercised on
+  # Windows too; both agents-block texts are checked against their budgets.
+  cli:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [22, 24]
+    runs-on: ${{ matrix.os }}
+    # Locally: install 5s, build 2s, suite 2s. 15 bounds a cold Windows runner.
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: packages/cli/npm-shrinkwrap.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/check-block.mjs
+      - run: node scripts/check-block.mjs --v0
+
   # The crates on Windows, as forma's CI ran them: ksx Studio, the first
   # consumer planned for release, is a Windows app.
   windows-rust:

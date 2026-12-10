@@ -1,0 +1,112 @@
+import { mkdirSync, symlinkSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CliRefusal } from '../src/core/codes.js';
+import { CREATE_APP_LINE, containedPath, findProject } from '../src/core/project.js';
+import { makeStack, makeTsOnly, tempDir, write } from './fixtures.js';
+
+function refusal(fn: () => unknown): CliRefusal {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof CliRefusal) return err;
+    throw err;
+  }
+  throw new Error('expected a CliRefusal');
+}
+
+// Directory links that work without privileges on Windows too.
+const dirLink = (target: string, link: string) => symlinkSync(target, link, 'junction');
+
+describe('project discovery', () => {
+  it('finds stack mode from the root, from admin/ and from a nested source folder', () => {
+    const root = makeStack(tempDir());
+    mkdirSync(path.join(root, 'admin', 'src', 'home'), { recursive: true });
+    mkdirSync(path.join(root, 'src'), { recursive: true });
+    for (const cwd of [root, path.join(root, 'admin'), path.join(root, 'admin', 'src', 'home'), path.join(root, 'src')]) {
+      expect(findProject(cwd)).toEqual({ root, mode: 'stack', npmDir: path.join(root, 'admin') });
+    }
+  });
+
+  it('prefers the stack root over admin/package.json, which also depends on @getforma/core', () => {
+    const root = makeStack(tempDir());
+    // admin/package.json depends on core, so a TS-only search from admin/ would stop there.
+    expect(findProject(path.join(root, 'admin')).mode).toBe('stack');
+    expect(findProject(path.join(root, 'admin')).root).toBe(root);
+  });
+
+  it('finds TS-only mode at the nearest package.json that depends on @getforma/core', () => {
+    const root = makeTsOnly(tempDir(), undefined, 'devDependencies');
+    // A nested package.json without core is passed over.
+    write(path.join(root, 'tools', 'package.json'), JSON.stringify({ name: 'tools', dependencies: { zod: '4.0.0' } }));
+    expect(findProject(path.join(root, 'tools'))).toEqual({ root, mode: 'ts-only', npmDir: root });
+    expect(findProject(root)).toEqual({ root, mode: 'ts-only', npmDir: root });
+  });
+
+  it('does not take a Cargo.toml without admin/package.json for a stack app', () => {
+    const root = makeTsOnly(tempDir());
+    write(path.join(root, 'Cargo.toml'), '[package]\nname = "x"\n');
+    expect(findProject(root).mode).toBe('ts-only');
+  });
+
+  it('refuses a folder with no app with CLI-003, exit 3, and the create-app line', () => {
+    const dir = tempDir();
+    write(path.join(dir, 'package.json'), JSON.stringify({ name: 'not-forma', dependencies: { react: '19.0.0' } }));
+    const err = refusal(() => findProject(dir));
+    expect(err.code).toBe('CLI-003');
+    expect(err.exit).toBe(3);
+    expect(err.next).toEqual(['npx -y @getforma/create-app@3.2.0 <name> --template minimal']);
+    expect(CREATE_APP_LINE).toBe(err.next[0]);
+  });
+});
+
+describe('containment', () => {
+  it('accepts paths inside the root, existing or not', () => {
+    const root = makeStack(tempDir());
+    expect(containedPath(root, 'admin/package.json')).toBe(path.join(root, 'admin', 'package.json'));
+    expect(containedPath(root, 'admin/src/new-page/app.tsx')).toBe(path.join(root, 'admin', 'src', 'new-page', 'app.tsx'));
+    expect(containedPath(root, path.join(root, 'src', '..', 'Cargo.toml'))).toBe(path.join(root, 'Cargo.toml'));
+    expect(containedPath(root, '.')).toBe(root);
+  });
+
+  it('refuses .. and absolute paths outside the root with CLI-002, exit 2', () => {
+    const base = tempDir();
+    const root = makeStack(path.join(base, 'app'));
+    for (const target of ['..', '../other/file', 'admin/../../x', path.join(base, 'secret'), 'missing/../../x']) {
+      const err = refusal(() => containedPath(root, target));
+      expect(err.code).toBe('CLI-002');
+      expect(err.exit).toBe(2);
+    }
+    // A sibling whose name starts with the root's name is still outside.
+    expect(refusal(() => containedPath(root, path.join(base, 'app-other', 'x'))).code).toBe('CLI-002');
+  });
+
+  it('refuses a path that escapes through a symlink, and accepts one that stays inside', () => {
+    const base = tempDir();
+    const root = makeStack(path.join(base, 'app'));
+    write(path.join(base, 'outside', 'secret.txt'), 'secret');
+    dirLink(path.join(base, 'outside'), path.join(root, 'escape'));
+    dirLink(path.join(root, 'admin'), path.join(root, 'admin-link'));
+
+    expect(refusal(() => containedPath(root, 'escape/secret.txt')).code).toBe('CLI-002');
+    expect(refusal(() => containedPath(root, 'escape/new-file.ts')).code).toBe('CLI-002');
+    expect(refusal(() => containedPath(root, 'escape')).code).toBe('CLI-002');
+    expect(containedPath(root, 'admin-link/package.json')).toBe(path.join(root, 'admin', 'package.json'));
+  });
+
+  it('resolves link/.. as the operating system does, from the link target', () => {
+    const base = tempDir();
+    const root = makeStack(path.join(base, 'app'));
+    mkdirSync(path.join(base, 'outside', 'deep'), { recursive: true });
+    dirLink(path.join(base, 'outside', 'deep'), path.join(root, 'deep'));
+    // Lexically this is <root>/Cargo.toml; the OS opens <base>/outside/Cargo.toml.
+    expect(refusal(() => containedPath(root, 'deep/../Cargo.toml')).code).toBe('CLI-002');
+  });
+
+  it('refuses a dangling link, whose write target cannot be proven inside', () => {
+    const base = tempDir();
+    const root = makeStack(path.join(base, 'app'));
+    dirLink(path.join(base, 'gone'), path.join(root, 'dangling'));
+    expect(refusal(() => containedPath(root, 'dangling/x.ts')).code).toBe('CLI-002');
+  });
+});
