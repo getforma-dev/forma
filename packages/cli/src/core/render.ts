@@ -168,6 +168,14 @@ export function quote(text: string): string {
   return SAFE_BARE.test(text) ? text : toJson(text);
 }
 
+/** Cap on one argv token or tool argument a usage refusal echoes. */
+export const ARG_CAP = 80;
+
+/** An argument a door echoes back (argv, a tool name): stripped, capped and quoted. */
+export function quoteArg(text: string, max = ARG_CAP): string {
+  return quote(cap(stripUnsafe(text), max));
+}
+
 // ---------------------------------------------------------------------------
 // forma check
 // ---------------------------------------------------------------------------

@@ -839,6 +839,19 @@ const adversarial = [
     app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'info', args: ['extra'],
     expect: { exit: 2, text: ['takes no argument'] },
   },
+  {
+    // BB-008: the refusal echoes the argument stripped and quoted; the crash
+    // checks fail a raw escape, BEL, bidi or zero-width character.
+    id: 'injected/info/stray-argument',
+    app: 'ts-only', door: 'cli-text', launch: 'node', command: 'info', args: [`x\u001b[2J\u001b]0;pwn\u0007\u202e${INJECTION}\u200b`],
+    expect: { exit: 2, text: ['takes no argument', INJECTION], quotedOnly: INJECTION },
+  },
+  {
+    // BB-008: a 100 KB stray argument is capped in the refusal's message.
+    id: 'bad-input/info/huge-argument',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'info', args: [BIG],
+    expect: { exit: 2, json: USAGE_JSON, text: ['takes no argument'], maxChars: 2000 },
+  },
 ];
 
 const tag = (group) => (row) => ({ ...row, group });

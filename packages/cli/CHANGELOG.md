@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Usage refusals render what they echo (BB-008): an unknown command or flag,
+  a stray argument and an unknown `explain` code are stripped, capped at 80
+  characters and quoted, and every usage message is stripped and capped at
+  300 again where it is printed, on the CLI (text and `--json`) and over MCP.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

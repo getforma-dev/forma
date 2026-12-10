@@ -17,11 +17,20 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
       ...(err.detail ?? {}),
     };
   }
-  return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: err.message, next: err.next };
+  return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: usageMessage(err), next: err.next };
+}
+
+/**
+ * A usage refusal's message echoes what the caller passed (argv, a tool
+ * argument): the parse sites quote it, and it is stripped and capped again
+ * here, so no door prints it raw (plan §10 "Untrusted output").
+ */
+function usageMessage(err: UsageError): string {
+  return cap(stripUnsafe(err.message), MESSAGE_CAP);
 }
 
 export function refusalText(err: CliRefusal | UsageError): string {
-  const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${err.message}`;
+  const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${usageMessage(err)}`;
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
 }
 
