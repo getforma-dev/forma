@@ -194,16 +194,25 @@ export const PLANTS = Object.freeze({
     fx.write('target/forma-cli/.e2e-keep', '');
     fx.linkOutside('target/forma-cli', {});
   },
-  // BB-022: a FIFO where the home entry imports a module. The compiler reads
-  // an entry's relative imports itself, and would block on it for good.
-  'fifo-imported-module': (fx) => {
-    fx.replace('admin/src/home/app.tsx', /^/, "import './dep';\n");
-    fx.fifo('admin/src/home/dep.ts');
-  },
-  // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
-  'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
-  // BB-006, D61: the app root without write permission.
-  'app-root-read-only': (fx) => fx.readOnly(''),
+  // The next three plants exist only where their rows do (the same conditions
+  // as the rows below), so "every plant is used" holds on Windows and for root
+  // too (tests/e2e-guard-platform.test.ts).
+  ...(WIN
+    ? {}
+    : {
+        // BB-022: a FIFO where the home entry imports a module. The compiler reads
+        // an entry's relative imports itself, and would block on it for good.
+        // Windows has no FIFOs.
+        'fifo-imported-module': (fx) => {
+          fx.replace('admin/src/home/app.tsx', /^/, "import './dep';\n");
+          fx.fifo('admin/src/home/dep.ts');
+        },
+        // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
+        'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
+      }),
+  // BB-006, D61: the app root without write permission, which stops neither
+  // Windows nor root.
+  ...(CAN_BE_DENIED ? { 'app-root-read-only': (fx) => fx.readOnly('') } : {}),
   // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
