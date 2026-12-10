@@ -23,6 +23,9 @@
 //                      the mono docs from the tag, and the site guides as last
 //                      vendored, each verified against its sha256 in
 //                      docs/SOURCES.json (offline; only --vendor-site changes them);
+//   recipes/           the hand-written recipes (step 3.4), carried from the
+//                      bundle folder like the vendored guides, with their
+//                      index (scripts/docs-bundle.mjs buildRecipes);
 //   manifest.json      {forma_version, source_ref, source_sha, files[{path, sha256}]}.
 //
 // The exceptions are diagnostics-json.mjs's text inputs, read from the working
@@ -44,7 +47,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDocs, readSiteGuides, readVendored } from './docs-bundle.mjs';
+import { buildDocs, buildRecipes, readRecipes, readSiteGuides, readVendored } from './docs-bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** The @getforma/cli package directory. */
@@ -101,10 +104,11 @@ function writeFile(dir, rel, bytes) {
 /**
  * Writes the bundle for `tag` into `outDir` (which must not exist or be empty).
  * `vendored`: the site guides to carry (readVendored entries); `site`: a site
- * checkout and commit to vendor them from instead. Returns what it wrote and
- * the diagnostics codes that have no pair.
+ * checkout and commit to vendor them from instead; `recipes`: the recipes to
+ * carry (readRecipes entries). Returns what it wrote and the diagnostics codes
+ * that have no pair.
  */
-export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], site = null }) {
+export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], site = null, recipes = [] }) {
   const version = versionOfTag(tag);
   const sha = tagSha(root, tag);
   mkdirSync(outDir, { recursive: true });
@@ -154,11 +158,15 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
   const docs = buildDocs({ root, tag, sha, version, fresh, vendored });
   for (const [rel, bytes] of docs.files) writeFile(outDir, rel, bytes);
 
+  // recipes/: carried as written, with their index.
+  const recipeFiles = buildRecipes({ tag, version, entries: recipes });
+  for (const [rel, bytes] of recipeFiles.files) writeFile(outDir, rel, bytes);
+
   // manifest.json: every other file with its SHA-256.
   const files = listFiles(outDir).map((rel) => ({ path: rel, sha256: sha256(readFileSync(path.join(outDir, ...rel.split('/')))) }));
   const manifest = { forma_version: version, source_ref: tag, source_sha: sha, files };
   writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, docs: docs.documents, files: files.length + 1 };
+  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, docs: docs.documents, recipes: recipeFiles.documents, files: files.length + 1 };
 }
 
 /** Every difference between two bundle folders; empty when byte-identical. */
@@ -185,8 +193,9 @@ export function checkBundle({ root = REPO_ROOT, tag, dir }) {
   const temp = mkdtempSync(path.join(tmpdir(), 'forma-knowledge-'));
   try {
     const vendored = readVendored(dir, readFileSync);
-    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle'), vendored: vendored.entries });
-    if (vendored.problems.length) return { ...result, problems: vendored.problems };
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle'), vendored: vendored.entries, recipes: recipes.entries });
+    if (vendored.problems.length || recipes.problems.length) return { ...result, problems: [...vendored.problems, ...recipes.problems] };
     let problems;
     try {
       statSync(dir);
@@ -212,7 +221,9 @@ export function writeBundle({ root = REPO_ROOT, tag, dir, site = null }) {
       if (read.problems.length) throw new Error(read.problems.join('; '));
       vendored = read.entries;
     }
-    const result = generateBundle({ root, tag, outDir: staging, vendored, site });
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    if (recipes.problems.length) throw new Error(recipes.problems.join('; '));
+    const result = generateBundle({ root, tag, outDir: staging, vendored, site, recipes: recipes.entries });
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);
     return result;
@@ -251,7 +262,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const site = options.site ? { root: path.resolve(options.site), commit: options.commit } : null;
     const result = options.check ? checkBundle({ tag: options.tag, dir }) : writeBundle({ tag: options.tag, dir, site });
-    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.docs} docs, ${result.files} files at ${options.tag} (${result.sha})`;
+    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.docs} docs, ${result.recipes} recipes, ${result.files} files at ${options.tag} (${result.sha})`;
     console.log(`bundle-knowledge: ${result.withoutPair.length} codes without a pair: ${result.withoutPair.join(' ')}`);
     if (options.check && result.problems.length) {
       for (const problem of result.problems) console.error(`bundle-knowledge: ${problem}`);

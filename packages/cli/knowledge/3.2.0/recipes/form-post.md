@@ -1,0 +1,63 @@
+# Recipe: post a form to the server
+
+Template: minimal. A plain HTML form posts to an Axum handler, which changes server state and redirects (post, redirect, get). It works without JavaScript, and the page's CSP already allows it (`form-action 'self'`: post only to the same origin).
+
+Example: the home page posts an amount; the server adds it to a count and redirects to `/`, which renders the new count.
+
+## 1. The form: `admin/src/home/app.tsx`
+
+Inside `Home`, after `<Counter ... />`:
+
+```tsx
+<form method="post" action="/count">
+  <label>
+    Add <input name="amount" type="number" value="1" min="1" max="100" />
+  </label>
+  <button type="submit">Save</button>
+</form>
+```
+
+No island is needed: the browser submits the form.
+
+## 2. The handler: `src/main.rs`
+
+Imports (no new crate: Axum's `Form` is enabled by default, and `HashMap` needs no `serde` derive, so `Cargo.lock` stays as it is and `cargo build --locked` passes):
+
+```rust
+use axum::{extract::{Form, State}, response::{IntoResponse, Redirect, Response}, routing::{get, post}};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+```
+
+Merge these into the existing `use axum::{...}` lines. Then:
+
+1. `AppState` gets `count: AtomicU32,`; the `AppState { ... }` literal gets `count: AtomicU32::new(7),`.
+2. The `home` handler renders the live value: `home.render(&HomeProps { count: state.count.load(Ordering::Relaxed) }, &ctx)`.
+3. Add the route `.route("/count", post(add_count))` and the handler:
+
+```rust
+async fn add_count(
+    State(state): State<Arc<AppState>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let amount = form.get("amount").and_then(|v| v.parse::<u32>().ok());
+    match amount {
+        Some(n) if (1..=100).contains(&n) => {
+            state.count.fetch_add(n, Ordering::Relaxed);
+            Redirect::to("/").into_response()
+        }
+        _ => (StatusCode::BAD_REQUEST, "amount must be 1 to 100").into_response(),
+    }
+}
+```
+
+- Validate every field on the server; the input's `min` and `max` are only hints.
+- `Redirect::to` answers 303, so a reload does not post again.
+- The template has no sessions or CSRF protection. Before a form changes a user's data, check the session and a CSRF token (or the `Origin` header) in this handler: see [security](security) and [content-security-policy](content-security-policy).
+- Keep state in `AppState` (or your database); the page shows it through its props, never by reading the server in JSX.
+
+## 3. Check, then done
+
+1. In `admin/`, `forma check`.
+2. In `admin/`, `forma verify full` must exit 0 (it GETs each page; it does not post).
+3. Try the post: `FORMA_PORT=0 cargo run` prints `FORMA_LISTENING http://127.0.0.1:<port>`; then `curl -i -X POST --data amount=5 http://127.0.0.1:<port>/count` answers `303` with `location: /`, and `curl http://127.0.0.1:<port>/` shows the count 12. Stop the server afterwards.

@@ -566,6 +566,42 @@
     {
       "path": "pairs/BUILD-707/pass/app.tsx",
       "sha256": "ab1e6eeef1c04b2e896694008b56accfe0663d0c4081e5f2161bcef93063b85f"
+    },
+    {
+      "path": "recipes/add-island.md",
+      "sha256": "ca7aca91d09e8b5d60c1328387184b161275128d91c50f12310d525812fa6c5d"
+    },
+    {
+      "path": "recipes/add-layout.md",
+      "sha256": "b922bcdb0d96e78f7ea37287c0abaa53b32c962116628476590dd28152b93448"
+    },
+    {
+      "path": "recipes/add-page.md",
+      "sha256": "0bb4f0e8151b2d93c1444a4d72e1a90404f13fd45a1928999068409c965dcd26"
+    },
+    {
+      "path": "recipes/add-prop-field.md",
+      "sha256": "63ab3728d9a4a4b96ee1e87e55cd7ff523506dbb3f6f0ca7da34cfe00670a55f"
+    },
+    {
+      "path": "recipes/browser-page.md",
+      "sha256": "2d846d2e3d54da0bb780b0ff418c5b6d02aedfa3d451fa9d085504e6d0d81864"
+    },
+    {
+      "path": "recipes/deploy.md",
+      "sha256": "ae6cebce7307934baf7c236c1588100ab47e7236c17d578012b1b3d653e3bd83"
+    },
+    {
+      "path": "recipes/form-post.md",
+      "sha256": "6910cb9fe4b3403a26d4e373b6a5b6be45cda3bd0ae5db0d11586d81edf30c25"
+    },
+    {
+      "path": "recipes/index.json",
+      "sha256": "5d6ee250301c509fb0d10fb09061a9988fa3db552bdac1c558bf846fac57c82f"
+    },
+    {
+      "path": "recipes/testing.md",
+      "sha256": "8ad1cb9c8b8e2c8db98711db83466ee643225f136c84317a3c6af08af966279a"
     }
   ]
 }

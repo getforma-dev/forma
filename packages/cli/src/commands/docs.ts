@@ -7,6 +7,9 @@
 //   forma docs <slug>#<anchor>  that heading's section (GitHub-style anchors)
 //   forma docs --search <q>     ≤10 hits, `slug#anchor` and a one-line snippet,
 //                               case-insensitive over headings and text, ≤1,500 chars
+//   forma docs recipes          the recipes (step 3.4), each `recipes/<name>`
+//                               with its title; `forma docs recipes/<name>` reads
+//                               one like any document, and search covers them
 //
 // An unknown slug or anchor refuses with CLI-016. Bundle text is quoted data:
 // every line goes through the renderer's strip and the JSON escaping.
@@ -14,7 +17,7 @@
 import { z } from 'zod';
 import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { type DocEntry, type DocHeading, docsIndex, docText } from '../core/docs.js';
+import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
 import { ANSWER_CAP, cap, quote, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
@@ -86,6 +89,9 @@ export interface DocsSearchData {
 export type DocsData = DocsIndexData | DocsPageData | DocsSearchData;
 
 const INDEX_NEXT = Object.freeze(['forma docs <slug>', 'forma docs <slug>#<anchor>', 'forma docs --search <words>']);
+/** What `forma docs recipes` lists. */
+export const RECIPES_TARGET = 'recipes';
+const RECIPES_NEXT = Object.freeze(['forma docs recipes/<name>']);
 
 function requireIndex(bundle: Bundle) {
   const index = docsIndex(bundle);
@@ -103,7 +109,23 @@ export function docsIndexAnswer(bundle: Bundle): DocsIndexData {
   const index = requireIndex(bundle);
   const documents: Record<string, string> = {};
   for (const doc of index.documents) documents[doc.slug] = cap(stripUnsafe(doc.title), 80);
-  return { schema: 'forma-docs/1', kind: 'index', forma_version: bundle.version, documents, next: [...INDEX_NEXT] };
+  const next = [...INDEX_NEXT];
+  if (recipesIndex(bundle)) next.push(`forma docs ${RECIPES_TARGET}`);
+  return { schema: 'forma-docs/1', kind: 'index', forma_version: bundle.version, documents, next };
+}
+
+/** `forma docs recipes`: every recipe slug with its title. */
+export function recipesIndexAnswer(bundle: Bundle): DocsIndexData {
+  const index = recipesIndex(bundle);
+  if (!index) throw new CliRefusal('CLI-016', `no recipes in the Forma ${bundle.version} docs`, ['forma docs']);
+  const documents: Record<string, string> = {};
+  for (const doc of index.documents) documents[doc.slug] = cap(stripUnsafe(doc.title), 80);
+  return { schema: 'forma-docs/1', kind: 'index', forma_version: bundle.version, documents, next: [...RECIPES_NEXT] };
+}
+
+/** Every document a slug may name: the docs, then the recipes. */
+function allDocuments(bundle: Bundle): DocEntry[] {
+  return [...requireIndex(bundle).documents, ...(recipesIndex(bundle)?.documents ?? [])];
 }
 
 // ---------------------------------------------------------------------------
@@ -112,11 +134,12 @@ export function docsIndexAnswer(bundle: Bundle): DocsIndexData {
 
 /** Splits `slug#anchor`; refuses with CLI-016 when either is not in the bundle. */
 export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; heading: DocHeading | null } {
-  const index = requireIndex(bundle);
   const m = TARGET.exec(target.trim());
-  const doc = m ? index.documents.find((d) => d.slug === m[1]) : undefined;
+  const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    throw new CliRefusal('CLI-016', `no document ${shown(target.split('#')[0])} in the Forma ${bundle.version} docs`, ['forma docs']);
+    const slug = target.split('#')[0];
+    const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };
@@ -155,7 +178,7 @@ export function docsPage(bundle: Bundle, target: string, cursor?: number): DocsP
       forma_version: bundle.version,
       ref,
       title: cap(stripUnsafe(doc.title), 80),
-      path: `${bundle.rel}/docs/${doc.slug}.md`,
+      path: `${bundle.rel}/${docFile(doc.slug)}`,
       span,
       lines: [start, last],
       text: lines.slice(0, count).join('\n'),
@@ -205,16 +228,16 @@ export function searchText(data: DocsSearchData): string {
 
 const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searchText(data).length);
 
-/** Hits over headings first, then text, one per section, in bundle order. */
+/** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
-  const index = requireIndex(bundle);
+  const documents = allDocuments(bundle);
   const q = cap(stripUnsafe(query), 100);
   const needle = q.toLowerCase();
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
   const seen = new Set<string>();
   if (needle.length >= 2) {
-    for (const doc of index.documents) {
+    for (const doc of documents) {
       for (const h of doc.headings) {
         if (!h.text.toLowerCase().includes(needle)) continue;
         const ref = `${doc.slug}#${h.anchor}`;
@@ -222,7 +245,7 @@ export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
         headingHits.push({ ref, snippet: snippet(h.text, h.text.toLowerCase().indexOf(needle)) });
       }
     }
-    for (const doc of index.documents) {
+    for (const doc of documents) {
       const lines = docText(bundle, doc.slug).split('\n');
       const headingAt = new Set(doc.headings.map((h) => h.line));
       lines.forEach((line, i) => {
@@ -259,7 +282,9 @@ export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
 // ---------------------------------------------------------------------------
 
 export function indexText(data: DocsIndexData): string {
-  const out = [`Forma ${data.forma_version} docs (bundled): ${Object.keys(data.documents).length} documents`];
+  const slugs = Object.keys(data.documents);
+  const recipes = slugs.length > 0 && slugs.every((slug) => slug.startsWith(RECIPE_PREFIX));
+  const out = [`Forma ${data.forma_version} ${recipes ? 'recipes' : 'docs'} (bundled): ${slugs.length} ${recipes ? 'recipes' : 'documents'}`];
   for (const [slug, title] of Object.entries(data.documents)) out.push(`${slug}: ${title}`);
   for (const line of data.next) out.push(`next: ${line}`);
   return out.join('\n');
@@ -290,6 +315,9 @@ export const docsCommand: CommandSpec<typeof input, DocsData> = {
     const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
     if (args.search !== undefined) return { exit: EXIT.ok, data: docsSearch(bundle, args.search) };
     if (args.target === undefined) return { exit: EXIT.ok, data: docsIndexAnswer(bundle) };
+    if (args.target.trim().replace(/\/$/, '') === RECIPES_TARGET && args.cursor === undefined) {
+      return { exit: EXIT.ok, data: recipesIndexAnswer(bundle) };
+    }
     return { exit: EXIT.ok, data: docsPage(bundle, args.target, args.cursor) };
   },
   text: docsText,

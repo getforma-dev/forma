@@ -26,7 +26,15 @@
 // file becomes https://github.com/getforma-dev/forma/blob/<tag>/<path>; a
 // site-relative link (`/docs/...`) becomes https://getforma.dev/docs/<minor>/<slug>/.
 //
-// Verified by: tests/docs-bundle.test.ts
+// Recipes (plan §6 "Recipes", step 3.4): knowledge/<version>/recipes/<name>.md,
+// the RECIPES below, are written by hand for the apps create-app@<version>
+// makes, so they are the one part of the bundle with no source at the tag. Like
+// the vendored guides they are carried from the bundle folder; the generator
+// writes their index, recipes/index.json (slugs `recipes/<name>`, read by
+// `forma docs recipes/<name>`), and the manifest hashes them, so an edited
+// recipe fails --check until the bundle is regenerated.
+//
+// Verified by: tests/docs-bundle.test.ts, tests/recipes.test.ts
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -44,6 +52,11 @@ export const MONO_DOCS = Object.freeze([
   { slug: 'routing', path: 'docs/ROUTING.md' },
   { slug: 'router-readme', path: 'packages/router/README.md' },
 ]);
+
+/** The recipes, in the order `forma docs recipes` lists them (plan §6, step 3.4). */
+export const RECIPES = Object.freeze(['add-page', 'add-island', 'add-prop-field', 'add-layout', 'form-post', 'browser-page', 'testing', 'deploy']);
+/** The slug prefix of a recipe: `forma docs recipes/<name>`. */
+export const RECIPE_PREFIX = 'recipes/';
 
 const LICENCE_MONO = 'MIT: the getforma-dev/forma monorepo LICENSE at the same ref';
 const LICENCE_SITE =
@@ -462,4 +475,61 @@ export function readVendored(bundleDir, readFile) {
     });
   }
   return { entries, problems };
+}
+
+// ---------------------------------------------------------------------------
+// Recipes
+// ---------------------------------------------------------------------------
+
+/**
+ * The recipes of an existing bundle folder: `{ entries: [{ name, bytes }], problems }`.
+ * No recipes/ folder gives no entries and no problems; a recipe file that is
+ * not one of RECIPES, or a missing one when the folder exists, is a problem.
+ */
+export function readRecipes(bundleDir, readdir, readFile) {
+  let names;
+  try {
+    names = readdir(path.join(bundleDir, 'recipes'));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { entries: [], problems: [] };
+    throw error;
+  }
+  const problems = [];
+  const files = new Set(names.filter((n) => n !== 'index.json'));
+  for (const file of files) {
+    if (!file.endsWith('.md') || !RECIPES.includes(file.slice(0, -3))) problems.push(`recipes/${file}: not one of the recipes (${RECIPES.join(', ')})`);
+  }
+  const entries = [];
+  for (const name of RECIPES) {
+    if (!files.has(`${name}.md`)) {
+      problems.push(`recipes/${name}.md: missing`);
+      continue;
+    }
+    entries.push({ name, bytes: readFile(path.join(bundleDir, 'recipes', `${name}.md`)) });
+  }
+  return { entries, problems };
+}
+
+/** recipes/<name>.md and recipes/index.json for the given recipe entries. */
+export function buildRecipes({ tag, version, entries }) {
+  const files = new Map();
+  if (!entries.length) return { files, documents: 0 };
+  const index = { schema: INDEX_SCHEMA, forma_version: version, source_ref: tag, documents: [] };
+  for (const { name, bytes } of entries) {
+    const text = bytes.toString('utf8');
+    if (!text.endsWith('\n') || text.includes('\r')) throw new Error(`recipes/${name}.md: LF line breaks and a final newline`);
+    const headings = outline(text).map(({ level, text: t, anchor, line, end }) => ({ level, text: t, anchor, line, end }));
+    const h1 = headings.find((h) => h.level === 1);
+    if (!h1 || h1.line !== 1) throw new Error(`recipes/${name}.md: the first line must be its # title`);
+    files.set(`recipes/${name}.md`, bytes);
+    index.documents.push({
+      slug: `${RECIPE_PREFIX}${name}`,
+      title: h1.text,
+      source: `@getforma/cli:knowledge/${version}/recipes/${name}.md (hand-written for create-app@${version})`,
+      lines: text.split('\n').length - 1,
+      headings,
+    });
+  }
+  files.set('recipes/index.json', Buffer.from(`${JSON.stringify(index)}\n`));
+  return { files, documents: entries.length };
 }
