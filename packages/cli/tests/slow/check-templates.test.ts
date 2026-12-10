@@ -14,6 +14,8 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
 import { infoCommand, type InfoData, type InfoPage } from '../../src/commands/info.js';
+import { findProject } from '../../src/core/project.js';
+import { resetTypesSessions, typesLayer } from '../../src/core/types.js';
 import { toJson, UNTRUSTED_BANNER, type CheckData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 
@@ -88,7 +90,7 @@ describe('check-templates: clean 3.2.0 templates', () => {
   it('minimal reports 0 and exits 0, done:false, next naming verify full', async () => {
     const r = await check(apps.minimal);
     expect(r.exit).toBe(0);
-    expect(r.data).toMatchObject({ done: false, ok: true, total: 0, layers: { compiler: 'ran' } });
+    expect(r.data).toMatchObject({ done: false, ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
     expect(r.data.next[0]).toMatch(/^forma verify full/);
     expect(r.data.versions).toMatchObject({ core: '3.2.0', build: '3.2.0', compiler: '3.2.0', forma_server: '3.2.0' });
   });
@@ -96,14 +98,15 @@ describe('check-templates: clean 3.2.0 templates', () => {
   it('native-router reports 0 with its three navigation owners checked', async () => {
     const r = await check(apps['native-router']);
     expect(r.exit).toBe(0);
-    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran' } });
+    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
   });
 
   it('dashboard reports the compiler layer n/a in one info line and exits 0', async () => {
     const r = await check(apps.dashboard);
     expect(r.exit).toBe(0);
-    expect(r.data.layers).toEqual({ compiler: 'n/a' });
+    expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'ran' });
     expect(r.data.info).toEqual(['compiler layer n/a: @getforma/compiler is not installed, so no page is server-rendered']);
+    expect(r.data.total).toBe(0);
     expect(checkCommand.text(r.data).split('\n')[0]).toBe(UNTRUSTED_BANNER);
   });
 });
@@ -118,7 +121,8 @@ describe('check-templates: seeded faults in minimal', () => {
     );
     const r = await check(apps.minimal);
     expect(r.exit).toBe(2);
-    expect(where(r.data)).toEqual(['BUILD-610 admin/src/about/page.tsx:3']);
+    // The types layer adds the Page() call that omits its declared props.
+    expect(where(r.data)).toEqual(['BUILD-610 admin/src/about/page.tsx:3', 'TS2554 admin/src/about/app.tsx:3']);
     expect(r.data.diagnostics[0].message).toMatch(/^BUILD-610 admin\/src\/about\/page\.tsx:3:\d+: /);
     expect(toJson(r.data)).not.toContain(apps.minimal);
   });
@@ -145,7 +149,8 @@ describe('check-templates: seeded faults in minimal', () => {
       "import { h, mount } from '@getforma/core';\nimport { Fancy } from 'fixture-fancy-ui';\n\nmount(() => (\n  <main>\n    <div><Fancy /></div>\n  </main>\n), '#app');\n",
     );
     const r = await check(apps.minimal);
-    expect(where(r.data)).toEqual(['BUILD-401 admin/src/about/app.tsx:6', 'BUILD-610 admin/src/about/app.tsx:6']);
+    // The types layer names the real cause: the package does not exist (spike 0.1 D1).
+    expect(where(r.data)).toEqual(['BUILD-401 admin/src/about/app.tsx:6', 'BUILD-610 admin/src/about/app.tsx:6', 'TS2307 admin/src/about/app.tsx:2']);
   });
 
   it('BUILD-403: a composition chain too deep, with its chain', async () => {
@@ -214,6 +219,84 @@ describe('check-templates: navigation owners (native-router)', () => {
     expect(r.exit).toBe(2);
     expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['BUILD-610 admin/src/shell/app.tsx:16:46']);
     expect(r.data.diagnostics[0].message).toMatch(/navigation owner/);
+  });
+});
+
+describe('check-templates: lints (step 1.4)', () => {
+  it('CHECK-101 flags {count()} with [count, setCount] in the minimal Counter island', async () => {
+    const home = readFileSync(path.join(apps.minimal, 'admin', 'src', 'home', 'app.tsx'), 'utf8');
+    const seeded = home.replace('<span>{() => count()}</span>', '<span>{count()}</span>');
+    expect(seeded).not.toBe(home);
+    seed(apps.minimal, 'src/home/app.tsx', seeded);
+    const r = await check(apps.minimal);
+    expect(r.exit).toBe(2);
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['CHECK-101 admin/src/home/app.tsx:10:23']);
+    expect(r.data.diagnostics[0]).toMatchObject({ layer: 'lint', severity: 'error', page: 'home' });
+    expect(r.data.diagnostics[0].fix).toContain('{() => count()}');
+  });
+
+  it('CHECK-101 flags a signal read once in a dashboard ssr:false page, reached through its imports', async () => {
+    const page = readFileSync(path.join(apps.dashboard, 'admin', 'src', 'pages', 'DeploymentsPage.tsx'), 'utf8');
+    const anchor = "  const [search, setSearch] = createSignal('');\n";
+    expect(page).toContain(anchor);
+    seed(apps.dashboard, 'src/pages/DeploymentsPage.tsx', page.replace(anchor, `${anchor}  const echo = <p class="echo">{search()}</p>;\n  void echo;\n`));
+    const r = await check(apps.dashboard);
+    expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'ran' });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['CHECK-101 admin/src/pages/DeploymentsPage.tsx:47:33']);
+    expect(r.data.diagnostics[0]).toMatchObject({ page: 'dashboard' });
+  });
+
+  it('CHECK-102: a mounted page added to entryPoints but not to the ssrEntryPoints spread', async () => {
+    const buildTs = readFileSync(path.join(apps.minimal, 'admin', 'build.ts'), 'utf8');
+    const about = "    { entry: 'src/about/app.tsx', outfile: 'about.js' },\n";
+    expect(buildTs).toContain(about);
+    seed(apps.minimal, 'build.ts', buildTs.replace(about, `${about}    { entry: 'src/contact/app.tsx', outfile: 'contact.js' },\n`));
+    seed(apps.minimal, 'src/contact/app.tsx', readFileSync(path.join(apps.minimal, 'admin', 'src', 'about', 'app.tsx'), 'utf8'));
+    const r = await check(apps.minimal);
+    expect(where(r.data)).toEqual(['CHECK-102 admin/build.ts:10']);
+    expect(r.data.diagnostics[0]).toMatchObject({ layer: 'lint', severity: 'note', page: 'contact' });
+    // D45: a note alone exits 0 with ok:true.
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false });
+    expect(r.data.diagnostics[0].message).toMatch(/^page 'contact' \(admin\/src\/contact\/app\.tsx\) calls mount\(\)/);
+  });
+});
+
+describe('check-templates: types (step 1.5)', () => {
+  it('reports a planted row-return error as TS2322 at file:line', async () => {
+    seed(
+      apps.minimal,
+      'src/home/rows.ts',
+      'type Row = { id: number; name: string };\n\nexport function rows(): Row[] {\n  return [{ id: 1, name: 2 }];\n}\n',
+    );
+    const r = await check(apps.minimal);
+    expect(r.exit).toBe(2);
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['TS2322 admin/src/home/rows.ts:4:20']);
+    expect(r.data.diagnostics[0]).toMatchObject({ layer: 'types', severity: 'error', title: 'TypeScript error' });
+  });
+
+  it('--no-types skips the layer', async () => {
+    seed(apps.minimal, 'src/home/rows.ts', 'export const n: number = "a";\n');
+    const r = await checkCommand.run({ noTypes: true }, { cwd: apps.minimal, cliVersion: ownVersion() });
+    expect(r.data.layers).toEqual({ compiler: 'ran', lint: 'ran', types: 'skipped' });
+    expect(r.data.total).toBe(0);
+  });
+
+  it('a second types call in the same process is warm (recorded: the plan expects under 50 ms)', () => {
+    const lines: string[] = [];
+    for (const t of TEMPLATES) {
+      resetTypesSessions();
+      const project = findProject(apps[t]);
+      const cold = typesLayer(project);
+      const warm = typesLayer(project);
+      expect(cold.warm).toBe(false);
+      expect(warm.warm).toBe(true);
+      expect(warm.diagnostics).toEqual(cold.diagnostics);
+      lines.push(`${t}: cold ${cold.ms} ms, warm ${warm.ms} ms (TypeScript ${cold.version})`);
+    }
+    // A measurement, not an assertion: timings vary by machine and load.
+    console.info(`types layer timings\n${lines.join('\n')}`);
+    if (keep) writeFileSync(path.join(work, 'types-timings.txt'), `${lines.join('\n')}\n`);
   });
 });
 

@@ -75,7 +75,7 @@ describe('check-fast: the compiler layer', () => {
     const r = await check(root);
     expect(r.exit).toBe(2);
     expect(r.data.ok).toBe(false);
-    expect(r.data.layers).toEqual({ compiler: 'ran' });
+    expect(r.data.layers).toEqual({ compiler: 'ran', lint: 'ran', types: 'n/a' });
     expect(r.data.diagnostics).toEqual([
       {
         layer: 'compiler',
@@ -166,6 +166,24 @@ describe('check-fast: the compiler layer', () => {
     expect(r.text).toContain('BUILD-205 Fake note (note)');
   });
 
+  it('exits 0 with ok:true on a note alone, listing it (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: '// note: BUILD-205 2 1 advisory only\n' });
+    const r = await check(root);
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false, total: 1 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note']);
+    expect(r.data.next).toContain(CHECK_NEXT.verifyFull);
+  });
+
+  it('exits 2 with ok:false on a note plus an error (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: "// note: BUILD-205 2 1 advisory only\n// report: BUILD-501 3 29 signal 'rows' cannot be evaluated\n" });
+    const r = await check(root);
+    expect(r.exit).toBe(2);
+    expect(r.data).toMatchObject({ ok: false, done: false, total: 2 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note', 'BUILD-501 error']);
+    expect(r.data.next).toContain(CHECK_NEXT.fixThenRecheck);
+  });
+
   it('prints none of the compiler console output (IR lines) through the console', async () => {
     const warn = vi.spyOn(console, 'warn');
     const log = vi.spyOn(console, 'log');
@@ -211,9 +229,10 @@ describe('check-fast: the layer is n/a (D15)', () => {
     write(path.join(root, 'admin', 'build.ts'), BUILD_TS);
     const r = await check(root);
     expect(r.exit).toBe(0);
-    expect(r.data.layers).toEqual({ compiler: 'n/a' });
-    expect(r.data.info).toHaveLength(1);
+    expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'n/a' });
+    expect(r.data.info).toHaveLength(2);
     expect(r.data.info[0]).toMatch(/^compiler layer n\/a: @getforma\/compiler is not installed/);
+    expect(r.data.info[1]).toBe('types layer n/a: typescript is not installed in admin/');
     expect(`${r.json}\n${r.text}`).not.toMatch(/npm (i|install)|install @getforma\/compiler/);
     expect(r.text).toContain('info: compiler layer n/a');
   });
@@ -223,14 +242,18 @@ describe('check-fast: the layer is n/a (D15)', () => {
     const r = await check(root);
     expect(r.exit).toBe(0);
     expect(r.data.layers.compiler).toBe('n/a');
-    expect(r.data.info).toEqual(['compiler layer n/a: no build.ts in the app root']);
+    expect(r.data.info).toEqual([
+      'compiler layer n/a: no build.ts in the app root',
+      'lint layer n/a: no build.ts in the app root',
+      'types layer n/a: typescript is not installed in the app root',
+    ]);
   });
 
   it('when build.ts declares no server-rendered entry', async () => {
     const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('  ssr: true,\n', ''));
     const r = await check(root);
     expect(r.data.layers.compiler).toBe('n/a');
-    expect(r.data.info).toEqual(['compiler layer n/a: build.ts declares no server-rendered entry']);
+    expect(r.data.info).toEqual(['compiler layer n/a: build.ts declares no server-rendered entry', 'types layer n/a: typescript is not installed in admin/']);
     expect(g.__formaFakeCalls).toEqual([]);
   });
 
@@ -240,7 +263,7 @@ describe('check-fast: the layer is n/a (D15)', () => {
     const buildTs = BUILD_TS.replace("'src/about/app.tsx'", JSON.stringify(path.join(elsewhere, 'evil.tsx')));
     const root = makeCheckApp(tempDir(), {}, buildTs);
     const r = await check(root);
-    expect(r.data.info).toEqual(['page about skipped: its entry "<outside-root>/evil.tsx" is outside the app root']);
+    expect(r.data.info).toEqual(['page about skipped: its entry "<outside-root>/evil.tsx" is outside the app root', 'types layer n/a: typescript is not installed in admin/']);
     expect(g.__formaFakeCalls?.map((c) => c.page)).toEqual(['home']);
     expect(r.json).not.toContain(elsewhere);
   });

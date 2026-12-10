@@ -62,3 +62,29 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- `forma check` gains the `lint` and `types` layers, run after the compiler
+  layer (`--no-types` skips types; the `forma-check/1` shape is unchanged apart
+  from `layers`, which now names `compiler`, `lint` and `types`, and the new
+  layer value `skipped`). `CHECK-101` ports the 3.3 compiler's `BUILD-304`
+  rule (D44) with `@babel/parser` only: a `createSignal` getter whose setter
+  is bound, or a memo over one, called with no arguments as an intrinsic child
+  or non-event attribute in a component, a `mount()` callback or module scope;
+  it runs on SSR and `ssr:false` entries and every module they import through
+  relative paths, and is skipped (one info line) when the installed compiler
+  exports `analyzeReactiveReadsFrom`. `CHECK-102` notes a page that calls
+  `mount()`, is built in SSR mode and is missing from an `ssrEntryPoints`
+  table. The types layer loads the app's own `typescript` (realpath under its
+  `node_modules`, else `CLI-002`) over its `tsconfig.json` with `noEmit`,
+  keeps a compiler host with a SourceFile cache and a semantic-diagnostics
+  builder per app, and reports `TS<number>` at file:line:col (3-4 ms warm on
+  the 3.2.0 templates, 0.4-0.6 s cold).
+- `forma check` exits 2 only when an error-severity finding exists (D45):
+  notes and warnings, `CHECK-102` among them, are listed with `ok: true` and
+  exit 0. A failure of the types layer other than the `CLI-002` refusal (a
+  `typescript` without the JS API, an exception inside TypeScript, an odd
+  `tsconfig.json`) makes the layer `n/a` with one info line and keeps the
+  compiler and lint findings. A TypeScript diagnostic with no file is located
+  at the `tsconfig.json`, and the text form never prints an empty page. The
+  types layer's SourceFile cache is keyed on a content hash, so an edit that
+  keeps the size and mtime is seen. `CHECK-101` no longer looks through an
+  angle-bracket cast (`<any>x`), matching `BUILD-304` exactly.

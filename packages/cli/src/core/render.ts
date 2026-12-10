@@ -163,13 +163,14 @@ export function quote(text: string): string {
 // forma check
 // ---------------------------------------------------------------------------
 
-export type Layer = 'compiler';
+/** The layers of a check, in the order they run and report: compiler, lint, types. */
+export type Layer = 'compiler' | 'lint' | 'types';
 
 /** One finding as an engine reports it, before rendering. */
 export interface RawDiagnostic {
   layer: Layer;
   code: string;
-  /** Strict diagnostics fail a build; others are notes. */
+  /** Strict diagnostics fail a build and the check (exit 2); others are notes, listed but exit 0 (D45). */
   strict: boolean;
   page: string;
   /** Absolute, or empty for a page-level finding. */
@@ -206,7 +207,8 @@ export interface CheckDiagnostic {
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
 }
 
-export type LayerState = 'ran' | 'n/a';
+/** ran; n/a: the app has nothing for it (no compiler, no build.ts, no typescript); skipped: turned off (--no-types). */
+export type LayerState = 'ran' | 'n/a' | 'skipped';
 
 export interface CheckData {
   done: false;
@@ -215,7 +217,8 @@ export interface CheckData {
   ok: boolean;
   level: 'fast';
   versions: Versions;
-  layers: Record<Layer, LayerState>;
+  /** Each layer the check considered, in run order. */
+  layers: Partial<Record<Layer, LayerState>>;
   info: string[];
   /** Findings in total, across pages. */
   total: number;
@@ -244,7 +247,8 @@ export const CHECK_NEXT = Object.freeze({
   more: (cursor: number) => `forma check --cursor ${Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0}`,
 });
 
-const CODE = /^[A-Z]{2,8}-\d{3}$/;
+/** A code token: a Forma code (BUILD-610, CHECK-101) or a TypeScript code (TS2322). */
+const CODE = /^(?:[A-Z]{2,8}-\d{3}|TS\d{1,5})$/;
 
 function int(n: unknown): number {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
@@ -281,7 +285,7 @@ export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue
 
 export interface CheckInput {
   versions: Versions;
-  layers: Record<Layer, LayerState>;
+  layers: Partial<Record<Layer, LayerState>>;
   /** Info lines; quoted parts must already be rendered (displayPath). */
   info: string[];
   diagnostics: RawDiagnostic[];
@@ -290,10 +294,15 @@ export interface CheckInput {
   catalogue: CatalogueLookup;
 }
 
-function checkNext(total: number, nextCursor: number | undefined): string[] {
+/** Whether any finding is error-severity: the only thing that fails a check (D45). */
+export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic['severity'] }>): boolean {
+  return diagnostics.some((d) => d.severity === 'error');
+}
+
+function checkNext(errors: boolean, nextCursor: number | undefined): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor));
-  next.push(total > 0 ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
+  next.push(errors ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
   next.push(CHECK_NEXT.oneAtATime);
   return next;
 }
@@ -301,11 +310,13 @@ function checkNext(total: number, nextCursor: number | undefined): string[] {
 function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page: CheckDiagnostic[]): CheckData {
   const end = start + page.length;
   const truncated = end < all.length;
+  // D45: notes and warnings are listed but do not fail the check.
+  const errors = hasErrors(all);
   const data: CheckData = {
     done: false,
-    next: checkNext(all.length, truncated ? end : undefined),
+    next: checkNext(errors, truncated ? end : undefined),
     schema: 'forma-check/1',
-    ok: all.length === 0,
+    ok: !errors,
     level: 'fast',
     versions: input.versions,
     layers: input.layers,
@@ -344,7 +355,15 @@ export function checkText(data: CheckData): string {
     `forma check (fast, static): ${n === 0 ? 'no findings' : `${n} finding${n === 1 ? '' : 's'}`}${ran.length ? ` (layers run: ${ran.join(', ')})` : ' (no layer ran)'}`,
   );
   for (const d of data.diagnostics) {
-    const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : `page ${quote(d.page)}`;
+    // A finding with no file is page-level; one with neither (a global TS
+    // diagnostic) is project-level and never prints an empty page.
+    const where = d.file
+      ? d.line > 0
+        ? `${quote(d.file)}:${d.line}:${d.column}`
+        : quote(d.file)
+      : d.page
+        ? `page ${quote(d.page)}`
+        : '(project)';
     lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
     lines.push(`  message: ${toJson(d.message)}`);
     if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);

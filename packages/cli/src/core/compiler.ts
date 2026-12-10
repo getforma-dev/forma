@@ -184,6 +184,26 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
   };
 }
 
+/**
+ * The installed compiler's version when it reports BUILD-304 itself (it
+ * exports analyzeReactiveReadsFrom, 3.3 and later), so CHECK-101 is left to
+ * it; null otherwise, and when it cannot be loaded. The module cache makes
+ * the import free after the compiler layer's.
+ */
+export async function compilerReportsReactiveReads(npmDir: string): Promise<string | null> {
+  if (!compilerInstalled(npmDir)) return null;
+  try {
+    const found = resolveInstalled(npmDir, '@getforma/compiler', false);
+    if (!found) return null;
+    const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+    return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
+  } catch {
+    // A compiler that cannot be loaded covers nothing; the compiler layer
+    // reports the install problem where it needs the compiler.
+    return null;
+  }
+}
+
 /** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
 export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   const found = resolveInstalled(npmDir, 'esbuild', true);
