@@ -19,7 +19,9 @@
 // A captured log may put a prefix before each line (docker compose's
 // `app-1  | `, journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's
 // `Error: `). cutCapturePrefix removes it before any pattern runs, so every
-// family's line gives the finding its bare line gives (BB-042).
+// family's line gives the finding its bare line gives (BB-042). A line that
+// already is a tracing line, and a line whose text before a fixed form names
+// a server code, are not cut: both parse as they did before there was a cut.
 
 import path from 'node:path';
 import type { Manifest } from './build-report.js';
@@ -103,6 +105,11 @@ export interface BindFinding {
  * target) has no prefix, whatever its timer prints: it is read by its level,
  * as it was before there was a cut, so a props or load form inside its
  * message never takes its head away. TRACING_ANY is anchored and linear.
+ * Text that names a server code is no capture prefix either: a coded line
+ * in no fixed form that quotes a fixed form later (`MANIFEST-101 bad manifest
+ * (while handling BIND-101 route / props x: y)`) keeps its own code. A cut
+ * never starts inside a word, so a code before it ends before it; SERVER_CODE
+ * reads a fixed number of characters at each position (linear).
  */
 export function cutCapturePrefix(line: string): string {
   if (TRACING_ANY.test(line)) return line;
@@ -111,7 +118,8 @@ export function cutCapturePrefix(line: string): string {
     const i = line.search(head);
     if (i >= 0 && (at < 0 || i < at)) at = i;
   }
-  return at > 0 ? line.slice(at) : line;
+  if (at <= 0 || SERVER_CODE.test(line.slice(0, at))) return line;
+  return line.slice(at);
 }
 
 /** A line of the server's output as the patterns read it: ANSI stripped, trimmed, a capture prefix cut. */
