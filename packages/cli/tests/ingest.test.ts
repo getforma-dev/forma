@@ -19,7 +19,7 @@ import { CliRefusal, UsageError } from '../src/core/codes.js';
 import { loadBundle } from '../src/core/knowledge.js';
 import { LOG_MAX_BYTES, readLog } from '../src/core/log-input.js';
 import { findProject } from '../src/core/project.js';
-import { CHECK_LOG_UNTRUSTED_FIELDS, CHECK_NEXT, renderMessage, renderVerifyDiagnostic, toJson, type CatalogueLookup, type CheckData } from '../src/core/render.js';
+import { CHECK_LOG_UNTRUSTED_FIELDS, CHECK_NEXT, renderMessage, renderVerify, renderVerifyDiagnostic, toJson, verifyText, type CatalogueLookup, type CheckData } from '../src/core/render.js';
 import type { ServeResult } from '../src/core/serve-probe.js';
 import { ownVersion } from '../src/core/versions.js';
 import { makeCheckApp } from './check-fixtures.js';
@@ -423,5 +423,34 @@ describe('ingest: verify full, a server that stops at start', () => {
     // A coded startup failure is never also VERIFY-003.
     expect(st.diagnostics.map((d) => d.code)).not.toContain('VERIFY-003');
     expect(outcome('thread main panicked\n').diagnostics.map((d) => d.code)).toEqual(['VERIFY-003']);
+  });
+
+  it("verify full's renderer strips bidi, C1 and tag characters from the route and the props path, in JSON and text", () => {
+    // The check --log safety line, read as verify full reads the server's stderr.
+    const line =
+      'BIND-101 route /\u202e\u{E0041}x\u0090 props la\u202ebel\u0090\u{E0041}: TypeScript declares "label", but Rust has no such field; ' +
+      'TypeScript app.tsx:4:39; Rust src/main.rs:20:8\n';
+    const root = makeCheckApp(tempDir());
+    const st = outcome(line);
+    expect(st.diagnostics.map((d) => [d.code, d.route, d.prop_path])).toEqual([['BIND-101', '/\u202e\u{E0041}x\u0090', 'la\u202ebel\u0090\u{E0041}']]);
+    const data = renderVerify({
+      level: 'full',
+      done: false,
+      next: st.next,
+      dist_mode: 'ssr',
+      stale: false,
+      versions: { cli: CLI, core: '3.2.0', build: '3.2.0' },
+      steps: st.steps,
+      info: st.info,
+      diagnostics: st.diagnostics,
+      ctx: { root },
+      catalogue,
+    });
+    const [d] = data.diagnostics;
+    expect([d.route, d.prop_path]).toEqual(['/x', 'label']);
+    const json = toJson(data);
+    const text = verifyText(data);
+    for (const s of [json, text]) expect(s).not.toMatch(/[\u0080-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u{E0000}-\u{E007F}]/u);
+    expect(text).toContain('  route: /x props: label');
   });
 });
