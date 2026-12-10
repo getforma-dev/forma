@@ -10,7 +10,8 @@
 //   an info line says so;
 // - UTF-16 text (a byte order mark, or NUL bytes in every second place: what
 //   Windows PowerShell 5.1 writes for `2> file`) is read as UTF-16, and an
-//   info line says so; a log with NUL bytes that is not UTF-16 is refused
+//   info line says so; text that still holds NUL bytes and names no server
+//   code (UTF-32, a binary file) is refused, never answered "no findings"
 //   (BB-040);
 // - invalid UTF-8 (or UTF-16) becomes U+FFFD, and an info line says so;
 // - nothing in it is executed or echoed: only coded lines become findings, and
