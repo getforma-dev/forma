@@ -102,5 +102,5 @@ export function writeSafe(root: string, rel: string, text: string): void {
 function cannotWrite(rel: string, err: unknown): unknown {
   if (!isPermissionError(err)) return err;
   const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? 'read-only file system' : 'permission denied';
-  return new CliRefusal('CLI-019', `Cannot write here (${why}): forma cannot write ${rel} or its folder`);
+  return new CliRefusal('CLI-019', `forma cannot write ${rel} or its folder (${why})`);
 }
