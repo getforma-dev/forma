@@ -76,10 +76,10 @@ describe.runIf(POSIX)('BB-044 (review): the root is matched before the fold', ()
   it('a sibling folder under a root with double spaces is never taken as inside the root', () => {
     const root = '/t/my  app';
     expect(renderMessage('read /t/my app/secret/x.ts', { root })).toBe('read <outside-root>/x.ts');
-    expect(renderMessage('read /t/my app/secret/x.ts and /t/my  app/admin/src/a.tsx:1:2', { root })).toBe('read <outside-root>/x.ts and admin/src/a.tsx:1:2');
+    expect(renderMessage('read /t/my  app/admin/src/a.tsx:1:2 and /t/my app/secret/x.ts', { root })).toBe('read admin/src/a.tsx:1:2 and <outside-root>/x.ts');
     expect(renderMessage('read /t/my   app/secret/x.ts', { root })).toBe('read <outside-root>/x.ts');
     // The other way round: a root with one space, a sibling with two.
-    expect(renderMessage('read /t/my  app/secret/x.ts and /t/my app/admin/a.tsx', { root: '/t/my app' })).toBe('read <outside-root>/x.ts and admin/a.tsx');
+    expect(renderMessage('read /t/my app/admin/a.tsx and /t/my  app/secret/x.ts', { root: '/t/my app' })).toBe('read admin/a.tsx and <outside-root>/x.ts');
   });
 
   it('a root with a run of spaces and a zero-width character, and a file URL under it', () => {

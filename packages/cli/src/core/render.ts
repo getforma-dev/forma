@@ -129,11 +129,12 @@ export function displayPath(file: string, ctx: PathContext): string {
 
 /**
  * Every spelling of the root and its aliases a text may hold, longest first:
- * as given, with either slash, and each of those as stripUnsafe leaves it.
- * renderMessage strips a text before it relativizes it, so a root the strip
- * changes (two spaces in a row, a tab, a zero-width character, an escape)
- * appears there only in its stripped spelling (BB-044). The strip runs on the
- * root with a path under it, so a segment's trailing space is not trimmed.
+ * as given, with either slash, and each of those with its escapes and
+ * invisible characters stripped (a tab or line break as a space), since
+ * renderMessage strips a text before it relativizes it (BB-044). Never a
+ * folded or trimmed spelling: `/t/my  app` folded is `/t/my app`, another
+ * folder. The strip runs on the root with a path under it, so an escape at
+ * the root's end is cut as it is in a text.
  */
 function rootSpellings(ctx: PathContext): string[] {
   const all = new Set<string>();
@@ -142,11 +143,27 @@ function rootSpellings(ctx: PathContext): string[] {
     for (const v of [trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]) {
       all.add(v);
       // Never a spelling the strip emptied down to a bare separator.
-      const stripped = stripUnsafe(`${v}/x`).slice(0, -2);
+      const stripped = stripKeepSpaces(`${v}/x`).slice(0, -2);
       if (stripped.length > 1) all.add(stripped);
     }
   }
   return [...all].sort((a, b) => b.length - a.length);
+}
+
+// A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
+const FILE_URL = /file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi;
+
+/** Rewrites each spelling of the root in `text`, with the path under it, as a root-relative path. */
+function relativizeRoots(text: string, spellings: string[]): string {
+  let out = text.replace(FILE_URL, '');
+  const flags = process.platform === 'win32' ? 'gi' : 'g';
+  for (const v of spellings) {
+    const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
+    // A backslash is a separator only on Windows; elsewhere it is part of the
+    // name the user wrote (src\home\app.tsx is one file name, BB-020).
+    out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
+  }
+  return out;
 }
 
 /**
@@ -155,15 +172,11 @@ function rootSpellings(ctx: PathContext): string[] {
  * segments, a file extension) becomes `<outside-root>/<basename>`.
  */
 export function relativizeText(text: string, ctx: PathContext): string {
-  // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
-  let out = text.replace(/file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi, '');
-  const flags = process.platform === 'win32' ? 'gi' : 'g';
-  for (const v of rootSpellings(ctx)) {
-    const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
-    // A backslash is a separator only on Windows; elsewhere it is part of the
-    // name the user wrote (src\home\app.tsx is one file name, BB-020).
-    out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
-  }
+  return outsideRootText(relativizeRoots(text, rootSpellings(ctx)));
+}
+
+/** Names every absolute file path still in `text` `<outside-root>/<basename>`. */
+function outsideRootText(text: string): string {
   // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
   // basename is the shortest run ending in an extension. A colon may lead a
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
@@ -175,7 +188,7 @@ export function relativizeText(text: string, ctx: PathContext): string {
     String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
-  return out.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
+  return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
 }
 
 /** The info line for a page whose entry is outside the app root: page and path quoted. */
@@ -226,11 +239,22 @@ function renderHead(text: string, max: number): string {
   return space > 0 ? head.slice(0, space) : head.replace(/[\ud800-\udbff]$/, '');
 }
 
-/** A quoted message: stripped, cut to a bounded head, paths relativized, a doubled code collapsed, capped. */
+/**
+ * A quoted message: stripped, the root relativized, folded, cut to a bounded
+ * head, other paths named outside the root, a doubled code collapsed, capped.
+ *
+ * The root is taken out before the fold (BB-044). After the fold `/t/my  app`
+ * and `/t/my app` are one spelling, so a sibling of the root read as inside
+ * it, and a root that ends in a space had lost it at the text's end. The root
+ * pass is one literal search per spelling over the stripped text, so a 1 MiB
+ * log line still costs no more than its strip; the outside-root pattern, the
+ * costly one, runs on the head only.
+ */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
-  const stripped = stripUnsafe(text);
+  const rooted = relativizeRoots(stripKeepSpaces(text), rootSpellings(ctx));
+  const stripped = rooted.replace(/ {2,}/g, ' ').trim();
   const head = renderHead(stripped, max);
-  const body = collapseDoubledCode(relativizeText(head, ctx));
+  const body = collapseDoubledCode(outsideRootText(head));
   // A cut head shows that it was cut, even when it relativized to under max.
   return cap(head.length < stripped.length ? `${body}…` : body, max);
 }
