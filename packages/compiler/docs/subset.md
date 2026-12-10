@@ -200,7 +200,10 @@ BUILD-303, BUILD-408, BUILD-504, BUILD-706 and BUILD-708 remain retired and rese
 No old number is reused. Diagnostic source positions and fixes are exercised by
 [the conformance suite](../tests/diagnostics-conformance.test.ts); each page code
 below links its refusal and admitted near miss. The remaining build codes link
-their real lifecycle tests.
+their real lifecycle tests and carry a documented example: the input that
+triggers the code and the message it prints. [The coverage manifest](../tests/fixtures/conformance-coverage.json)
+records which kind each code has, and [the coverage test](../tests/conformance-coverage.test.ts)
+fails on a code with neither, or without an anchor, a why and a fix.
 
 ## Diagnostic catalogue
 
@@ -536,6 +539,23 @@ Reported on server-rendered pages by the SSR walk, over the entry and every modu
 
 [Lifecycle tests](../tests/diagnostics-conformance.test.ts).
 
+#### Example
+
+**Input.** The compiler is handed a page entry it cannot read (here `app.tsx` is a directory), so emission fails inside the compiler. `<project>` stands for the absolute path.
+
+```ts
+import { collectDiagnostics, generateRealIr } from '@getforma/compiler';
+
+// <project>/app.tsx is a directory, not a file
+collectDiagnostics(() => generateRealIr('<project>/app.tsx'));
+```
+
+**Message.**
+
+```text
+   IR: BUILD-606 real emission failed: EISDIR: illegal operation on a directory, read (<project>/app.tsx)
+```
+
 ### BUILD-610 — Invalid declared page props
 
 **Why.** The declared data or expression cannot be represented by the closed native contract; publication is refused.
@@ -759,6 +779,21 @@ A compiled entry may use standalone top-level `await activateIslands(...)` when 
 
 [Lifecycle tests](../../build/tests/strict-compiler.test.ts).
 
+#### Example
+
+**Input.** A build with `ssr` on in a project where @getforma/compiler is not installed.
+
+```ts
+// package.json lists @getforma/build but not @getforma/compiler
+await build({ ...config, ssr: true });
+```
+
+**Message.**
+
+```text
+BUILD-801 SSR requires @getforma/compiler; install a compatible compiler before building
+```
+
 ### BUILD-805 — Preview frame runtime missing from @getforma/core
 
 **Why.** `previewFrame` is on, and the @getforma/core the bundles import has no dist/formajs-frame.global.js (it ships from core 2.1.0), or no core is found: there is no runtime to copy, and forma-server would refuse to start the frame (FRAME-101).
@@ -773,6 +808,24 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/preview-frame.test.ts).
 
+#### Example
+
+**Input.** `previewFrame` on, with an @getforma/core older than 2.1.0 (here 2.0.3), which has no frame runtime. `<project>` stands for the absolute path; the why, fix and catalogue lines follow the first line.
+
+```ts
+// node_modules/@getforma/core is 2.0.3
+await build({ ...config, previewFrame: true });
+```
+
+**Message.**
+
+```text
+@getforma/build: BUILD-805 @getforma/core 2.0.3 at <project>/node_modules/@getforma/core (imported by app.js) has no dist/formajs-frame.global.js: the preview frame's runtime ships with core 2.1.0 and later (its dist/forma-runtime.js is the CDN alias of the auto-mounting runtime, never the frame's)
+    why: …
+    fix: …
+Each code, with its fix: https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md
+```
+
 ### BUILD-806 — Preview frame runtime that cannot be inlined
 
 **Why.** Core's dist/formajs-frame.global.js is empty, not UTF-8, or contains `</script`, `<!--`, a carriage return or a NUL: it is inlined as it is into the frame's `<script>` and allowed by its hash, so it would end early or not match its hash, and forma-server would refuse it (FRAME-103).
@@ -782,6 +835,24 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/preview-frame.test.ts).
+
+#### Example
+
+**Input.** `previewFrame` on, and core's frame runtime was checked out with CRLF line endings. `<project>` stands for the absolute path; `<line>:<column>` is where the first carriage return is.
+
+```sh
+# a CRLF checkout rewrote the published file
+unix2dos node_modules/@getforma/core/dist/formajs-frame.global.js
+```
+
+**Message.**
+
+```text
+@getforma/build: BUILD-806 <project>/node_modules/@getforma/core/dist/formajs-frame.global.js:<line>:<column>: @getforma/core 3.2.0's dist/formajs-frame.global.js contains a carriage return, which the HTML parser rewrites before it runs the script, so the script would not match its hash; core's file has LF line endings as published
+    why: …
+    fix: …
+Each code, with its fix: https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md
+```
 
 ### BUILD-807 — Bundles that import more than one @getforma/core
 
@@ -793,6 +864,30 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/preview-frame.test.ts).
 
+#### Example
+
+**Input.** `previewFrame` on, and two entries import two different @getforma/core packages (a library bundling its own copy). `<project>` stands for the absolute path.
+
+```ts
+await build({
+  ...config,
+  previewFrame: true,
+  entryPoints: [
+    { entry: 'src/app.ts', outfile: 'app.js' },          // imports node_modules/@getforma/core (3.2.0)
+    { entry: 'src/widgets.ts', outfile: 'widgets.js' },  // imports node_modules/widgets/node_modules/@getforma/core (3.1.0)
+  ],
+});
+```
+
+**Message.**
+
+```text
+@getforma/build: BUILD-807 previewFrame is on, and the bundles import 2 copies of @getforma/core whose frame runtimes differ: @getforma/core 3.2.0 at <project>/node_modules/@getforma/core (imported by app.js); @getforma/core 3.1.0 at <project>/node_modules/widgets/node_modules/@getforma/core (imported by widgets.js). The frame runs one runtime, so the build does not pick one
+    why: …
+    fix: …
+Each code, with its fix: https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md
+```
+
 ### BUILD-808 — Server functions were removed
 
 **Why.** Forma builds browser code; a server function body must never ship as a browser implementation.
@@ -802,6 +897,24 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/server-functions-removed.test.ts).
+
+#### Example
+
+**Input.** An entry, or a module it imports, keeps a `'use server'` directive. The diagnostic is reported at the directive's file, line and column.
+
+```ts
+// src/actions.ts
+export async function save(form: FormData) {
+  'use server';
+  await db.insert(form);
+}
+```
+
+**Message.**
+
+```text
+BUILD-808: Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.
+```
 
 ### BUILD-809 — Package or renderer compatibility cannot be satisfied
 
@@ -813,6 +926,25 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/compatibility.test.ts).
 
+#### Example
+
+**Input.** @getforma/build 3.2.0 with @getforma/compiler 2.9.0 installed beside it.
+
+```json
+{
+  "devDependencies": {
+    "@getforma/build": "3.2.0",
+    "@getforma/compiler": "2.9.0"
+  }
+}
+```
+
+**Message.**
+
+```text
+BUILD-809 @getforma/build 3.2.0 requires @getforma/compiler from major 3 at least 3.2.0; installed compiler is 2.9.0
+```
+
 ### BUILD-810 — Raw entry not on the allowlist (forma-raw-lint)
 
 **Why.** The source uses one of INV1's and INV2's exits (raw HTML, a typed raw home or a Trusted Types relaxation), and the allowlist names no owner and end date for it (SR8).
@@ -822,6 +954,23 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/raw-lint.test.ts).
+
+#### Example
+
+**Input.** `forma-raw-lint src` (run on 2026-12-09) over a file that calls `trustedHtml()`, with no allowlist entry for it.
+
+```ts
+// src/widget.ts
+import { trustedHtml } from '@getforma/core';
+
+export const banner = trustedHtml('<b>Sale</b>');
+```
+
+**Message.**
+
+```text
+BUILD-810 error trustedHtml in src/widget.ts:3:23: trustedHtml: trustedHtml() called; not on the allowlist
+```
 
 ### BUILD-811 — Allowlist entry past its end date (forma-raw-lint)
 
@@ -833,6 +982,25 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/raw-lint.test.ts).
 
+#### Example
+
+**Input.** The same `src/widget.ts` as the BUILD-810 example, listed in `forma-raw-allowlist.json` by an entry whose `until` has passed; `forma-raw-lint --today 2026-12-09 src`.
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "path": "src/widget.ts", "line": 3, "exit": "trustedHtml", "owner": "ui-team", "until": "2026-11-30", "reason": "legacy widget" }
+  ]
+}
+```
+
+**Message.**
+
+```text
+BUILD-811 error trustedHtml in src/widget.ts:3:23: the allowlist entry for trustedHtml in src/widget.ts (line 3, owner ui-team) ended on 2026-11-30, listing 1 trustedHtml use
+```
+
 ### BUILD-812 — Allowlist file the lint cannot use (forma-raw-lint)
 
 **Why.** The allowlist cannot be read, is not version 1, or has an entry without a path, a known exit, one of line or symbol, an owner, a real until date at most a year after the run, or a reason; the lint does not guess what it meant.
@@ -842,6 +1010,25 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/raw-lint.test.ts).
+
+#### Example
+
+**Input.** An allowlist entry without an `owner`; `forma-raw-lint src`.
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "path": "src/widget.ts", "line": 3, "exit": "trustedHtml", "until": "2027-03-31", "reason": "legacy widget" }
+  ]
+}
+```
+
+**Message.**
+
+```text
+BUILD-812 error in forma-raw-allowlist.json: forma-raw-allowlist.json entries[0]: owner must be a non-empty string
+```
 
 ### BUILD-813 — Allowlist entry that lists fewer uses than it says (forma-raw-lint; note)
 
@@ -853,6 +1040,25 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/raw-lint.test.ts).
 
+#### Example
+
+**Input.** The BUILD-810 example's one `trustedHtml()` call, listed by an entry that says `count: 2`; `forma-raw-lint --today 2026-12-09 src` (a note: the run passes).
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "path": "src/widget.ts", "line": 3, "exit": "trustedHtml", "owner": "ui-team", "until": "2027-03-31", "reason": "legacy widget", "count": 2 }
+  ]
+}
+```
+
+**Message.**
+
+```text
+BUILD-813 warning trustedHtml in src/widget.ts:3:23: the allowlist entry for trustedHtml in src/widget.ts (line 3) lists 1 of its count 2
+```
+
 ### BUILD-814 — Source file the lint cannot read (forma-raw-lint)
 
 **Why.** The file could not be read or parsed, so the raw entries in it cannot be counted; the lint fails rather than pass a file it did not see.
@@ -862,6 +1068,21 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/raw-lint.test.ts).
+
+#### Example
+
+**Input.** `forma-raw-lint src` over a source file with a syntax error.
+
+```ts
+// src/broken.ts
+export const x = (;
+```
+
+**Message.**
+
+```text
+BUILD-814 error in src/broken.ts:1:19: src/broken.ts cannot be parsed: esbuild could not parse it: Unexpected ";"
+```
 
 ### BUILD-815 — Application identity is missing or invalid
 
@@ -873,6 +1094,20 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/identity.test.ts).
 
+#### Example
+
+**Input.** A build with no `app` in its config and no Cargo.toml with a valid package name above the directory it starts from (`<project>`).
+
+```ts
+await build({ ...config, app: undefined });
+```
+
+**Message.**
+
+```text
+BUILD-815 configure app explicitly: no valid application name in a Cargo.toml above <project>; use the same app as forma-server's ServiceWorker::for_app
+```
+
 ### BUILD-816 — The build contains multiple physical copies of core
 
 **Why.** Each physical copy has independent reactive state and Trusted Types initialization, even when the versions and runtime bytes match.
@@ -882,6 +1117,21 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Nonfatal build note.
 
 [Lifecycle tests](../../build/tests/manifest-compatibility.test.ts).
+
+#### Example
+
+**Input.** Two entries resolve @getforma/core to two physical directories of the same version (a nested install). `<project>` stands for the absolute path; a note: the build continues.
+
+```text
+<project>/node_modules/@getforma/core                 3.2.0, imported by src/app.ts
+<project>/node_modules/widgets/node_modules/@getforma/core 3.2.0, imported by src/widgets.ts
+```
+
+**Message.**
+
+```text
+BUILD-816: The build contains 2 physical copies of @getforma/core: <project>/node_modules/@getforma/core (3.2.0; entries: src/app.ts); <project>/node_modules/widgets/node_modules/@getforma/core (3.2.0; entries: src/widgets.ts)
+```
 
 ### BUILD-817 — Manifest references an asset the build did not emit
 
@@ -893,6 +1143,25 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/output.test.ts).
 
+#### Example
+
+**Input.** A route mapped to an SSR entry for which the compiler produced no accepted native product (the page failed to compile, and the build was asked to write its manifest anyway).
+
+```ts
+await build({
+  ...config,
+  ssr: true,
+  entryPoints: [{ entry: 'src/home.tsx', outfile: 'home.js' }],
+  routes: { '/': { js: ['home'], css: [] } },  // home produced no native module
+});
+```
+
+**Message.**
+
+```text
+BUILD-817 route / has no accepted native product for its configured SSR owner
+```
+
 ### BUILD-818 — Worker metadata cannot authenticate an asset
 
 **Why.** A protected immutable JS/CSS/WASM filename or its full canonical SHA-384 digest is invalid.
@@ -902,6 +1171,20 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/service-worker.test.ts).
+
+#### Example
+
+**Input.** Worker metadata that gives a protected immutable asset an abbreviated digest instead of its full SHA-384.
+
+```json
+{ "assets": { "app.3f2a91c4.js": { "immutable": true, "integrity": "sha384-short" } } }
+```
+
+**Message.**
+
+```text
+BUILD-818 worker asset app.3f2a91c4.js needs its full canonical SHA-384 integrity
+```
 
 ### BUILD-819 — A route is over its size policy
 
@@ -913,6 +1196,20 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/route-size.test.ts), [application policy tests](../../build/tests/size-budgets.test.ts).
 
+#### Example
+
+**Input.** A production build whose `/` route (a whole-page mount) measures 31,204 B of gzipped Forma code, over the 28,420 B default.
+
+```ts
+await build({ ...config, routes: { '/': { js: ['home'], css: [] } } });
+```
+
+**Message.**
+
+```text
+BUILD-819 a route is over its size ceiling (gzip -9; DR-35 and the 3.1 performance decision; 1 KB = 1,000 B, 1 KiB = 1,024 B): / (whole-page mount) Forma code 31,204 B against 28,420 B (home.4f9c2a1b.js). Inspect the import graph and try a bounded safe optimization first. An explicit application sizeBudgets policy requires measured tradeoffs; it never changes framework qualification, no-JavaScript or security contracts.
+```
+
 ### BUILD-820 — The previous release for retention is not usable
 
 **Why.** previousDist names something that is not the previous release's dist/: a path that does not exist or is not a directory, one with no readable manifest.json, another application's dist, a watch build's, one whose asset names are not flat file names, or a directory that is, holds or sits inside outputDir (which the build replaces whole).
@@ -922,6 +1219,20 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/retention.test.ts).
+
+#### Example
+
+**Input.** `previousDist` names a directory that does not exist. `<project>` stands for the absolute path.
+
+```ts
+await build({ ...config, previousDist: '<project>/nowhere' });
+```
+
+**Message.**
+
+```text
+BUILD-820 previousDist "<project>/nowhere": does not exist; pass the directory of the release that is live, or leave previousDist out for a first deploy
+```
 
 ### BUILD-821 — A retained asset cannot be vouched for
 
@@ -933,6 +1244,21 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/retention.test.ts).
 
+#### Example
+
+**Input.** `previousDist` is the live release, but one of its assets was edited after the build wrote it.
+
+```sh
+echo '// patched' >> releases/live/dist/app.3f2a91c4.js
+# then build with previousDist: 'releases/live/dist'
+```
+
+**Message.**
+
+```text
+BUILD-821 retained asset "app.3f2a91c4.js": its bytes no longer match the SHA-384 the previous manifest recorded; the previous dist was altered or damaged, and the build will not vouch for it
+```
+
 ### BUILD-822 — FORMA_SECURITY_RELEASE is not a value the build understands
 
 **Why.** The environment variable that marks a release as a security release (nothing is retained from the previous release) holds a value other than 1, true, 0, false or empty. Reading an unknown value as unmarked would retain a revoked build's assets in the release that exists to remove them, so the build refuses it.
@@ -942,6 +1268,20 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/retention.test.ts).
+
+#### Example
+
+**Input.** The security-release mark set to a value the build does not read.
+
+```sh
+FORMA_SECURITY_RELEASE=yes node build.mjs
+```
+
+**Message.**
+
+```text
+BUILD-822 FORMA_SECURITY_RELEASE is "yes": set it to 1 or true to mark a release that fixes a vulnerability, or unset it (0 and false also leave it unmarked)
+```
 
 ### BUILD-823 — Preview frame runtime that cannot be minified
 
@@ -953,6 +1293,23 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Lifecycle tests](../../build/tests/preview-frame.test.ts).
 
+#### Example
+
+**Input.** A production build with `previewFrame` on, after a patch left core's frame runtime as text esbuild cannot parse. `<project>` stands for the absolute path and `<line>` is the file's last line; the why, fix and catalogue lines follow the first line.
+
+```sh
+echo 'function (' >> node_modules/@getforma/core/dist/formajs-frame.global.js
+```
+
+**Message.**
+
+```text
+@getforma/build: BUILD-823 <project>/node_modules/@getforma/core/dist/formajs-frame.global.js:<line>:10: @getforma/core 3.2.0's dist/formajs-frame.global.js cannot be minified: Expected identifier but found "("
+    why: …
+    fix: …
+Each code, with its fix: https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md
+```
+
 ### BUILD-824 — outputDir is a symbolic link
 
 **Why.** outputDir itself (not a directory above it) is a symbolic link, or a junction on Windows, to a directory or to nothing. The build replaces outputDir whole: a production build renames a real staging directory over it and watch mode empties it first, so either would turn the link into a directory and leave the previous build in the link's old target, where whatever serves the link keeps reading it. The build refuses before it writes or deletes anything, and names the link and where it points.
@@ -962,6 +1319,21 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Lifecycle tests](../../build/tests/build.test.ts).
+
+#### Example
+
+**Input.** `outputDir` is itself a symbolic link. `<project>` stands for the absolute path.
+
+```sh
+ln -s releases/current dist
+# then build with outputDir: 'dist'
+```
+
+**Message.**
+
+```text
+BUILD-824 outputDir 'dist' is a symbolic link to '<project>/releases/current': the build replaces outputDir whole, so the swap would turn the link into a directory and leave the previous build in '<project>/releases/current'; set outputDir to '<project>/releases/current', or build into a real directory and copy it where the link points
+```
 
 ### BUILD-826 — Invalid application size budget
 
@@ -973,6 +1345,24 @@ minimum does not replace the compiler's current peer dependency requirement.
 
 [Application policy tests](../../build/tests/size-budgets.test.ts).
 
+#### Example
+
+**Input.** A size budget for a route the config does not declare.
+
+```ts
+await build({
+  ...config,
+  routes: { '/': { js: ['home'], css: [] } },
+  sizeBudgets: { version: 1, routes: { '/typo': { javascript: { error: 100 } } } },
+});
+```
+
+**Message.**
+
+```text
+BUILD-826 invalid size budget: sizeBudgets.routes["/typo"] is not a configured route
+```
+
 ### BUILD-827 — Navigation group is not a closed native product
 
 **Why.** The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
@@ -982,3 +1372,22 @@ minimum does not replace the compiler's current peer dependency requirement.
 **Build result.** Error: publication is refused.
 
 [Navigation group tests](../../build/tests/navigation-groups.test.ts).
+
+#### Example
+
+**Input.** A navigation group in a watch build.
+
+```ts
+await build({
+  ...config,
+  ssr: true,
+  watch: true,
+  navigationGroups: [{ id: 'docs', client: 'src/nav.ts', owners: ['home'] }],
+});
+```
+
+**Message.**
+
+```text
+BUILD-827 navigationGroups: requires production SSR without watch or codeSplitting
+```
