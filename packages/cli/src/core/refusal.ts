@@ -22,7 +22,9 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
 
 export function refusalText(err: CliRefusal | UsageError): string {
   const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${err.message}`;
-  return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
+  // A refusal that carries text to place by hand (CLI-004 from forma add) prints it after its next lines.
+  const snippet = err instanceof CliRefusal && typeof err.detail?.snippet === 'string' ? ['snippet:', err.detail.snippet] : [];
+  return [head, ...err.next.map((line) => `next: ${line}`), ...snippet].join('\n');
 }
 
 /** An unexpected exception may quote tool or project text: stripped and capped. */

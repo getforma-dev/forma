@@ -1,0 +1,400 @@
+// forma add page (plan §5, step 6.1; FORMA-379). Named scaffold-page so
+// `npm test -- scaffold-page` selects it. Apps come from the pinned
+// create-app@3.2.0 (offline), so the anchors are the published templates'.
+// Golden diffs: tests/goldens/add-page/<template>.diff. The slow suite
+// (tests/slow/scaffold-templates.test.ts) writes the page and runs check and
+// verify full.
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { run } from '../src/cli.js';
+import { addCommand, addSeams, type AddData } from '../src/commands/scaffold.js';
+import { createAppBin } from '../src/commands/new.js';
+import { CliRefusal, UsageError } from '../src/core/codes.js';
+import { COMMANDS } from '../src/core/commands.js';
+import { ownVersion } from '../src/core/versions.js';
+import { useNames } from '../src/gen/page.js';
+import { planProps } from '../src/gen/props-map.js';
+import { makeTsOnly, tempDir } from './fixtures.js';
+
+const CLI = ownVersion();
+const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-add-')));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+const GOLDENS = fileURLToPath(new URL('./goldens/add-page/', import.meta.url));
+const COMPILER = fileURLToPath(new URL('../../compiler/src/', import.meta.url));
+const GEN = fileURLToPath(new URL('../src/gen/', import.meta.url));
+
+let count = 0;
+function scaffold(template: 'minimal' | 'native-router' | 'dashboard'): string {
+  const parent = path.join(work, String(count++));
+  mkdirSync(parent);
+  const r = spawnSync(process.execPath, [createAppBin(), 'app', '--template', template], {
+    cwd: parent,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'forma-cli-test',
+      GIT_AUTHOR_EMAIL: 'forma-cli-test@example.invalid',
+      GIT_COMMITTER_NAME: 'forma-cli-test',
+      GIT_COMMITTER_EMAIL: 'forma-cli-test@example.invalid',
+    },
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  if (r.status !== 0) throw new Error(`create-app failed: ${r.stderr}`);
+  return path.join(parent, 'app');
+}
+
+const SETTINGS = ['add', 'page', 'settings', '--route', '/settings', '--props', 'theme:String,count:u32', '--island', 'Toggle'];
+
+async function forma(cwd: string, argv: string[]): Promise<{ exit: number; out: string; err: string }> {
+  let out = '';
+  let err = '';
+  const exit = await run(argv, { cwd, reexec: false, stdout: { write: (c: string) => (out += c) }, stderr: { write: (c: string) => (err += c) } });
+  return { exit, out, err };
+}
+
+const read = (root: string, rel: string) => readFileSync(path.join(root, rel), 'utf8');
+const snapshot = (root: string) => ['src/main.rs', 'admin/build.ts'].map((f) => read(root, f));
+
+function refusal(fn: () => unknown): CliRefusal | UsageError {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof CliRefusal || err instanceof UsageError) return err;
+    throw err;
+  }
+  throw new Error('expected a refusal');
+}
+
+const add = (root: string, args: Partial<Parameters<typeof addCommand.run>[0]> = {}) =>
+  addCommand.run({ kind: 'page', name: 'settings', route: '/settings', ...args }, { cwd: root, cliVersion: CLI }) as { exit: number; data: AddData };
+
+describe('forma add page: golden diffs, byte-stable, nothing written without --write', () => {
+  for (const template of ['minimal', 'native-router'] as const) {
+    it(`${template}: the diff matches its golden on two runs and leaves the app as it was`, async () => {
+      const root = scaffold(template);
+      const before = snapshot(root);
+      const first = await forma(root, SETTINGS);
+      const second = await forma(path.join(root, 'admin'), SETTINGS);
+      expect(first.exit, first.err).toBe(0);
+      expect(second.out).toBe(first.out);
+      expect(first.out).toBe(readFileSync(path.join(GOLDENS, `${template}.diff`), 'utf8'));
+      expect(snapshot(root)).toEqual(before);
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+      // The diff applies as printed.
+      const apply = spawnSync('git', ['apply', '--check', '-'], { cwd: root, input: first.out, encoding: 'utf8' });
+      expect(apply.status, apply.stderr).toBe(0);
+      const json = JSON.parse((await forma(root, [...SETTINGS, '--json'])).out) as AddData;
+      expect(json).toMatchObject({ schema: 'forma-add/1', ok: true, written: false, shape: template === 'minimal' ? 'route-mode' : 'bound' });
+      expect(`${json.diff.replace(/\n$/, '')}\n`).toBe(first.out);
+      expect(json.files).toEqual([
+        { path: 'admin/src/settings/app.tsx', action: 'create' },
+        { path: 'admin/build.ts', action: 'edit' },
+        { path: 'src/main.rs', action: 'edit' },
+      ]);
+      expect(json.next).toEqual(['forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write']);
+    });
+  }
+
+  it('--write writes exactly what the printed diff gives, through the safe write', async () => {
+    const root = scaffold('minimal');
+    const twin = scaffold('minimal');
+    const dry = await forma(twin, ['add', 'page', 'settings', '--route', '/settings']);
+    // autocrlf off: git on a Windows runner would write the new file with CRLF; the CLI writes LF.
+    const apply = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply', '-'], { cwd: twin, input: dry.out, encoding: 'utf8' });
+    expect(apply.status, apply.stderr).toBe(0);
+    const wet = add(root, { write: true });
+    expect(wet.exit).toBe(0);
+    expect(wet.data.written).toBe(true);
+    expect(wet.data.next).toEqual(['forma check', 'forma verify full']);
+    for (const rel of ['admin/src/settings/app.tsx', 'admin/build.ts', 'src/main.rs']) expect(read(root, rel), rel).toBe(read(twin, rel));
+    expect(read(root, 'admin/src/settings/app.tsx')).toContain("function Settings() {");
+    expect(read(root, 'admin/src/settings/app.tsx')).toContain("mount(() => Settings(), '#app');");
+    expect(read(root, 'src/main.rs')).toContain('page.render(&SettingsProps {}, &ctx)');
+    // A second run finds the page folder: CLI-018, nothing written.
+    const again = refusal(() => add(root, { write: true }));
+    expect((again as CliRefusal).code).toBe('CLI-018');
+  });
+});
+
+describe('forma add page: refusals', () => {
+  it('CLI-004 with the snippet on a hand-edited main.rs, and writes nothing', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs').replace('        .route("/favicon.ico", get(favicon))\n', '');
+    writeFileSync(path.join(root, 'src/main.rs'), main);
+    const before = snapshot(root);
+    const text = await forma(root, [...SETTINGS, '--write']);
+    expect(text.exit).toBe(2);
+    expect(text.err).toContain('forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing');
+    expect(text.err).toContain('next: Place the printed snippet by hand, then run forma check and forma verify full');
+    expect(text.err).toContain('snippet:\n// src/main.rs, in the Router, beside the other .route lines:\n        .route("/settings", get(settings))');
+    const json = JSON.parse((await forma(root, [...SETTINGS, '--json'])).out) as Record<string, unknown>;
+    expect(json).toMatchObject({ code: 'CLI-004', sites: [{ file: 'src/main.rs', anchor: '.route("/favicon.ico", get(favicon))', found: 0 }] });
+    expect(snapshot(root)).toEqual(before);
+    expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+  });
+
+  it('CLI-004 when an anchor matches twice', () => {
+    const root = scaffold('native-router');
+    writeFileSync(path.join(root, 'src/main.rs'), `${read(root, 'src/main.rs')}\nstruct AppState {\n}\n`);
+    const err = refusal(() => add(root)) as CliRefusal;
+    expect(err.code).toBe('CLI-004');
+    expect(err.message).toBe('src/main.rs: the anchor "struct AppState {" matches 2 lines; the generator wrote nothing');
+    expect(String(err.detail?.snippet)).toContain('pub struct SettingsProps {}');
+  });
+
+  it('CLI-012 for a page inside a router layout: native-router --layout, and the dashboard', async () => {
+    const router = scaffold('native-router');
+    const text = await forma(router, [...SETTINGS, '--layout']);
+    expect(text.exit).toBe(2);
+    expect(text.err).toMatch(/^forma: CLI-012 Shape the generator does not cover \(router layouts\): a page inside a router layout/);
+    expect(text.err).toContain('next: forma docs recipes/add-layout');
+    const dashboard = scaffold('dashboard');
+    const before = snapshot(dashboard);
+    const dash = refusal(() => add(dashboard, { write: true })) as CliRefusal;
+    expect([dash.code, dash.next]).toEqual(['CLI-012', ['forma docs recipes/browser-page']]);
+    expect(snapshot(dashboard)).toEqual(before);
+  });
+
+  const linkOk = (() => {
+    try {
+      const d = mkdtempSync(path.join(tmpdir(), 'forma-cli-link-'));
+      symlinkSync(path.join(d, 'x'), path.join(d, 'y'));
+      rmSync(d, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.skipIf(!linkOk)('CLI-017 on a linked target, before anything is written', () => {
+    const root = scaffold('minimal');
+    const real = path.join(root, 'admin/build.real.ts');
+    writeFileSync(real, read(root, 'admin/build.ts'));
+    rmSync(path.join(root, 'admin/build.ts'));
+    symlinkSync(real, path.join(root, 'admin/build.ts'));
+    const err = refusal(() => add(root, { write: true })) as CliRefusal;
+    expect(err.code).toBe('CLI-017');
+    expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+  });
+
+  it.skipIf(!linkOk)('reads admin/package.json without following a link (CLI-017)', () => {
+    const root = scaffold('dashboard');
+    const real = path.join(root, 'admin/package.real.json');
+    writeFileSync(real, read(root, 'admin/package.json'));
+    rmSync(path.join(root, 'admin/package.json'));
+    symlinkSync(real, path.join(root, 'admin/package.json'));
+    const err = refusal(() => add(root)) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-017', expect.stringContaining('admin/package.json')]);
+  });
+
+  it('a name or route the app already uses is a usage error; a TS-only package is CLI-003', () => {
+    const root = scaffold('minimal');
+    expect(refusal(() => add(root, { route: '/about' })).message).toBe('src/main.rs already routes /about; pick another page name or --route');
+    expect((refusal(() => add(root, { name: 'about', route: '/x' })) as CliRefusal).code).toBe('CLI-018');
+    expect(refusal(() => add(scaffold('native-router'), { name: 'count', route: '/count' })).message).toBe(
+      'src/main.rs already declares struct CountProps; pick another page name or --route',
+    );
+    expect(refusal(() => add(root, { name: 'Settings' })).message).toMatch(/^the page name must be lowercase/);
+    expect(refusal(() => add(root, { name: 'main' })).message).toMatch(/is a Rust keyword or a name src\/main.rs already uses/);
+    expect(refusal(() => add(root, { route: '/a/{id}' })).message).toMatch(/^--route must be a path/);
+    expect(refusal(() => add(root, { island: 'toggle' })).message).toBe('--island must be a PascalCase component name such as Toggle');
+    const ts = makeTsOnly(tempDir());
+    expect((refusal(() => add(ts)) as CliRefusal).code).toBe('CLI-003');
+  });
+
+  it('parses two positionals: kind and name', async () => {
+    const root = scaffold('minimal');
+    expect((await forma(root, ['add', 'page'])).err).toContain('forma add needs a NAME argument');
+    expect((await forma(root, ['add', 'page', 'a', 'b', '--route', '/a'])).err).toContain('forma add takes <kind> <name>, not also b');
+    expect((await forma(root, ['add', 'island', 'a', '--route', '/a'])).err).toContain('invalid kind');
+    expect((await forma(root, ['add', '--help'])).out).toMatch(/^Usage: forma add <kind> <name> \[flags\] \[--json\]/);
+  });
+});
+
+describe('forma add page: props mapping (D31, F9 emitter)', () => {
+  const struct = (spec: string) => planProps(spec, 'SettingsProps', 'admin/src/settings/app.tsx SettingsProps').rustStruct;
+
+  it('maps a TS number to f64 by default, and a named numeric type to a validated override', () => {
+    expect(struct('ratio:number,count:u32,big:i64,exact:f64')).toBe(
+      [
+        '/// TypeScript: admin/src/settings/app.tsx SettingsProps',
+        '#[derive(Debug, Clone, PartialEq, PageProps)]',
+        'pub struct SettingsProps {',
+        '    pub ratio: f64,',
+        '    pub count: u32,',
+        '    pub big: i64,',
+        '    pub exact: f64,',
+        '}',
+      ].join('\n'),
+    );
+    const plan = planProps('theme:String,on:bool,ok:boolean,name:string,count:u8', 'P', 's');
+    expect(plan.fields.map((f) => `${f.name}:${f.ts}:${f.rust}`)).toEqual(['theme:string:String', 'on:boolean:bool', 'ok:boolean:bool', 'name:string:String', 'count:number:u8']);
+  });
+
+  it('keeps the derive wire names: camelCase to snake_case, keywords raw, rename only where needed', () => {
+    expect(struct('userName:String,type:String,HTMLTitle:String')).toContain(
+      '    pub user_name: String,\n    pub r#type: String,\n    #[props(rename = "HTMLTitle")]\n    pub html_title: String,',
+    );
+    expect(planProps('', 'P', 's').rustStruct).toContain('pub struct P {}');
+  });
+
+  it('refuses what it cannot map: an unknown type, a repeat, a collision, a bad name', () => {
+    expect(refusal(() => planProps('n:int', 'P', 's')).message).toMatch(/^--props: n has type "int"; use one of String, string, bool/);
+    expect(refusal(() => planProps('a:String,a:u32', 'P', 's')).message).toBe('--props: a is given twice');
+    expect(refusal(() => planProps('userName:String,user_name:u32', 'P', 's')).message).toBe(
+      '--props: user_name: fields "userName" and "user_name" both become Rust field user_name',
+    );
+    expect(refusal(() => planProps('1a:String', 'P', 's')).message).toMatch(/is not a TypeScript field name/);
+    expect(refusal(() => planProps('theme', 'P', 's')).message).toMatch(/is not name:Type/);
+  });
+
+  it('the vendored emitter and schema types are the compiler’s own (F9), byte for byte', () => {
+    // A Windows checkout may give either file CRLF; the bytes compared are the LF text.
+    const compiler = readFileSync(path.join(COMPILER, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const vendored = readFileSync(path.join(GEN, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
+    expect(vendored).toBe(compiler.replace("import type { PropsSchema, SchemaType } from './fmir-payload';", "import type { PropsSchema, SchemaType } from './schema.js';"));
+    const payload = readFileSync(path.join(COMPILER, 'fmir-payload.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const types = /export type SchemaType =[\s\S]*?export type PropsSchema = [^\n]*\n/.exec(payload)![0];
+    expect(readFileSync(path.join(GEN, 'schema.ts'), 'utf8').replace(/\r\n/g, '\n')).toContain(types);
+  });
+});
+
+describe('forma add page: reserved names (D60)', () => {
+  it('refuses a name main.rs imports, a Rust keyword, or an item main.rs declares, naming the clash', () => {
+    const minimal = scaffold('minimal');
+    const before = snapshot(minimal);
+    expect(refusal(() => add(minimal, { name: 'get', route: '/get', write: true })).message).toBe(
+      'the page name get clashes with get, which src/main.rs imports (use axum::{ extract::State, http::{header, StatusCode}, response::{IntoResponse, Response}, routing::get, Router, };); pick another page name or --route',
+    );
+    for (const name of ['load_ir_modules', 'render_browser_shell']) {
+      expect(refusal(() => add(minimal, { name, route: '/x' })).message).toMatch(new RegExp(`^the page name ${name} clashes with ${name}, which src/main.rs imports \\(use forma_server::`));
+    }
+    expect(refusal(() => add(scaffold('native-router'), { name: 'load_ir_modules', route: '/x' })).message).toMatch(/clashes with load_ir_modules, which src\/main.rs imports/);
+    for (const name of ['match', 'loop', 'union']) expect(refusal(() => add(minimal, { name, route: '/x' })).message).toMatch(/is a Rust keyword/);
+    expect(snapshot(minimal)).toEqual(before);
+    expect(existsSync(path.join(minimal, 'admin/src/get'))).toBe(false);
+    // An item main.rs declares, at any depth.
+    writeFileSync(path.join(minimal, 'src/main.rs'), `${read(minimal, 'src/main.rs')}\nconst limits: u32 = 1;\nmod helpers {}\n`);
+    expect(refusal(() => add(minimal, { name: 'limits', route: '/limits' })).message).toBe(
+      'the page name limits clashes with the item const limits in src/main.rs; pick another page name or --route',
+    );
+    expect(refusal(() => add(minimal, { name: 'helpers', route: '/helpers' })).message).toMatch(/clashes with the item mod helpers/);
+    // A module on a use path is not imported: routing and forma_server stay free.
+    expect(add(minimal, { name: 'routing', route: '/routing' }).exit).toBe(0);
+  });
+
+  it('reads use trees: nested braces, aliases, self, globs and pub use', () => {
+    const names = useNames(
+      ['use a::{b::{c, d as e}, f::{self, g}, h::*};', 'pub use x::y as _;', 'pub(crate) use std::io;', 'use r#try::r#match;', '// use not::this;', 'let used = 1;'].join('\n'),
+    );
+    expect([...names.keys()].sort()).toEqual(['c', 'e', 'f', 'g', 'io', 'match']);
+  });
+});
+
+describe('forma add page: --write order, shown diff, line endings and read caps (D60, A3)', () => {
+  it('writes main.rs, then build.ts, then the page file; a failed third write names the two written', () => {
+    const root = scaffold('minimal');
+    const order: string[] = [];
+    const real = addSeams.write;
+    addSeams.write = (r, rel, text) => {
+      order.push(rel);
+      if (order.length === 3) throw new Error('disk full');
+      real(r, rel, text);
+    };
+    try {
+      expect(() => add(root, { write: true })).toThrow(
+        'writing admin/src/settings/app.tsx failed (disk full); already written: src/main.rs, admin/build.ts; restore them (git checkout) before a re-run',
+      );
+    } finally {
+      addSeams.write = real;
+    }
+    expect(order).toEqual(['src/main.rs', 'admin/build.ts', 'admin/src/settings/app.tsx']);
+    expect(read(root, 'src/main.rs')).toContain('async fn settings(');
+    expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+  });
+
+  it('a failed first write says nothing was written, through the text door too', async () => {
+    const root = scaffold('minimal');
+    const before = snapshot(root);
+    const real = addSeams.write;
+    addSeams.write = () => {
+      throw new Error('read-only file system');
+    };
+    try {
+      const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--write']);
+      expect(text.exit).toBe(1);
+      expect(text.err).toBe('forma: internal error: writing src/main.rs failed (read-only file system); nothing was written before it\n');
+    } finally {
+      addSeams.write = real;
+    }
+    expect(snapshot(root)).toEqual(before);
+  });
+
+  it('shows bidi, C1, tag and bare CR characters from project lines as placeholders with one info line; --write keeps the true bytes', async () => {
+    const root = scaffold('minimal');
+    const odd = '// note \u202e\u2066 \u0085 \u{e0041} a\rb \x1b[31m';
+    const main = read(root, 'src/main.rs').replace('struct AppState {\n', `${odd}\nstruct AppState {\n`);
+    writeFileSync(path.join(root, 'src/main.rs'), main);
+    const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings']);
+    expect(text.exit, text.err).toBe(0);
+    expect(text.out).toContain(' // note <U+202E><U+2066> <U+0085> <U+E0041> a<U+000D>b <U+001B>[31m\n');
+    expect(text.out).not.toMatch(/[\u202e\u2066\u0085\u{e0041}\x1b]|\r/u);
+    const info = text.out.split('\n').filter((l) => l.startsWith('info: '));
+    expect(info).toEqual(['info: the diff shows 6 characters from project lines (controls, bidi, tags, a bare CR) as <U+XXXX>; --write applies the true bytes']);
+    expect(text.out.endsWith(`${info[0]}\n`)).toBe(true);
+    const json = JSON.parse((await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--json'])).out) as AddData;
+    expect(json.diff).toContain(' // note <U+202E><U+2066> <U+0085> <U+E0041> a<U+000D>b <U+001B>[31m\n');
+    expect(json.info).toEqual([info[0]!.slice('info: '.length)]);
+    const wet = add(root, { write: true });
+    expect(wet.data.written).toBe(true);
+    expect(read(root, 'src/main.rs')).toContain(`${odd}\npub struct SettingsProps {}`.replace('pub struct', '/// TypeScript: admin/src/settings/app.tsx SettingsProps\n#[derive(Debug, Clone, PartialEq, PageProps)]\npub struct'));
+  });
+
+  it('a clean diff has no info line', () => {
+    const data = add(scaffold('native-router')).data;
+    expect(data.info).toEqual([]);
+  });
+
+  it('keeps CRLF line endings in a CRLF main.rs and build.ts, and the diff applies', async () => {
+    const root = scaffold('minimal');
+    for (const rel of ['src/main.rs', 'admin/build.ts']) writeFileSync(path.join(root, rel), read(root, rel).replace(/\n/g, '\r\n'));
+    const dry = await forma(root, ['add', 'page', 'settings', '--route', '/settings']);
+    expect(dry.exit, dry.err).toBe(0);
+    expect(dry.out).not.toContain('<U+');
+    const apply = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply', '--check', '-'], { cwd: root, input: dry.out, encoding: 'utf8' });
+    expect(apply.status, apply.stderr).toBe(0);
+    expect(add(root, { write: true }).exit).toBe(0);
+    for (const rel of ['src/main.rs', 'admin/build.ts']) {
+      const after = read(root, rel);
+      expect(after, rel).toContain('settings');
+      expect(after.replace(/\r\n/g, ''), rel).not.toContain('\n');
+    }
+    expect(read(root, 'admin/src/settings/app.tsx')).not.toContain('\r');
+  });
+
+  it('refuses a main.rs or build.ts over 1 MiB with CLI-004, reading none of it', () => {
+    for (const rel of ['src/main.rs', 'admin/build.ts']) {
+      const root = scaffold('minimal');
+      writeFileSync(path.join(root, rel), `${read(root, rel)}\n//${'x'.repeat(1024 * 1024)}\n`);
+      const err = refusal(() => add(root, { write: true })) as CliRefusal;
+      expect(err.code).toBe('CLI-004');
+      expect(err.message).toMatch(new RegExp(`^${rel.replace('.', '\\.')} is larger than 1 MiB \\(\\d+ bytes\\); forma add page reads at most 1 MiB of it, found no anchor and wrote nothing$`));
+      expect(err.next).toEqual(['Add the page by hand: forma docs recipes/add-page']);
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+    }
+  });
+});
+
+describe('forma add in the command table', () => {
+  it('writes only with --write, executes nothing, and is no MCP tool yet (6.3)', () => {
+    const spec = COMMANDS.find((c) => c.name === 'add')!;
+    expect(spec.caps).toEqual({ writes: true, execs: false });
+    expect(spec.mcpTool).toBeUndefined();
+    expect(spec.positionals).toEqual(['kind', 'name']);
+  });
+});

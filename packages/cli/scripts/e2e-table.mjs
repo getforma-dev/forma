@@ -61,11 +61,16 @@ export const PRIMARY_APPS = Object.freeze(['minimal', 'native-router', 'dashboar
 /**
  * Where a command's clean rows must run, when not on every primary app: forma
  * agents needs a Stack app (#250's proposal 7, D57; a TS-only package gets
- * CLI-003), and forma new makes an app, so it runs where none is yet.
+ * CLI-003), forma new makes an app, so it runs where none is yet, and forma
+ * add page needs a template with a server-rendered page shape.
  */
 export const COMMAND_APPS = Object.freeze({
   agents: Object.freeze(['minimal', 'native-router', 'dashboard']),
   new: Object.freeze(['cli-host']),
+  // forma add page (FORMA-379): the two templates with a server-rendered page
+  // shape. The dashboard's pages live in its browser router (CLI-012) and a
+  // TS-only package has no Rust (CLI-003).
+  add: Object.freeze(['minimal', 'native-router']),
 });
 
 // ---------------------------------------------------------------------------
@@ -168,6 +173,8 @@ export const PLANTS = Object.freeze({
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
   'agents-md-symlink': (fx) => fx.linkFile('AGENTS.md', '# AGENTS.md outside the app\n'),
+  // forma add page (FORMA-379): main.rs edited by hand, so the route anchor is gone (CLI-004).
+  'main-rs-no-favicon-route': (fx) => fx.replace('src/main.rs', '        .route("/favicon.ico", get(favicon))\n', ''),
   // forma new's folder already exists (CLI-018).
   'new-target-exists': (fx) => fx.write('taken/README.md', 'already here\n'),
   // A page whose name, file name and source comment carry the injection.
@@ -204,6 +211,9 @@ const VERIFY_TIMEOUT_MS = 1_800_000;
 const VERIFY_ARGS = ['full', '--timeout', '1500'];
 const AGENTS_JSON = { schema: 'forma-agents/1', required: ['ok', 'check', 'client', 'block', 'files', 'steps', 'next'] };
 const NEW_JSON = { schema: 'forma-new/1', required: ['ok', 'dir', 'template', 'client', 'files', 'steps', 'next'] };
+const ADD_JSON = { schema: 'forma-add/1', required: ['ok', 'kind', 'name', 'route', 'shape', 'written', 'files', 'diff', 'next'] };
+/** Plan §15 P6's example page, as a dry run. */
+const ADD_ARGS = ['page', 'settings', '--route', '/settings', '--props', 'theme:String,count:u32', '--island', 'Toggle'];
 /** Everything forma agents may write, removed before and after each agents row. */
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude'];
 /** The 3.2.1 block's first line (templates/agents-block.md). */
@@ -511,6 +521,91 @@ main.push(
     id: 'dashboard/agents/CLI-017',
     app: 'dashboard', door: 'cli-text', launch: 'npx', command: 'agents', args: [], plant: 'agents-md-symlink', cleanup: AGENTS_FILES,
     expect: { exit: 2, codes: ['CLI-017'], text: ['AGENTS.md is a symlink; forma writes no file through a link'], files: { contains: { 'AGENTS.md': ['# AGENTS.md outside the app'] } }, forbid: [NO_ABS_PATH] },
+  },
+  // forma add page (FORMA-379): the dry-run diff on each template with a
+  // server-rendered page shape, writing nothing; a hand-edited main.rs is
+  // CLI-004 with the snippet; a router-layout page is CLI-012.
+  ...['minimal', 'native-router'].map((app) => ({
+    id: `${app}/add/clean`,
+    app, door: 'cli-json', launch: 'node', command: 'add', args: ADD_ARGS, cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 0,
+      json: {
+        ...ADD_JSON,
+        equal: {
+          ok: true,
+          kind: 'page',
+          written: false,
+          shape: app === 'minimal' ? 'route-mode' : 'bound',
+          'files.length': 3,
+          'files.0.path': 'admin/src/settings/app.tsx',
+          'files.0.action': 'create',
+          'files.1.path': 'admin/build.ts',
+          'files.2.path': 'src/main.rs',
+          'next.0': 'forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write',
+        },
+        contains: {
+          diff: [
+            '+++ b/admin/src/settings/app.tsx',
+            "+await activateIslands({ Toggle });",
+            "+    settings: 'src/settings/app.tsx',",
+            '+pub struct SettingsProps {',
+            '+    pub count: u32,',
+            '+        .route("/settings", get(settings))',
+          ],
+        },
+      },
+      files: { absent: ['admin/src/settings'] },
+      forbid: [NO_ABS_PATH],
+    },
+  })),
+  {
+    id: 'minimal/add/CLI-004',
+    app: 'minimal', door: 'cli-text', launch: 'npx', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'main-rs-no-favicon-route', cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      text: [
+        'forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing',
+        'next: Place the printed snippet by hand, then run forma check and forma verify full',
+        'snippet:',
+        '// src/main.rs, in the Router, beside the other .route lines:',
+        '        .route("/settings", get(settings))',
+      ],
+      files: { absent: ['admin/src/settings'] },
+    },
+  },
+  {
+    id: 'native-router/add/CLI-012',
+    app: 'native-router', door: 'cli-text', launch: 'npx', command: 'add', args: [...ADD_ARGS, '--layout', '--write'], cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-012'],
+      text: [
+        "forma: CLI-012 Shape the generator does not cover (router layouts): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
+        'next: forma docs recipes/add-layout',
+      ],
+      files: { absent: ['admin/src/settings'] },
+    },
+  },
+  {
+    id: 'dashboard/add/CLI-012',
+    app: 'dashboard', door: 'cli-json', launch: 'node', command: 'add', args: ['page', 'reports', '--route', '/reports', '--write'], cleanup: ['admin/src/reports'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-012'],
+      json: {
+        ...REFUSAL_JSON,
+        equal: { ok: false, code: 'CLI-012', 'next.0': 'forma docs recipes/browser-page' },
+        contains: { message: ['this app renders its pages in the browser inside one router layout (no ssrEntryPoints)'] },
+      },
+      files: { absent: ['admin/src/reports'] },
+    },
+  },
+  {
+    id: 'ts-only/add/CLI-003',
+    app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'add', args: ADD_ARGS,
+    expect: { exit: 3, codes: ['CLI-003'], text: ['forma add page needs a Forma Stack app'] },
   },
   // forma new (#250): from the packed tarball in an empty folder, the app and
   // the claude agent files, next[] in loop (a)'s order ending with verify full.

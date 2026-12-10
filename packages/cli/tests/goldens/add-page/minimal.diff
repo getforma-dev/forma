@@ -1,0 +1,156 @@
+--- /dev/null
++++ b/admin/src/settings/app.tsx
+@@ -0,0 +1,29 @@
++import { h, mount, activateIslands, createSignal } from '@getforma/core';
++
++type SettingsProps = { theme: string; count: number };
++
++type ToggleProps = { open: boolean };
++
++function Toggle(props: ToggleProps) {
++  const [open, setOpen] = createSignal(props.open);
++  return (
++    <section aria-label="Toggle">
++      <button onClick={() => setOpen(!open())}>Toggle</button>
++      <p>{() => (open() ? 'Open' : 'Closed')}</p>
++    </section>
++  );
++}
++
++function Settings(props: SettingsProps) {
++  return (
++    <main class="page">
++      <h1>Settings</h1>
++      <p>theme: {props.theme}</p>
++      <p>count: {props.count}</p>
++      <Toggle open={false} />
++    </main>
++  );
++}
++
++await activateIslands({ Toggle });
++mount(() => Settings({ theme: '', count: 0 }), '#app');
+--- a/admin/build.ts
++++ b/admin/build.ts
+@@ -7,6 +7,7 @@
+   entryPoints: [
+     { entry: 'src/home/app.tsx', outfile: 'home.js' },
+     { entry: 'src/about/app.tsx', outfile: 'about.js' },
++    { entry: 'src/settings/app.tsx', outfile: 'settings.js' },
+   ],
+   cssEntries: [
+     { input: 'src/styles/app.css', outfile: 'app.css' },
+@@ -14,6 +15,7 @@
+   routes: {
+     '/': { js: ['home'], css: ['app'] },
+     '/about': { js: ['about'], css: ['app'] },
++    '/settings': { js: ['settings'], css: ['app'] },
+   },
+   outputDir: 'dist',
+   ssr: isSsr,
+@@ -22,6 +24,7 @@
+   ...(isSsr ? { ssrEntryPoints: {
+     home: 'src/home/app.tsx',
+     about: 'src/about/app.tsx',
++    settings: 'src/settings/app.tsx',
+   } } : {}),
+   // Unsupported native source is a mandatory coded refusal. Strict mode also
+   // rejects advisory diagnostics; FORMA_STRICT=1 enables it without the flag.
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -22,11 +22,18 @@
+ }
+ #[derive(PageProps)]
+ struct AboutProps {}
++/// TypeScript: admin/src/settings/app.tsx SettingsProps
++#[derive(Debug, Clone, PartialEq, PageProps)]
++pub struct SettingsProps {
++    pub theme: String,
++    pub count: u32,
++}
+ 
+ struct AppState {
+     manifest: forma_server::AssetManifest,
+     home: Option<PageHandle<HomeProps>>,
+     about: Option<PageHandle<AboutProps>>,
++    settings: Option<PageHandle<SettingsProps>>,
+ }
+ 
+ #[tokio::main]
+@@ -86,6 +93,19 @@
+             std::process::exit(1);
+         }
+     };
++    let settings_page = match manifest.route("/settings").map(|route| route.mode) {
++        Some(RouteMode::Ssr) => Some(pages.bind::<SettingsProps>("settings").unwrap_or_else(|errors| {
++            for error in errors {
++                eprintln!("{error}");
++            }
++            std::process::exit(1);
++        })),
++        Some(RouteMode::Browser) => None,
++        None => {
++            eprintln!("missing declared route /settings");
++            std::process::exit(1);
++        }
++    };
+     pages.finalize().unwrap_or_else(|errors| {
+         for error in errors {
+             eprintln!("{error}");
+@@ -103,11 +123,13 @@
+         manifest,
+         home: home_page,
+         about: about_page,
++        settings: settings_page,
+     });
+ 
+     let app = Router::new()
+         .route("/", get(home))
+         .route("/about", get(about))
++        .route("/settings", get(settings))
+         .route("/favicon.ico", get(favicon))
+         .route("/sw.js", get(sw::serve_sw::<Assets>))
+         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
+@@ -219,6 +241,42 @@
+     }
+ }
+ 
++async fn settings(State(state): State<Arc<AppState>>) -> Response {
++    let route = "/settings";
++    // Route mode is fixed at startup; an SSR failure never selects a shell.
++    let ctx = RenderCtx::new().with_title("Settings");
++    let rendered = match &state.settings {
++        Some(page) => page.render(&SettingsProps { theme: String::new(), count: 0 }, &ctx),
++        None => render_browser_shell(
++            &PageConfig {
++                title: "Settings",
++                route_pattern: route,
++                manifest: &state.manifest,
++                config_json: None,
++                body_class: None,
++                personality_css: None,
++                body_prefix: None,
++            },
++            &ctx,
++        ),
++    };
++    match rendered {
++        Ok(page) => page.into_response(),
++        Err(error) => {
++            tracing::error!(code = error.code(), route = error.route(), "{error}");
++            (
++                StatusCode::INTERNAL_SERVER_ERROR,
++                [
++                    (header::CACHE_CONTROL, "no-store"),
++                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
++                ],
++                "Internal Server Error",
++            )
++                .into_response()
++        }
++    }
++}
++
+ async fn favicon() -> StatusCode {
+     StatusCode::NO_CONTENT
+ }

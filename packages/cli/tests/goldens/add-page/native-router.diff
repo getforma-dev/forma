@@ -1,0 +1,131 @@
+--- /dev/null
++++ b/admin/src/settings/app.tsx
+@@ -0,0 +1,29 @@
++import { h, mount, activateIslands, createSignal } from '@getforma/core';
++
++type SettingsProps = { theme: string; count: number };
++
++type ToggleProps = { open: boolean };
++
++function Toggle(props: ToggleProps) {
++  const [open, setOpen] = createSignal(props.open);
++  return (
++    <section aria-label="Toggle">
++      <button onClick={() => setOpen(!open())}>Toggle</button>
++      <p>{() => (open() ? 'Open' : 'Closed')}</p>
++    </section>
++  );
++}
++
++function Settings(props: SettingsProps) {
++  return (
++    <main class="page">
++      <h1>Settings</h1>
++      <p>theme: {props.theme}</p>
++      <p>count: {props.count}</p>
++      <Toggle open={false} />
++    </main>
++  );
++}
++
++await activateIslands({ Toggle });
++mount(() => Settings({ theme: '', count: 0 }), '#app');
+--- a/admin/build.ts
++++ b/admin/build.ts
+@@ -9,11 +9,13 @@
+     { entry: 'src/shell/app.tsx', outfile: 'shell.js' },
+     { entry: 'src/home/app.tsx', outfile: 'home.js' },
+     { entry: 'src/about/app.tsx', outfile: 'about.js' },
++    { entry: 'src/settings/app.tsx', outfile: 'settings.js' },
+   ],
+   ssrEntryPoints: {
+     shell: 'src/shell/app.tsx',
+     home: 'src/home/app.tsx',
+     about: 'src/about/app.tsx',
++    settings: 'src/settings/app.tsx',
+   },
+   navigationGroups: [{ id: 'main', owners: ['shell', 'home', 'about'], client: 'src/navigation.ts' }],
+   cssEntries: [{ input: 'src/styles/app.css', outfile: 'app.css' }],
+@@ -21,6 +23,7 @@
+     '/_layout': { js: ['shell'], css: ['app'] },
+     '/': { js: ['home'], css: ['app'] },
+     '/about': { js: ['about'], css: ['app'] },
++    '/settings': { js: ['settings'], css: ['app'] },
+   },
+   outputDir: 'dist',
+   ...(process.argv.includes('--strict') ? { strict: true } : {}),
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -23,12 +23,19 @@
+ }
+ #[derive(PageProps)]
+ struct AboutProps {}
++/// TypeScript: admin/src/settings/app.tsx SettingsProps
++#[derive(Debug, Clone, PartialEq, PageProps)]
++pub struct SettingsProps {
++    pub theme: String,
++    pub count: u32,
++}
+ 
+ struct AppState {
+     shell: PageHandle<CountProps>,
+     home: PageHandle<CountProps>,
+     about: PageHandle<AboutProps>,
+     navigation: NavigationConfig,
++    settings: PageHandle<SettingsProps>,
+ }
+ 
+ #[tokio::main]
+@@ -66,6 +73,12 @@
+         }
+         std::process::exit(1);
+     });
++    let settings_page = pages.bind::<SettingsProps>("settings").unwrap_or_else(|errors| {
++        for error in errors {
++            eprintln!("{error}");
++        }
++        std::process::exit(1);
++    });
+     pages.finalize().unwrap_or_else(|errors| {
+         for error in errors {
+             eprintln!("{error}");
+@@ -87,10 +100,12 @@
+         home: home_page,
+         about: about_page,
+         navigation,
++        settings: settings_page,
+     });
+     let app = Router::new()
+         .route("/", get(home))
+         .route("/about", get(about))
++        .route("/settings", get(settings))
+         .route("/favicon.ico", get(favicon))
+         .route("/sw.js", get(sw::serve_sw::<Assets>))
+         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
+@@ -174,6 +189,26 @@
+ async fn about(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+     render(state, headers, true).await
+ }
++async fn settings(State(state): State<Arc<AppState>>) -> Response {
++    // A standalone page, outside the navigation layout: a whole document.
++    let ctx = RenderCtx::new().with_title("Settings");
++    match state.settings.render(&SettingsProps { theme: String::new(), count: 0 }, &ctx) {
++        Ok(page) => page.into_response(),
++        Err(error) => {
++            tracing::error!(code = error.code(), route = error.route(), "{error}");
++            (
++                StatusCode::INTERNAL_SERVER_ERROR,
++                [
++                    (header::CACHE_CONTROL, "no-store"),
++                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
++                ],
++                "Internal Server Error",
++            )
++                .into_response()
++        }
++    }
++}
++
+ async fn favicon() -> StatusCode {
+     StatusCode::NO_CONTENT
+ }
