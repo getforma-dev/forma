@@ -39,7 +39,7 @@ jobs:
           node donor/scripts/release-soak-context-v2.mjs check "$GITHUB_WORKSPACE/rc" "$RUNNER_TEMP/soak-orchestration/before.json"
           cd rc
           python3 scripts/release-owned-linux.test.py
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: '1.93.1'
       - name: Install immutable RC tools and pinned sanitizer harness
