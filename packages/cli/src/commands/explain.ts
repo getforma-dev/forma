@@ -1,0 +1,241 @@
+// `forma explain CODE`: why a diagnostic fires, how to fix it, and the compiler's
+// own fail/pass pair for it, from the version-matched knowledge bundle (plan §5,
+// §6, step 1.6). Every answer, JSON or text, is at most 1,500 characters: the
+// excerpts give way first, then the related codes. A code the bundle does not
+// know refuses with the nearest known code as the next line.
+//
+// The excerpts are the lines of the fail file that the pass file does not have,
+// and the other way round, so they show the fault and its fix. `doc` stays null
+// until the bundled docs land (step 3.1).
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { EXIT, UsageError } from '../core/codes.js';
+import type { CommandSpec } from '../core/commands.js';
+import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
+
+/** The most characters an answer may take, as JSON and as text (plan §5). */
+export const EXPLAIN_MAX_CHARS = 1500;
+const MAX_LINE = 100;
+const MIN_CLIP = 24;
+const MAX_RELATED = 4;
+
+export interface ExampleSide {
+  /** The file the excerpt is from, relative to the @getforma/cli package (`knowledge/3.2.0/pairs/BUILD-601/fail/app.tsx`). */
+  path: string;
+  /** Every file of the side's directory, relative to it; the directory is a whole compiler input. */
+  files: string[];
+  excerpt: string;
+}
+
+export interface ExplainData {
+  schema: 'forma-explain/1';
+  /** The Forma version the knowledge comes from. */
+  forma_version: string;
+  /**
+   * The knowledge bundle, relative to the @getforma/cli package (`knowledge/3.2.0`).
+   * Relative, so the answer and its size do not depend on where the CLI is installed.
+   */
+  knowledge: string;
+  code: string;
+  family: string;
+  title: string;
+  why: string;
+  fix: string;
+  /** null when the code has no fail/pass pair yet. */
+  examples: { fail: ExampleSide; pass: ExampleSide } | null;
+  /** The bundled doc lines; null until step 3.1 bundles the docs. */
+  doc: null;
+  related: string[];
+}
+
+const input = z
+  .object({
+    code: z.string().min(1).describe('A diagnostic code: BUILD-601, BIND-101, FORMA_E_HYDRATE_KEY'),
+  })
+  .strict();
+
+const CODE_IN_TEXT = /\b(?:[A-Z]+-\d{3}|FORMA_E_[A-Z0-9_]+)\b/g;
+
+function series(code: string): string {
+  const m = /^([A-Z]+)-(\d)\d\d$/.exec(code);
+  return m ? `${m[1]}-${m[2]}` : code.startsWith('FORMA_E_') ? 'FORMA_E' : code;
+}
+
+/** Codes the row names that the bundle knows, then its nearest neighbours in the same series. */
+export function relatedCodes(row: DiagnosticRow, codes: readonly DiagnosticRow[]): string[] {
+  const known = new Set(codes.map((c) => c.code));
+  const out: string[] = [];
+  const add = (code: string) => {
+    if (code !== row.code && known.has(code) && !out.includes(code) && out.length < MAX_RELATED) out.push(code);
+  };
+  for (const m of `${row.title} ${row.why} ${row.fix}`.matchAll(CODE_IN_TEXT)) add(m[0]);
+  const at = codes.findIndex((c) => c.code === row.code);
+  const mine = series(row.code);
+  const neighbours = codes
+    .map((c, i) => ({ code: c.code, distance: Math.abs(i - at), i }))
+    .filter((n) => n.i !== at && series(n.code) === mine)
+    .sort((a, b) => a.distance - b.distance || a.i - b.i);
+  for (const n of neighbours) add(n.code);
+  return out;
+}
+
+/** The known code closest to `wanted`: longest shared prefix, then nearest number. */
+export function nearestCode(wanted: string, codes: readonly string[]): string {
+  const num = (c: string) => Number(/(\d+)$/.exec(c)?.[1] ?? Number.NaN);
+  const shared = (c: string) => {
+    let k = 0;
+    while (k < c.length && k < wanted.length && c[k] === wanted[k]) k++;
+    return k;
+  };
+  let best = codes[0];
+  for (const c of codes) {
+    const [s, t] = [shared(c), shared(best)];
+    if (s > t) best = c;
+    else if (s === t) {
+      const [d, e] = [Math.abs(num(c) - num(wanted)), Math.abs(num(best) - num(wanted))];
+      if (d < e) best = c;
+    }
+  }
+  return best;
+}
+
+function lines(text: string): string[] {
+  return text.split(/\r?\n/).map((l) => l.trimEnd());
+}
+
+/**
+ * The lines of `mine` that `other` lacks, dedented and clipped; the first lines
+ * when none differ. A top-level line among them does not pin the dedent to 0:
+ * the indented lines lose their smallest indent, so a `const` line and the JSX
+ * lines after it line up.
+ */
+export function excerptLines(mine: string, other: string): string[] {
+  const theirs = new Set(lines(other).map((l) => l.trim()));
+  let picked = lines(mine).filter((l) => l.trim() !== '' && !theirs.has(l.trim()));
+  if (picked.length === 0) picked = lines(mine).filter((l) => l.trim() !== '');
+  const indentOf = (l: string) => /^\s*/.exec(l)![0].length;
+  const indented = picked.map(indentOf).filter((n) => n > 0);
+  const cut = indented.length ? Math.min(...indented) : 0;
+  return picked.map((l) => {
+    const s = l.slice(Math.min(cut, indentOf(l)));
+    return s.length > MAX_LINE ? `${s.slice(0, MAX_LINE - 1)}…` : s;
+  });
+}
+
+interface Candidate {
+  /** The side's directory, relative to the package (`knowledge/3.2.0/pairs/BUILD-601/fail`). */
+  dir: string;
+  file: string;
+  files: string[];
+  lines: string[];
+}
+
+function pairCandidates(bundle: Bundle, code: string): { fail: Candidate; pass: Candidate } | null {
+  const base = path.join(bundle.dir, 'pairs', code);
+  const failDir = path.join(base, 'fail');
+  const passDir = path.join(base, 'pass');
+  const failFiles = filesUnder(failDir);
+  const passFiles = filesUnder(passDir);
+  if (failFiles.length === 0 || passFiles.length === 0) return null;
+  const read = (dir: string, rel: string, has: string[]) => (has.includes(rel) ? readFileSync(path.join(dir, ...rel.split('/')), 'utf8') : null);
+  // The file the pair is about: the first whose two sides differ.
+  const names = [...new Set([...failFiles, ...passFiles])].sort();
+  const main = names.find((rel) => read(failDir, rel, failFiles) !== read(passDir, rel, passFiles)) ?? failFiles[0];
+  const failFile = failFiles.includes(main) ? main : failFiles[0];
+  const passFile = passFiles.includes(main) ? main : passFiles[0];
+  const failText = read(failDir, failFile, failFiles) ?? '';
+  const passText = read(passDir, passFile, passFiles) ?? '';
+  return {
+    fail: { dir: `${bundle.rel}/pairs/${code}/fail`, file: failFile, files: failFiles, lines: excerptLines(failText, passText) },
+    pass: { dir: `${bundle.rel}/pairs/${code}/pass`, file: passFile, files: passFiles, lines: excerptLines(passText, failText) },
+  };
+}
+
+/** The side with its first `keep` excerpt lines, the last of them cut to `clip` characters. */
+function side(c: Candidate, keep: number, clip = MAX_LINE): ExampleSide {
+  const kept = c.lines.slice(0, keep);
+  const last = kept.length - 1;
+  if (last >= 0 && kept[last].length > clip) kept[last] = `${kept[last].slice(0, clip - 1)}…`;
+  return { path: `${c.dir}/${c.file}`, files: c.files, excerpt: kept.join('\n') };
+}
+
+export function explainText(data: ExplainData): string {
+  const out = [`${data.code} (${data.family}): ${data.title}`, `why: ${data.why}`, `fix: ${data.fix}`];
+  if (data.examples === null) out.push('example: none yet');
+  else {
+    for (const [label, s] of [['fail', data.examples.fail], ['pass', data.examples.pass]] as const) {
+      out.push(`${label}: ${s.path}`);
+      if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
+    }
+  }
+  if (data.related.length) out.push(`related: ${data.related.join(' ')}`);
+  out.push(`(Forma ${data.forma_version} knowledge; paths are in the @getforma/cli package)`);
+  return out.join('\n');
+}
+
+const size = (data: ExplainData) => Math.max(JSON.stringify(data).length, explainText(data).length);
+
+/** The answer for `wanted` from `bundle`; throws UsageError for an unknown code. */
+export function explainCode(bundle: Bundle, wanted: string): ExplainData {
+  const code = wanted.trim().toUpperCase();
+  const codes = bundle.diagnostics.codes;
+  const row = codes.find((c) => c.code === code);
+  if (!row) {
+    const shown = JSON.stringify(wanted.length > 40 ? `${wanted.slice(0, 39)}…` : wanted);
+    throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [
+      `forma explain ${nearestCode(code, codes.map((c) => c.code))}`,
+    ]);
+  }
+  const pair = pairCandidates(bundle, row.code);
+  const data: ExplainData = {
+    schema: 'forma-explain/1',
+    forma_version: bundle.version,
+    knowledge: bundle.rel,
+    code: row.code,
+    family: row.family,
+    title: row.title,
+    why: row.why,
+    fix: row.fix,
+    examples: null,
+    doc: null,
+    related: relatedCodes(row, codes),
+  };
+  if (pair) {
+    // Give way one excerpt line at a time, from the longer side, down to one
+    // line a side; then shorten those two lines.
+    let [keepFail, keepPass] = [pair.fail.lines.length, pair.pass.lines.length];
+    let clip = MAX_LINE;
+    const fill = () => (data.examples = { fail: side(pair.fail, keepFail, clip), pass: side(pair.pass, keepPass, clip) });
+    fill();
+    while (size(data) > EXPLAIN_MAX_CHARS && keepFail + keepPass > 2) {
+      if (keepFail >= keepPass) keepFail--;
+      else keepPass--;
+      fill();
+    }
+    while (size(data) > EXPLAIN_MAX_CHARS && clip > MIN_CLIP) {
+      clip -= 4;
+      fill();
+    }
+  }
+  while (size(data) > EXPLAIN_MAX_CHARS && data.related.length) data.related.pop();
+  if (size(data) > EXPLAIN_MAX_CHARS) {
+    throw new Error(`${row.code}: the answer is over ${EXPLAIN_MAX_CHARS} characters even with one clipped excerpt line a side`);
+  }
+  return data;
+}
+
+export const explainCommand: CommandSpec<typeof input, ExplainData> = {
+  name: 'explain',
+  summary: 'Explain a diagnostic code: why, fix, and a fail/pass example from this Forma version',
+  mcpTool: 'explain',
+  positional: 'code',
+  input,
+  caps: { writes: false, execs: false },
+  run(args, ctx) {
+    const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
+    return { exit: EXIT.ok, data: explainCode(bundle, args.code) };
+  },
+  text: explainText,
+};

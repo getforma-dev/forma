@@ -12,3 +12,18 @@
   `scripts/check-block.mjs` for their size, markers, docs slugs and URLs.
 - The portable `forma-stack` skill v0 (`skills/forma-stack/SKILL.md`) and
   `scripts/check-skill.mjs` for its frontmatter, length, paths and docs slugs.
+- The version-matched knowledge bundle `knowledge/3.2.0/` (plan step 1.6,
+  D41): the diagnostics JSON of tag v3.2.0, the compiler's 52 BUILD-* fail/pass
+  conformance pairs copied whole from the tag, and a manifest with each file's
+  SHA-256. `npm run bundle-knowledge -- --tag v3.2.0 [--check]` writes it, or
+  regenerates it and fails on any byte difference (CI runs the check).
+- `forma explain CODE` (MCP tool `explain`, read-only): title, why, fix, the
+  fail/pass excerpts and related codes for every BUILD, Rust and `FORMA_E_*`
+  code, at most 1,500 characters, from the bundle of the app's installed core
+  version; an unknown code refuses with the nearest known code as the next
+  line. The CLI door takes one positional argument for such commands, and a
+  missing one refuses plainly (`forma explain needs a CODE argument`). Example
+  and bundle paths are relative to the package (`knowledge/3.2.0/...`), so the
+  answer does not depend on the install location. A change to
+  `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
+  (D42).

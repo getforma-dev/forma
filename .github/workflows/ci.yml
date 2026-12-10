@@ -308,6 +308,7 @@ jobs:
   # published packages' Node 22 floor beside Node 24. The suite runs bin/forma.js
   # itself, so the LF launcher and the realpath containment are exercised on
   # Windows too; both agents-block texts are checked against their budgets.
+  # Locally the knowledge check takes about 2s.
   cli:
     permissions:
       contents: read
@@ -333,6 +334,11 @@ jobs:
           cache-dependency-path: packages/cli/npm-shrinkwrap.json
       - run: npm ci --ignore-scripts
       - run: npm run build
+      # Step 1.6 (plan D41): knowledge/3.2.0 is committed and must be the
+      # byte-identical regeneration of tag v3.2.0, which the suite reads too.
+      # The checkout is shallow and tagless, so fetch that one tag first.
+      - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
+      - run: npm run bundle-knowledge -- --tag v3.2.0 --check
       - run: npm test
       - run: node scripts/check-block.mjs
       - run: node scripts/check-block.mjs --v0
