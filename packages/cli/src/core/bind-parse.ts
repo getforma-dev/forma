@@ -168,11 +168,20 @@ export function stripFields(message: string): string {
 }
 
 /**
+ * The severity of a finding with `code` read at `severity` (its stream's, or
+ * its tracing level's). A BIND-2xx is a warning whatever stream, level or
+ * form it came in (D45: an extra Rust field never stops the server); the one
+ * rule for the props form (toFinding) and the coded fallback (parseCodedLine).
+ */
+function severityOf(code: string, severity: 'error' | 'warning'): 'error' | 'warning' {
+  return /^BIND-2\d\d$/.test(code) ? 'warning' : severity;
+}
+
+/**
  * A coded line in no fixed form; null when the line names no server code.
  * BIND, MANIFEST and FRAME-1xx stop the server at start (layer bind); HEAD,
  * FRAME-2xx, RENDER and LOAD outside their forms are the serve layer's. A
- * BIND-2xx is a warning whatever stream it came on (D45: an extra Rust field
- * never stops the server).
+ * BIND-2xx is a warning whatever stream it came on (severityOf).
  */
 export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
   const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
@@ -180,8 +189,7 @@ export function parseCodedLine(line: string, severity: 'error' | 'warning'): Raw
   const code = m[1];
   const rest = m[2].replace(CODED_SEPARATOR, '').trim();
   const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
-  const level = /^BIND-2\d\d$/.test(code) ? 'warning' : severity;
-  return { layer: startup ? 'bind' : 'serve', code, severity: level, file: '', line: 0, column: 0, message: rest || code };
+  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message: rest || code };
 }
 
 /** How the finding's TypeScript basename becomes a path: the route's pages, then their entries. */
@@ -227,7 +235,7 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
   return {
     layer: f.code.startsWith('RENDER-') ? 'serve' : 'bind',
     code: f.code,
-    severity,
+    severity: severityOf(f.code, severity),
     file: at?.file ?? '',
     line: at?.line ?? 0,
     column: at?.col ?? 0,
@@ -242,7 +250,8 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
 /**
  * Findings in the server's output: stderr refusals (BIND, LOAD) as errors,
  * stdout tracing WARN lines with a code as warnings (BIND-201), tracing ERROR
- * lines with a code as errors (RENDER at request time).
+ * lines with a code as errors (RENDER at request time). A BIND-2xx is a
+ * warning in both passes (severityOf).
  */
 export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
   const out: RawVerifyDiagnostic[] = [];
