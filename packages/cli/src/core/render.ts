@@ -183,14 +183,19 @@ function rootSpellings(ctx: PathContext): string[] {
   return [...all].sort((a, b) => b.length - a.length);
 }
 
+// A colour sequence (SGR): `ESC [ params m`. The only escape cut from a text
+// before the root is looked for (BB-044).
+// eslint-disable-next-line no-control-regex
+const SGR = /\x1b\[[0-9;:]*m/g;
+
 /**
- * Whether cutting the terminal escapes from a text would change this spelling
- * of the root in it. Tried with a path under it, so an escape that only
+ * Whether cutting the colour sequences from a text would change this spelling
+ * of the root in it. Tried with a path under it, so a sequence that only
  * starts at the root's end counts.
  */
-function holdsEscape(spelling: string): boolean {
+function holdsColour(spelling: string): boolean {
   const under = `${spelling}/x`;
-  return under.replace(ANSI, '') !== under;
+  return under.replace(SGR, '') !== under;
 }
 
 // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
@@ -289,21 +294,24 @@ function renderHead(text: string, max: number): string {
  * The root is taken out before the strip and the fold (BB-044), while the
  * text still holds every character of a folder's name. After the fold
  * `/t/my  app` and `/t/my app` are one spelling, and after the strip so are
- * `/t/my<U+200B>app` and `/t/myapp`: a sibling of the root read as inside it,
- * and a root that ends in a space had lost it at the text's end. So the root
- * is matched as it is written, in two passes: a root with a terminal escape
- * in its name on the text as given; then, with the text's escapes cut (a
- * coloured path is still the path), every other root. Each pass is one
- * literal search per spelling, so a 1 MiB log line still costs no more than
- * its strip; the outside-root pattern, the costly one, runs on the head only.
+ * `/t/my<U+200B>app` and `/t/myapp`, and `/t/a<ESC>[2Jpp` and `/t/app`: a
+ * sibling of the root read as inside it, and a root that ends in a space had
+ * lost it at the text's end. So the root is matched as it is written, in two
+ * passes: a root with a colour sequence in its name on the text as given;
+ * then, with the text's colour sequences cut (a coloured path is still the
+ * path), every other root. Only a colour sequence (SGR) is cut: any other
+ * escape in a path is part of the name the text wrote, so that path is not
+ * the root. Each pass is one literal search per spelling, so a 1 MiB log line
+ * still costs no more than its strip; the outside-root pattern, the costly
+ * one, runs on the head only.
  */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
   const spellings = rootSpellings(ctx);
-  const escaped = spellings.filter(holdsEscape);
-  const given = escaped.length > 0 ? relativizeRoots(String(text), escaped) : String(text);
+  const coloured = spellings.filter(holdsColour);
+  const given = coloured.length > 0 ? relativizeRoots(String(text), coloured) : String(text);
   const rooted = relativizeRoots(
-    given.replace(ANSI, ''),
-    spellings.filter((v) => !holdsEscape(v)),
+    given.replace(SGR, ''),
+    spellings.filter((v) => !holdsColour(v)),
   );
   const stripped = stripKeepSpaces(rooted).replace(/ {2,}/g, ' ').trim();
   const head = renderHead(stripped, max);
