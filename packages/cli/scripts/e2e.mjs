@@ -35,7 +35,8 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { APPS, coverageProblems, PLANTS, ROWS, WORK_TOKEN } from './e2e-table.mjs';
+import { judge } from './e2e-match.mjs';
+import { APPS, coverageProblems, PLANTS, ROWS } from './e2e-table.mjs';
 
 const CLI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN_REL = path.join('node_modules', '@getforma', 'cli', 'bin', 'forma.js');
@@ -221,7 +222,10 @@ function prepareApp(work, name, tgz, log) {
     if (app.spec.kind === 'stack') scaffoldStack(work, app);
     else scaffoldTsOnly(app);
   }
-  // The tarball goes in as a user would put it in.
+  // The tarball goes in as a user would put it in. This install deliberately
+  // runs without --ignore-scripts, unlike every other install here: it mirrors
+  // a user's `npm install --save-dev <tgz>`, so the package's own install-time
+  // behaviour (it has no scripts today) is part of what the run tests.
   npm(['install', '--save-dev', '--no-audit', '--no-fund', tgz], app.npmDir);
   if (app.spec.fakeCore) fakeCoreVersion(app, app.spec.fakeCore);
   app.root = realpathSync.native(app.root);
@@ -261,7 +265,8 @@ function plantFixture(app, work) {
     replace(rel, from, to) {
       const file = abs(rel);
       const text = readFileSync(file, 'utf8');
-      if (!text.includes(from)) throw new Error(`plant: ${rel} does not contain ${JSON.stringify(from)}`);
+      const hit = typeof from === 'string' ? text.includes(from) : from.test(text);
+      if (!hit) throw new Error(`plant: ${rel} does not contain ${typeof from === 'string' ? JSON.stringify(from) : from}`);
       remember(file);
       writeFileSync(file, text.replace(from, to));
     },
@@ -318,85 +323,6 @@ function launchFor(row, app, apps) {
   throw new Error(`${row.id}: the ${row.door} door is not built yet`);
 }
 
-const CODE_IN_TEXT = /\b(?:[A-Z]{2,8}-\d{3}|FORMA_E_[A-Z0-9_]+|TS\d{4})\b/g;
-const STACK_TRACE = /^\s+at\s.+(?::\d+:\d+\)?|\(native\)|\(<anonymous>\))\s*$/m;
-// eslint-disable-next-line no-control-regex
-const RAW_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]|[\u{e0000}-\u{e007f}]/u;
-
-function getPath(value, dotted) {
-  return dotted.split('.').reduce((v, key) => (v === null || v === undefined ? undefined : v[key]), value);
-}
-
-function codesOf(json, text) {
-  const out = new Set();
-  if (json && typeof json === 'object') {
-    if (typeof json.code === 'string') out.add(json.code);
-    for (const d of Array.isArray(json.diagnostics) ? json.diagnostics : []) if (typeof d?.code === 'string') out.add(d.code);
-  }
-  for (const m of text.matchAll(CODE_IN_TEXT)) out.add(m[0]);
-  return [...out];
-}
-
-/** True when every occurrence of `needle` on a line sits inside a double-quoted string. */
-function insideQuotes(text, needle) {
-  for (const line of text.split(/\r?\n/)) {
-    let from = 0;
-    for (;;) {
-      const at = line.indexOf(needle, from);
-      if (at === -1) break;
-      let open = false;
-      for (let i = 0; i < at; i++) {
-        if (line[i] === '\\') i++;
-        else if (line[i] === '"') open = !open;
-      }
-      if (!open) return false;
-      from = at + needle.length;
-    }
-  }
-  return true;
-}
-
-function judge(row, r, cwd, workDirs) {
-  const failures = [];
-  const { expect } = row;
-  const all = `${r.stdout}\n${r.stderr}`;
-  // The crash checks hold on every row.
-  if (r.signal || r.error) failures.push(`did not finish: ${r.signal ?? r.error}`);
-  if (![0, 2, 3].includes(r.exit)) failures.push(`crash: exit ${r.exit} is not 0, 2 or 3`);
-  if (STACK_TRACE.test(all)) failures.push('crash: a stack trace in the output');
-  if (/internal error|"kind":"failure"/.test(all)) failures.push('crash: an internal error');
-  if (RAW_CONTROL.test(all)) failures.push('a raw control, bidi, zero-width or tag character in the output');
-  let json = null;
-  if (row.door === 'cli-json') {
-    try {
-      json = JSON.parse(r.stdout);
-    } catch {
-      failures.push('stdout is not one JSON value');
-    }
-  }
-  if (r.exit !== expect.exit) failures.push(`exit ${r.exit}, expected ${expect.exit}`);
-  const codes = codesOf(json, all);
-  for (const code of expect.codes ?? []) if (!codes.includes(code)) failures.push(`code ${code} missing (found: ${codes.join(' ') || 'none'})`);
-  if (expect.json && row.door === 'cli-json' && json !== null) {
-    if (json.schema !== expect.json.schema) failures.push(`schema ${json.schema}, expected ${expect.json.schema}`);
-    for (const key of expect.json.required ?? []) if (!Object.hasOwn(json, key)) failures.push(`JSON field ${key} missing`);
-    for (const [key, want] of Object.entries(expect.json.equal ?? {})) {
-      const got = getPath(json, key);
-      if (got !== want) failures.push(`JSON ${key} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
-    }
-  }
-  for (const s of expect.text ?? []) if (!all.includes(s)) failures.push(`output lacks ${JSON.stringify(s)}`);
-  for (const s of expect.forbid ?? []) {
-    // <work>: the work directory, as written and as a JSON string would escape it.
-    const forms = s === WORK_TOKEN ? [...new Set(workDirs.flatMap((d) => [d, JSON.stringify(d).slice(1, -1)]))] : [s];
-    if (forms.some((f) => all.includes(f))) failures.push(`output contains ${s === WORK_TOKEN ? 'the work directory (an absolute path)' : JSON.stringify(s)}`);
-  }
-  if (expect.quotedOnly && !insideQuotes(all, expect.quotedOnly)) failures.push(`${JSON.stringify(expect.quotedOnly)} appears outside a quoted string`);
-  for (const rel of expect.absent ?? []) if (existsSync(path.join(cwd, rel))) failures.push(`${rel} was created: an argument ran as shell source`);
-  if (expect.maxChars && r.stdout.trim().length > expect.maxChars) failures.push(`answer is ${r.stdout.trim().length} chars, over ${expect.maxChars}`);
-  return { failures, codes };
-}
-
 function runRow(row, app, apps, work) {
   const launch = launchFor(row, app, apps);
   const planted = row.plant ? plantFixture(app, work) : null;
@@ -409,7 +335,7 @@ function runRow(row, app, apps, work) {
   } finally {
     planted?.restore();
   }
-  const { failures, codes } = judge(row, r, launch.cwd, [work, realpathSync.native(work)]);
+  const { failures, codes, findings } = judge(row, r, launch.cwd, [work, realpathSync.native(work)]);
   return {
     id: row.id,
     group: row.group,
@@ -422,6 +348,8 @@ function runRow(row, app, apps, work) {
     exit: r.exit,
     expected_exit: row.expect.exit,
     codes,
+    findings,
+    note: row.note ?? null,
     duration_ms: r.ms,
     timing: row.timing ?? null,
     pass: failures.length === 0,
@@ -469,7 +397,7 @@ function summary(report) {
     lines.push('');
   }
   lines.push('| Scenario | Exit | ms | Result |', '|---|---|---|---|');
-  for (const r of results) lines.push(`| \`${r.id}\` | ${r.exit} | ${r.duration_ms} | ${r.pass ? 'pass' : 'FAIL'} |`);
+  for (const r of results) lines.push(`| \`${r.id}\` | ${r.exit} | ${r.duration_ms} | ${r.pass ? 'pass' : 'FAIL'}${r.note ? ` (${r.note})` : ''} |`);
   for (const s of report.skipped) lines.push(`| \`${s.id}\` | | | skipped: ${s.reason} |`);
   return `${lines.join('\n')}\n`;
 }

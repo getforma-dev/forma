@@ -7,7 +7,16 @@ import { describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/core/commands.js';
 import { APPS, coverageProblems, PLANTS, PRIMARY_APPS, ROWS } from '../scripts/e2e-table.mjs';
 
-type Row = { id: string; app: string; command: string; door: string; launch: string; plant?: string; group: string; expect: { exit: number } };
+type Row = {
+  id: string;
+  app: string;
+  command: string;
+  door: string;
+  launch: string;
+  plant?: string;
+  group: string;
+  expect: { exit: number; codes?: string[]; findings?: string[] };
+};
 const rows = ROWS as unknown as Row[];
 const table = COMMANDS.map((c) => ({ name: c.name, mcpTool: c.mcpTool }));
 
@@ -18,13 +27,23 @@ describe('e2e coverage guard', () => {
 
   it('fails on a command that has no scenario', () => {
     const problems: string[] = coverageProblems([...table, { name: 'fake' }]);
-    expect(problems).toContain('fake: no clean scenario (a main-group row with exit 0)');
+    for (const app of PRIMARY_APPS as string[]) expect(problems).toContain(`fake: no clean scenario on ${app} (a main-group row with exit 0)`);
     expect(problems).toContain('fake: no fault scenario (a row asserting a code or refusal on a non-zero exit)');
   });
 
   it('fails when a command loses its only fault rows', () => {
     const copy = rows.filter((r) => !(r.command === 'explain' && r.expect.exit !== 0));
     expect(coverageProblems(table, copy)).toEqual(['explain: no fault scenario (a row asserting a code or refusal on a non-zero exit)']);
+  });
+
+  it('fails when one primary app loses its clean row for a command', () => {
+    const copy = rows.filter((r) => !(r.app === 'dashboard' && r.command === 'check' && r.group === 'main' && r.expect.exit === 0 && !r.plant));
+    expect(coverageProblems(table, copy)).toEqual(['check: no clean scenario on dashboard (a main-group row with exit 0)']);
+  });
+
+  it('fails on a check row that expects codes but names no findings', () => {
+    const copy = rows.map((r) => (r.id === 'minimal/check/BUILD-610/json' ? { ...r, expect: { ...r.expect, findings: undefined } } : r));
+    expect(coverageProblems(table, copy)).toEqual(['minimal/check/BUILD-610/json: a check row that expects codes names its findings (<file>:L:C CODE)']);
   });
 
   it('asks for an mcp-door row per MCP tool once the build has the mcp command', () => {

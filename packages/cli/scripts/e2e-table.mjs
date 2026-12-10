@@ -1,7 +1,7 @@
 // The bug bash scenario table (FORMA-395): what scripts/e2e.mjs runs, as data.
 // Node built-ins only; no I/O at import, so tests can load it.
 //
-// A row: { id, group, app, door, launch, command, args, plant?, expect }.
+// A row: { id, group, app, door, launch, command, args, plant?, note?, expect }.
 // - group: 'main' (a clean run and planted faults per command) or 'adversarial'.
 // - app: a key of APPS.
 // - door: 'cli-json' (adds --json), 'cli-text', or 'mcp' (step 5.1 adds it).
@@ -11,10 +11,16 @@
 //   app root (`node node_modules/...` in a TS-only package); 'node-abs' runs
 //   minimal's installed launcher by absolute path from the app's directory.
 // - plant: a key of PLANTS, applied before the run and undone after it.
-// - expect: { exit, codes?, json?: { schema, required?, equal? }, text?, forbid?,
-//   quotedOnly?, maxChars?, absent? }. Every row also gets the crash checks: exit in
-//   0, 2 or 3, no stack trace, no raw control character in the output, and
-//   one JSON value on stdout for the json door.
+// - note: shown beside the row in the report, for a row whose meaning waits
+//   on another change.
+// - expect: { exit, codes?, findings?, json?: { schema, required?, equal?,
+//   contains? }, text?, forbid?, quotedOnly?, maxChars?, absent? }. `codes` and
+//   `findings` come only from where findings and refusals live (plan D55; see
+//   scripts/e2e-match.mjs): `codes` must each be there, and `findings` is the
+//   exact list of `<file>:L:C CODE`. `json.contains` maps a path to substrings
+//   its string, or one string of its array, must hold. Every row also gets the
+//   crash checks: exit in 0, 2 or 3, no stack trace, no raw control character
+//   in the output, and one JSON value on stdout for the json door.
 
 const WIN = process.platform === 'win32';
 
@@ -74,6 +80,8 @@ const INJECTED_DIR = WIN ? `inj [run me](javascript-alert) ${INJECTION}` : `inj$
 // escape in build.ts, so the file holds no raw control character.
 const INJECTED_PAGE_SOURCE = `evil\\u001b[2J[click](javascript:alert) ${INJECTION}`;
 const COMMENT_MARKER = 'E2E-COMMENT-MARKER';
+// The renderer strips the escape from the file name; the rest stays, quoted.
+const INJECTED_FINDING = `admin/src/${INJECTED_DIR.replace(ESC, '')}/page.tsx:3:10 BUILD-610`;
 
 export const PLANTS = Object.freeze({
   'build-610-map-prop': (fx) => {
@@ -87,9 +95,21 @@ export const PLANTS = Object.freeze({
       '<div data-forma-outlet="main"></div>',
       '<div data-forma-outlet="main"></div><div data-forma-outlet="side"></div>',
     ),
-  // A hand-edited server: not Rust at all.
+  // A hand-edited server: not Rust at all. The CLI reads no main.rs until #240.
   'hand-edited-main-rs': (fx) =>
     fx.write('src/main.rs', `// hand-edited ${INJECTION}\nfn main( {{{ this is not rust\n#[derive(PageProps\nstruct\n`),
+  // A hand-edited Cargo.lock whose forma-server version is not a version.
+  'hand-edited-cargo-lock-mangled': (fx) =>
+    fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, '$1not-a-version"'),
+  // A hand-edited Cargo.lock with no forma-server entry.
+  'hand-edited-cargo-lock-no-server': (fx) =>
+    fx.replace('Cargo.lock', /\[\[package\]\]\r?\nname = "forma-server"\r?\n[^]*?(?=\[\[package\]\]|$)/, ''),
+  // A hand-edited admin/package.json that no longer parses. Discovery needs only
+  // the file; the versions come from node_modules.
+  'hand-edited-admin-package-json': (fx) => fx.write('admin/package.json', '{ "private": true, "dependencies": { "@getforma/core": \n'),
+  // A TypeScript-only package.json that no longer parses: nothing says it
+  // depends on @getforma/core any more.
+  'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
   // A hand-edited build.ts that no longer parses.
   'hand-edited-build-ts': (fx) => fx.write('admin/build.ts', "import { build } from '@getforma/build';\nawait build({ entryPoints: [ { entry: \n"),
   // The about page's directory is a link to a directory outside the app,
@@ -153,6 +173,7 @@ for (const app of PRIMARY_APPS) {
       app, door: 'cli-json', launch: 'node', command: 'check', args: [],
       expect: {
         exit: 0,
+        findings: [],
         json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, level: 'fast', 'layers.compiler': CLEAN_CHECK[app].compiler } },
         forbid: [NO_ABS_PATH],
       },
@@ -161,7 +182,7 @@ for (const app of PRIMARY_APPS) {
     {
       id: `${app}/check/clean/text`,
       app, door: 'cli-text', launch: 'npx', command: 'check', args: [],
-      expect: { exit: 0, text: [BANNER, 'no findings', 'done: no', 'next: forma verify full'] },
+      expect: { exit: 0, findings: [], text: [BANNER, 'no findings', 'done: no', 'next: forma verify full'] },
       timing: 'check',
     },
     {
@@ -182,22 +203,36 @@ main.push(
   {
     id: 'minimal/check/BUILD-610/json',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'build-610-map-prop',
-    expect: { exit: 2, codes: ['BUILD-610'], json: { ...CHECK_JSON, equal: { ok: false, total: 1, 'diagnostics.0.file': 'admin/src/about/page.tsx', 'diagnostics.0.line': 3 } }, forbid: [NO_ABS_PATH] },
+    expect: {
+      exit: 2,
+      codes: ['BUILD-610'],
+      findings: ['admin/src/about/page.tsx:3:10 BUILD-610'],
+      json: {
+        ...CHECK_JSON,
+        equal: { ok: false, total: 1, 'diagnostics.0.code': 'BUILD-610', 'diagnostics.0.file': 'admin/src/about/page.tsx', 'diagnostics.0.line': 3, 'diagnostics.0.column': 10 },
+      },
+      forbid: [NO_ABS_PATH],
+    },
   },
   {
     id: 'minimal/check/BUILD-610/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'build-610-map-prop',
-    expect: { exit: 2, codes: ['BUILD-610'], text: [BANNER, 'admin/src/about/page.tsx:3:', 'next: '] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/about/page.tsx:3:10 BUILD-610'], text: [BANNER, 'admin/src/about/page.tsx:3:10 BUILD-610', 'next: '] },
   },
   {
     id: 'minimal/check/BUILD-403',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'build-403-deep-chain',
-    expect: { exit: 2, codes: ['BUILD-403', 'BUILD-610'], json: { ...CHECK_JSON, equal: { ok: false, 'diagnostics.0.code': 'BUILD-403', 'diagnostics.0.file': 'admin/src/about/app.tsx' } } },
+    expect: {
+      exit: 2,
+      codes: ['BUILD-403', 'BUILD-610'],
+      findings: ['admin/src/about/app.tsx:8:7 BUILD-403', 'admin/src/about/app.tsx:8:7 BUILD-610'],
+      json: { ...CHECK_JSON, equal: { ok: false, total: 2, 'diagnostics.0.code': 'BUILD-403', 'diagnostics.0.file': 'admin/src/about/app.tsx', 'diagnostics.0.line': 8, 'diagnostics.0.column': 7 } },
+    },
   },
   {
     id: 'native-router/check/dup-outlet',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'nr-dup-outlet',
-    expect: { exit: 2, codes: ['BUILD-610'], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610'], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
   },
   // explain: a code from each family, then refusals.
   {
@@ -247,12 +282,12 @@ const adversarial = [
   {
     id: 'outside/check/linked-entry',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'entry-outside-root',
-    expect: { exit: 0, json: { ...CHECK_JSON, equal: { ok: true, total: 0 } }, text: ['about', 'skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
+    expect: { exit: 0, findings: [], json: { ...CHECK_JSON, equal: { ok: true, total: 0 } }, text: ['about', 'skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
   },
   {
     id: 'outside/check/linked-entry/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'entry-outside-root',
-    expect: { exit: 0, text: ['info: page about skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
+    expect: { exit: 0, findings: [], text: ['info: page about skipped', 'outside the app root'], forbid: [NO_ABS_PATH] },
   },
   {
     id: 'outside/explain/dotdot',
@@ -275,21 +310,77 @@ const adversarial = [
     expect: { exit: 0, codes: ['BUILD-601'], text: ['BUILD-601 (BUILD)'] },
   },
 
-  // Hand-edited apps.
+  // Hand-edited apps: what the CLI reads today (Cargo.lock, package.json, build.ts).
+  {
+    id: 'hand-edited/info/cargo-lock-mangled',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-cargo-lock-mangled',
+    expect: {
+      exit: 3,
+      codes: ['CLI-001'],
+      json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.forma_server': 'not-a-version', 'next.0': 'npm view @getforma/cli versions' } },
+      text: ['forma-server not-a-version'],
+    },
+  },
+  {
+    id: 'hand-edited/info/cargo-lock-mangled/text',
+    app: 'native-router', door: 'cli-text', launch: 'npx', command: 'info', args: [], plant: 'hand-edited-cargo-lock-mangled',
+    expect: { exit: 3, codes: ['CLI-001'], text: ['forma-server not-a-version', 'match: no (CLI-001 Version mismatch)', 'next: npm view @getforma/cli versions'] },
+  },
+  {
+    id: 'hand-edited/check/cargo-lock-mangled',
+    app: 'dashboard', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-cargo-lock-mangled',
+    expect: { exit: 3, codes: ['CLI-001'], findings: [], text: ['forma: CLI-001 Version mismatch', 'forma-server not-a-version'] },
+  },
+  {
+    // No forma-server entry: info leaves the field out and still matches.
+    id: 'hand-edited/info/cargo-lock-no-server',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'info', args: [], plant: 'hand-edited-cargo-lock-no-server',
+    expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, mode: 'stack', 'versions.forma_server': undefined, 'versions.forma_ir': '3.2.0' } } },
+  },
+  {
+    id: 'hand-edited/info/cargo-lock-no-server/text',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'info', args: [], plant: 'hand-edited-cargo-lock-no-server',
+    expect: { exit: 0, text: ['forma-ir 3.2.0', 'match: yes'], forbid: ['forma-server'] },
+  },
+  {
+    // Discovery needs only admin/package.json to exist; versions come from node_modules.
+    id: 'hand-edited/info/admin-package-json',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-admin-package-json',
+    expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, mode: 'stack', 'versions.core': '3.2.0' } } },
+  },
+  {
+    // A TypeScript-only package.json that does not parse no longer names @getforma/core.
+    id: 'hand-edited/info/package-json',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-package-json',
+    expect: { exit: 3, codes: ['CLI-003'], json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003' } }, text: ['No Forma app found here'] },
+  },
+  {
+    id: 'hand-edited/check/package-json',
+    app: 'ts-only', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-package-json',
+    expect: { exit: 3, codes: ['CLI-003'], findings: [], text: ['forma: CLI-003', 'No Forma app found here'] },
+  },
   {
     id: 'hand-edited/info/main-rs',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-main-rs',
+    note: 'meaningful with #240: the CLI reads no main.rs before it',
     expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, mode: 'stack' } }, forbid: [INJECTION] },
   },
   {
     id: 'hand-edited/check/main-rs',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-main-rs',
-    expect: { exit: 0, text: [BANNER, 'no findings'], forbid: [INJECTION] },
+    note: 'meaningful with #240: the CLI reads no main.rs before it',
+    expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: [INJECTION] },
   },
   {
+    // A build.ts that does not parse is skipped with a notice, never a silent clean.
     id: 'hand-edited/check/build-ts',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-build-ts',
-    expect: { exit: 0, json: { ...CHECK_JSON, equal: { 'layers.compiler': 'n/a' } } },
+    expect: {
+      exit: 0,
+      findings: [],
+      json: { ...CHECK_JSON, equal: { total: 0, 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
+      text: ['does not parse', 'skipped'],
+    },
   },
 
   // Version mismatch: CLI-001, exit 3, with the exact next line.
@@ -323,12 +414,12 @@ const adversarial = [
   {
     id: 'injected/check/names/json',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'injected-names',
-    expect: { exit: 2, codes: ['BUILD-610'], json: { ...CHECK_JSON, equal: { ok: false } }, text: [INJECTION], forbid: [COMMENT_MARKER, NO_ABS_PATH] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: [INJECTED_FINDING], json: { ...CHECK_JSON, equal: { ok: false, total: 1 } }, text: [INJECTION], forbid: [COMMENT_MARKER, NO_ABS_PATH] },
   },
   {
     id: 'injected/check/names/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'injected-names',
-    expect: { exit: 2, codes: ['BUILD-610'], text: [BANNER, INJECTION], quotedOnly: INJECTION, forbid: [COMMENT_MARKER, NO_ABS_PATH] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: [INJECTED_FINDING], text: [BANNER, INJECTION], quotedOnly: INJECTION, forbid: [COMMENT_MARKER, NO_ABS_PATH] },
   },
   {
     // The answer quotes at most 40 characters of the argument: the phrase comes first.
@@ -381,11 +472,12 @@ export const LAUNCHES = Object.freeze(['npx', 'node', 'node-abs']);
 
 /**
  * The coverage guard. `commands` is the built CLI's table ({ name, mcpTool? }).
- * Every command in the build needs a clean main-group row (exit 0) and a row
- * that asserts a code on a non-zero exit; every primary app both launch lines
- * and both CLI doors; and, once the build has `mcp`, every MCP tool a row
- * through the mcp door. Rows for commands absent from the build are not errors:
- * the runner skips them.
+ * Every command in the build needs, on every primary app, a clean main-group
+ * row (exit 0, no plant), and a row that asserts a code on a non-zero exit; a
+ * check row that expects codes on exit 2 names its exact findings; every
+ * primary app both launch lines and both CLI doors; and, once the build has
+ * `mcp`, every MCP tool a row through the mcp door. Rows for commands absent
+ * from the build are not errors: the runner skips them.
  */
 export function coverageProblems(commands, rows = ROWS) {
   const problems = [];
@@ -396,6 +488,9 @@ export function coverageProblems(commands, rows = ROWS) {
     if (row.door !== 'mcp' && !LAUNCHES.includes(row.launch)) problems.push(`${row.id}: unknown launch ${row.launch}`);
     if (row.plant !== undefined && !PLANTS[row.plant]) problems.push(`${row.id}: unknown plant ${row.plant}`);
     if (![0, 2, 3].includes(row.expect?.exit)) problems.push(`${row.id}: expect.exit must be 0, 2 or 3`);
+    if (row.command === 'check' && row.expect?.exit === 2 && row.expect.codes?.length && !row.expect.findings?.length) {
+      problems.push(`${row.id}: a check row that expects codes names its findings (<file>:L:C CODE)`);
+    }
   }
   const ids = rows.map((r) => r.id);
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) problems.push(`${id}: duplicate row id`);
@@ -405,8 +500,10 @@ export function coverageProblems(commands, rows = ROWS) {
       continue;
     }
     const mine = rows.filter((r) => r.command === command.name && r.door !== 'mcp');
-    if (!mine.some((r) => r.group === 'main' && r.expect.exit === 0 && r.plant === undefined)) {
-      problems.push(`${command.name}: no clean scenario (a main-group row with exit 0)`);
+    for (const app of PRIMARY_APPS) {
+      if (!mine.some((r) => r.app === app && r.group === 'main' && r.expect.exit === 0 && r.plant === undefined)) {
+        problems.push(`${command.name}: no clean scenario on ${app} (a main-group row with exit 0)`);
+      }
     }
     if (!mine.some((r) => r.expect.exit !== 0 && (r.expect.codes?.length || r.expect.json?.schema === 'forma-refusal/1' || r.expect.text?.length))) {
       problems.push(`${command.name}: no fault scenario (a row asserting a code or refusal on a non-zero exit)`);

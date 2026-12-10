@@ -49,5 +49,10 @@
   clean runs, planted faults and an adversarial group (paths outside the root,
   hand-edited apps, version mismatch, injected text, bad input). It writes
   `e2e-report.json` and a markdown summary, and a coverage guard fails on a
-  command without a scenario. The `cli-e2e` workflow runs it on Ubuntu,
-  Windows and macOS. `dist/cli.js` now also exports `COMMANDS` for the guard.
+  command without a scenario or a primary app without a clean run of it.
+  Codes and findings come only from where findings and refusals live
+  (`scripts/e2e-match.mjs`, D55): the JSON `code` and `diagnostics[].code`,
+  and on the text door only finding and refusal lines, never `next` lines or
+  paths; planted faults assert their exact `<file>:L:C CODE`. The `cli-e2e`
+  workflow runs it on Ubuntu, Windows and macOS. `dist/cli.js` now also
+  exports `COMMANDS` for the guard.

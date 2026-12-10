@@ -50,7 +50,7 @@ jobs:
           cache: npm
           cache-dependency-path: packages/cli/npm-shrinkwrap.json
       - run: npm ci --ignore-scripts
-      - run: npm run build
+      # e2e.mjs builds and packs the CLI itself, so the build runs once.
       - run: node scripts/e2e.mjs --report e2e-report.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
