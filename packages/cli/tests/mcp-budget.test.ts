@@ -1,10 +1,11 @@
 // The MCP budgets of plan §5 and D40, measured on what a client receives: the
 // minified JSON.stringify of tools/list (≤4,200 chars), each description
 // (≤240), the instructions (≤900), and each result's structuredContent JSON
-// (check ≤12,000, explain ≤1,500).
+// (check ≤12,000, explain ≤1,500, every docs page ≤12,000).
 
 import { describe, expect, it } from 'vitest';
 import { EXPLAIN_MAX_CHARS } from '../src/commands/explain.js';
+import { docsIndex } from '../src/core/docs.js';
 import { bundledVersions, loadBundle } from '../src/core/knowledge.js';
 import { ANSWER_CAP } from '../src/core/render.js';
 import { makeCheckApp } from './check-fixtures.js';
@@ -41,6 +42,28 @@ describe('mcp-budget', () => {
     expect(sc.total).toBe(240);
     expect(sc.truncated).toBe(true);
     expect(JSON.stringify(sc).length).toBeLessThanOrEqual(ANSWER_CAP);
+  });
+
+  it('every docs page, followed through its cursors, stays within 12,000 chars of structuredContent JSON', async () => {
+    const client = await connect(makeStack(tempDir()));
+    const index = docsIndex(loadBundle('3.2.0'));
+    expect(index?.documents.length).toBeGreaterThan(20);
+    let largest = 0;
+    let pages = 0;
+    for (const doc of index?.documents ?? []) {
+      let args: Record<string, unknown> = { target: doc.slug };
+      for (;;) {
+        const result = await call(client, 'docs', args);
+        expect(result.isError, doc.slug).toBeFalsy();
+        const sc = result.structuredContent as { cursor?: number };
+        largest = Math.max(largest, JSON.stringify(sc).length);
+        pages++;
+        if (sc.cursor === undefined) break;
+        args = { target: doc.slug, cursor: sc.cursor };
+      }
+    }
+    expect(pages).toBeGreaterThan(index?.documents.length ?? 0);
+    expect(largest).toBeLessThanOrEqual(ANSWER_CAP);
   });
 
   it('every explain answer stays within 1,500 chars of structuredContent JSON', async () => {
