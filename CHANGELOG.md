@@ -38,6 +38,11 @@
   rule (`runtimeCoverageProblems()` in `scripts/diagnostics-json.mjs`, run by
   the compiler and CLI suites) fails when a code named in `packages/*/src` has
   no entry, example or diagnostics JSON row with an anchor and explain text.
+- `scripts/diagnostics-json.mjs --ref <tag>` takes each runtime code's presence
+  from the tag's `packages/*/src` and its text from the working tree's
+  `docs/DIAGNOSTICS.md` (D49), as the Rust family does: `--ref v3.2.0` now
+  gives all 48 runtime codes, and the committed `@getforma/cli` knowledge
+  bundle for 3.2.0 is regenerated with them, so `forma explain` resolves each.
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged

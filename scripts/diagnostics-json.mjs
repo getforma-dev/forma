@@ -94,8 +94,18 @@ export function openSource(root = ROOT, ref) {
     read: (path) => git(root, ['show', `${sha}:${path}`]),
     rustFiles: () => git(root, ['ls-tree', '-r', '--name-only', sha, '--', 'crates'])
       .split('\n').filter((path) => RUST_SOURCE.test(path)).sort(),
-    runtimeFiles: () => git(root, ['ls-tree', '-r', '--name-only', sha, '--', 'packages'])
-      .split('\n').filter((path) => RUNTIME_SOURCE.test(path) && !RUNTIME_TEST.test(path)).sort(),
+    // Only the files that contain FORMA_E_ (one `git grep`), so a ref reads a
+    // few dozen blobs, not every source file; the others cannot name a code.
+    runtimeFiles: () => {
+      let listed = '';
+      try {
+        listed = git(root, ['grep', '-l', '-F', 'FORMA_E_', sha, '--', 'packages']);
+      } catch (error) {
+        if (error.status !== 1) throw error; // 1: no file matches
+      }
+      return listed.split('\n').filter(Boolean).map((line) => line.slice(sha.length + 1))
+        .filter((path) => RUNTIME_SOURCE.test(path) && !RUNTIME_TEST.test(path)).sort();
+    },
   };
 }
 
@@ -459,7 +469,10 @@ export function readRustJson(root = ROOT) {
   return doc;
 }
 
-/** Build the diagnostics document for `ref` (undefined: the working tree). */
+/**
+ * Build the diagnostics document for `ref` (undefined: the working tree).
+ * @param {{ root?: string, ref?: string }} [options]
+ */
 export function buildDiagnostics({ root = ROOT, ref } = {}) {
   const source = openSource(root, ref);
   const version = JSON.parse(source.read(VERSION_PATH)).version;
@@ -471,12 +484,14 @@ export function buildDiagnostics({ root = ROOT, ref } = {}) {
     .map(({ code, family, title, why, fix }) => ({ code, family, title, why, fix }));
   const known = new Set(authored.map((entry) => entry.code));
   const unknownRust = [...present.keys()].filter((code) => !known.has(code)).sort();
-  // FORMA_E_*: the codes the ref's sources name, with the ref's docs text.
+  // FORMA_E_*: presence from the ref's sources, text from the working tree's
+  // docs (D49), as the Rust family does: --ref v3.2.0 gives every runtime code
+  // that exists at v3.2.0, with today's text.
   const named = runtimeCodes(source);
-  const documented = ref === undefined ? readRuntimeDoc(root) : parseRuntimeDoc(source.read(RUNTIME_DOC_PATH));
+  const documented = readRuntimeDoc(root);
   const runtime = documented.filter((entry) => named.has(entry.code)).map((entry) => ({ ...entry, family: 'FORMA_E' }));
   const documentedCodes = new Set(documented.map((entry) => entry.code));
-  const undocumentedRuntime = ref === undefined ? [...named.keys()].filter((code) => !documentedCodes.has(code)).sort() : [];
+  const undocumentedRuntime = [...named.keys()].filter((code) => !documentedCodes.has(code)).sort();
   const doc = {
     schema: SCHEMA,
     forma_version: version,

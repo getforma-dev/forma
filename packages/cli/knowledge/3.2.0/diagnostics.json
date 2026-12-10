@@ -1374,6 +1374,330 @@
       "fix": "Correct the component; prepared subscriptions/listeners are disposed and served content is retained.",
       "anchor": "forma_e_hydrate_component",
       "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_component"
+    },
+    {
+      "code": "FORMA_E_SYNTAX",
+      "family": "FORMA_E",
+      "title": "An expression does not parse",
+      "why": "The text of an expression or handler is not valid in the expression grammar: an unterminated string, template or block, a malformed number, an unexpected character or token, a missing `;` between handler statements, or nothing at all. The binding is refused before it runs.",
+      "fix": "Fix the text at the column the message names.",
+      "anchor": "forma_e_syntax",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_syntax"
+    },
+    {
+      "code": "FORMA_E_UNSUPPORTED",
+      "family": "FORMA_E",
+      "title": "An expression uses a form the grammar does not offer",
+      "why": "The expression parses as JavaScript but uses a form this grammar leaves out: an arrow function with a block body, destructured, default or rest parameters, an arrow anywhere but the first argument of an array method, a handler statement that is not an assignment, update, `if` or call, an assignment to something that is not a name or a property path, or a directive with no name such as `data-bind:`. It is refused when the binding is compiled.",
+      "fix": "Rewrite it with the forms the grammar offers, or move the logic into a computed value in your state.",
+      "anchor": "forma_e_unsupported",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unsupported"
+    },
+    {
+      "code": "FORMA_E_LIMIT",
+      "family": "FORMA_E",
+      "title": "An expression is larger than the grammar allows",
+      "why": "A parse-time limit was exceeded: the expression's length, node count or nesting depth, the number of arguments to a call, the parameters or nesting of arrow functions, or the elements of an array literal or keys of an object literal. The limits keep every expression cheap to parse and walk.",
+      "fix": "Split the expression, or compute the value in your state and bind the result.",
+      "anchor": "forma_e_limit",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_limit"
+    },
+    {
+      "code": "FORMA_E_UNRESOLVED",
+      "family": "FORMA_E",
+      "title": "A name is not declared in the scope",
+      "why": "An identifier names nothing in the element's scope: not a state key, a computed, a list item or a built-in the grammar offers. Expressions cannot reach globals such as `window` or `document`, and an unknown name is refused, never read as `undefined`.",
+      "fix": "Declare the name in `data-forma-state` (or the list or computed that should supply it), or correct its spelling.",
+      "anchor": "forma_e_unresolved",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unresolved"
+    },
+    {
+      "code": "FORMA_E_KEY_DENIED",
+      "family": "FORMA_E",
+      "title": "A property name is never accessible",
+      "why": "The property key is one the grammar never reads or writes, whatever the value: `__proto__`, `constructor`, `prototype` and the other deny-listed names, a symbol, or a name longer than the key limit. These keys lead to prototypes and functions, so they are refused before the value is looked at.",
+      "fix": "Rename the field in your state if it uses one of these names.",
+      "anchor": "forma_e_key_denied",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_key_denied"
+    },
+    {
+      "code": "FORMA_E_PROPERTY_DENIED",
+      "family": "FORMA_E",
+      "title": "A property read is refused for this value",
+      "why": "The property is not readable on this kind of value: a string property other than `length` or an index, a method read without calling it, an element, event, `classList` or `style` property that is not on its allowlist, or an element, event or other host value used as text or concatenated. A refused read is reported, never answered with `undefined`.",
+      "fix": "Read a property the allowlist offers, or call the method if it is one.",
+      "anchor": "forma_e_property_denied",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_property_denied"
+    },
+    {
+      "code": "FORMA_E_METHOD_DENIED",
+      "family": "FORMA_E",
+      "title": "No allowlisted method of that name",
+      "why": "The method is not on the allowlist for the value it is called on: strings, numbers, arrays, objects, elements, events, `classList` and `style` each offer a fixed set, and a method outside it cannot be called.",
+      "fix": "Use a method the allowlist offers for that value, or compute the result in your state.",
+      "anchor": "forma_e_method_denied",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_method_denied"
+    },
+    {
+      "code": "FORMA_E_CALL_DENIED",
+      "family": "FORMA_E",
+      "title": "The call target is not callable",
+      "why": "The expression calls something the grammar does not offer as a callable: a value held in state (functions in state are never invoked), an element or other host value passed as an argument, or an argument that should be an arrow function or allowlisted built-in and is not.",
+      "fix": "Call an allowlisted method or built-in, and pass plain values as arguments.",
+      "anchor": "forma_e_call_denied",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_call_denied"
+    },
+    {
+      "code": "FORMA_E_CALL_FAILED",
+      "family": "FORMA_E",
+      "title": "An allowlisted call or DOM write threw",
+      "why": "The call was allowed and the native it runs threw on its arguments (`JSON.parse('{')`, `(1).toFixed(500)`, a selector the DOM cannot parse); a DOM write the browser refused, the runtime's own or a handler's; a DOM method's promise rejected; or a value whose `toString` is not a function was about to be converted. The message names the call and the error.",
+      "fix": "Check the arguments the message names, and guard the call in the expression or validate the value in your state.",
+      "anchor": "forma_e_call_failed",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_call_failed"
+    },
+    {
+      "code": "FORMA_E_ASSIGN_DENIED",
+      "family": "FORMA_E",
+      "title": "The assignment target is not writable",
+      "why": "A handler assigns to something it cannot write: a name that is not a writable state key in the scope, an array's `length`, an accessor property, a property of `null` or of a value that is not an object, or an element, `style` or other host property that is not writable.",
+      "fix": "Assign to a state key declared in the scope, or to a property the allowlist lets a handler write.",
+      "anchor": "forma_e_assign_denied",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_assign_denied"
+    },
+    {
+      "code": "FORMA_E_BUDGET",
+      "family": "FORMA_E",
+      "title": "An evaluation exceeded its budget",
+      "why": "An evaluation ran past an evaluation-time limit: its step budget, its allocation budget (a string or array too large, `repeat()` or `flat()` past their caps, an index that would grow an array too far), a `data-list` whose rows times their weight passes the cap, a value nested more than 100 deep, or more than 32 evaluations nested inside one another. An evaluation that may fit in a later task is retried there before it is reported.",
+      "fix": "Reduce the work: page or filter large lists, and compute large values in your state, not in the expression.",
+      "anchor": "forma_e_budget",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_budget"
+    },
+    {
+      "code": "FORMA_E_MOUNT_ARGS",
+      "family": "FORMA_E",
+      "title": "The mount call's arguments are invalid",
+      "why": "`mountMarkup()` or a handle's `update()` was given an argument it does not accept: a root that is not an element, markup that is not a `trustedHtml()` value, a tier other than `compiled`, `reviewed` or `unreviewed`, grants on an unreviewed mount, grants that are not an object, a `fetch` grant without paths or with an unknown method, path or timeout, or an invalid `config.exprBudget`. Nothing is mounted.",
+      "fix": "Pass the arguments the message names in the shape `mountMarkup()` documents.",
+      "anchor": "forma_e_mount_args",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_mount_args"
+    },
+    {
+      "code": "FORMA_E_MOUNT_ORIGIN",
+      "family": "FORMA_E",
+      "title": "An unreviewed mount outside an opaque-origin frame",
+      "why": "An unreviewed mount renders only where the page's origin is opaque (`origin` is `\"null\"`), such as a sandboxed iframe without `allow-same-origin`, so its markup cannot reach the application's storage or cookies. Nothing is mounted.",
+      "fix": "Mount unreviewed markup inside a sandboxed frame, or review the markup and mount it as `reviewed`.",
+      "anchor": "forma_e_mount_origin",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_mount_origin"
+    },
+    {
+      "code": "FORMA_E_MOUNT_TWICE",
+      "family": "FORMA_E",
+      "title": "The root is already mounted",
+      "why": "`mountMarkup()` was called on a root that already holds a live mount. A root has one mount at a time, so the second call is refused and the first keeps running.",
+      "fix": "Call `update()` on the handle the first call returned, or `unmount()` it before mounting again.",
+      "anchor": "forma_e_mount_twice",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_mount_twice"
+    },
+    {
+      "code": "FORMA_E_MOUNT_GONE",
+      "family": "FORMA_E",
+      "title": "The mount was unmounted",
+      "why": "`update()` was called on a handle after its `unmount()`. The mount's scopes and listeners are gone, so there is nothing to update.",
+      "fix": "Mount again with `mountMarkup()`, and drop the old handle when you unmount it.",
+      "anchor": "forma_e_mount_gone",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_mount_gone"
+    },
+    {
+      "code": "FORMA_E_GRANT_DOM",
+      "family": "FORMA_E",
+      "title": "The mount grants no dom",
+      "why": "Under a tiered mount without the `dom` grant, an expression reached an element outside the mount root (through a property, a method's result, an event or `$refs`), or passed a selector that reads past the element (a combinator, `:scope`, `:has()` and the like) to `matches()`, `closest()`, `querySelector()` or `querySelectorAll()`.",
+      "fix": "Grant `dom` to the mount if it should read the page, or keep the expression on the mount's own elements with a local selector.",
+      "anchor": "forma_e_grant_dom",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_grant_dom"
+    },
+    {
+      "code": "FORMA_E_GRANT_NAVIGATE",
+      "family": "FORMA_E",
+      "title": "The mount grants no navigate",
+      "why": "Under a tiered mount without the `navigate` grant, a handler called `$el.click()`, which can follow a link or submit a form, or `$dispatch()` with an activation event such as `click` or `submit`. The call is never made.",
+      "fix": "Grant `navigate` to the mount if it should navigate, or handle the action without a click.",
+      "anchor": "forma_e_grant_navigate",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_grant_navigate"
+    },
+    {
+      "code": "FORMA_E_GRANT_FETCH",
+      "family": "FORMA_E",
+      "title": "The fetch grant does not cover the request",
+      "why": "Under a tiered mount, a `data-fetch` asks for a request its `fetch` grant does not cover: the mount grants no fetch, the method is not in `fetch.methods`, or the URL's path is not under `fetch.paths` (including a path that hides a separator in an escape). The request is never sent, polled or registered for `$refetch`, and its `error:` target receives `data-fetch denied: <reason>`.",
+      "fix": "Grant the path and method in the mount's `fetch` grant, or fetch a path it already covers.",
+      "anchor": "forma_e_grant_fetch",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_grant_fetch"
+    },
+    {
+      "code": "FORMA_E_UNREVIEWED_LINK",
+      "family": "FORMA_E",
+      "title": "Unreviewed markup carries a link element",
+      "why": "An unreviewed mount renders no `<link>`: it can load styles or resources from anywhere. The element is removed and reported, and the rest of the markup renders. If one reaches the document after the strip, the mount throws this code and clears the root.",
+      "fix": "Remove the `<link>` from the generated markup, or review the markup and mount it as `reviewed`.",
+      "anchor": "forma_e_unreviewed_link",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unreviewed_link"
+    },
+    {
+      "code": "FORMA_E_UNREVIEWED_SRCDOC",
+      "family": "FORMA_E",
+      "title": "Unreviewed markup carries a srcdoc",
+      "why": "An unreviewed mount renders no `srcdoc`: an `<iframe srcdoc>` parses a child document the mount cannot inspect. The attribute is removed, a binding that would write one is refused, and each is reported. If one reaches the document after the strip, the mount throws this code and clears the root.",
+      "fix": "Remove `srcdoc` from the generated markup.",
+      "anchor": "forma_e_unreviewed_srcdoc",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unreviewed_srcdoc"
+    },
+    {
+      "code": "FORMA_E_UNREVIEWED_HANDLER",
+      "family": "FORMA_E",
+      "title": "Unreviewed markup carries an event handler attribute",
+      "why": "An unreviewed mount renders no inline event handler attribute such as `onclick`: it would run script outside the expression grammar. The attribute is removed and reported. If one reaches the document after the strip, the mount throws this code and clears the root.",
+      "fix": "Use a `data-on:` handler, which the grammar checks, instead.",
+      "anchor": "forma_e_unreviewed_handler",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unreviewed_handler"
+    },
+    {
+      "code": "FORMA_E_UNREVIEWED_URL",
+      "family": "FORMA_E",
+      "title": "Unreviewed markup carries a script URL",
+      "why": "An unreviewed mount renders no URL attribute whose value has a script scheme (such as `javascript:`), judged against its element's tag. The attribute is removed and reported. If one reaches the document after the strip, the mount throws this code and clears the root.",
+      "fix": "Use an `http:` or `https:` URL, or a `data-on:` handler for the action.",
+      "anchor": "forma_e_unreviewed_url",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_unreviewed_url"
+    },
+    {
+      "code": "FORMA_E_RAW_INNER_HTML",
+      "family": "FORMA_E",
+      "title": "Raw markup for innerHTML is not trustedHtml",
+      "why": "`dangerouslySetInnerHTML` (in `h()`, JSX or island adoption) was given a value that is not `{ __html: trustedHtml(...) }`, such as a plain string. Nothing is written.",
+      "fix": "Wrap markup you have checked in `trustedHtml()`: `dangerouslySetInnerHTML={{ __html: trustedHtml(html) }}`.",
+      "anchor": "forma_e_raw_inner_html",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_raw_inner_html"
+    },
+    {
+      "code": "FORMA_E_RAW_SET_HTML",
+      "family": "FORMA_E",
+      "title": "Raw markup for setHTMLUnsafe is not trustedHtml",
+      "why": "`setHTMLUnsafe(el, html)` from `@getforma/core` was given markup that is not a `trustedHtml()` value. Nothing is written.",
+      "fix": "Pass `trustedHtml(html)` for markup you have checked.",
+      "anchor": "forma_e_raw_set_html",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_raw_set_html"
+    },
+    {
+      "code": "FORMA_E_RAW_TEMPLATE",
+      "family": "FORMA_E",
+      "title": "Raw markup for a template is not trustedHtml",
+      "why": "`template()` or `templateMany()` from `@getforma/core` was given markup that is not a `trustedHtml()` value. The same code guards the compiler's cached templates. Nothing is parsed.",
+      "fix": "Pass `trustedHtml(html)` for markup you have checked.",
+      "anchor": "forma_e_raw_template",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_raw_template"
+    },
+    {
+      "code": "FORMA_E_RAW_RECONCILE",
+      "family": "FORMA_E",
+      "title": "Raw markup for the reconciler is not trustedHtml",
+      "why": "The runtime's markup reconciler, which `mountMarkup()` and a handle's `update()` use, was handed markup that is not a `trustedHtml()` value. The public calls refuse plain strings first with `FORMA_E_MOUNT_ARGS`, so this code is a second line of defence behind them.",
+      "fix": "Pass `trustedHtml(markup)` to `mountMarkup()` and `update()`.",
+      "anchor": "forma_e_raw_reconcile",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_raw_reconcile"
+    },
+    {
+      "code": "FORMA_E_RAW_SRCDOC",
+      "family": "FORMA_E",
+      "title": "A srcdoc value is not trustedHtml",
+      "why": "An `<iframe srcdoc>` was set through `h()`, JSX, `setAttr()` or island adoption with a value that is not a `trustedHtml()` value. `srcdoc` is a whole HTML document, so it follows the raw markup rule. Nothing is written.",
+      "fix": "Pass `trustedHtml(doc)` for a document you have checked.",
+      "anchor": "forma_e_raw_srcdoc",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_raw_srcdoc"
+    },
+    {
+      "code": "FORMA_E_RUNTIME_SRCDOC",
+      "family": "FORMA_E",
+      "title": "A runtime binding would write srcdoc",
+      "why": "A `data-bind:srcdoc` binding, or a `srcdoc` attribute in a `data-list` row template, would write an iframe document from an expression. An expression's value is never trusted markup, so the binding is refused and reported and the attribute removed.",
+      "fix": "Use `h()` with a `trustedHtml()` value for the frame's document.",
+      "anchor": "forma_e_runtime_srcdoc",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_runtime_srcdoc"
+    },
+    {
+      "code": "FORMA_E_SCRIPT_ELEMENT",
+      "family": "FORMA_E",
+      "title": "h() is asked for a script element",
+      "why": "`h('script')` (or `<script>` in JSX) is refused: components never create scripts, so markup they build cannot carry code.",
+      "fix": "Load code through the page's bundle, as an import of the module that needs it.",
+      "anchor": "forma_e_script_element",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_script_element"
+    },
+    {
+      "code": "FORMA_E_COMPILED_BINDING",
+      "family": "FORMA_E",
+      "title": "Compiled template code binds outside its initializer",
+      "why": "Code the compiler emits for a cached template registered a binding after its initializer returned, or at a slot the template does not have. This happens only when compiled output was edited by hand or runs against a different `@getforma/core` than the one it was compiled for.",
+      "fix": "Rebuild the application with the compiler that matches the installed `@getforma/core`, and do not edit its output.",
+      "anchor": "forma_e_compiled_binding",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_compiled_binding"
+    },
+    {
+      "code": "FORMA_E_ISLAND_STATE",
+      "family": "FORMA_E",
+      "title": "The island state block is missing or invalid",
+      "why": "The page's island state could not be read: the first head state block is missing, larger than one MiB, not JSON or not a v1 envelope, an island's entry is invalid or unavailable, or a navigation owner exceeds 10,000 elements or 200 islands. The page and the server that rendered it disagree, or something altered the head.",
+      "fix": "Serve the page exactly as the server rendered it, with its state block in the head and under one MiB.",
+      "anchor": "forma_e_island_state",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_island_state"
+    },
+    {
+      "code": "FORMA_E_ISLAND_SCHEMA",
+      "family": "FORMA_E",
+      "title": "The island state does not match its props schema",
+      "why": "An island's state entry does not match the props schema its compiled registration declares: a required field is missing or holds a value of another type (undeclared fields are ignored). The server and the client bundle were built from different versions of the island.",
+      "fix": "Deploy the server and the client bundle from the same build.",
+      "anchor": "forma_e_island_schema",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_island_schema"
+    },
+    {
+      "code": "FORMA_E_ISLAND_IDENTITY",
+      "family": "FORMA_E",
+      "title": "The island does not match its document claim",
+      "why": "An island's root, state and compiled digests differ, its state occurrence is out of range, it moved outside the document it was validated in or changed before activation, or a navigation owner or outlet is not the one that was prepared. The page, its state and the bundle do not belong together, or a script changed the island before it activated.",
+      "fix": "Serve the page, its state and its bundle from one build, and do not move or rewrite island roots before activation.",
+      "anchor": "forma_e_island_identity",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_island_identity"
+    },
+    {
+      "code": "FORMA_E_ISLAND_REGISTRATION",
+      "family": "FORMA_E",
+      "title": "The island has no compiled registration",
+      "why": "The component the page names in `data-forma-component` is not an own key of the registry passed to `activateIslands()`, or the registered component carries no compiled registration (it was not compiled as an island), or the compiled metadata or props schema is invalid.",
+      "fix": "Pass every island component the page names to `activateIslands({ ... })`, imported from the compiled build.",
+      "anchor": "forma_e_island_registration",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_island_registration"
+    },
+    {
+      "code": "FORMA_E_FETCH_REQUEST",
+      "family": "FORMA_E",
+      "title": "A data-fetch failed before a response",
+      "why": "A `data-fetch` request rejected before any response: the network failed, the browser blocked it (CORS, a mixed-content or CSP rule), or a server redirected a request that a mount's `fetch` grant covers, since redirects are not followed there. The browser does not say which, so the message does not either. The text goes to the directive's `error:` target, and its `loading:` target turns false.",
+      "fix": "Check the request in the browser's network panel, and serve the data at the URL the grant names, without a redirect.",
+      "anchor": "forma_e_fetch_request",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_fetch_request"
+    },
+    {
+      "code": "FORMA_E_SW_INTEGRITY",
+      "family": "FORMA_E",
+      "title": "A protected asset failed the service worker's check",
+      "why": "The service worker that `@getforma/build` generates checks every immutable script, stylesheet and WebAssembly file it serves against the hash recorded at build time. A response whose bytes differ is refused, so the page's request for that asset fails. The file was changed after the build (by a CDN, proxy or minifier), or files from two builds were deployed together.",
+      "fix": "Serve the build output byte for byte, and deploy all of its files together.",
+      "anchor": "forma_e_sw_integrity",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_sw_integrity"
     }
   ]
 }

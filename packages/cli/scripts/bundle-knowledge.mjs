@@ -17,12 +17,13 @@
 //                      copied whole, blob by blob, with `git cat-file`;
 //   manifest.json      {forma_version, source_ref, source_sha, files[{path, sha256}]}.
 //
-// The one exception is diagnostics-json.mjs's own input docs/diagnostics-rust.json,
-// which did not exist at v3.2.0; that script reads it from the working tree and
-// keeps only the codes whose literal exists in crates/*/src at the tag.
-// Decision D42: a change to docs/diagnostics-rust.json must regenerate
-// knowledge/3.2.0 (run this script with --tag v3.2.0) in the same PR, or CI's
-// --check fails.
+// The exceptions are diagnostics-json.mjs's text inputs, read from the working
+// tree: docs/diagnostics-rust.json, which did not exist at v3.2.0 (it keeps
+// only the codes whose literal exists in crates/*/src at the tag), and the
+// FORMA_E_* entries of docs/DIAGNOSTICS.md (decision D49: it keeps only the
+// codes packages/*/src names at the tag). Decision D42, extended to
+// docs/DIAGNOSTICS.md: a change to either must regenerate knowledge/3.2.0 (run
+// this script with --tag v3.2.0) in the same PR, or CI's --check fails.
 //
 // The generated folder is committed (D41); CI fetches the tag and runs --check.
 // Exit 0 clean, 1 on a difference or a failure, 2 on bad arguments.

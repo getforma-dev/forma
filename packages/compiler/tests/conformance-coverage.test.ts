@@ -261,6 +261,21 @@ describe('every FORMA_E_* runtime code is documented, exemplified, anchored and 
     ]);
   });
 
+  // D49: --ref v3.2.0 gives every runtime code the tag's sources name, with the
+  // working tree's text. A clone without the tag skips this case, unless
+  // FORMA_DIAGNOSTICS_REQUIRE_TAG=1 (CI's check job) says the tag is there.
+  const TAG = 'v3.2.0';
+  const tagged = (() => {
+    try { return !!openSource(REPO, TAG); } catch { return process.env.FORMA_DIAGNOSTICS_REQUIRE_TAG === '1'; }
+  })();
+  it.runIf(tagged)(`holds at ${TAG}: every code the tag names is in --ref ${TAG}, with today's entry`, () => {
+    const named = runtimeCodes(openSource(REPO, TAG)) as Map<string, Set<string>>;
+    const { doc } = buildDiagnostics({ root: REPO, ref: TAG }) as { doc: Doc };
+    expect(named.size).toBe(48);
+    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc })).toEqual([]);
+    expect(doc.codes.filter((d) => d.family === 'FORMA_E').map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+  });
+
   it('reads a CRLF checkout of the docs as the LF one', () => {
     const { named, doc, docText } = tree();
     expect(runtimeCoverageProblems({ named, docText: docText.replace(/\n/g, '\r\n'), doc })).toEqual([]);

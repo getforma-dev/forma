@@ -20,7 +20,7 @@ const ctx = (cwd: string) => ({ cwd, cliVersion: '3.2.1' });
 describe('forma explain', () => {
   it('resolves every code of the v3.2.0 diagnostics within the cap, with its pair when it has one', () => {
     expect(bundle.version).toBe('3.2.0');
-    expect(bundle.diagnostics.codes).toHaveLength(144);
+    expect(bundle.diagnostics.codes).toHaveLength(180); // 144 before FORMA-388 (D49): + 36 runtime codes
     const withoutPair: string[] = [];
     for (const row of bundle.diagnostics.codes) {
       const data = explainCode(bundle, row.code);
@@ -45,7 +45,7 @@ describe('forma explain', () => {
         expect(ex.excerpt.length, `${row.code} ${side} excerpt`).toBeGreaterThan(0);
       }
     }
-    expect(withoutPair).toHaveLength(144 - 52);
+    expect(withoutPair).toHaveLength(180 - 52);
     expect(withoutPair.filter((c) => c.startsWith('BUILD-'))).toEqual([
       'BUILD-606', 'BUILD-801', 'BUILD-805', 'BUILD-806', 'BUILD-807', 'BUILD-808', 'BUILD-809', 'BUILD-810',
       'BUILD-811', 'BUILD-812', 'BUILD-813', 'BUILD-814', 'BUILD-815', 'BUILD-816', 'BUILD-817', 'BUILD-818',
