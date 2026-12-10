@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, output safety (BB-047): the renderer strips the whole
+  Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
+  tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D
+  and U+180F (Mongolian variation selectors), U+17B4, U+17B5, U+2065, U+FFF0
+  to U+FFF8 and the unassigned code points of U+E0000 to U+E0FFF in quoted
+  text.
 - Bug bash round 2, output safety (BB-046): no door prints another library's
   text bare. An MCP argument the schema refuses is told in the CLI's own words
   (`unknown argument "<key>"`, `it must be a whole number`, `it must be 0 or

@@ -5,7 +5,8 @@
 //
 // What it does to quoted text:
 // - strips ANSI escapes, C0 and C1 control characters, Unicode tag characters
-//   (U+E0000-E007F), bidi controls, zero-width and other invisible characters;
+//   (U+E0000-E007F), bidi controls, zero-width and other invisible characters
+//   (the whole Default_Ignorable_Code_Point set);
 // - relativizes absolute paths inside the text, not only in the file field (the
 //   compiler embeds `BUILD-610 /abs/path/app.tsx:6:11: ...`), and names a path
 //   outside the app root `<outside-root>/<basename>`;
@@ -42,12 +43,14 @@ const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^
 // Line breaks and tabs become spaces before the strip.
 // eslint-disable-next-line no-control-regex
 const SPACES = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
-// Control (Cc: C0, DEL, C1) and format (Cf: bidi controls, zero-width
-// characters, tag characters, soft hyphen, BOM) characters, variation
-// selectors, the combining grapheme joiner and the invisible Hangul fillers.
-// The whole tag block U+E0000-E007F is named: \p{Cf} skips its unassigned
-// code points (U+E0000, U+E0002-E001F).
-const INVISIBLE = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
+// The one pattern for what a reader cannot see (BB-047): control (Cc: C0,
+// DEL, C1) and format (Cf) characters, the bidi controls, and the whole
+// Unicode Default_Ignorable_Code_Point set: zero-width characters, every
+// variation selector (the Mongolian ones too), the combining grapheme joiner,
+// the invisible Hangul and Khmer fillers, U+2065, U+FFF0-FFF8, and all of
+// U+E0000-E0FFF, assigned or not (the tag block is in it). Unicode keeps the
+// property; no range is listed by hand. Node 22 and later know it.
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/gu;
 const CODE_TOKEN = /\b([A-Z]{2,8}-\d{3})\b(?:[\s:]+\1\b)+/g;
 const SAFE_BARE = /^[A-Za-z0-9._/@+-]+$/;
 

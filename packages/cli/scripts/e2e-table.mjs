@@ -1181,6 +1181,13 @@ const adversarial = [
     app: 'minimal', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: { 'x $(touch e2e-pwned) `id`': 1 },
     expect: { exit: 2, json: USAGE_JSON, text: ['unknown argument "x \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'], forbid: ['Unrecognized'] },
   },
+  {
+    // BB-047: default-ignorable code points outside Cc and Cf (Mongolian variation
+    // selectors, U+17B4, U+2065, U+FFF0) are stripped from the echoed argument.
+    id: 'injected/explain/default-ignorable',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'explain', args: ['AB\u180b\u180f\u17b4\u2065\ufff0CD'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown code', 'ABCD'] },
+  },
 
   // Bad input.
   {
