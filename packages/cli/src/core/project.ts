@@ -125,6 +125,9 @@ export function findProject(cwd: string): Project {
   );
 }
 
+/** How containedPath's refusal of a link loop starts (isLinkLoopRefusal). */
+const LINK_LOOP = 'Path goes through a link loop';
+
 /**
  * Real path of `target` relative to the real directory `base`, resolving one
  * segment at a time as the operating system would: every existing prefix goes
@@ -156,12 +159,19 @@ function realpathAllowMissing(base: string, target: string): string {
     }
     try {
       current = realpathSync.native(next);
-    } catch {
+    } catch (err) {
+      // Links that lead back to themselves: the path names no file, inside or outside.
+      if ((err as NodeJS.ErrnoException).code === 'ELOOP') throw new CliRefusal('CLI-002', `${LINK_LOOP}: ${target}`, []);
       // A link whose target is missing: where a write would land is not provable.
       throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${target}`, []);
     }
   }
   return current;
+}
+
+/** Whether `err` is containedPath's refusal of a link loop: a path that resolves nowhere, which is not "outside the root" (BB-038). */
+export function isLinkLoopRefusal(err: unknown): boolean {
+  return err instanceof CliRefusal && err.code === 'CLI-002' && err.message.startsWith(`${LINK_LOOP}: `);
 }
 
 function entryExists(p: string): boolean {
@@ -177,7 +187,8 @@ function entryExists(p: string): boolean {
  * Resolves `target` (relative to `root` unless absolute) and returns its real
  * path if it lies inside `root`; otherwise refuses with CLI-002. Both sides go
  * through realpathSync.native, so a symlink or junction that points out of the
- * root is refused.
+ * root is refused. A dangling link and a link loop are refused with CLI-002
+ * too, each with its own reason (isLinkLoopRefusal).
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);

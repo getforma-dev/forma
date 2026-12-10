@@ -21,7 +21,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'n
 import path from 'node:path';
 import { SERVER_CODE } from './bind-parse.js';
 import { CliRefusal, isPermissionError, UsageError } from './codes.js';
-import { containedPath } from './project.js';
+import { containedPath, isLinkLoopRefusal } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
@@ -111,9 +111,9 @@ function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
 /**
  * The bytes of the log file at `src.log`, by the input rules: a path with a
  * control character is refused before any file-system call; the real path must
- * be inside the root (CLI-002); the containment check, the stat, the open, the
- * fstat and the read are one read to the user, and every error of theirs
- * leaves through readRefusal.
+ * be inside the root (CLI-002; a link loop is CLI-002 too, with that reason);
+ * the containment check, the stat, the open, the fstat and the read are one
+ * read to the user, and every error of theirs leaves through readRefusal.
  */
 function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number } {
   if (CONTROL.test(src.log)) throw new UsageError(`the log path ${shown(src.log)} holds a control character; forma reads no such path`, [LOG_NEXT]);
@@ -122,6 +122,8 @@ function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number
   try {
     return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
   } catch (err) {
+    // A link loop resolves nowhere: it is refused with the same code, and says so (BB-038).
+    if (isLinkLoopRefusal(err)) throw new CliRefusal('CLI-002', `the log file ${shown(named)} is a link loop; forma reads no log through one`);
     if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
     throw readRefusal(err, named);
   }
