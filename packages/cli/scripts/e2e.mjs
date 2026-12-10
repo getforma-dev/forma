@@ -28,6 +28,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -36,6 +37,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -334,6 +336,27 @@ function plantFixture(app, work) {
         if (lstatSync(file, { throwIfNoEntry: false })) unlinkSync(file);
         rmSync(outside, { force: true });
       });
+    },
+    // A FIFO at `rel` (POSIX only), in place of any file there. The undo
+    // unlinks it before it writes the file back: a write to a FIFO would block.
+    fifo(rel) {
+      const file = abs(rel);
+      const had = existsSync(file);
+      const text = had ? readFileSync(file) : null;
+      if (had) unlinkSync(file);
+      undo.push(() => {
+        rmSync(file, { force: true });
+        if (had) writeFileSync(file, text);
+      });
+      const made = spawnSync('mkfifo', [file], { encoding: 'utf8' });
+      if (made.status !== 0) throw new Error(`plant: mkfifo ${rel} failed: ${made.stderr ?? made.error}`);
+    },
+    // Takes write permission from the directory `rel` ('' is the app root) for the row.
+    readOnly(rel) {
+      const dir = rel === '' ? app.root : abs(rel);
+      const mode = statSync(dir).mode & 0o7777;
+      chmodSync(dir, 0o555);
+      undo.push(() => chmodSync(dir, mode));
     },
     linkOutside(relDir, files) {
       const dir = abs(relDir);

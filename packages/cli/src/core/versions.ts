@@ -13,7 +13,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import type { Project } from './project.js';
+import { notReadInfo, readContained, type Project } from './project.js';
 import { cap, quote, stripUnsafe } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -82,7 +82,12 @@ export interface VersionReport {
   next: string[];
   /** One line saying what differs; empty when the versions match. */
   message: string;
+  /** Info lines: a Cargo.lock that exists but was not read (BB-002). */
+  info?: string[];
 }
+
+/** The most of Cargo.lock the CLI reads (BB-002); a large app's is a few hundred KB. */
+export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
 
 function readJson(file: string): Record<string, unknown> | null {
   try {
@@ -181,6 +186,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const versions: Partial<Versions> = { cli: cliVersion };
   // What each version said, for the match; `versions` holds them as shown.
   const raw: Partial<Record<keyof Versions, string>> = {};
+  const info: string[] = [];
   for (const name of [...REQUIRED, ...OPTIONAL]) {
     const pkg = readJson(path.join(project.npmDir, 'node_modules', '@getforma', name, 'package.json'));
     if (typeof pkg?.version === 'string') {
@@ -210,12 +216,11 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     if (v !== undefined && projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
   }
   if (project.mode === 'stack') {
-    let lock: string | null = null;
-    try {
-      lock = readFileSync(path.join(project.root, 'Cargo.lock'), 'utf8');
-    } catch {
-      lock = null;
-    }
+    // Contained, regular-file only and capped (BB-002): a link out of the root
+    // is foreign data, and a FIFO or device must not hang or fill memory.
+    const read = readContained(project.root, path.join(project.root, 'Cargo.lock'), CARGO_LOCK_CAP);
+    const lock = read.ok ? read.text : null;
+    if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
     if (lock !== null) {
       const crates = parseCargoLock(lock);
       for (const [crate, key] of CRATES) {
@@ -232,7 +237,8 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     }
   }
   const full = versions as Versions;
-  if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '' };
+  const extra = info.length > 0 ? { info } : {};
+  if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   // A shown version that is not strict semver is quoted: it cannot end the
   // message's line or pose as a next line.
   const list = mismatched.map((m) => `${m.name} ${quote(m.version)}`).join(', ');
@@ -242,6 +248,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     mismatched,
     next: nextLinesFor(firstMinor),
     message: `Installed ${list} does not match this CLI (${cliVersion}, for Forma ${cliMinor}.x); run the next line in ${where}`,
+    ...extra,
   };
 }
 

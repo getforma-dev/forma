@@ -53,6 +53,50 @@
   on stderr, never stdout; when the session closes, stdin is destroyed so the
   process exits, with status 1 when the session ended on an error rather than
   on the client's end of stdin.
+- BB-001: a working folder that was deleted no longer crashes every command
+  with a Node stack. `--version`, `docs` and `explain` answer; commands that
+  need an app refuse `CLI-003` (exit 3) naming the missing working folder.
+- BB-002: `info`, `check` and `verify` read `admin/build.ts` and `Cargo.lock`
+  only when the real path is inside the app root, the file is a regular file
+  and it is within a size cap (1 MiB and 16 MiB); otherwise an info line says
+  it was not read and why. The lint pass and the compiler layer skip an entry
+  that is not a regular file (a FIFO or device) with an info line. A link out
+  of the root, `/dev/zero` or a FIFO no longer leaks foreign data, exhausts
+  memory or hangs the command.
+- BB-003: `forma verify` checks `target/` and `target/forma-cli/` with the
+  safe-write controls before it claims its lock: a symlink on the way refuses
+  `CLI-017` (exit 2) and nothing is written through it. The pidfile and claim
+  temp files are created exclusively, so a link planted at a temp name is not
+  followed.
+- BB-004: `forma verify` reaps a process group left in its pidfile only when
+  the record carries a full identity (command and start time, and on Linux
+  both start ticks and boot id). A record without one, which this CLI never
+  writes, is ignored, so an unrelated process group named in a hand-written
+  pidfile is never signalled.
+- BB-005 (D61, D62c): new code `CLI-019`, "Permission denied (cannot read or
+  write here)", exit 3, next "Fix the file's permissions, or pick a folder you
+  can write to".
+  `forma new` in a folder it cannot write to (EACCES, EPERM or EROFS, checked
+  before create-app runs, or reported by create-app itself) refuses `CLI-019`
+  instead of an uncoded internal error carrying a stray stderr line.
+- BB-006 (D61): every safe-write (`forma agents`, and `forma new --agents`)
+  that fails with EACCES, EPERM or EROFS refuses `CLI-019` (exit 3), naming
+  the target file (`AGENTS.md`) rather than its internal temp file.
+- BB-022: `forma check` no longer hangs on a FIFO (or reads a device or an
+  oversized file) that is not an entry. Before the app's compiler, esbuild or
+  TypeScript can read it, a file that is not a regular file or is over the
+  cap is found with `stat`: a page whose imported module, or a
+  `tsconfig.json`, `jsconfig.json` or `package.json` on the way to the app
+  root, is such a file is skipped with an info line (4 MiB a file); an esbuild
+  `onLoad` guard refuses anything else esbuild would load; a `tsconfig.json`
+  like that makes the types layer `n/a`, and TypeScript's host sees any other
+  such file (over 16 MiB) as missing, with one info line each.
+- BB-023 (D62c): `forma verify` on an app root (or a `target/forma-cli/`) it
+  cannot write to refuses `CLI-019` (exit 3) naming `target/forma-cli/`,
+  instead of an uncoded `EACCES ... mkdir` failure with exit 1.
+- BB-024 (D62c): `CLI-019` covers reads too. `forma agents` with an
+  `AGENTS.md` (or another file it merges) it cannot read refuses `CLI-019`
+  naming the file, instead of an uncoded `internal error: EACCES ... open`.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

@@ -31,13 +31,16 @@ import { readBuildConfig, ssrEntries, type BuildConfig, type SsrEntry } from '..
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, findProject, type Project } from '../core/project.js';
+import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
 import {
   checkText,
   isInsideRel,
   renderCheck,
+  notRegularEntryInfo,
   skippedEntryInfo,
   type CatalogueEntry,
+  skippedPageInfo,
+  unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
   type DocLookup,
@@ -45,6 +48,7 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
@@ -94,20 +98,39 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
     return layer;
   }
+  if (config.notRead) {
+    layer.info.push(`compiler layer n/a: ${config.notRead}`);
+    return layer;
+  }
   for (const key of config.unread) layer.info.push(`build.ts: ${key} is not a literal the check can read without running build.ts; it was skipped`);
   const entries: SsrEntry[] = [];
-  for (const entry of ssrEntries(config)) {
+  const declared = ssrEntries(config);
+  for (const entry of declared) {
     try {
       containedPath(project.root, entry.entry);
       containedPath(project.root, entry.client);
-      entries.push(entry);
     } catch (err) {
       if (!(err instanceof CliRefusal)) throw err;
       layer.info.push(skippedEntryInfo(entry.page, entry.entry, ctx));
+      continue;
     }
+    // A FIFO or device at an entry would hang the compiler's read (BB-002).
+    const odd = [entry.entry, entry.client].find(existsNotRegular);
+    if (odd !== undefined) {
+      layer.info.push(notRegularEntryInfo(entry.page, odd, ctx));
+      continue;
+    }
+    // The same for what the compiler and esbuild read from the entry on: a
+    // module it imports, a tsconfig.json on the way (BB-022).
+    const unreadable = oddSourceFrom(entry.entry, project.root) ?? (entry.client !== entry.entry ? oddSourceFrom(entry.client, project.root) : null);
+    if (unreadable !== null) {
+      layer.info.push(skippedPageInfo(entry.page, unreadable.file, ODD_REASON[unreadable.why], ctx));
+      continue;
+    }
+    entries.push(entry);
   }
   if (entries.length === 0) {
-    layer.info.push('compiler layer n/a: build.ts declares no server-rendered entry');
+    layer.info.push(declared.length === 0 ? 'compiler layer n/a: build.ts declares no server-rendered entry' : 'compiler layer n/a: every server-rendered entry was skipped');
     return layer;
   }
   // Imported only now that there is a page to check.
@@ -118,7 +141,9 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   const esbuild = await toolchain.esbuild(project.npmDir);
   try {
-    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir);
+    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
+      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+    );
   } finally {
     await esbuild.stop?.();
   }
@@ -208,7 +233,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       versions: report.versions,
       layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
       // A page skipped for its path is named once, whichever layer met it first.
-      info: [...new Set([...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+      info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
       diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
       cursor: args.cursor ?? 0,
       ctx: pathCtx,

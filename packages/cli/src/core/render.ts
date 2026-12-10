@@ -149,6 +149,25 @@ export function skippedEntryInfo(page: string, entry: string, ctx: PathContext):
 }
 
 /**
+ * The info line for a page skipped because a file its build reads (a module
+ * it imports, a tsconfig.json on the way) is not a regular file or is over
+ * the source cap (BB-022). `reason` is source-guard.ts's ODD_REASON.
+ */
+export function skippedPageInfo(page: string, file: string, reason: string, ctx: PathContext): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: ${quote(displayPath(file, ctx))}, which its build reads, ${reason}`;
+}
+
+/** The info line for one file of a page that esbuild was kept from loading (BB-022). */
+export function unreadFileInfo(page: string, file: string, reason: string, ctx: PathContext): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))}: ${quote(displayPath(file, ctx))} was not read: it ${reason}`;
+}
+
+/** The info line for a page whose entry exists but is not a regular file (a FIFO, a device): never read (BB-002). */
+export function notRegularEntryInfo(page: string, entry: string, ctx: PathContext): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is not a regular file`;
+}
+
+/**
  * The head of a stripped text kept for relativizing: 4 × max UTF-16 units, so
  * a 1 MiB log line costs no more than a short one (relativizing only shortens
  * paths, so the head holds every character the capped answer can show). A cut

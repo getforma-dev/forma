@@ -30,6 +30,13 @@
 // `<outside-root>/<basename>`, as the compiler layer names a skipped entry,
 // unless it sits under a node_modules path segment (a hoisted or linked
 // package): that one is skipped without a line.
+//
+// Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
+// tsconfig.json, at a file it extends or at a source file would never return.
+// The tsconfig.json itself is checked first (n/a with one info line); the
+// config parser and the compiler host then answer "missing" for any file that
+// is not a regular file or is over TYPES_FILE_CAP, without opening it, and
+// each such file is named in one info line.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -37,7 +44,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import type { Project } from './project.js';
+import { notReadInfo, type Project } from './project.js';
+import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
@@ -62,10 +70,28 @@ export interface TypesLayer {
   version?: string;
 }
 
+/**
+ * The most of one file the types layer lets TypeScript read. Above the 4 MiB
+ * source cap of the compiler layer: generated declaration files of real
+ * packages run to several MiB, and a file treated as missing is a TS2307.
+ */
+export const TYPES_FILE_CAP = 16 * 1024 * 1024;
+
+/** Files TypeScript asked for that it was not given, by resolved path. A warm program does not ask again, so they are kept while they stay odd. */
+type Unread = Map<string, OddWhy>;
+
+/** False, and noted in `unread`, for a file TypeScript must not open. */
+function readable(file: string, unread: Unread): boolean {
+  const why = oddFile(file, TYPES_FILE_CAP);
+  if (why !== null) unread.set(path.resolve(file), why);
+  return why === null;
+}
+
 interface Session {
   ts: TypeScript;
   optionsKey: string;
   host: TS.CompilerHost;
+  unread: Unread;
   builder?: TS.SemanticDiagnosticsBuilderProgram;
 }
 
@@ -128,18 +154,28 @@ function errorName(err: unknown): string {
   return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
 }
 
-/** A hash of the file's content, or null when it cannot be read. */
+/** A hash of the file's content, or null when it cannot be read (or must not be: BB-022). */
 function stamp(fileName: string): string | null {
   try {
+    if (oddFile(fileName, TYPES_FILE_CAP) !== null) return null;
     return createHash('sha256').update(readFileSync(fileName)).digest('base64');
   } catch {
     return null;
   }
 }
 
-/** A compiler host whose SourceFiles survive between calls while the file is unchanged. */
-function cachingHost(ts: TypeScript, options: TS.CompilerOptions): TS.CompilerHost {
+/**
+ * A compiler host whose SourceFiles survive between calls while the file is
+ * unchanged. Its readFile and fileExists answer "missing" for a file that is
+ * not a regular file or is over the cap (getSourceFile and module resolution
+ * both go through them), noting it in `unread`.
+ */
+function cachingHost(ts: TypeScript, options: TS.CompilerOptions, unread: Unread): TS.CompilerHost {
   const host = ts.createCompilerHost(options, true);
+  const readFile = host.readFile.bind(host);
+  const fileExists = host.fileExists.bind(host);
+  host.readFile = (fileName) => (readable(fileName, unread) ? readFile(fileName) : undefined);
+  host.fileExists = (fileName) => readable(fileName, unread) && fileExists(fileName);
   const cache = new Map<string, { stamp: string; sf: TS.SourceFile }>();
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) => {
@@ -248,19 +284,37 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     layer.info.push(`types layer n/a: no tsconfig.json in ${where}`);
     return layer;
   }
+  // A FIFO or device at tsconfig.json would block TypeScript's read (BB-022).
+  const oddConfig = oddFile(configPath, TYPES_FILE_CAP);
+  if (oddConfig !== null) {
+    layer.info.push(`types layer n/a: ${notReadInfo('tsconfig.json', oddConfig)}`);
+    return layer;
+  }
   const t0 = performance.now();
-  const read = ts.readConfigFile(configPath, ts.sys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, ts.sys, npmDir, undefined, configPath);
+  const sessionKey = `${loaded.file}|${configPath}`;
+  // Kept from the session's earlier calls while each file is still odd.
+  const unread: Unread = new Map([...(sessions.get(sessionKey)?.unread ?? [])].filter(([file, why]) => oddFile(file, TYPES_FILE_CAP) === why));
+  // The config parser reads what the tsconfig extends through this.
+  const configSys: TS.System = {
+    ...ts.sys,
+    readFile: (file, encoding) => (readable(file, unread) ? ts.sys.readFile(file, encoding) : undefined),
+    fileExists: (file) => readable(file, unread) && ts.sys.fileExists(file),
+  };
+  const read = ts.readConfigFile(configPath, configSys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir, undefined, configPath);
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
   for (const key of EMIT_ONLY) delete options[key];
   const optionsKey = JSON.stringify(options);
-  const sessionKey = `${loaded.file}|${configPath}`;
   onSession(sessionKey);
   let session = sessions.get(sessionKey);
   const warm = session !== undefined && session.optionsKey === optionsKey && session.ts === ts;
   if (!warm) {
-    session = { ts, optionsKey, host: cachingHost(ts, options) };
+    session = { ts, optionsKey, host: cachingHost(ts, options, unread), unread };
     sessions.set(sessionKey, session);
+  } else {
+    // The warm host notes into the session's own map: carry this call's over.
+    session!.unread.clear();
+    for (const [file, why] of unread) session!.unread.set(file, why);
   }
   const s = session!;
   const configErrors = [...(read.error ? [read.error] : []), ...parsed.errors];
@@ -277,7 +331,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const rootNames = parsed.fileNames.filter((f) => {
     const real = outside(f);
     if (real !== null) skip(f, real);
-    return real === null;
+    return real === null && readable(f, s.unread);
   });
   s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
   const b = s.builder;
@@ -303,6 +357,10 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     if (seen.has(k)) continue;
     seen.add(k);
     layer.diagnostics.push(raw);
+  }
+  for (const [file, why] of s.unread) {
+    if (inNodeModules(file)) continue;
+    skipped.add(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
   }
   layer.info.push(...[...skipped].sort());
   layer.state = 'ran';

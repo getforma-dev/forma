@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
+import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -44,6 +45,7 @@ interface CompilerDiagnostic {
 interface EsbuildMessage {
   id?: string;
   text?: string;
+  pluginName?: string;
   location?: { file?: string; line?: number; column?: number } | null;
 }
 
@@ -306,16 +308,30 @@ function thrownMessages(err: unknown): EsbuildMessage[] {
   return [{ text: String(err) }];
 }
 
+/** Told of a file esbuild was about to load that the load guard refused (BB-022). */
+export type OnUnread = (page: string, file: string, why: OddWhy) => void;
+
+/** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
+function fromLoadGuard(m: EsbuildMessage): boolean {
+  return m.pluginName === LOAD_GUARD || String(m.text ?? '').startsWith(`${LOAD_GUARD}:`);
+}
+
 /**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
- * Returns every finding, the earlier ones kept when the walk throws.
+ * Returns every finding, the earlier ones kept when the walk throws. A file
+ * esbuild resolves that is not a regular file, or is over the source cap, is
+ * never loaded (source-guard.ts): `onUnread` is told, and the page's bundle
+ * stops there.
  */
 export async function checkEntry(
   compiler: LoadedCompiler,
   esbuild: LoadedEsbuild,
   entry: SsrEntry,
   npmDir: string,
+  onUnread?: OnUnread,
 ): Promise<RawDiagnostic[]> {
+  const unread = new Map<string, OddFile>();
+  const guard = loadGuardPlugin((odd) => unread.set(odd.file, odd));
   const reported: CompilerDiagnostic[] = [];
   // write:false, so nothing lands here; the plugin only names its .ir output after it.
   const outDir = path.join(os.tmpdir(), 'forma-check-never-written');
@@ -353,7 +369,8 @@ export async function checkEntry(
         jsxFactory: 'h',
         jsxFragment: 'Fragment',
         logLevel: 'silent',
-        plugins: [plugin],
+        // The guard first: esbuild asks onLoad callbacks in this order.
+        plugins: [guard, plugin],
       });
     } catch (err) {
       thrown = err;
@@ -362,6 +379,7 @@ export async function checkEntry(
   for (const d of reported) add(fromCompiler(d, entry.page));
   if (thrown !== null) {
     for (const m of thrownMessages(thrown)) {
+      if (fromLoadGuard(m)) continue;
       const d = fromEsbuild(m, entry.page, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's
       // copy of it adds nothing: the same code at the same line, or, for a copy
@@ -371,6 +389,7 @@ export async function checkEntry(
       add(d);
     }
   }
+  for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
 }
 
@@ -380,11 +399,12 @@ export async function checkEntries(
   esbuild: LoadedEsbuild,
   entries: SsrEntry[],
   npmDir: string,
+  onUnread?: OnUnread,
 ): Promise<RawDiagnostic[]> {
   const out: RawDiagnostic[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
-    for (const d of await checkEntry(compiler, esbuild, entry, npmDir)) {
+    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread)) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);

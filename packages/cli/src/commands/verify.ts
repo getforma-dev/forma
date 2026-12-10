@@ -34,7 +34,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, CODES, EXIT, type CliCode, type ExitCode } from '../core/codes.js';
+import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
@@ -73,6 +73,7 @@ import {
 import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 
 const input = z
@@ -398,10 +399,19 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
+    // verify's own files go under the safe-write controls (plan §10, BB-003):
+    // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
+    // The lock and the pidfile are created only by link() from a claim file
+    // (which fails on an existing name), and the pidfile is later replaced by
+    // rename(): neither leaf is ever written through. Each has two hard links
+    // for a moment while it is claimed, so a second link is not a refusal here
+    // (BB-025, D62d): the run that holds them answers CLI-013 below.
+    safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
+    safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
     let manifest: Manifest | null = null;
     let complete = false;
@@ -412,6 +422,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       try {
         reaped = await session.start();
       } catch (err) {
+        // The lock and the pidfile could not be created under target/forma-cli
+        // (a read-only app root or folder): the environment, CLI-019 (BB-023, D62c).
+        if (isPermissionError(err)) {
+          const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
+          throw new CliRefusal('CLI-019', `forma verify cannot create its lock and pidfile in ${path.posix.dirname(PIDFILE_REL)}/${why}`);
+        }
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
@@ -511,7 +527,10 @@ export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode 
   return EXIT.ok;
 }
 
+/** The pidfile of verify's process groups, relative to the app root. */
+const PIDFILE_REL = 'target/forma-cli/verify.pid';
+
 /** The pidfile of verify's process groups in an app. */
 export function pidfileFor(root: string): string {
-  return path.join(root, 'target', 'forma-cli', 'verify.pid');
+  return path.join(root, ...PIDFILE_REL.split('/'));
 }

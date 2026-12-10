@@ -6,7 +6,7 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
-import { findProject } from './core/project.js';
+import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
@@ -209,7 +209,9 @@ function helpText(spec?: AnyCommandSpec): string {
  * process.argv; tests call it with their own streams.
  */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
-  const cwd = opts.cwd ?? process.cwd();
+  // A deleted working folder makes process.cwd() throw; MISSING_CWD stands in
+  // and the commands that need a folder refuse it with CLI-003 (BB-001).
+  const cwd = opts.cwd ?? currentDir();
   const env = opts.env ?? process.env;
   const stdout = opts.stdout ?? process.stdout;
   const stderr = opts.stderr ?? process.stderr;
