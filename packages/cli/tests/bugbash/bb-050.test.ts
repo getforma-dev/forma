@@ -7,8 +7,10 @@
 // a file the block cannot be placed in as ASCII-compatible text (a UTF-16 or
 // UTF-32 byte order mark, a NUL byte) is refused before any write.
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOCK_END, renderBlock, syncAgents } from '../../src/core/agents.js';
 import { CliRefusal } from '../../src/core/codes.js';
@@ -18,6 +20,7 @@ import { makeStack, tempDir } from '../fixtures.js';
 const door = vi.hoisted(() => ({ on: false }));
 vi.mock('../../src/core/release.js', () => ({ MCP_DOOR: false, mcpDoor: () => door.on }));
 
+const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 const CLI = ownVersion();
 const BLOCK = Buffer.from(renderBlock(CLI), 'utf8');
 const IMPORT = Buffer.from('@AGENTS.md\n');
@@ -152,5 +155,58 @@ describe('BB-050 class: the other files forma agents reads and writes back', () 
     const err = refusal(() => syncAgents(root, { cliVersion: CLI, client: 'claude', skill: true }));
     expect(err.code).toBe('CLI-009');
     expect(bytes(root, rel).equals(mangled)).toBe(true);
+  });
+});
+
+// Round 2 review (same ID): the region began at the start of the BEGIN
+// marker's line and ended at the end of the END marker's line, so bytes that
+// share a line with a marker were replaced: a UTF-8 byte order mark before
+// `<!-- BEGIN` on line 1 made a current block "stale (text differs)" under
+// --check, and forma agents then wrote the file without the mark. The region
+// is the markers and what lies between them, nothing else on their lines.
+// (Only white space can share a marker's line: any other text there and the
+// line is not a marker, which stays a CLI-004 refusal that writes nothing.)
+describe('BB-050: bytes that share a line with a marker stay', () => {
+  const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+  const NL = Buffer.from('\n');
+  const STALE = Buffer.from(`<!-- BEGIN:forma-agent-rules 3.1.0 cli=3.1.0 -->\nold\n${BLOCK_END}`);
+  const states = (root: string, check: boolean) => syncAgents(root, { cliVersion: CLI, check }).files.map((f) => `${f.path} ${f.state}:${f.written}`);
+
+  for (const [name, lead, tail] of [
+    ['a byte order mark before BEGIN on line 1', BOM, Buffer.alloc(0)],
+    ['two spaces before BEGIN', Buffer.from('intro\n\n  '), Buffer.alloc(0)],
+    ['a space and a tab after END on its line', Buffer.alloc(0), Buffer.from(' \t')],
+    ['a byte order mark before BEGIN and spaces after END', BOM, Buffer.from('  ')],
+  ] as const) {
+    it(`${name}: a current block is current under --check, and a run writes nothing`, () => {
+      const root = app();
+      const data = Buffer.concat([lead, BLOCK, tail, NL]);
+      put(root, 'AGENTS.md', data);
+      put(root, 'CLAUDE.md', IMPORT);
+      expect(states(root, true)).toEqual(['AGENTS.md current:false', 'CLAUDE.md current:false']);
+      expect(states(root, false)).toEqual(['AGENTS.md current:false', 'CLAUDE.md current:false']);
+      expect(bytes(root, 'AGENTS.md').equals(data)).toBe(true);
+    });
+
+    it(`${name}: a stale block is replaced, and the bytes around the markers stay`, () => {
+      const root = app();
+      put(root, 'AGENTS.md', Buffer.concat([lead, STALE, tail, NL]));
+      put(root, 'CLAUDE.md', IMPORT);
+      expect(states(root, false)).toEqual(['AGENTS.md stale:true', 'CLAUDE.md current:false']);
+      expect(bytes(root, 'AGENTS.md').equals(Buffer.concat([lead, BLOCK, tail, NL]))).toBe(true);
+      expect(states(root, true)).toEqual(['AGENTS.md current:false', 'CLAUDE.md current:false']);
+    });
+  }
+
+  it('through the built bin: a byte order mark before a current block is current under --check, exit 0, and stays', () => {
+    const root = app();
+    const data = Buffer.concat([BOM, BLOCK, NL]);
+    put(root, 'AGENTS.md', data);
+    put(root, 'CLAUDE.md', IMPORT);
+    const check = spawnSync(process.execPath, [BIN, 'agents', '--check'], { cwd: root, encoding: 'utf8' });
+    expect(check.stdout).not.toContain('stale');
+    expect(check.status, check.stdout + check.stderr).toBe(0);
+    expect(spawnSync(process.execPath, [BIN, 'agents'], { cwd: root, encoding: 'utf8' }).status).toBe(0);
+    expect(bytes(root, 'AGENTS.md').equals(data)).toBe(true);
   });
 });
