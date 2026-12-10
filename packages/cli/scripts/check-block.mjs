@@ -104,7 +104,8 @@ export function checkBlock(source, { v0, slugs, cliVersion }) {
     }
     stats.listed = listed.size;
     for (const [slug, n] of listed) if (n > 1) problems.push(`docs slug listed ${n} times: ${slug}`);
-    for (const slug of known) if (!listed.has(slug)) problems.push(`docs index does not list ${slug}`);
+    // The v0 block is the site's agents page, so it does not list itself.
+    for (const slug of known) if (!listed.has(slug) && !(v0 && slug === 'agents')) problems.push(`docs index does not list ${slug}`);
   }
 
   // Slugs named in the text ("docs `html-runtime`").

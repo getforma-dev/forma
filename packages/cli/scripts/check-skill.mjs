@@ -6,15 +6,13 @@
 // The skill must have YAML frontmatter with `name` (forma-stack) and a non-empty
 // `description`, be at most 150 lines, name no /Users/ or home path, and every
 // https://getforma.dev/docs/<minor>/<slug> URL must use a slug from
-// templates/docs-slugs.json "site" (the site's `agents` page is the one extra
-// page allowed: the v0 block lives there). Exit 0 pass, 1 fail, 2 bad arguments.
+// templates/docs-slugs.json "site". Exit 0 pass, 1 fail, 2 bad arguments.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const MAX_LINES = 150;
-const EXTRA_PAGES = ['agents'];
 const HOME_PATH = /\/Users\/|\/home\/[a-z_][\w-]*\/|~\/|[A-Za-z]:\\Users\\/;
 const DOCS_URL = /https:\/\/getforma\.dev\/docs\/([^/\s)`'"]*)\/?([^\s)`'"<>]*)/g;
 
@@ -41,7 +39,7 @@ export function checkSkill(source, { slugs }) {
     if (HOME_PATH.test(l)) problems.push(`line ${i + 1}: workstation or home path`);
   });
 
-  const known = new Set([...slugs, ...EXTRA_PAGES]);
+  const known = new Set(slugs);
   lines.forEach((l, i) => {
     for (const m of l.matchAll(DOCS_URL)) {
       const slug = m[2].replace(/[#?].*$/, '').replace(/\.md$/, '').replace(/\/$/, '');
