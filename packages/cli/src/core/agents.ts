@@ -195,7 +195,8 @@ export interface Merge {
  * AGENTS.md with `block` in it: a new file holds the block; a file without
  * markers gets it appended after a blank line; a file with one BEGIN and one
  * END marker gets the region between them (markers included) replaced. Any
- * other marker count refuses with CLI-004. Bytes outside the region never change.
+ * other marker count refuses with CLI-004. Bytes outside the region never
+ * change, including white space on a marker's own line.
  */
 export function mergeBlock(existing: string | null, block: string): Merge {
   return asMerge(existing, mergeBlockBytes(existing === null ? null : Buffer.from(existing, 'utf8'), block));
@@ -222,8 +223,12 @@ export function mergeBlockBytes(existing: Buffer | null, block: string): ByteMer
       ['Keep one BEGIN:forma-agent-rules ... END:forma-agent-rules pair in AGENTS.md (or remove both), then re-run'],
     );
   }
-  const from = begins[0].start;
-  const to = ends[0].end;
+  // The region is the two markers and what lies between them. White space
+  // that shares a marker's line (a byte order mark or an indent before BEGIN,
+  // spaces after END) is outside it and stays (BB-050, round 2). The markers
+  // are ASCII, so indexOf on the view finds their byte offsets.
+  const from = view.indexOf(BEGIN_PREFIX.trim(), begins[0].start);
+  const to = view.indexOf(BLOCK_END, ends[0].start) + BLOCK_END.length;
   const region = view.slice(from, to).replace(/\r\n/g, '\n');
   if (region === viewOfText(block)) return { bytes: existing, state: 'current' };
   const oldStamp = stampOf(begins[0].text);

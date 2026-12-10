@@ -477,9 +477,13 @@
   `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
   (Latin-1 text kept its accents as `EF BF BD` before). A file that starts
   with a UTF-16 or UTF-32 byte order mark, or holds NUL bytes, is refused with
-  `CLI-004` before any write (next: save it as UTF-8), also under `--check`.
+  `CLI-020` before any write (next: save it as UTF-8), also under `--check`.
   A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
-  skill copy is compared byte for byte.
+  skill copy is compared byte for byte. The region is the two markers and
+  what lies between them: white space that shares a marker's line (a UTF-8
+  byte order mark or an indent before BEGIN, spaces after END) stays, and such
+  a file with a current block is "current" under `--check` (it was "stale
+  (text differs)", and a run then dropped the byte order mark).
 - Bug bash round 2 (BB-051): a `build.ts` option the reader cannot read is no
   longer dropped without a word. An unknown spread (an import, a call,
   `a || b`, `a ?? b`, `cond ? imported : {}`), a computed key it cannot name
