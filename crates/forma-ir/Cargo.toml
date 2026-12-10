@@ -28,7 +28,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 default = ["tracing", "dump"]
 dump = []
 # One-line JSON for refusals: `Serialize` and `to_json()` on `PropsError`
-# (FORMA-384). Off by default; the `Display` text is the same either way.
+# and `IrError` (FORMA-384). Off by default; the `Display` text is the same either way.
 json = ["dep:serde"]
 # Byte-exact FMIR encoders for building test fixtures. Off by default so a
 # consumer's release build does not carry them; forma-server's tests and this
@@ -52,7 +52,8 @@ crate-type = ["rlib"]
 [dev-dependencies]
 criterion = { version = "=0.5.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
-forma-ir = { path = ".", features = ["test-helpers", "__fault-injection", "__fuzzing"] }
+# `json` here so `cargo test --workspace` runs tests/error_json.rs (FORMA-384).
+forma-ir = { path = ".", features = ["test-helpers", "__fault-injection", "__fuzzing", "json"] }
 
 [[bench]]
 name = "walker"

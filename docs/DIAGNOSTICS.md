@@ -35,6 +35,7 @@ With the `json` cargo feature (off by default) on `forma-ir` or `forma-server`, 
 | Type | Crate | Codes |
 |---|---|---|
 | `PropsError` | `forma-ir` (`json`) | BIND-1xx, RENDER-401..404 |
+| `IrError` | `forma-ir` (`json`) | LOAD-102..108 (the refusal `IrModule::parse` returns); `route`, `prop_path`, `ts` and `rust` are always `null` |
 | `RenderError` | `forma-server` (`json`, which turns on forma-ir's) | RENDER-* |
 | `IrLoadError` | `forma-server` | LOAD-101..109 |
 | `HeadLinkError` | `forma-server` | HEAD-101..104 |
@@ -68,6 +69,8 @@ Example (a BIND-102, wrapped here for reading; `to_json` emits one line):
 ```
 
 Field names are stable: a field is added, never renamed or removed, within a major version.
+
+`to_json` output is JSON-escaped (quotes, backslashes and control characters) but not HTML-escaped. Values such as `message`, `href` and panic text can carry untrusted input, so a consumer that puts the line into HTML or a `<script>` element must escape `<`, `>` and `/`, and U+2028 and U+2029, itself first.
 
 ### Startup completion and explicit browser rendering
 

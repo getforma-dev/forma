@@ -38,7 +38,7 @@ struct PropsErrorJson<'a> {
 }
 
 /// The family of a code: the part before its first `-` (`BIND`, `RENDER`).
-fn family(code: &str) -> &str {
+pub(crate) fn family(code: &str) -> &str {
     code.split_once('-').map_or(code, |(family, _)| family)
 }
 

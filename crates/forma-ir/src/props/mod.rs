@@ -2,7 +2,7 @@
 //! followed by projection and checked encoding of only the declared fields.
 mod compare;
 #[cfg(feature = "json")]
-mod json;
+pub(crate) mod json;
 mod value;
 use crate::schema::{PropField, PropType, PropsSchema};
 pub use compare::compare_schema;
