@@ -418,9 +418,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const before = snapshotInputs(project.root, skip);
     // verify's own files go under the safe-write controls (plan §10, BB-003):
     // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
-    // The lock is only ever created by link() and the pidfile by rename(), so
-    // neither leaf is written through; the lock may be hard-linked mid-claim.
-    safeTarget(project.root, PIDFILE_REL);
+    // The lock and the pidfile are created only by link() from a claim file
+    // (which fails on an existing name), and the pidfile is later replaced by
+    // rename(): neither leaf is ever written through. Each has two hard links
+    // for a moment while it is claimed, so a second link is not a refusal here
+    // (BB-025, D62d): the run that holds them answers CLI-013 below.
+    safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
     let manifest: Manifest | null = null;
