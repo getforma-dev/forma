@@ -356,3 +356,206 @@ export function checkText(data: CheckData): string {
   for (const line of data.next) lines.push(`next: ${line}`);
   return lines.join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// forma verify
+// ---------------------------------------------------------------------------
+
+export type VerifyLayer = 'build' | 'rust' | 'bind' | 'serve';
+export type VerifyStep = 'build' | 'dist' | 'cargo' | 'bind' | 'pages';
+export type StepState = 'ok' | 'failed' | 'skipped' | 'n/a';
+/** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, or no manifest. */
+export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent';
+
+export interface SourceLocation {
+  file: string;
+  line: number;
+  col: number;
+}
+
+/** One verify finding as a step reports it, before rendering. */
+export interface RawVerifyDiagnostic {
+  layer: VerifyLayer;
+  code: string;
+  severity: 'error' | 'warning';
+  /** Absolute or root-relative; empty when the finding has no place. */
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  page?: string;
+  route?: string;
+  prop_path?: string;
+  ts?: SourceLocation | null;
+  rust?: SourceLocation | null;
+}
+
+export interface VerifyDiagnostic {
+  layer: VerifyLayer;
+  code: string;
+  severity: 'error' | 'warning';
+  file: string;
+  line: number;
+  column: number;
+  title: string;
+  message: string;
+  why: string;
+  fix: string;
+  doc: null;
+  page?: string;
+  route?: string;
+  prop_path?: string;
+  ts?: SourceLocation | null;
+  rust?: SourceLocation | null;
+}
+
+export interface VerifyData {
+  done: boolean;
+  next: string[];
+  schema: 'forma-verify/1';
+  ok: boolean;
+  level: 'build' | 'full';
+  dist_mode: DistMode;
+  stale: boolean;
+  versions: Versions;
+  steps: Partial<Record<VerifyStep, StepState>>;
+  info: string[];
+  total: number;
+  diagnostics: VerifyDiagnostic[];
+  truncated: boolean;
+  untrusted_fields: string[];
+}
+
+export const VERIFY_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
+  'diagnostics[].message',
+  'diagnostics[].file',
+  'diagnostics[].page',
+  'diagnostics[].route',
+  'diagnostics[].prop_path',
+  'diagnostics[].ts.file',
+  'diagnostics[].rust.file',
+  'info[]',
+]);
+
+function renderLocation(loc: SourceLocation | null | undefined, ctx: PathContext): SourceLocation | null | undefined {
+  if (loc === undefined) return undefined;
+  if (loc === null) return null;
+  return { file: displayPath(loc.file, ctx), line: int(loc.line), col: int(loc.col) };
+}
+
+/** Renders one verify finding: quoted fields through the strip, catalogue fields by code. */
+export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContext, catalogue: CatalogueLookup): VerifyDiagnostic {
+  const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
+  const entry = code === 'UNKNOWN' ? null : catalogue(code);
+  const out: VerifyDiagnostic = {
+    layer: raw.layer,
+    code,
+    severity: raw.severity === 'warning' ? 'warning' : 'error',
+    file: displayPath(raw.file, ctx),
+    line: int(raw.line),
+    column: int(raw.column),
+    title: renderCatalogue(entry?.title),
+    message: renderMessage(raw.message, ctx),
+    why: renderCatalogue(entry?.why),
+    fix: renderCatalogue(entry?.fix),
+    doc: null,
+  };
+  if (raw.page !== undefined) out.page = cap(stripUnsafe(raw.page), 80);
+  if (raw.route !== undefined) out.route = cap(stripUnsafe(raw.route), 200);
+  if (raw.prop_path !== undefined) out.prop_path = cap(stripUnsafe(raw.prop_path), 200);
+  const ts = renderLocation(raw.ts, ctx);
+  const rust = renderLocation(raw.rust, ctx);
+  if (ts !== undefined) out.ts = ts;
+  if (rust !== undefined) out.rust = rust;
+  return out;
+}
+
+export interface VerifyInput {
+  level: 'build' | 'full';
+  done: boolean;
+  next: string[];
+  dist_mode: DistMode;
+  stale: boolean;
+  versions: Versions;
+  steps: Partial<Record<VerifyStep, StepState>>;
+  /** Info lines; quoted parts must already be rendered (displayPath, quote). */
+  info: string[];
+  diagnostics: RawVerifyDiagnostic[];
+  ctx: PathContext;
+  catalogue: CatalogueLookup;
+}
+
+function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: VerifyDiagnostic[]): VerifyData {
+  return {
+    done: input.done,
+    next: input.next.map((line) => cap(stripUnsafe(line), CATALOGUE_CAP)),
+    schema: 'forma-verify/1',
+    ok: !all.some((d) => d.severity === 'error'),
+    level: input.level,
+    dist_mode: input.dist_mode,
+    stale: input.stale,
+    versions: input.versions,
+    steps: input.steps,
+    info: input.info.map((line) => cap(stripUnsafe(line), MESSAGE_CAP)),
+    total: all.length,
+    diagnostics: page,
+    truncated: page.length < all.length,
+    untrusted_fields: [...VERIFY_UNTRUSTED_FIELDS],
+  };
+}
+
+/**
+ * The forma-verify/1 answer: done and next first (D40), errors before warnings,
+ * at most PAGE_SIZE findings and fewer when either form would pass ANSWER_CAP.
+ * A verify run is not cheap to repeat, so there is no cursor: fixing the first
+ * findings and running it again shows the rest.
+ */
+export function renderVerify(input: VerifyInput): VerifyData {
+  const all = input.diagnostics
+    .map((d) => renderVerifyDiagnostic(d, input.ctx, input.catalogue))
+    .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1));
+  let page = all.slice(0, PAGE_SIZE);
+  for (;;) {
+    const data = assembleVerify(input, all, page);
+    if (page.length <= 1 || (toJson(data).length <= ANSWER_CAP && verifyText(data).length <= ANSWER_CAP)) return data;
+    page = page.slice(0, -1);
+  }
+}
+
+const DIST_WORDS: Record<DistMode, string> = {
+  ssr: 'ssr (every route server-rendered)',
+  browser: 'browser (every route a browser shell)',
+  mixed: 'mixed (some routes server-rendered, some browser shells)',
+  absent: 'absent (no manifest)',
+};
+
+const loc = (l: SourceLocation) => `${quote(l.file)}:${l.line}:${l.col}`;
+
+/** The text form of a forma-verify/1 answer; the untrusted banner is its first line. */
+export function verifyText(data: VerifyData): string {
+  const lines = [UNTRUSTED_BANNER];
+  const errors = data.diagnostics.filter((d) => d.severity === 'error').length;
+  const n = data.total;
+  const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  const head = data.done ? 'done' : data.ok ? `passed${n ? ` (${plural(n, 'warning')})` : ''}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
+  lines.push(`forma verify ${data.level}: ${head}`);
+  for (const d of data.diagnostics) {
+    const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : d.route !== undefined ? `route ${quote(d.route)}` : `(${d.layer})`;
+    lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'warning' ? ' (warning)' : ''}`);
+    if (d.route !== undefined || d.prop_path !== undefined) {
+      lines.push(`  route: ${quote(d.route ?? '')}${d.prop_path !== undefined ? ` props: ${quote(d.prop_path)}` : ''}`);
+    }
+    if (d.ts || d.rust) lines.push(`  ${[d.ts ? `ts: ${loc(d.ts)}` : '', d.rust ? `rust: ${loc(d.rust)}` : ''].filter(Boolean).join('  ')}`);
+    lines.push(`  message: ${toJson(d.message)}`);
+    if (d.fix) lines.push(`  fix: ${d.fix}`);
+  }
+  if (data.truncated) lines.push(`(showing ${data.diagnostics.length} of ${n})`);
+  const steps = Object.entries(data.steps).map(([k, v]) => `${k} ${v}`);
+  if (steps.length) lines.push(`steps: ${steps.join(', ')}`);
+  lines.push(`dist: ${DIST_WORDS[data.dist_mode]}`);
+  if (data.stale) lines.push('stale: yes (inputs changed while verify ran; run it again)');
+  for (const line of data.info) lines.push(`info: ${line}`);
+  lines.push(`done: ${data.done ? 'yes' : 'no'}`);
+  for (const line of data.next) lines.push(`next: ${line}`);
+  return lines.join('\n');
+}

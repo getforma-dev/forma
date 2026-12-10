@@ -1,0 +1,448 @@
+// `forma verify build` and `forma verify full` (plan §5, steps 2.1-2.3): the
+// one command that executes, and `full` is the done command.
+//
+// build: the app's build:ssr script (else build) through npm, its coded output
+//   and diagnostics JSON as layer "build" findings. Writes admin/dist only.
+// full, in order, stopping at the first level that fails:
+//   1. the build level (a failed strict build leaves the old dist in place, and
+//      the old binary would serve it, so nothing after it runs);
+//   2. CLI-007 when the manifest serves a page build.ts declares server-rendered
+//      as a browser shell;
+//   3. cargo build --locked --message-format=json (rustc errors as layer "rust";
+//      CLI-010 network or permission, CLI-011 an out-of-date Cargo.lock);
+//   4. the binary on a free loopback port: BIND and LOAD refusals before
+//      FORMA_LISTENING, BIND-201 warnings, CLI-008 off loopback;
+//   5. one GET per parameterless manifest route; non-200 and RENDER codes;
+//   6. the tree stopped, the dist mode left behind stated, stale:true when an
+//      input changed while verify ran.
+// Every child runs under exec.ts: own process group, pidfile, watchdog,
+// forwarded signals, the 540 s bound (CLI-006). FORMA_CLI_NO_EXEC=1 refuses
+// with CLI-005 before anything runs.
+//
+// Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
+// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011 (and the version
+// and install refusals).
+
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { CliRefusal, CODES, EXIT, type CliCode, type ExitCode } from '../core/codes.js';
+import type { CommandSpec } from '../core/commands.js';
+import { CLI_CATALOGUE } from '../core/compiler.js';
+import { readBuildConfig, type BuildConfig } from '../core/entries.js';
+import {
+  browserRoutesForSsrPages,
+  buildScript,
+  distMode,
+  manifestFile,
+  mergeFindings,
+  npmEnvironmentFailure,
+  parseBuildOutput,
+  readDiagnosticsJson,
+  readManifest,
+  VERIFY_BUILD_FAILED,
+  type Manifest,
+} from '../core/build-report.js';
+import { parseServerOutput } from '../core/bind-parse.js';
+import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
+import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession } from '../core/exec.js';
+import { loadBundle } from '../core/knowledge.js';
+import { findProject, type Project } from '../core/project.js';
+import {
+  CHECK_NEXT,
+  renderVerify,
+  verifyText,
+  type CatalogueEntry,
+  type CatalogueLookup,
+  type RawVerifyDiagnostic,
+  type StepState,
+  type VerifyData,
+  type VerifyLayer,
+  type VerifyStep,
+} from '../core/render.js';
+import { serveAndProbe, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/serve-probe.js';
+import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { rootAliases } from './check.js';
+
+const input = z
+  .object({
+    level: z.enum(['build', 'full']).describe('build: the real frontend build; full: build, cargo, the server and its pages (the done command)'),
+    timeout: z.number().int().min(1).max(3600).optional().describe('Stop after this many seconds (default 540)'),
+  })
+  .strict();
+
+/** Codes verify reports that no Forma catalogue has: its own failures, and CLI codes reported as findings. */
+export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
+  [VERIFY_BUILD_FAILED]: {
+    title: 'The build failed without a Forma code',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. The previous admin/dist stays in place.',
+    fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
+  },
+  [VERIFY_CARGO_FAILED]: {
+    title: 'The Rust build failed',
+    why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
+    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
+  },
+  [VERIFY_SERVER_EXITED]: {
+    title: 'The server exited before it listened',
+    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT).',
+    fix: 'Run the binary yourself (cargo run) to read its whole output, fix the cause, then run forma verify full again.',
+  },
+  [VERIFY_PAGE_STATUS]: {
+    title: 'A page did not answer 200',
+    why: 'A GET of a parameterless route from the manifest answered another status, or nothing. A RENDER finding for the same route names the cause when the server logged one.',
+    fix: "Check the route's handler in src/main.rs and the route in build.ts, then run forma verify full again.",
+  },
+  [VERIFY_NEVER_LISTENED]: {
+    title: 'The server never listened',
+    why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
+    fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
+  },
+  'CLI-006': {
+    title: CODES['CLI-006'].meaning,
+    why: 'A step of verify ran past the bound (540 s unless --timeout says otherwise); its process tree was stopped.',
+    fix: 'Run verify in the background, or with a longer --timeout; a cold cargo build is the slow step.',
+  },
+  'CLI-007': {
+    title: CODES['CLI-007'].meaning,
+    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script.',
+    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts), then run forma verify full again.',
+  },
+  'CLI-008': {
+    title: CODES['CLI-008'].meaning,
+    why: 'verify runs the binary with FORMA_HOST=127.0.0.1, and it listened on another address, which other machines may reach.',
+    fix: 'Bind the listener to 127.0.0.1 (Ipv4Addr::LOCALHOST) in src/main.rs, or read FORMA_HOST as the dashboard template does.',
+  },
+  'CLI-010': {
+    title: CODES['CLI-010'].meaning,
+    why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
+    fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
+  },
+  'CLI-011': {
+    title: CODES['CLI-011'].meaning,
+    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
+    fix: 'Run cargo build once to update Cargo.lock, then run forma verify full again.',
+  },
+});
+
+export const VERIFY_NEXT = Object.freeze({
+  full: CHECK_NEXT.verifyFull,
+  fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
+  onePage:
+    'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
+  background: 'Re-run forma verify full in the background, or with a longer --timeout',
+  ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
+  stale: 'Inputs changed while verify ran: run forma verify full again',
+  cargoFetch: CODES['CLI-010'].next as string,
+  cargoLock: CODES['CLI-011'].next as string,
+  npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
+});
+
+function catalogueFor(coreVersion: string): CatalogueLookup {
+  let rows = new Map<string, CatalogueEntry>();
+  try {
+    rows = new Map(loadBundle(coreVersion).diagnostics.codes.map((r) => [r.code, r]));
+  } catch {
+    // No bundle for this version: codes keep their message, without why and fix.
+  }
+  return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
+}
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Inputs, for stale:true
+// ---------------------------------------------------------------------------
+
+const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.forma', 'dist']);
+const SNAPSHOT_CAP = 50_000;
+
+/** Every input file's mtime: the app tree without node_modules, target, .git, .forma and the build output. */
+export function snapshotInputs(root: string, skip: readonly string[] = []): Map<string, number> {
+  const out = new Map<string, number>();
+  const skipAbs = new Set(skip.map((s) => path.resolve(s)));
+  const walk = (dir: string) => {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (out.size >= SNAPSHOT_CAP) return;
+      const p = path.join(dir, name);
+      if (skipAbs.has(p)) continue;
+      let s;
+      try {
+        s = statSync(p);
+      } catch {
+        continue;
+      }
+      if (s.isDirectory()) {
+        if (!SKIP_DIRS.has(name)) walk(p);
+      } else out.set(p, s.mtimeMs);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+export function inputsChanged(before: Map<string, number>, after: Map<string, number>): boolean {
+  if (before.size !== after.size) return true;
+  for (const [file, mtime] of after) if (before.get(file) !== mtime) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// The run
+// ---------------------------------------------------------------------------
+
+interface RunState {
+  diagnostics: RawVerifyDiagnostic[];
+  info: string[];
+  steps: Partial<Record<VerifyStep, StepState>>;
+  next: string[];
+}
+
+function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: Partial<RawVerifyDiagnostic> = {}): RawVerifyDiagnostic {
+  return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
+}
+
+async function buildLevel(project: Project, config: BuildConfig | null, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+  const script = buildScript(readJson(path.join(project.npmDir, 'package.json')));
+  if (!script) {
+    st.steps.build = 'failed';
+    st.diagnostics.push(cliFinding('CLI-003', 'build', 'package.json has no build:ssr or build script'));
+    return false;
+  }
+  const npm = npmCliPath(env);
+  if (!npm) throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', []);
+  const started = Date.now();
+  const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
+  if (r.error) throw r.error;
+  const failed = r.code !== 0;
+  const findings = parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir);
+  if (config?.diagnosticsJson) {
+    const fromJson = readDiagnosticsJson(path.resolve(project.npmDir, config.diagnosticsJson), started);
+    if (fromJson) {
+      // The JSON is the build's own record: its findings first, stderr fills the gaps.
+      const merged = mergeFindings(fromJson.map((d) => ({ ...d, severity: failed && d.severity === 'error' ? 'error' : d.severity })), findings, project.npmDir);
+      findings.splice(0, findings.length, ...merged.filter((d) => !(d.code === VERIFY_BUILD_FAILED && !d.file && merged.length > 1)));
+    }
+  }
+  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
+    st.steps.build = 'failed';
+    st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
+    st.next.push(VERIFY_NEXT.npmCi);
+    return false;
+  }
+  st.diagnostics.push(...findings);
+  st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
+  st.steps.build = failed ? 'failed' : 'ok';
+  if (failed) st.info.push('a failed build leaves the previous admin/dist in place; nothing after the build ran');
+  return !failed;
+}
+
+function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
+  if (!manifest) {
+    st.steps.dist = 'failed';
+    st.diagnostics.push(cliFinding('CLI-007', 'build', 'the build wrote no readable dist/manifest.json'));
+    return false;
+  }
+  const browser = config ? browserRoutesForSsrPages(manifest, config) : [];
+  for (const { route, page } of browser) {
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${route} is a browser shell, but build.ts declares its page ${page} server-rendered`, { route, page }));
+  }
+  st.steps.dist = browser.length ? 'failed' : 'ok';
+  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuild);
+  return browser.length === 0;
+}
+
+async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<string | null> {
+  let lockNoted = false;
+  let reaping: Promise<void> = Promise.resolve();
+  const r = await session.run('cargo build', 'cargo', [...CARGO_ARGS], {
+    cwd: project.root,
+    env: { ...env, CARGO_TERM_COLOR: 'never' },
+    onStderrLine: (line) => {
+      if (lockNoted || !line.includes(LOCK_WAIT_LINE)) return;
+      lockNoted = true;
+      reaping = session.reapPrevious().then((n) => {
+        st.info.push(
+          n > 0
+            ? `cargo waited for the target lock; stopped ${n} process group(s) an earlier verify left`
+            : 'cargo is waiting for the target lock, which another process holds (an editor, another build)',
+        );
+      });
+    },
+  });
+  await reaping;
+  if (r.error) {
+    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+    throw r.error;
+  }
+  let crate: string | null = null;
+  try {
+    crate = crateName(readFileSync(path.join(project.root, 'Cargo.toml'), 'utf8'));
+  } catch {
+    // The crate name only breaks a tie between bins.
+  }
+  const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate);
+  if (outcome.environment) {
+    st.steps.cargo = 'failed';
+    st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
+    st.next.push(outcome.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    return null;
+  }
+  st.diagnostics.push(...outcome.findings);
+  if (r.code !== 0 || outcome.findings.length) {
+    st.steps.cargo = 'failed';
+    return null;
+  }
+  st.info.push(`cargo: ${outcome.rebuilt} unit${outcome.rebuilt === 1 ? '' : 's'} compiled in ${(r.ms / 1000).toFixed(1)} s`);
+  if (!outcome.executable) {
+    st.steps.cargo = 'failed';
+    st.diagnostics.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: 'cargo built no binary for the root package' });
+    return null;
+  }
+  st.steps.cargo = 'ok';
+  return outcome.executable;
+}
+
+async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<void> {
+  const r = await serveAndProbe(session, executable, project.root, env, manifest);
+  const fromOutput = parseServerOutput(r.stdout, r.stderr, { manifest, config, root: project.root });
+  const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
+  st.diagnostics.push(...fromOutput, ...r.findings);
+  if (r.exitedEarly) {
+    st.steps.bind = 'failed';
+    st.steps.pages = 'skipped';
+    if (bindErrors.length) st.next.push(VERIFY_NEXT.onePage);
+    else {
+      const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+      st.diagnostics.push({
+        layer: 'serve',
+        code: VERIFY_SERVER_EXITED,
+        severity: 'error',
+        file: '',
+        line: 0,
+        column: 0,
+        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${firstLine ? `: ${firstLine}` : ''}`,
+      });
+    }
+    return;
+  }
+  if (!r.url) {
+    st.steps.bind = 'failed';
+    st.steps.pages = 'skipped';
+    return;
+  }
+  st.steps.bind = bindErrors.length ? 'failed' : 'ok';
+  if (!r.loopback) {
+    st.steps.pages = 'skipped';
+    return;
+  }
+  const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
+  st.steps.pages = pageErrors.length ? 'failed' : 'ok';
+  st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
+}
+
+export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
+  name: 'verify',
+  summary: 'Build and run the app for real: verify build (the frontend build) or verify full (build, cargo, the server and its pages; the done command)',
+  positional: 'level',
+  input,
+  // Runs the build script, cargo and the app binary (plan §10 A2); no MCP tool.
+  caps: { writes: true, execs: true },
+  async run(args, ctx) {
+    const env = ctx.env ?? process.env;
+    if (execDisabled(env)) {
+      throw new CliRefusal('CLI-005', `${NO_EXEC_ENV} is set, and forma verify runs the build, cargo and the app binary`, ['forma check (static; it runs nothing)']);
+    }
+    const project = findProject(ctx.cwd);
+    const report = readVersions(project, ctx.cliVersion);
+    assertVersionsMatch(report);
+    const level = args.level;
+    const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
+    const config = readBuildConfig(project);
+    const manifestPath = manifestFile(project, config);
+    const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
+    const before = snapshotInputs(project.root, skip);
+    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
+    let manifest: Manifest | null = null;
+    let complete = false;
+    try {
+      const reaped = await session.start();
+      if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
+      if (reaped.busyOwner) st.info.push(`another forma verify (pid ${reaped.busyOwner}) is running in this app`);
+      const built = await buildLevel(project, config, session, env, st);
+      manifest = readManifest(manifestPath);
+      if (level === 'full' && built) {
+        if (project.mode === 'ts-only') {
+          st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
+          st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
+          complete = distLevel(manifest, config, st);
+        } else if (distLevel(manifest, config, st)) {
+          const exe = await cargoLevel(project, session, env, st);
+          if (exe) {
+            await serveLevel(project, config, manifest, exe, session, env, st);
+            complete = st.steps.bind === 'ok' && st.steps.pages === 'ok';
+          }
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof ExecTimeout)) throw err;
+      const layer: VerifyLayer = err.label.startsWith('cargo') ? 'rust' : err.label.startsWith('npm') ? 'build' : 'serve';
+      st.diagnostics.push(cliFinding('CLI-006', layer, `${err.label} did not finish within ${Math.round(timeoutMs / 1000)} s; its process tree was stopped`));
+      st.next.push(VERIFY_NEXT.background);
+    } finally {
+      await session.close();
+    }
+    manifest = readManifest(manifestPath);
+    const stale = inputsChanged(before, snapshotInputs(project.root, skip));
+    const dist = distMode(manifest);
+    if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
+      st.info.push('admin/dist holds browser-mode routes for server-rendered pages (as npm run build leaves them)');
+    }
+    const errors = st.diagnostics.filter((d) => d.severity === 'error');
+    const done = level === 'full' && complete && errors.length === 0 && !stale;
+    if (stale) st.next.unshift(VERIFY_NEXT.stale);
+    if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
+    if (level === 'build' && errors.length === 0) st.next.push(VERIFY_NEXT.full);
+    const data = renderVerify({
+      level,
+      done,
+      next: st.next,
+      dist_mode: dist,
+      stale,
+      versions: report.versions,
+      steps: st.steps,
+      info: st.info,
+      diagnostics: st.diagnostics,
+      ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
+      catalogue: catalogueFor(report.versions.core),
+    });
+    return { exit: exitFor(data, st.diagnostics), data };
+  },
+  text: verifyText,
+};
+
+/** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0. */
+export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode {
+  const env = raw.some((d) => d.severity === 'error' && /^CLI-\d{3}$/.test(d.code) && CODES[d.code as CliCode]?.exit === 3);
+  if (env) return EXIT.environment;
+  if (!data.ok || data.stale) return EXIT.refused;
+  return EXIT.ok;
+}
+
+/** The pidfile of verify's process groups in an app. */
+export function pidfileFor(root: string): string {
+  return path.join(root, 'target', 'forma-cli', 'verify.pid');
+}

@@ -41,3 +41,32 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- `forma verify build` and `forma verify full` (plan steps 2.1-2.3), the only
+  command that executes and the only one with no MCP tool. `build` runs the
+  app's `build:ssr` (else `build`) script as `node <npm-cli.js> run <script>`
+  (npm_execpath, or the npm beside node; argv arrays, never a shell) and reads
+  its formatted diagnostic lines, the doubled `IR:` warnings (deduplicated), the
+  thrown `BUILD-8xx` refusals, the diagnostics JSON when build.ts names one, and
+  esbuild's errors when no JSON was written (`VERIFY-001`). `full` then checks
+  the manifest for browser-mode routes of pages build.ts declares
+  server-rendered (`CLI-007`), runs `cargo build --locked
+  --message-format=json` (rustc errors as layer `rust`, `VERIFY-002`; `CLI-010`
+  network or permission, `CLI-011` an out-of-date `Cargo.lock`), starts the
+  binary with `FORMA_PORT=0 FORMA_HOST=127.0.0.1 FORMA_CLI_CHECK=1`, parses BIND
+  and LOAD refusals with both locations (the TypeScript basename resolved
+  through the route, the manifest and build.ts), BIND-201 as a warning, and
+  `CLI-008` off loopback, then GETs each parameterless manifest route (layout
+  owners skipped, the navigation Accept only where a route has navigation),
+  non-200 as `VERIFY-004` and logged RENDER codes as findings. The answer is
+  `forma-verify/1` (`done`, `next`, `ok`, `dist_mode`, `stale`, `steps`,
+  `diagnostics[]`); exit 0 done, 2 findings, 3 environment.
+- Process handling for verify (`src/core/exec.ts`): each child in its own
+  process group (`taskkill /T /F` for the tree on Windows), a pidfile in
+  `target/forma-cli/` from which the next run reaps groups an earlier run left
+  (only when the leader still runs the recorded command), a stdin-EOF watchdog
+  that stops every group when the CLI dies (`kill -9` included), SIGINT,
+  SIGTERM and SIGHUP forwarded, and a 540 s bound (`--timeout`) that gives
+  `CLI-006`. `FORMA_CLI_NO_EXEC=1` refuses verify with `CLI-005`. A guard test
+  proves `check` and `info` start no process and no module they import reaches
+  `exec.ts`.
+- `build.ts` reading now also keeps a literal `outputDir` and `diagnosticsJson`.

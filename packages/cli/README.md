@@ -26,6 +26,18 @@ runs each server-rendered entry through the app's own compiler and esbuild
 which strips and escapes all quoted project text. It joins the command table
 in a follow-up change.
 
+`forma verify build|full [--timeout s] [--json]` (steps 2.1-2.3,
+`src/commands/verify.ts`) is the one command that executes, and `verify full`
+is the done command: the app's `build:ssr` (else `build`) script through npm,
+then `cargo build --locked`, then the app binary on a free loopback port and
+one GET per route. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
+RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
+leaves and `stale:true` when an input changed mid-run. Every child runs in its
+own process group, recorded in `target/forma-cli/verify.pid` and watched by a
+stdin-EOF watchdog, so killing the CLI leaves no process behind.
+`FORMA_CLI_NO_EXEC=1` refuses it (`CLI-005`); never run it with production
+credentials in the environment: the app's `main()` runs.
+
 Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
 install `CLI-003`). Every refusal names its code and the next line to run.
@@ -38,7 +50,8 @@ npm run build
 npm test                               # builds, then runs every suite
 npm test -- project versions           # step 1.1's suites
 npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
-npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry)
+npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
+npm run test:slow                      # check and verify on scaffolded 3.2.0 templates (needs the registry and cargo)
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 ```

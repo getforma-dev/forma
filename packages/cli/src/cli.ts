@@ -255,7 +255,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion });
+    const result = await spec.run(checked.data, { cwd, cliVersion, env });
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
     return result.exit;
   } catch (err) {

@@ -1,0 +1,230 @@
+// The build level of `forma verify` (plan §5 `verify build`, step 2.1): which
+// npm script builds the app, what its output says, and what admin/dist holds
+// afterwards.
+//
+// Sources of findings, deduplicated on code and place:
+// - formatBuildDiagnostic lines (`@tag build/src/diagnostics.ts:309-323`):
+//   `<file>:<l>:<c>  CODE  message` or `(page p)  CODE  message`, each followed
+//   by `why:` and `fix:` lines that are skipped (why and fix come from the
+//   catalogue, never from tool output);
+// - the compiler's `   IR: CODE CODE <file>:<l>:<c>: message` warnings, which a
+//   strict SSR failure prints twice with the code doubled (spike 0.2);
+// - thrown or warned BUILD codes: `Error: BUILD-8xx ...`, `  - BUILD-815 ...` in
+//   an invalid-config list, `BUILD-8xx: message` (other coded log lines, such as
+//   the FORMA-301 navigation budget note, are not findings);
+// - the diagnostics JSON, when build.ts names one and the run wrote it (with an
+//   esbuild failure build() writes none, REPORT-0.1 D1);
+// - esbuild's `<file>:<l>:<c>: ERROR: message` lines, as VERIFY-001.
+// A failed build with none of these gives one VERIFY-001 with its error line.
+
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import type { BuildConfig } from './entries.js';
+import { ssrEntries } from './entries.js';
+import type { Project } from './project.js';
+import type { DistMode, RawVerifyDiagnostic } from './render.js';
+import { stripUnsafe } from './render.js';
+
+export const VERIFY_BUILD_FAILED = 'VERIFY-001';
+
+/** The script verify runs: build:ssr when the app has one, else build; null when neither. */
+export function buildScript(packageJson: unknown): 'build:ssr' | 'build' | null {
+  if (packageJson === null || typeof packageJson !== 'object') return null;
+  const scripts = (packageJson as Record<string, unknown>).scripts;
+  if (scripts === null || typeof scripts !== 'object') return null;
+  const s = scripts as Record<string, unknown>;
+  if (typeof s['build:ssr'] === 'string') return 'build:ssr';
+  if (typeof s.build === 'string') return 'build';
+  return null;
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const CODE = String.raw`[A-Z]{2,8}-\d{3}`;
+const FORMATTED = new RegExp(String.raw`^(\S.*?):(\d+):(\d+)  (${CODE})  (.*)$`);
+const PAGE_LEVEL = new RegExp(String.raw`^\(page (.*)\)  (${CODE})  (.*)$`);
+const IR_LINE = new RegExp(String.raw`^\s*IR: (${CODE}) (?:\1 )?(.+?):(\d+):(\d+): (.*)$`);
+// Only BUILD codes: the build also logs notes such as `FORMA-301 N3/N4: ...` budgets.
+const THROWN = /^\s*(?:-\s+)?(?:[A-Za-z]*Error(?: \[\w+\])?: )?(?:@getforma\/build: )?(BUILD-\d{3})(?::\s*|\s+)(.*)$/;
+const ESBUILD_ERROR = /^(?:✘ \[ERROR\] )?(\S.*?):(\d+):(\d+): ERROR: (.*)$/;
+const ERROR_LINE = /^(?:[A-Za-z]*Error(?: \[\w+\])?|✘ \[ERROR\]): ?(.*)$/;
+
+/** A message without the code and place the build repeats at its start. */
+function cleanMessage(code: string, message: string): string {
+  let m = message.trim();
+  while (m.startsWith(`${code} `)) m = m.slice(code.length + 1).trimStart();
+  return m.replace(/^\S+?:\d+:\d+:\s*/, '');
+}
+
+function key(d: RawVerifyDiagnostic, base: string): string {
+  return d.file ? `${d.code}|${path.resolve(base, d.file)}|${d.line}|${d.column}` : `${d.code}|${d.page ?? ''}|${d.message}`;
+}
+
+/** Adds findings that are not there yet (same code at the same place); returns the list. */
+export function mergeFindings(into: RawVerifyDiagnostic[], more: RawVerifyDiagnostic[], base: string): RawVerifyDiagnostic[] {
+  const seen = new Set(into.map((d) => key(d, base)));
+  for (const d of more) {
+    const k = key(d, base);
+    if (seen.has(k)) continue;
+    // A place-less finding that a placed one of the same code already covers.
+    if (!d.file && into.some((e) => e.code === d.code && e.file && d.message.includes(e.message))) continue;
+    seen.add(k);
+    into.push(d);
+  }
+  return into;
+}
+
+/**
+ * The findings in a build's output (stderr and stdout, in that order). `failed`
+ * is the build's exit: coded lines of a failed build are errors, of a passing
+ * one warnings. `base` resolves relative file names (the npm directory).
+ */
+export function parseBuildOutput(text: string, failed: boolean, base: string): RawVerifyDiagnostic[] {
+  const severity = failed ? 'error' : 'warning';
+  const found: RawVerifyDiagnostic[] = [];
+  const esbuild: RawVerifyDiagnostic[] = [];
+  let errorLine = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(ANSI, '');
+    let m: RegExpExecArray | null;
+    if ((m = IR_LINE.exec(line))) {
+      const [, code, file, l, c, msg] = m;
+      mergeFindings(found, [{ layer: 'build', code, severity, file, line: +l, column: +c, message: cleanMessage(code, msg) }], base);
+    } else if ((m = FORMATTED.exec(line))) {
+      const [, file, l, c, code, msg] = m;
+      mergeFindings(found, [{ layer: 'build', code, severity, file, line: +l, column: +c, message: cleanMessage(code, msg) }], base);
+    } else if ((m = PAGE_LEVEL.exec(line))) {
+      const [, page, code, msg] = m;
+      mergeFindings(found, [{ layer: 'build', code, severity, file: '', line: 0, column: 0, page, message: cleanMessage(code, msg) }], base);
+    } else if ((m = ESBUILD_ERROR.exec(line))) {
+      const [, file, l, c, msg] = m;
+      mergeFindings(esbuild, [{ layer: 'build', code: VERIFY_BUILD_FAILED, severity: 'error', file, line: +l, column: +c, message: msg }], base);
+    } else if ((m = THROWN.exec(line))) {
+      const [, code, msg] = m;
+      mergeFindings(found, [{ layer: 'build', code, severity, file: '', line: 0, column: 0, message: cleanMessage(code, msg) }], base);
+    } else if (!errorLine && (m = ERROR_LINE.exec(line.trim()))) {
+      errorLine = m[1];
+    }
+  }
+  if (failed) mergeFindings(found, esbuild, base);
+  if (failed && found.length === 0) {
+    found.push({
+      layer: 'build',
+      code: VERIFY_BUILD_FAILED,
+      severity: 'error',
+      file: '',
+      line: 0,
+      column: 0,
+      message: errorLine || 'the build script exited with an error and named no code',
+    });
+  }
+  return found;
+}
+
+/**
+ * The diagnostics JSON a build wrote (`{version, strict, diagnostics[]}`), when
+ * it is newer than `since`; null when absent, older or unreadable.
+ */
+export function readDiagnosticsJson(file: string, since: number): RawVerifyDiagnostic[] | null {
+  try {
+    if (statSync(file).mtimeMs + 1000 < since) return null;
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as { diagnostics?: unknown };
+    if (!Array.isArray(doc.diagnostics)) return null;
+    const out: RawVerifyDiagnostic[] = [];
+    for (const d of doc.diagnostics) {
+      if (d === null || typeof d !== 'object') continue;
+      const r = d as Record<string, unknown>;
+      if (typeof r.code !== 'string') continue;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      out.push({
+        layer: 'build',
+        code: r.code,
+        severity: r.severity === 'error' ? 'error' : 'warning',
+        file: typeof r.file === 'string' ? r.file : '',
+        line: num(r.line),
+        column: num(r.column),
+        message: cleanMessage(r.code, typeof r.message === 'string' ? r.message : ''),
+        ...(typeof r.page === 'string' && !r.file ? { page: r.page } : {}),
+      });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** True when a failed build's output points at the network or permissions (npm E403, EACCES ...). */
+export function npmEnvironmentFailure(text: string): boolean {
+  return /\bnpm (?:ERR!|error) code (?:E403|E401|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EACCES|EPERM)\b/.test(stripUnsafe(text));
+}
+
+// ---------------------------------------------------------------------------
+// admin/dist
+// ---------------------------------------------------------------------------
+
+export interface ManifestRoute {
+  mode?: string;
+  ir?: string;
+  navigation?: { group?: string; owner?: string; outlet?: string | null } | null;
+}
+
+export interface Manifest {
+  routes: Record<string, ManifestRoute>;
+  aliases: Record<string, string>;
+}
+
+/** Where the build writes its manifest: <npm dir>/<outputDir or dist>/manifest.json. */
+export function manifestFile(project: Project, config: BuildConfig | null): string {
+  return path.join(project.npmDir, config?.outputDir ?? 'dist', 'manifest.json');
+}
+
+export function readManifest(file: string): Manifest | null {
+  try {
+    const m = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const routes = m.routes !== null && typeof m.routes === 'object' ? (m.routes as Record<string, ManifestRoute>) : {};
+    const aliases = m.aliases !== null && typeof m.aliases === 'object' ? (m.aliases as Record<string, string>) : {};
+    return { routes, aliases };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether every route is server-rendered, a browser shell, both, or there is no manifest. */
+export function distMode(manifest: Manifest | null): DistMode {
+  if (!manifest) return 'absent';
+  const modes = new Set(Object.values(manifest.routes).map((r) => (r?.mode === 'ssr' ? 'ssr' : 'browser')));
+  if (modes.size === 0) return 'absent';
+  if (modes.size === 2) return 'mixed';
+  return modes.has('ssr') ? 'ssr' : 'browser';
+}
+
+/** The page names a manifest route belongs to: its navigation owner and its IR module's alias name. */
+export function routePages(manifest: Manifest, route: string): string[] {
+  const r = manifest.routes[route];
+  if (!r) return [];
+  const out: string[] = [];
+  if (r.navigation?.owner) out.push(r.navigation.owner);
+  if (r.ir) {
+    for (const [alias, file] of Object.entries(manifest.aliases)) {
+      if (file === r.ir && alias.endsWith('.ir')) out.push(alias.slice(0, -3));
+    }
+  }
+  return out;
+}
+
+/**
+ * CLI-007: routes the manifest serves as browser shells (mode "browser", no
+ * ir) while build.ts declares one of their pages server-rendered. A page built
+ * with `ssr: false` (dashboard's '/') is a browser page by design and never
+ * counts.
+ */
+export function browserRoutesForSsrPages(manifest: Manifest, config: BuildConfig): Array<{ route: string; page: string }> {
+  const ssrPages = new Set(ssrEntries(config).map((e) => e.page));
+  const out: Array<{ route: string; page: string }> = [];
+  for (const [route, r] of Object.entries(manifest.routes)) {
+    if (!r || r.mode !== 'browser' || r.ir) continue;
+    const page = (config.routes[route] ?? []).find((p) => ssrPages.has(p));
+    if (page) out.push({ route, page });
+  }
+  return out;
+}
