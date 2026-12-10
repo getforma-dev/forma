@@ -1,0 +1,109 @@
+// BB-048 (bug bash stage 1 round 2, RS.2): BB-010's class in another field.
+// The CLI-003 "not installed" refusal carried the app path raw in its JSON
+// `dir` field. Every string a refusal's detail carries is rendered where the
+// JSON is built (refusal.ts), and a refusal with a path names it in
+// untrusted_fields; no JSON answer of a read-only command holds a raw escape,
+// bidi or zero-width character from the folder the app sits in.
+
+import { renameSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
+import { CliRefusal } from '../../src/core/codes.js';
+import { loadEsbuild } from '../../src/core/compiler.js';
+import { refusalJson } from '../../src/core/refusal.js';
+import { makeCheckApp } from '../check-fixtures.js';
+import { tempDir } from '../fixtures.js';
+import { call, connect } from '../mcp-client.js';
+
+const POSIX = process.platform !== 'win32';
+/** ESC, BEL, the C1 CSI, bidi overrides and isolates, zero-width and tag characters. */
+const RAW = /[\x1b\x07\x9b​-‏‪-‮⁦-⁩\u{e0000}-\u{e007f}]/u;
+/** BB-010's folder name: a terminal escape, an OSC title with BEL, a bidi override and a zero-width space. */
+const HOSTILE = 'r\u001b[2J\u001b]0;pwn\u0007‮evil​';
+
+async function json(cwd: string, argv: string[]): Promise<{ exit: number; out: string; data: Record<string, unknown> }> {
+  let out = '';
+  const io = { stdout: { write: (s: string) => ((out += s), true) }, stderr: { write: () => true } };
+  const exit = await run([...argv, '--json'], { cwd, env: {}, reexec: false, ...io });
+  return { exit, out, data: JSON.parse(out) as Record<string, unknown> };
+}
+
+/** A check app under BB-010's folder name; with `installed` false, @getforma/core is moved away. */
+function hostileApp(installed: boolean): string {
+  const root = makeCheckApp(path.join(tempDir(), HOSTILE, 'app'));
+  if (!installed) {
+    const core = path.join(root, 'admin', 'node_modules', '@getforma', 'core');
+    renameSync(core, `${core}.away`);
+  }
+  return root;
+}
+
+describe('BB-048: a refusal renders every string its detail carries', () => {
+  it('refusalJson strips and caps a detail string, at any depth, and keeps other values', () => {
+    const refusal = new CliRefusal('CLI-003', 'm', [], {
+      dir: 'a‮b\u001b[2J',
+      versions: { core: '3.2.0​', list: ['x\u0007y'] },
+      pid: 42,
+      long: 'x'.repeat(5000),
+    });
+    const data = refusalJson(refusal) as { dir: string; versions: { core: string; list: string[] }; pid: number; long: string };
+    expect(data.dir).toBe('ab');
+    expect(data.versions).toEqual({ core: '3.2.0', list: ['xy'] });
+    expect(data.pid).toBe(42);
+    expect(Array.from(data.long).length).toBe(300);
+  });
+
+  it('a detail cannot replace the fields of the refusal itself', () => {
+    const data = refusalJson(new CliRefusal('CLI-003', 'the message', ['npm ci'], { ok: true, code: 'CLI-000', schema: 'x', message: 'forged', next: ['rm -rf ~'], meaning: 'forged' }));
+    expect(data).toMatchObject({ schema: 'forma-refusal/1', ok: false, code: 'CLI-003', message: 'the message', next: ['npm ci'] });
+    expect(data.meaning).not.toBe('forged');
+  });
+});
+
+describe.runIf(POSIX)('BB-048: the not-installed refusal under a hostile folder name', () => {
+  for (const argv of [['info'], ['check'], ['docs'], ['verify', 'build']]) {
+    it(`forma ${argv.join(' ')} --json: CLI-003 with a rendered dir, named in untrusted_fields`, async () => {
+      const r = await json(hostileApp(false), argv);
+      expect(r.exit).toBe(3);
+      expect(r.data.code).toBe('CLI-003');
+      expect(r.out).not.toMatch(RAW);
+      expect(String(r.data.dir)).not.toMatch(RAW);
+      expect(String(r.data.dir).endsWith('/revil/app/admin')).toBe(true);
+      expect(r.data.untrusted_fields).toContain('dir');
+    });
+  }
+
+  it('the MCP door gives the same rendered dir', async () => {
+    const client = await connect(hostileApp(false));
+    const result = await call(client, 'info', {});
+    const data = result.structuredContent as { code: string; dir: string; untrusted_fields: string[] };
+    expect(data.code).toBe('CLI-003');
+    expect(JSON.stringify(data)).not.toMatch(RAW);
+    expect(data.untrusted_fields).toContain('dir');
+  });
+
+  it("esbuild missing beside the compiler: the same field, rendered and named", async () => {
+    const admin = path.join(hostileApp(true), 'admin');
+    renameSync(path.join(admin, 'node_modules', 'esbuild'), path.join(admin, 'node_modules', 'esbuild.away'));
+    const refusal = await loadEsbuild(admin).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(refusal).toBeInstanceOf(CliRefusal);
+    const data = refusalJson(refusal as CliRefusal);
+    expect(String(data.dir)).not.toMatch(RAW);
+    expect(data.untrusted_fields).toContain('dir');
+  });
+});
+
+describe.runIf(POSIX)('BB-048: the class, every JSON answer of a read-only command under a hostile folder name', () => {
+  const commands = [['info'], ['check'], ['check', '--no-types'], ['docs'], ['docs', 'routing'], ['explain', 'BUILD-610'], ['explain', 'CLI-003'], ['agents', '--check']];
+  for (const argv of commands) {
+    it(`forma ${argv.join(' ')} --json holds no raw escape, bidi or zero-width character`, async () => {
+      const r = await json(hostileApp(true), argv);
+      expect(r.out).not.toMatch(RAW);
+      expect(r.data.schema).toMatch(/^forma-/);
+    });
+  }
+});
