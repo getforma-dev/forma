@@ -319,8 +319,12 @@ function isCopyOf(d: RawDiagnostic, f: RawDiagnostic): boolean {
   return d.message.trim() !== '' && f.message.trim() === d.message.trim();
 }
 
-/** A handle the machine ran out of (EMFILE: this process; ENFILE: the system), leading an esbuild error. */
-const NO_HANDLES = /^\s*(EMFILE|ENFILE)\b/;
+/**
+ * The machine's state leading an esbuild error, not the page's: a handle it
+ * ran out of (EMFILE: this process; ENFILE: the system), or a path longer
+ * than it allows (ENAMETOOLONG: the same app in a shorter folder builds).
+ */
+const MACHINE_STATE = /^\s*(EMFILE|ENFILE|ENAMETOOLONG)\b/;
 
 /**
  * Whether a rejection of esbuild.build says nothing about the page (BB-031):
@@ -387,7 +391,7 @@ export const MAX_STALLED_ENTRIES = 3;
  */
 export type OnStalled = (page: string, ms: number | null) => void;
 
-/** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE; BB-031). */
+/** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG); BB-031. */
 export type OnMachine = (page: string, errno: string) => void;
 
 export interface EntryBounds {
@@ -508,7 +512,7 @@ export async function checkEntry(
     // The machine's state, not the page's: the page is skipped with an info
     // line, as the types layer does with what it cannot run.
     const errno = thrownMessages(thrown)
-      .map((m) => NO_HANDLES.exec(String(m.text ?? ''))?.[1])
+      .map((m) => MACHINE_STATE.exec(String(m.text ?? ''))?.[1])
       .find((e) => e !== undefined);
     if (errno !== undefined) {
       bounds.onMachine?.(entry.page, errno);

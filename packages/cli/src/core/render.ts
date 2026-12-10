@@ -180,10 +180,13 @@ export function stalledPageInfo(page: string, ms: number): string {
 
 /**
  * The info line for a page whose bundle stopped on the machine's state, not
- * the page's (BB-031): no file handle was left (EMFILE, ENFILE).
+ * the page's (BB-031): no file handle was left (EMFILE, ENFILE), or a path
+ * its bundle reads is longer than the machine allows (ENAMETOOLONG).
  */
 export function machinePageInfo(page: string, errno: string): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
+  const shown = quote(cap(stripUnsafe(page), 80));
+  if (errno === 'ENAMETOOLONG') return `page ${shown} skipped: a path its bundle reads is longer than this machine allows (ENAMETOOLONG); shorten the path, then run forma check again`;
+  return `page ${shown} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
 }
 
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */

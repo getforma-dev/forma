@@ -53,8 +53,9 @@
   `CHECK-001` on every page) or its sync call wait for good. A build service
   that still fails is the environment, not a finding: `CLI-003`, exit 3, next
   `npm ci`, and an MCP session starts a new service on its next call. A bundle
-  that runs out of file handles (`EMFILE`, `ENFILE`) skips its page with an
-  info line. `CLI-003` also answers the app's own CLI, or create-app under
+  that runs out of file handles (`EMFILE`, `ENFILE`), or meets a path longer
+  than the machine allows (`ENAMETOOLONG`), skips its page with an info line.
+  `CLI-003` also answers the app's own CLI, or create-app under
   `forma new`, that cannot be started because the working folder went.
 - `forma check` answers when a file esbuild reads on its own account is a FIFO
   or never ends (BB-030): each page's bundle has a deadline (6 s; 2 s once one
