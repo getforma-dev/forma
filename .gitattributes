@@ -288,3 +288,6 @@ packages/cli/**/*.js text eol=lf
 packages/cli/**/*.ts text eol=lf
 packages/cli/**/*.json text eol=lf
 packages/cli/**/*.md text eol=lf
+# FORMA-388: tests/conformance-coverage.test.ts parses subset.md's Example blocks;
+# keep LF on Windows checkouts (the test also normalizes CRLF).
+packages/compiler/docs/subset.md text eol=lf

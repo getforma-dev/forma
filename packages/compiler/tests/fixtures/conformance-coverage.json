@@ -236,8 +236,7 @@
     "BUILD-815": {
       "kind": "example",
       "tested_by": [
-        "packages/build/tests/compatibility.test.ts",
-        "packages/build/tests/identity.test.ts"
+        "packages/build/tests/compatibility.test.ts"
       ]
     },
     "BUILD-816": {
@@ -304,7 +303,7 @@
     "BUILD-827": {
       "kind": "example",
       "tested_by": [
-        "packages/build/tests/navigation-groups.test.ts"
+        "packages/build/tests/navigation-code.test.ts"
       ]
     }
   }

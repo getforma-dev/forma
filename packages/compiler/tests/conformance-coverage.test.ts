@@ -14,7 +14,11 @@
  *                raw-entry lint, or the compiler failing): its section in
  *                docs/subset.md carries an "#### Example" subsection, in a
  *                fixed format, with the triggering input and the message, and
- *                `tested_by` names existing tests that trigger it;
+ *                `tested_by` names existing tests that trigger it, each of which
+ *                names the code literally; and the message's first line shares
+ *                a literal run of at least 20 characters (outside the code and
+ *                placeholders such as <project>) with packages/compiler/src or
+ *                packages/build/src, so a later wording change fails here;
  *   - an anchor (the code lowercased) in the output of
  *     scripts/diagnostics-json.mjs, the JSON `forma explain` and the site read;
  *   - a non-empty why and fix, in the catalogue and in that output.
@@ -24,7 +28,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { DIAGNOSTIC_CATALOGUE } from '../src/diagnostics';
@@ -41,9 +45,54 @@ type Coverage = { kind: 'pair' } | { kind: 'example'; tested_by: string[] };
 
 const CODES = DIAGNOSTIC_CATALOGUE.map((e) => e.code);
 
+/** Reads a text file with LF line endings: Windows checkouts may hold CRLF. */
+function readText(path: string): string {
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function filesUnder(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) filesUnder(path, out);
+    else out.push(path);
+  }
+  return out;
+}
+
+let sourceText: string | undefined;
+/** Every file of packages/compiler/src and packages/build/src, joined. */
+function source(): string {
+  sourceText ??= ['packages/compiler/src', 'packages/build/src']
+    .flatMap((dir) => filesUnder(join(REPO, dir)))
+    .map(readText)
+    .join('\n');
+  return sourceText;
+}
+
+/** The shortest literal run of a message the source must contain. */
+const MIN_RUN = 20;
+
+/**
+ * The longest run of the message's first line that appears literally in the
+ * source, outside the code and the placeholders (<project>, <line>, …).
+ */
+function longestSourceRun(message: string, code: string): string {
+  const src = source();
+  let best = '';
+  const segments = message.split('\n')[0]!.split(code).flatMap((s) => s.split(/<[a-z]+>|…/));
+  for (const seg of segments) {
+    for (let i = 0; i + best.length < seg.length; i++) {
+      for (let j = i + best.length + 1; j <= seg.length && src.includes(seg.slice(i, j)); j++) {
+        best = seg.slice(i, j);
+      }
+    }
+  }
+  return best;
+}
+
 function manifest(): Record<string, Coverage> {
   if (!existsSync(MANIFEST)) throw new Error(`no coverage manifest at ${MANIFEST}`);
-  const parsed = JSON.parse(readFileSync(MANIFEST, 'utf8')) as { version: number; codes: Record<string, Coverage> };
+  const parsed = JSON.parse(readText(MANIFEST)) as { version: number; codes: Record<string, Coverage> };
   expect(parsed.version).toBe(1);
   return parsed.codes;
 }
@@ -89,7 +138,7 @@ describe('every BUILD code has a fail/pass pair or a documented example', () => 
     const coverage = manifest()[code];
     expect(coverage, `${code}: not in ${MANIFEST}`).toBeDefined();
     const dir = join(CORPUS, code);
-    const doc = readFileSync(CATALOGUE_DOC, 'utf8');
+    const doc = readText(CATALOGUE_DOC);
     const text = section(doc, code);
     expect(text, `${code}: no section in docs/subset.md`).not.toBe('');
 
@@ -112,11 +161,17 @@ describe('every BUILD code has a fail/pass pair or a documented example', () => 
     expect(found, `${code}: docs/subset.md has no "#### Example" with **Input.** and **Message.** blocks`).toBeDefined();
     expect(found!.input.trim(), code).not.toBe('');
     expect(found!.message, `${code}: the example's message does not carry the code`).toContain(code);
+    const run = longestSourceRun(found!.message, code);
+    expect(
+      run.length,
+      `${code}: the example's message shares no ${MIN_RUN}-character literal run with packages/compiler/src or packages/build/src (longest: ${JSON.stringify(run)}); copy the message the source prints`,
+    ).toBeGreaterThanOrEqual(MIN_RUN);
     const tested = coverage!.tested_by;
     expect(Array.isArray(tested) && tested.length > 0, `${code}: tested_by names no test`).toBe(true);
     for (const path of tested) {
       expect(path, path).toMatch(/^packages\/[a-z-]+\/tests\/[\w./-]+\.test\.ts$/);
       expect(existsSync(join(REPO, path)), `${code}: ${path} does not exist`).toBe(true);
+      expect(readText(join(REPO, path)).includes(code), `${code}: ${path} never names ${code}`).toBe(true);
     }
   });
 });
