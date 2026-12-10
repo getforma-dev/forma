@@ -781,12 +781,13 @@ main.push(
     },
   },
   {
-    id: 'minimal/agents/oversized/CLI-004',
+    // D65(b): CLI-020, the code for a file forma cannot edit safely.
+    id: 'minimal/agents/oversized/CLI-020',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      codes: ['CLI-004'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-004' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
+      codes: ['CLI-020'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-020' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
       files: { absent: ['CLAUDE.md'] },
       forbid: [NO_ABS_PATH],
     },

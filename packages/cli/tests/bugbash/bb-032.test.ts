@@ -8,13 +8,17 @@
 // coded surface; §19: a refusal has a code and one next.
 //
 // The answer: --check lists a file over the cap as stale ('larger than forma
-// reads'), exit 2; the write door refuses with a code before the first write.
+// reads'), exit 2; the write door refuses with a code before the first write:
+// CLI-020 (D65b), "Cannot edit this file safely (not UTF-8 text, or larger
+// than forma reads)", exit 2.
 
 import { chmodSync, closeSync, existsSync, ftruncateSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { explainOwnCode } from '../../src/commands/explain.js';
 import { syncAgents } from '../../src/core/agents.js';
+import { loadBundle } from '../../src/core/knowledge.js';
 import { SOURCE_FILE_CAP } from '../../src/core/source-guard.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, tempDir } from '../fixtures.js';
@@ -97,14 +101,39 @@ describe('agents reads its files with a cap (BB-032)', () => {
     const r = await forma(root, ['agents', '--json']);
     const body = JSON.parse(r.out) as AgentsAnswer;
     expect(body.kind).not.toBe('failure');
-    expect(body.code).toBe('CLI-004');
+    // D65(b): the code for a file forma cannot edit safely, not CLI-004 ("Anchor not unique").
+    expect(body.code).toBe('CLI-020');
     expect(r.exit).toBe(2);
     expect(body.message).toContain('AGENTS.md');
+    expect(body.message).toContain('larger than forma reads');
     expect(body.message).not.toContain(root);
     expect(body.next.length).toBe(1);
     // Nothing was written: AGENTS.md keeps its size and CLAUDE.md was not created.
     expect(statSync(path.join(root, 'AGENTS.md')).size).toBe(HUGE);
     expect(existsSync(path.join(root, 'CLAUDE.md'))).toBe(false);
+  });
+
+  it('the write door at the unit: one byte over the cap is CLI-020 (D65b), exit 2, for AGENTS.md and for CLAUDE.md', () => {
+    for (const rel of ['AGENTS.md', 'CLAUDE.md']) {
+      const root = makeStack(tempDir());
+      writeFileSync(path.join(root, rel), '# mine\n');
+      growTo(path.join(root, rel), SOURCE_FILE_CAP + 1);
+      let caught: unknown;
+      try {
+        syncAgents(root, { skill: false, check: false, cliVersion: CLI });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, rel).toMatchObject({ code: 'CLI-020', exit: 2 });
+      expect((caught as Error).message, rel).toContain(`${rel} is larger than forma reads (4 MiB)`);
+      expect(statSync(path.join(root, rel)).size).toBe(SOURCE_FILE_CAP + 1);
+    }
+  });
+
+  it('forma explain CLI-020 names the file over the read cap as one of its sources', () => {
+    const data = explainOwnCode(loadBundle('3.2.0'), 'CLI-020')!;
+    expect(data.why).toContain('larger than forma reads (4 MiB)');
+    expect(data.why).toContain('over the read cap');
   });
 
   it.skipIf(!POSIX || ROOT_USER)('--check --client claude --skill with .claude/ at mode 000: CLI-019 naming the folder, no absolute path', async () => {
