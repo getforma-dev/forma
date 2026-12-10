@@ -98,7 +98,7 @@ describe('BB-053: forma new refuses a name create-app refuses, as a usage refusa
       return child;
     }) as unknown as typeof newSeams.spawn);
     const cwd = tempDir();
-    const err = await newCommand.run({ name: 'shop', template: 'minimal' }, { cwd, cliVersion: ownVersion(), env: {} }).then(
+    const err = await Promise.resolve(newCommand.run({ name: 'shop', template: 'minimal' }, { cwd, cliVersion: ownVersion(), env: {} })).then(
       () => null,
       (e: unknown) => e,
     );

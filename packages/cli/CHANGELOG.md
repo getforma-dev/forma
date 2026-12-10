@@ -498,3 +498,10 @@
   `extends` chain (not a regular file, or over the cap): the layer is n/a and
   names the file. A `tsconfig.json` that does not parse, and an extended
   config TypeScript itself cannot read, still report what `tsc` reports.
+- Bug bash round 2 (BB-053): `forma new` refuses a name create-app refuses (a
+  Rust keyword such as `fn` or `self`, `test`, one of cargo's build directory
+  names, a Windows device name) as a usage refusal, exit 2, that names the
+  rule, with one next line, before create-app runs. It was "internal error:
+  create-app exited with status 1", exit 1, next []. A name refusal from
+  create-app itself by a rule this CLI does not mirror is the same usage
+  refusal; a create-app crash stays exit 1.

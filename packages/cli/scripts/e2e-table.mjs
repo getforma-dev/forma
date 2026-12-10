@@ -739,6 +739,18 @@ main.push(
     app: 'cli-host', door: 'cli-text', launch: 'node', command: 'new', args: ['taken', '--template', 'minimal'], plant: 'new-target-exists',
     expect: { exit: 2, codes: ['CLI-018'], text: ['taken already exists here; forma new creates only a new folder', 'next: Pick another name'], files: { present: ['taken/README.md'], absent: ['taken/admin', 'taken/AGENTS.md'] } },
   },
+  // BB-053: a name create-app refuses (a Rust keyword) is a usage refusal with
+  // the rule, before create-app runs; no folder is left.
+  {
+    id: 'cli-host/new/refused-name',
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['fn', '--template', 'minimal'], cleanup: ['fn'],
+    expect: {
+      exit: 2,
+      json: { ...USAGE_JSON, equal: { ...USAGE_JSON.equal, 'next.0': 'forma new my-app --template minimal' }, contains: { message: ['is a Rust keyword, which cargo refuses as a package name'] } },
+      files: { absent: ['fn'] },
+      forbid: ['internal error'],
+    },
+  },
   // The mcp door: one clean call per tool, structuredContent leading with done and next (D40).
   {
     id: 'minimal/mcp/info',
