@@ -36,7 +36,8 @@ describe('check-fast: the command', () => {
   it('is read-only, served by MCP as check, and passes the capability guard with the table', () => {
     expect(checkCommand.caps).toEqual({ writes: false, execs: false });
     expect(checkCommand.mcpTool).toBe('check');
-    expect(commandTableProblems([...COMMANDS, checkCommand])).toEqual([]);
+    expect(commandTableProblems(COMMANDS)).toEqual([]);
+    expect(COMMANDS).toContain(checkCommand);
   });
 
   it('refuses an unknown input field (no flag reaches the engine unchecked)', () => {
