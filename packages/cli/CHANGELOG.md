@@ -41,3 +41,19 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- `forma check` gains the `lint` and `types` layers, run after the compiler
+  layer (`--no-types` skips types; the `forma-check/1` shape is unchanged apart
+  from `layers`, which now names `compiler`, `lint` and `types`, and the new
+  layer value `skipped`). `CHECK-101` ports the 3.3 compiler's `BUILD-304`
+  rule (D44) with `@babel/parser` only: a `createSignal` getter whose setter
+  is bound, or a memo over one, called with no arguments as an intrinsic child
+  or non-event attribute in a component, a `mount()` callback or module scope;
+  it runs on SSR and `ssr:false` entries and every module they import through
+  relative paths, and is skipped (one info line) when the installed compiler
+  exports `analyzeReactiveReadsFrom`. `CHECK-102` notes a page that calls
+  `mount()`, is built in SSR mode and is missing from an `ssrEntryPoints`
+  table. The types layer loads the app's own `typescript` (realpath under its
+  `node_modules`, else `CLI-002`) over its `tsconfig.json` with `noEmit`,
+  keeps a compiler host with a SourceFile cache and a semantic-diagnostics
+  builder per app, and reports `TS<number>` at file:line:col (3-4 ms warm on
+  the 3.2.0 templates, 0.4-0.6 s cold).

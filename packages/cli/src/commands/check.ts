@@ -1,7 +1,12 @@
-// `forma check`, level fast (plan §5, steps 1.2 and 1.3): a static check that
-// never runs app code. This step brings the compiler layer: the app's SSR
-// entries, read from build.ts without running it, through the app's own
-// compiler and esbuild (D36). Lints (1.4) and types (1.5) join later.
+// `forma check`, level fast (plan §5, steps 1.2-1.5): a static check that
+// never runs app code. Three layers, run and reported in this order:
+// - compiler: the app's SSR entries, read from build.ts without running it,
+//   through the app's own compiler and esbuild (D36);
+// - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
+//   every entry and the modules it imports, and CHECK-102 (a mounted SSR page
+//   missing from ssrEntryPoints), src/core/lint.ts;
+// - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
+//   long-lived process (src/core/types.ts); --no-types skips it.
 //
 // Exit 0 when there is nothing to report (still done:false, next: verify full);
 // 2 when there are findings; 3 on a version mismatch (CLI-001) or a broken
@@ -12,8 +17,9 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, loadCompiler, loadEsbuild, NOT_INSTALLED } from '../core/compiler.js';
+import { checkEntries, CLI_CATALOGUE, compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, NOT_INSTALLED } from '../core/compiler.js';
 import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
+import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
 import { containedPath, findProject, type Project } from '../core/project.js';
 import {
   checkText,
@@ -26,11 +32,13 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
 const input = z
   .object({
     cursor: z.number().int().min(0).optional().describe('Show findings from this position (a truncated answer names it)'),
+    noTypes: z.boolean().optional().describe('Skip the TypeScript layer'),
   })
   .strict();
 
@@ -106,10 +114,11 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
 
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
   name: 'check',
-  summary: 'Static check of the app without running it: compiler findings for its server-rendered pages',
+  summary: 'Static check of the app without running it: compiler, lint and TypeScript findings',
   mcpTool: 'check',
   input,
-  // Runs the app's compiler and esbuild's own service, nothing else (plan §10 A1).
+  // Runs the app's compiler, esbuild's own service and the app's TypeScript in
+  // process, nothing else (plan §10 A1).
   caps: { writes: false, execs: false },
   async run(args, ctx) {
     const project = findProject(ctx.cwd);
@@ -117,14 +126,24 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     assertVersionsMatch(report);
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     const compiler = await compilerLayer(project, pathCtx);
+    const config = readBuildConfig(project);
+    const lint = lintLayer(project, config, pathCtx, {
+      compilerReportsReactiveReads: config ? await compilerReportsReactiveReads(project.npmDir) : null,
+    });
+    const types = args.noTypes
+      ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
+      : typesLayer(project);
+    const catalogue: CatalogueLookup = (code) =>
+      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null);
     const data = renderCheck({
       versions: report.versions,
-      layers: { compiler: compiler.state },
-      info: compiler.info,
-      diagnostics: compiler.diagnostics,
+      layers: { compiler: compiler.state, lint: lint.state, types: types.state },
+      // A page skipped for its path is named once, whichever layer met it first.
+      info: [...new Set([...compiler.info, ...lint.info, ...types.info])],
+      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics],
       cursor: args.cursor ?? 0,
       ctx: pathCtx,
-      catalogue: compiler.catalogue,
+      catalogue,
     });
     return { exit: data.total > 0 ? EXIT.refused : EXIT.ok, data };
   },

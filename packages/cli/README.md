@@ -19,12 +19,24 @@ forma info [--json]     # app root, mode (stack or TypeScript-only), versions, m
 forma --version
 ```
 
-`forma check` (steps 1.2 and 1.3) is built in `src/commands/check.ts`: a static
-check that never runs app code. It reads `admin/build.ts` without running it,
-runs each server-rendered entry through the app's own compiler and esbuild
-(`write:false`), and prints through the one renderer (`src/core/render.ts`),
-which strips and escapes all quoted project text. It joins the command table
-in a follow-up change.
+`forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
+`src/commands/check.ts`: a static check that never runs app code. It reads
+`admin/build.ts` without running it and reports three layers, in this order:
+
+- `compiler`: each server-rendered entry through the app's own compiler and
+  esbuild (`write:false`);
+- `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
+  read once as a JSX child or non-event attribute (the rule of the 3.3
+  compiler's `BUILD-304`, skipped when the installed compiler has it), on every
+  entry and the modules it imports; `CHECK-102` (a note), a mounted SSR page
+  missing from `ssrEntryPoints`;
+- `types` (`src/core/types.ts`): the app's own TypeScript over its
+  `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
+  warm on a second call in the same process; `--no-types` skips it.
+
+Everything prints through the one renderer (`src/core/render.ts`), which strips
+and escapes all quoted project text. A layer the app has nothing for (no
+compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line.
 
 Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
@@ -38,6 +50,7 @@ npm run build
 npm test                               # builds, then runs every suite
 npm test -- project versions           # step 1.1's suites
 npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
+npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
 npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry)
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page

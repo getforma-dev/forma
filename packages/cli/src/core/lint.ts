@@ -1,0 +1,678 @@
+// The lint layer of `forma check` (plan §4 lint.ts, steps 1.4; D44).
+//
+// CHECK-101: a provably mutable getter read once in a reactive position. The
+// rule is BUILD-304's (packages/compiler/src/reactive-reads.ts, D44), ported
+// here because the 3.2.0 compiler an app installs does not have it:
+// - only a provably mutable getter is judged: a createSignal getter whose
+//   setter is bound in the same destructuring, or a createMemo/createComputed
+//   getter whose callback directly calls such a getter; the creator must be a
+//   constant, non-type named import from @getforma/core (or formajs), the
+//   binding `const` and never reassigned;
+// - only a direct, argument-less call is reported, as an intrinsic element's
+//   child or a non-event attribute value (on*, ref, key and children are
+//   exempt), or the same through core's h();
+// - only in a run-once position: a component (a capitalised function
+//   declaration or const function, or an anonymous default export), the
+//   callback of core's mount(), or module scope;
+// - never a helper call, a function child, a setter-less signal or an imported
+//   getter. Anything not proved is left alone: no false positives.
+// The reference walks with @babel/traverse; this port uses only
+// @babel/parser (already pinned) and a small conservative scope resolver: a
+// name assigned anywhere in a file is never treated as constant.
+// It runs on every entry build.ts declares (SSR and ssr:false) and on every
+// module they import through relative paths. When the app's compiler already
+// reports BUILD-304 (it exports analyzeReactiveReadsFrom, 3.3+), CHECK-101 is
+// skipped with one info line, so nothing is reported twice.
+//
+// CHECK-102: an entry that calls core's mount(), built in SSR mode, missing
+// from an ssrEntryPoints table that lists the app's other server-rendered
+// pages (the minimal and native-router template shape). Reported as a note:
+// @getforma/build 3.2 falls back to the entry file itself for a page without
+// a key, so the page still compiles; the table the template keeps is what is
+// out of step.
+
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { parse, type ParserPlugin } from '@babel/parser';
+import { CliRefusal } from './codes.js';
+import type { BuildConfig } from './entries.js';
+import { containedPath, type Project } from './project.js';
+import { isInsideRel, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+
+export const REACTIVE_READ = 'CHECK-101';
+export const MISSING_SSR_ENTRY = 'CHECK-102';
+
+export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
+  [REACTIVE_READ]: {
+    title: 'Signal read once in a reactive position',
+    why: 'A component runs once, so a signal or memo that can change, called directly as a JSX child or a non-event attribute value, is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes. A signal can change when its setter is kept (const [count, setCount] = createSignal(0)); a memo can change when its function reads such a signal. The 3.2 compiler does not report this; BUILD-304 does from 3.3.',
+    fix: 'Wrap the read so core re-runs it: {() => count()} for a child, class={() => cls()} for a non-event attribute. For an intentional one-time read, assign it to a local first (const initial = count()), or drop the setter when nothing ever sets the signal.',
+  },
+  [MISSING_SSR_ENTRY]: {
+    title: 'Mounted page missing from ssrEntryPoints',
+    why: 'build.ts lists the server-rendered pages in ssrEntryPoints (page name to SSR entry), and this page is built in SSR mode and calls mount(), but has no key there. @getforma/build 3.2 then compiles the entry file itself as the SSR entry, so the page still builds; the list the template keeps of its server-rendered pages is out of step with entryPoints.',
+    fix: "Add the page to ssrEntryPoints in build.ts (page: 'src/<page>/app.tsx'; in the minimal template, inside the --ssr spread), or mark its entry ssr: false if the page is meant to render in the browser.",
+  },
+});
+
+const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
+const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
+const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
+const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
+/** The reference's bound on one entry's module graph. */
+const MAX_GRAPH_FILES = 5000;
+const SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'comments', 'leadingComments', 'trailingComments', 'innerComments', 'range', 'tokens']);
+const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod', 'ClassPrivateMethod']);
+const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ParenthesizedExpression']);
+
+// Babel's node types are not a dependency here; the walker reads plain objects.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Node = any;
+
+/** A name's declaration, as far as the proofs need it. */
+interface Decl {
+  kind: 'import' | 'var' | 'other';
+  /** The identifier that declares the name. */
+  id: Node;
+  declarator?: Node;
+  declKind?: string;
+  specifier?: Node;
+  importDecl?: Node;
+}
+
+/** One finding, located in the authored source (1-based line and column). */
+export interface ReactiveReadFinding {
+  line: number;
+  column: number;
+  name: string;
+  kind: 'signal' | 'memo';
+  position: { kind: 'child' } | { kind: 'attribute'; name: string };
+}
+
+interface FileAnalysis {
+  findings: ReactiveReadFinding[];
+  /** Relative specifiers this file imports or re-exports at runtime. */
+  imports: string[];
+  /** Where core's mount() is called, if anywhere. */
+  mount: { line: number; column: number } | null;
+}
+
+function isFunction(node: Node): boolean {
+  return !!node && FUNCTION_TYPES.has(node.type);
+}
+
+function children(node: Node): Node[] {
+  const out: Node[] = [];
+  for (const key of Object.keys(node)) {
+    if (SKIP_KEYS.has(key)) continue;
+    const child = node[key];
+    if (Array.isArray(child)) {
+      for (const c of child) if (c && typeof c.type === 'string') out.push(c);
+    } else if (child && typeof child.type === 'string') out.push(child);
+  }
+  return out;
+}
+
+/** Every node below `root` (itself included), depth first in source order; `enter` false skips a subtree. */
+function walk(root: Node, visit: (node: Node) => boolean | void): void {
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (visit(node) === false) continue;
+    const kids = children(node);
+    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+  }
+}
+
+function patternIds(p: Node, out: Node[]): Node[] {
+  if (!p) return out;
+  switch (p.type) {
+    case 'Identifier':
+      out.push(p);
+      break;
+    case 'ObjectPattern':
+      for (const prop of p.properties) patternIds(prop.type === 'RestElement' ? prop.argument : prop.value, out);
+      break;
+    case 'ArrayPattern':
+      for (const el of p.elements) patternIds(el, out);
+      break;
+    case 'AssignmentPattern':
+      patternIds(p.left, out);
+      break;
+    case 'RestElement':
+      patternIds(p.argument, out);
+      break;
+    case 'TSParameterProperty':
+      patternIds(p.parameter, out);
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+function importedName(spec: Node): string {
+  return spec.imported?.type === 'Identifier' ? spec.imported.name : spec.imported?.value;
+}
+
+function unwrap(node: Node): Node {
+  let n = node;
+  while (n && WRAPPERS.has(n.type)) n = n.expression;
+  return n;
+}
+
+/** The scope analysis of one parsed file. */
+class FileScope {
+  readonly parents = new Map<Node, Node>();
+  private readonly declsCache = new Map<Node, Map<string, Decl>>();
+  private readonly kindCache = new Map<Decl, 'signal' | 'memo' | undefined>();
+  /** Names assigned anywhere in the file: never treated as constant (conservative). */
+  readonly reassigned = new Set<string>();
+
+  constructor(program: Node) {
+    walk(program, (node) => {
+      for (const c of children(node)) this.parents.set(c, node);
+      if (node.type === 'AssignmentExpression') for (const id of patternIds(node.left, [])) this.reassigned.add(id.name);
+      else if (node.type === 'UpdateExpression' && node.argument?.type === 'Identifier') this.reassigned.add(node.argument.name);
+      else if ((node.type === 'ForInStatement' || node.type === 'ForOfStatement') && node.left?.type !== 'VariableDeclaration') {
+        for (const id of patternIds(node.left, [])) this.reassigned.add(id.name);
+      }
+    });
+  }
+
+  private static declareStatement(stmt: Node, map: Map<string, Decl>): void {
+    const set = (name: string, decl: Decl) => {
+      if (!map.has(name)) map.set(name, decl);
+    };
+    switch (stmt?.type) {
+      case 'ImportDeclaration':
+        for (const spec of stmt.specifiers) set(spec.local.name, { kind: 'import', id: spec.local, specifier: spec, importDecl: stmt });
+        break;
+      case 'ExportNamedDeclaration':
+        if (stmt.declaration) FileScope.declareStatement(stmt.declaration, map);
+        break;
+      case 'ExportDefaultDeclaration':
+        if (stmt.declaration?.id && (stmt.declaration.type === 'FunctionDeclaration' || stmt.declaration.type === 'ClassDeclaration')) {
+          set(stmt.declaration.id.name, { kind: 'other', id: stmt.declaration.id });
+        }
+        break;
+      case 'VariableDeclaration':
+        for (const d of stmt.declarations) {
+          for (const id of patternIds(d.id, [])) set(id.name, { kind: 'var', id, declarator: d, declKind: stmt.kind });
+        }
+        break;
+      case 'FunctionDeclaration':
+      case 'TSDeclareFunction':
+      case 'ClassDeclaration':
+      case 'TSEnumDeclaration':
+      case 'TSImportEqualsDeclaration':
+        if (stmt.id?.type === 'Identifier') set(stmt.id.name, { kind: 'other', id: stmt.id });
+        break;
+      case 'TSModuleDeclaration':
+        if (stmt.id?.type === 'Identifier') set(stmt.id.name, { kind: 'other', id: stmt.id });
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** `var` declarations below `root`, not inside nested functions. */
+  private static hoistVars(root: Node, map: Map<string, Decl>): void {
+    walk(root, (node) => {
+      if (node !== root && isFunction(node)) return false;
+      if (node.type === 'VariableDeclaration' && node.kind === 'var') FileScope.declareStatement(node, map);
+      return true;
+    });
+  }
+
+  /** The names a scope node declares; null when the node opens no scope. */
+  private declarations(node: Node): Map<string, Decl> | null {
+    const cached = this.declsCache.get(node);
+    if (cached) return cached;
+    let map: Map<string, Decl> | null = new Map();
+    switch (node.type) {
+      case 'Program':
+        for (const stmt of node.body) FileScope.declareStatement(stmt, map);
+        FileScope.hoistVars(node, map);
+        break;
+      case 'BlockStatement':
+      case 'StaticBlock':
+      case 'TSModuleBlock':
+        for (const stmt of node.body) FileScope.declareStatement(stmt, map);
+        break;
+      case 'SwitchStatement':
+        for (const c of node.cases) for (const stmt of c.consequent) FileScope.declareStatement(stmt, map);
+        break;
+      case 'ForStatement':
+        FileScope.declareStatement(node.init, map);
+        break;
+      case 'ForInStatement':
+      case 'ForOfStatement':
+        FileScope.declareStatement(node.left, map);
+        break;
+      case 'CatchClause':
+        for (const id of patternIds(node.param, [])) if (!map.has(id.name)) map.set(id.name, { kind: 'other', id });
+        break;
+      default:
+        if (isFunction(node)) {
+          for (const p of node.params) for (const id of patternIds(p, [])) if (!map.has(id.name)) map.set(id.name, { kind: 'other', id });
+          if (node.type === 'FunctionExpression' && node.id && !map.has(node.id.name)) map.set(node.id.name, { kind: 'other', id: node.id });
+          if (node.body) FileScope.hoistVars(node.body, map);
+        } else if (node.type === 'ClassExpression' && node.id) {
+          map.set(node.id.name, { kind: 'other', id: node.id });
+        } else {
+          map = null;
+        }
+    }
+    if (map) this.declsCache.set(node, map);
+    return map;
+  }
+
+  /** The declaration `name` refers to at `from`, or null (a global or unknown). */
+  resolve(name: string, from: Node): Decl | null {
+    for (let cur = from; cur; cur = this.parents.get(cur)) {
+      const decls = this.declarations(cur);
+      const found = decls?.get(name);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** The core export a callee names, when it is a constant, non-type named import from core. */
+  coreImport(callee: Node, from: Node): string | undefined {
+    if (callee?.type !== 'Identifier') return undefined;
+    const d = this.resolve(callee.name, from);
+    if (!d || d.kind !== 'import' || this.reassigned.has(callee.name)) return undefined;
+    if (d.specifier.type !== 'ImportSpecifier' || d.specifier.importKind === 'type') return undefined;
+    if (d.importDecl.importKind === 'type' || !CORE_SOURCES.has(d.importDecl.source.value)) return undefined;
+    return importedName(d.specifier);
+  }
+
+  /** The creator call a `const`, never-reassigned binding is declared by, with its core export name. */
+  private creatorOf(d: Decl | null): { declarator: Node; creator: string } | undefined {
+    if (!d || d.kind !== 'var' || d.declKind !== 'const' || this.reassigned.has(d.id.name)) return undefined;
+    const declarator = d.declarator;
+    if (!declarator?.init) return undefined;
+    const init = unwrap(declarator.init);
+    if (init?.type !== 'CallExpression') return undefined;
+    const creator = this.coreImport(init.callee, init);
+    return creator ? { declarator, creator } : undefined;
+  }
+
+  /** `const [x, setX] = createSignal(…)`: the setter bound to a name in the same destructuring (D44). */
+  private isMutableSignal(d: Decl | null): boolean {
+    const found = this.creatorOf(d);
+    if (!found || found.creator !== 'createSignal') return false;
+    const id = found.declarator.id;
+    return id?.type === 'ArrayPattern' && id.elements[0] === d!.id && id.elements[1]?.type === 'Identifier';
+  }
+
+  /** The memo's callback directly calls a mutable signal getter (not in a function nested inside it). */
+  private memoReadsMutableSignal(declarator: Node): boolean {
+    const init = unwrap(declarator.init);
+    if (init?.type !== 'CallExpression') return false;
+    const callback = init.arguments[0];
+    if (!callback || (callback.type !== 'ArrowFunctionExpression' && callback.type !== 'FunctionExpression')) return false;
+    const reads = (call: Node) => call.callee?.type === 'Identifier' && this.isMutableSignal(this.resolve(call.callee.name, call));
+    const body = callback.body;
+    if (body.type === 'CallExpression' && reads(body)) return true;
+    let found = false;
+    for (const child of children(body)) {
+      walk(child, (node) => {
+        if (found || isFunction(node)) return false;
+        if (node.type === 'CallExpression' && reads(node)) found = true;
+        return !found;
+      });
+      if (found) break;
+    }
+    return found;
+  }
+
+  /** 'signal' or 'memo' when the binding is provably a mutable core getter (D44). */
+  getterKind(d: Decl | null): 'signal' | 'memo' | undefined {
+    if (!d) return undefined;
+    if (this.kindCache.has(d)) return this.kindCache.get(d);
+    let kind: 'signal' | 'memo' | undefined;
+    if (this.isMutableSignal(d)) kind = 'signal';
+    else {
+      const found = this.creatorOf(d);
+      if (found && MEMO_CREATORS.has(found.creator) && found.declarator.id === d.id && this.memoReadsMutableSignal(found.declarator)) kind = 'memo';
+    }
+    this.kindCache.set(d, kind);
+    return kind;
+  }
+
+  /** `h('tag', …)` with core's `h` and a literal intrinsic tag. */
+  isIntrinsicHCall(node: Node): boolean {
+    return node?.type === 'CallExpression' && node.arguments[0]?.type === 'StringLiteral' && this.coreImport(node.callee, node) === 'h';
+  }
+
+  /** Where the read sits: a child, a named attribute, or nowhere reactive. */
+  reactivePosition(read: Node): ReactiveReadFinding['position'] | undefined {
+    let node = read;
+    while (this.parents.get(node) && WRAPPERS.has(this.parents.get(node).type)) node = this.parents.get(node);
+    const parent = this.parents.get(node);
+    if (!parent) return undefined;
+
+    if (parent.type === 'JSXExpressionContainer') {
+      const holder = this.parents.get(parent);
+      if (holder?.type === 'JSXFragment') return { kind: 'child' };
+      if (holder?.type === 'JSXElement') return isIntrinsicJsxName(holder.openingElement.name) ? { kind: 'child' } : undefined;
+      if (holder?.type === 'JSXAttribute') {
+        const element = this.parents.get(holder);
+        if (element?.type !== 'JSXOpeningElement' || !isIntrinsicJsxName(element.name)) return undefined;
+        const name = attributeName(holder.name);
+        return isReactiveAttributeName(name) ? { kind: 'attribute', name } : undefined;
+      }
+      return undefined;
+    }
+
+    // h('p', props, …children): a child is an argument after the props.
+    if (this.isIntrinsicHCall(parent)) {
+      return parent.arguments.indexOf(node) >= 2 ? { kind: 'child' } : undefined;
+    }
+    // h('p', { class: cls() }, …): a value of the literal props object.
+    if (parent.type === 'ObjectProperty' && parent.value === node) {
+      const props = this.parents.get(parent);
+      const call = props ? this.parents.get(props) : null;
+      if (props?.type !== 'ObjectExpression' || !this.isIntrinsicHCall(call) || call.arguments[1] !== props) return undefined;
+      const name = propertyName(parent);
+      return name !== undefined && isReactiveAttributeName(name) ? { kind: 'attribute', name } : undefined;
+    }
+    return undefined;
+  }
+
+  /** A function the run-once model covers: a component, or core's mount callback. */
+  private runsOnce(fn: Node): boolean {
+    const parent = this.parents.get(fn);
+    if (fn.type === 'FunctionDeclaration') {
+      if (fn.id) return /^[A-Z]/.test(fn.id.name);
+      return parent?.type === 'ExportDefaultDeclaration';
+    }
+    if (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression') return false;
+    if (parent?.type === 'ExportDefaultDeclaration') return true;
+    if (parent?.type === 'VariableDeclarator' && parent.init === fn && parent.id?.type === 'Identifier') {
+      const declaration = this.parents.get(parent);
+      return declaration?.type === 'VariableDeclaration' && declaration.kind === 'const' && /^[A-Z]/.test(parent.id.name);
+    }
+    if (parent?.type === 'CallExpression' && parent.arguments[0] === fn) return this.coreImport(parent.callee, parent) === 'mount';
+    return false;
+  }
+
+  everyEnclosingFunctionRunsOnce(read: Node): boolean {
+    for (let cur = this.parents.get(read); cur; cur = this.parents.get(cur)) {
+      if (isFunction(cur) && !this.runsOnce(cur)) return false;
+    }
+    return true;
+  }
+}
+
+function isIntrinsicJsxName(name: Node): boolean {
+  return name?.type === 'JSXIdentifier' && /^[a-z]/.test(name.name);
+}
+
+function attributeName(name: Node): string {
+  return name.type === 'JSXIdentifier' ? name.name : `${name.namespace.name}:${name.name.name}`;
+}
+
+function isReactiveAttributeName(name: string): boolean {
+  return !/^on/i.test(name) && !NOT_REACTIVE_ATTRIBUTES.has(name);
+}
+
+function propertyName(node: Node): string | undefined {
+  if (node.computed) return undefined;
+  if (node.key?.type === 'Identifier') return node.key.name;
+  if (node.key?.type === 'StringLiteral') return node.key.value;
+  return undefined;
+}
+
+function parserPlugins(filename: string): ParserPlugin[] {
+  const ext = path.extname(filename).toLowerCase();
+  return ext === '.ts' || ext === '.mts' || ext === '.cts' ? ['typescript'] : ['typescript', 'jsx'];
+}
+
+/** One file: its CHECK-101 findings, its relative imports and its mount() call. */
+export function analyzeFile(source: string, filename: string): FileAnalysis {
+  let ast: Node;
+  try {
+    ast = parse(source, { sourceType: 'module', plugins: parserPlugins(filename), errorRecovery: false });
+  } catch {
+    // A syntax error is the compiler's or TypeScript's to report, with its own position.
+    return { findings: [], imports: [], mount: null };
+  }
+  const scope = new FileScope(ast.program);
+  const findings: ReactiveReadFinding[] = [];
+  const imports: string[] = [];
+  let mount: FileAnalysis['mount'] = null;
+  const relative = (value: unknown) => {
+    if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/'))) imports.push(value);
+  };
+  walk(ast.program, (node) => {
+    switch (node.type) {
+      case 'ImportDeclaration':
+        if (node.importKind !== 'type') relative(node.source.value);
+        break;
+      case 'ExportNamedDeclaration':
+        if (node.source && node.exportKind !== 'type') relative(node.source.value);
+        break;
+      case 'ExportAllDeclaration':
+        if (node.exportKind !== 'type') relative(node.source.value);
+        break;
+      case 'ImportExpression':
+        if (node.source?.type === 'StringLiteral') relative(node.source.value);
+        break;
+      case 'CallExpression': {
+        const { callee, arguments: args } = node;
+        if (callee?.type === 'Import') {
+          if (args[0]?.type === 'StringLiteral') relative(args[0].value);
+          break;
+        }
+        if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
+          mount = { line: node.loc.start.line, column: node.loc.start.column + 1 };
+        }
+        if (args.length > 0 || callee?.type !== 'Identifier') break;
+        const kind = scope.getterKind(scope.resolve(callee.name, node));
+        if (!kind) break;
+        const position = scope.reactivePosition(node);
+        if (!position || !scope.everyEnclosingFunctionRunsOnce(node) || !node.loc) break;
+        findings.push({ line: node.loc.start.line, column: node.loc.start.column + 1, name: callee.name, kind, position });
+        break;
+      }
+      default:
+        break;
+    }
+  });
+  findings.sort((a, b) => a.line - b.line || a.column - b.column);
+  return { findings, imports, mount };
+}
+
+/** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
+export function reactiveReadMessage(f: ReactiveReadFinding, where: string): string {
+  return f.position.kind === 'child'
+    ? `${f.kind} '${f.name}' is read once as a child: the component runs once, so {${f.name}()} renders its first value and never updates; write {() => ${f.name}()} (${where})`
+    : `${f.kind} '${f.name}' is read once as the value of '${f.position.name}': the component runs once, so ${f.position.name}={${f.name}()} keeps its first value; write ${f.position.name}={() => ${f.name}()} (${where})`;
+}
+
+const fileCache = new Map<string, { source: string; analysis: FileAnalysis }>();
+
+function analyzeCached(file: string): FileAnalysis | null {
+  let source: string;
+  try {
+    source = readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  const cached = fileCache.get(file);
+  if (cached && cached.source === source) return cached.analysis;
+  const analysis = analyzeFile(source, file);
+  fileCache.set(file, { source, analysis });
+  return analysis;
+}
+
+function isFile(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The reference's resolution of a relative specifier: the path, then .ts/.tsx/.jsx/.js, then an index file. */
+export function resolveRelative(fromDir: string, specifier: string): string | null {
+  const base = path.resolve(fromDir, specifier);
+  const candidates = [base, ...['.ts', '.tsx', '.jsx', '.js'].map((ext) => base + ext), ...['index.ts', 'index.tsx', 'index.jsx', 'index.js'].map((i) => path.join(base, i))];
+  return candidates.find(isFile) ?? null;
+}
+
+function insideRoot(root: string, file: string): boolean {
+  try {
+    return isInsideRel(path.relative(root, realpathSync.native(file)));
+  } catch {
+    return false;
+  }
+}
+
+/** Every module an entry reaches through relative imports inside the app root, with its findings. */
+export function reactiveReadsFrom(entry: string, root: string): Array<{ file: string; findings: ReactiveReadFinding[] }> {
+  const seen = new Set<string>();
+  const queue = [entry];
+  const results: Array<{ file: string; findings: ReactiveReadFinding[] }> = [];
+  while (queue.length > 0 && seen.size < MAX_GRAPH_FILES) {
+    const file = queue.shift()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!insideRoot(root, file)) continue;
+    const analysis = analyzeCached(file);
+    if (!analysis) continue;
+    if (analysis.findings.length) results.push({ file, findings: analysis.findings });
+    for (const specifier of analysis.imports) {
+      const resolved = resolveRelative(path.dirname(file), specifier);
+      if (!resolved || seen.has(resolved) || /[\\/]node_modules[\\/]/.test(resolved)) continue;
+      if (!SOURCE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) continue;
+      queue.push(resolved);
+    }
+  }
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// The layer
+// ---------------------------------------------------------------------------
+
+export interface LintLayer {
+  state: LayerState;
+  info: string[];
+  diagnostics: RawDiagnostic[];
+}
+
+export interface LintOptions {
+  /**
+   * The version of the installed compiler when it reports BUILD-304 itself
+   * (it exports analyzeReactiveReadsFrom): CHECK-101 is then skipped.
+   */
+  compilerReportsReactiveReads?: string | null;
+}
+
+/** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
+function outfileLocation(source: string, outfile: string): { line: number; column: number } {
+  const lines = source.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    for (const q of ["'", '"', '`']) {
+      const at = lines[i].indexOf(`${q}${outfile}${q}`);
+      if (at >= 0) return { line: i + 1, column: at + 1 };
+    }
+  }
+  return { line: 0, column: 0 };
+}
+
+/** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
+export function lintLayer(project: Project, config: BuildConfig | null, ctx: PathContext, options: LintOptions = {}): LintLayer {
+  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [] };
+  if (!config) {
+    layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
+    return layer;
+  }
+  const base = path.dirname(config.file);
+  const contained = (page: string, file: string): boolean => {
+    try {
+      containedPath(project.root, file);
+      return true;
+    } catch (err) {
+      if (!(err instanceof CliRefusal)) throw err;
+      layer.info.push(skippedEntryInfo(page, file, ctx));
+      return false;
+    }
+  };
+  const ssrBuild = config.ssrMode !== 'off';
+  // Every entry file and SSR entry file build.ts declares, with its page.
+  const files: Array<{ page: string; file: string }> = [];
+  const seenFiles = new Set<string>();
+  for (const e of config.entryPoints) {
+    const own = [path.resolve(base, e.entry)];
+    const ssrEntry = config.ssrEntryPoints[e.page];
+    if (ssrBuild && e.ssr && ssrEntry !== undefined) own.push(path.resolve(base, ssrEntry));
+    for (const file of own) {
+      if (seenFiles.has(file)) continue;
+      seenFiles.add(file);
+      if (contained(e.page, file)) files.push({ page: e.page, file });
+    }
+  }
+
+  const seen = new Set<string>();
+  const add = (d: RawDiagnostic) => {
+    const k = JSON.stringify([d.code, d.file, d.line, d.column, d.message]);
+    if (seen.has(k)) return;
+    seen.add(k);
+    layer.diagnostics.push(d);
+  };
+
+  if (options.compilerReportsReactiveReads) {
+    layer.info.push(
+      `CHECK-101 skipped: the installed @getforma/compiler ${options.compilerReportsReactiveReads} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
+    );
+  } else {
+    for (const { page, file } of files) {
+      for (const result of reactiveReadsFrom(file, project.root)) {
+        for (const f of result.findings) {
+          add({
+            layer: 'lint',
+            code: REACTIVE_READ,
+            strict: true,
+            page,
+            file: result.file,
+            line: f.line,
+            column: f.column,
+            message: reactiveReadMessage(f, `${result.file}:${f.line}:${f.column}`),
+          });
+        }
+      }
+    }
+  }
+
+  // CHECK-102: only where build.ts keeps an ssrEntryPoints table for its SSR build.
+  const keys = Object.keys(config.ssrEntryPoints);
+  if (ssrBuild && keys.length > 0 && !config.unread.includes('ssrEntryPoints')) {
+    let source: string | null = null;
+    for (const e of config.entryPoints) {
+      if (!e.ssr || Object.hasOwn(config.ssrEntryPoints, e.page)) continue;
+      const entry = path.resolve(base, e.entry);
+      if (!files.some((f) => f.file === entry)) continue;
+      const analysis = existsSync(entry) ? analyzeCached(entry) : null;
+      if (!analysis?.mount) continue;
+      source ??= readFileSync(config.file, 'utf8');
+      const at = outfileLocation(source, e.outfile);
+      add({
+        layer: 'lint',
+        code: MISSING_SSR_ENTRY,
+        strict: false,
+        page: e.page,
+        file: config.file,
+        line: at.line,
+        column: at.column,
+        message: `page '${e.page}' (${entry}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map((k) => `'${k}'`).join(', ')}`,
+      });
+    }
+  }
+  layer.state = 'ran';
+  return layer;
+}

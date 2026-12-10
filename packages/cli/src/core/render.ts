@@ -163,7 +163,8 @@ export function quote(text: string): string {
 // forma check
 // ---------------------------------------------------------------------------
 
-export type Layer = 'compiler';
+/** The layers of a check, in the order they run and report: compiler, lint, types. */
+export type Layer = 'compiler' | 'lint' | 'types';
 
 /** One finding as an engine reports it, before rendering. */
 export interface RawDiagnostic {
@@ -206,7 +207,8 @@ export interface CheckDiagnostic {
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
 }
 
-export type LayerState = 'ran' | 'n/a';
+/** ran; n/a: the app has nothing for it (no compiler, no build.ts, no typescript); skipped: turned off (--no-types). */
+export type LayerState = 'ran' | 'n/a' | 'skipped';
 
 export interface CheckData {
   done: false;
@@ -215,7 +217,8 @@ export interface CheckData {
   ok: boolean;
   level: 'fast';
   versions: Versions;
-  layers: Record<Layer, LayerState>;
+  /** Each layer the check considered, in run order. */
+  layers: Partial<Record<Layer, LayerState>>;
   info: string[];
   /** Findings in total, across pages. */
   total: number;
@@ -244,7 +247,8 @@ export const CHECK_NEXT = Object.freeze({
   more: (cursor: number) => `forma check --cursor ${Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0}`,
 });
 
-const CODE = /^[A-Z]{2,8}-\d{3}$/;
+/** A code token: a Forma code (BUILD-610, CHECK-101) or a TypeScript code (TS2322). */
+const CODE = /^(?:[A-Z]{2,8}-\d{3}|TS\d{1,5})$/;
 
 function int(n: unknown): number {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
@@ -281,7 +285,7 @@ export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue
 
 export interface CheckInput {
   versions: Versions;
-  layers: Record<Layer, LayerState>;
+  layers: Partial<Record<Layer, LayerState>>;
   /** Info lines; quoted parts must already be rendered (displayPath). */
   info: string[];
   diagnostics: RawDiagnostic[];
