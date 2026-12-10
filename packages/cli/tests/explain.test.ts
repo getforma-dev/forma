@@ -33,10 +33,14 @@ describe('forma explain', () => {
       if (!hasPair) {
         withoutPair.push(row.code);
         expect(data.examples, row.code).toBeNull();
-        expect(explainText(data)).toContain('example: none yet');
+        // A documented example (the FORMA_E_* codes, FORMA-388) stands in for the pair.
+        if (row.example) expect(explainText(data)).toContain('example:\n  | ');
+        else expect(explainText(data)).toContain('example: none yet');
+        expect(data.example !== null, row.code).toBe(row.family === 'FORMA_E');
         continue;
       }
       expect(data.examples, row.code).not.toBeNull();
+      expect(data.example, row.code).toBeNull();
       for (const side of ['fail', 'pass'] as const) {
         const ex = data.examples![side];
         expect(existsSync(path.join(ownPackageDir(), ...ex.path.split('/'))), ex.path).toBe(true);

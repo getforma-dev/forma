@@ -43,7 +43,7 @@ const RUNTIME_TEST = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const RUNTIME_LITERAL = /\bFORMA_E_[A-Z0-9]+(?:_[A-Z0-9]+)*\b/g;
 const RUST_CODE = /^([A-Z]+)-(\d{3})(?= |$)/;
 const RUNTIME_CODE = /^FORMA_E_[A-Z0-9_]+$/;
-const KEYS = ['code', 'family', 'title', 'why', 'fix', 'strict', 'anchor', 'docs_url'];
+const KEYS = ['code', 'family', 'title', 'why', 'fix', 'example', 'strict', 'anchor', 'docs_url'];
 
 // ---------------------------------------------------------------------------
 // Sources: the working tree, or a git ref read with `git show`
@@ -72,6 +72,9 @@ export function openSource(root = ROOT, ref) {
         })
         .filter((path) => RUST_SOURCE.test(path))
         .sort(),
+      // The working tree walks every file under packages/*/src, untracked ones
+      // included, while a ref sees committed blobs only: a local scratch file
+      // that names a code can fail the rule on that machine alone.
       runtimeFiles: () => readdirSync(join(root, 'packages'))
         .filter((name) => statSync(join(root, 'packages', name)).isDirectory())
         .flatMap((name) => {
@@ -386,14 +389,68 @@ function capitalise(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+// The documented example of a `### FORMA_E_X` section, in the format
+// packages/compiler/docs/subset.md uses for BUILD codes: the input's
+// description, the input block and the message block.
+const EXAMPLE = /\n#### Example\n\n\*\*Input\.\*\* ([^\n]+)\n\n```[a-z]*\n([\s\S]+?)\n```\n\n\*\*Message\.\*\*\n\n```text\n([\s\S]+?)\n```\n/;
+// A table-row code's example: a `- \`FORMA_E_X\`: …` line under an Examples heading.
+const EXAMPLE_LINE = /^- `(FORMA_E_[A-Z0-9_]+)`: (\S.*)$/;
+const SECTION_HEADING = /^#{2,4}\s+`?(FORMA_E_[A-Z0-9_]+)`?\s+\S/;
+
+/**
+ * The documented examples in docs/DIAGNOSTICS.md, by code.
+ *
+ * A `### FORMA_E_X Title` section's example is its `#### Example` with
+ * **Input.** and **Message.** blocks (the section runs to the next `##` or
+ * `###` heading); `section` is true and `example` is undefined when it has
+ * none. A table-row code's example is a `- \`FORMA_E_X\`: …` line under a
+ * heading that reads `Examples` (to the next heading of any level); `section`
+ * is false. `example` is the plain text the diagnostics JSON carries:
+ *
+ *   Input: <description>      (sections)
+ *   <input lines>
+ *   Message:
+ *   <message lines>
+ *
+ * or, for a table row, the line's text after the code.
+ *
+ * @returns {Map<string, { section: boolean, example?: string, message?: string }>}
+ */
+export function runtimeExamples(docText) {
+  const lines = docText.replace(/\r\n/g, '\n').split('\n');
+  const out = new Map();
+  let underExamples = false;
+  for (let k = 0; k < lines.length; k++) {
+    const section = SECTION_HEADING.exec(lines[k]);
+    if (section) {
+      underExamples = false;
+      let end = k + 1;
+      while (end < lines.length && !/^#{2,3}\s/.test(lines[end])) end++;
+      const found = EXAMPLE.exec(`\n${lines.slice(k, end).join('\n')}\n`);
+      if (!found) { out.set(section[1], { section: true }); continue; }
+      const [, input, code, message] = found;
+      const example = [`Input: ${plainMarkdown(input)}`, ...code.split('\n'), 'Message:', ...message.split('\n')]
+        .map((line) => line.trimEnd()).join('\n');
+      out.set(section[1], { section: true, example, message });
+      continue;
+    }
+    if (/^#{1,6}\s/.test(lines[k])) { underExamples = /^#{1,6}\s+Examples\s*$/.test(lines[k]); continue; }
+    const line = underExamples && EXAMPLE_LINE.exec(lines[k]);
+    if (line && !out.has(line[1])) out.set(line[1], { section: false, example: capitalise(plainMarkdown(line[2])) });
+  }
+  return out;
+}
+
 /**
  * Runtime codes: `### FORMA_E_X Title` sections (title from the heading, why
  * and fix from the paragraph under it) and table rows whose first cell is a
  * `FORMA_E_*` code (title from the `##` section and the boundary cell, why and
- * fix split from the meaning cell at its first imperative sentence).
+ * fix split from the meaning cell at its first imperative sentence). A code
+ * with a documented example (runtimeExamples()) carries it as `example`.
  */
 export function parseRuntimeDoc(text) {
   const rows = [];
+  const examples = runtimeExamples(text);
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   let section = '';
   for (let k = 0; k < lines.length; k++) {
@@ -418,6 +475,10 @@ export function parseRuntimeDoc(text) {
       rows.push({ code: row[1], title, ...splitWhyFix(meaning) });
     }
   }
+  for (const entry of rows) {
+    const example = examples.get(entry.code)?.example;
+    if (example) entry.example = example;
+  }
   return rows;
 }
 
@@ -430,9 +491,10 @@ export function docsUrl(version, anchor) {
   return `https://getforma.dev/docs/${major}.${minor}/diagnostics/#${anchor}`;
 }
 
-function row(version, { code, family, title, why, fix, strict }) {
+function row(version, { code, family, title, why, fix, example, strict }) {
   const anchor = code.toLowerCase();
   const out = { code, family, title, why, fix };
+  if (example !== undefined) out.example = example;
   if (strict !== undefined) out.strict = strict;
   return Object.assign(out, { anchor, docs_url: docsUrl(version, anchor) });
 }
@@ -527,6 +589,7 @@ export function validateDiagnostics(doc) {
     expect(family !== undefined, `${at}: code must be FAMILY-NNN or FORMA_E_*`);
     expect(entry.family === family, `${at}: family must be ${family}`);
     for (const key of ['title', 'why', 'fix']) expect(typeof entry[key] === 'string' && entry[key].trim() !== '', `${at}: ${key} must be non-empty`);
+    expect(entry.example === undefined || (entry.family === 'FORMA_E' && typeof entry.example === 'string' && entry.example.trim() !== ''), `${at}: example is a non-empty string on FORMA_E codes only`);
     expect(entry.strict === undefined || (entry.family === 'BUILD' && typeof entry.strict === 'boolean'), `${at}: strict is a boolean on BUILD codes only`);
     expect(entry.anchor === entry.code?.toLowerCase() && /^[a-z0-9_-]+$/.test(entry.anchor ?? ''), `${at}: anchor must be the code lowercased`);
     expect(entry.docs_url === docsUrl(doc.forma_version ?? '0.0.0', entry.anchor), `${at}: docs_url must be ${docsUrl(doc.forma_version ?? '0.0.0', entry.anchor)}`);
@@ -538,10 +601,6 @@ export function validateDiagnostics(doc) {
   return errors;
 }
 
-// The documented example of a `### FORMA_E_X` section, in the format
-// packages/compiler/docs/subset.md uses for BUILD codes.
-const EXAMPLE = /\n#### Example\n\n\*\*Input\.\*\* [^\n]+\n\n```[a-z]*\n[\s\S]+?\n```\n\n\*\*Message\.\*\*\n\n```text\n([\s\S]+?)\n```\n/;
-
 /**
  * Every problem with the runtime codes' coverage (FORMA-388, framework change
  * F11: CI refuses a code without an example, an anchor and explain text);
@@ -549,19 +608,26 @@ const EXAMPLE = /\n#### Example\n\n\*\*Input\.\*\* [^\n]+\n\n```[a-z]*\n[\s\S]+?
  *
  *   named    runtimeCodes() of the sources: the codes a user can meet;
  *   docText  docs/DIAGNOSTICS.md;
- *   doc      the diagnostics JSON built from them.
+ *   doc      the diagnostics JSON built from them;
+ *   stale    whether to refuse a docs entry no source names (default true).
  *
  * Each named code needs exactly one entry in the docs (a `### FORMA_E_X Title`
- * section, or a FORMA_E_* table row), a documented example (the section's
- * `#### Example` with **Input.** and **Message.** blocks, whose message names
- * the code; for a table row, a `- \`FORMA_E_X\`: …` line under an Examples
- * heading), and a JSON row with the code's anchor and a non-empty title, why
- * and fix. A docs entry for a code no source names is stale and refused too.
+ * section, or a FORMA_E_* table row), a documented example (runtimeExamples():
+ * the section's `#### Example` with **Input.** and **Message.** blocks, whose
+ * message names the code; for a table row, a `- \`FORMA_E_X\`: …` line under
+ * an Examples heading), and a JSON row with the code's anchor and a non-empty
+ * title, why, fix and example.
+ *
+ * A docs entry for a code no source names is stale and refused too, on the
+ * working tree. At an older ref pass `stale: false`: `named` is then the ref's
+ * codes, and a code documented today that the ref lacks is legal (D49: it
+ * appears only in working-tree output).
  */
-export function runtimeCoverageProblems({ named, docText, doc }) {
+export function runtimeCoverageProblems({ named, docText, doc, stale = true }) {
   const problems = [];
   const text = docText.replace(/\r\n/g, '\n');
   const entries = parseRuntimeDoc(text);
+  const examples = runtimeExamples(text);
   const count = new Map();
   for (const entry of entries) count.set(entry.code, (count.get(entry.code) ?? 0) + 1);
   const rows = new Map(doc.codes.filter((entry) => entry.family === 'FORMA_E').map((entry) => [entry.code, entry]));
@@ -569,23 +635,23 @@ export function runtimeCoverageProblems({ named, docText, doc }) {
     const n = count.get(code) ?? 0;
     if (n === 0) { problems.push(`${code}: named in ${[...named.get(code)].join(', ')} but ${RUNTIME_DOC_PATH} has no entry for it`); continue; }
     if (n > 1) problems.push(`${code}: ${RUNTIME_DOC_PATH} has ${n} entries for it`);
-    const start = text.search(new RegExp(`\\n#{2,4} ${code} `));
-    if (start >= 0) {
-      const rest = text.slice(start + 1);
-      const next = rest.search(/\n#{2,3} /);
-      const example = EXAMPLE.exec(`\n${next < 0 ? rest : rest.slice(0, next + 1)}`);
-      if (!example) problems.push(`${code}: its ${RUNTIME_DOC_PATH} section has no "#### Example" with **Input.** and **Message.** blocks`);
-      else if (!example[1].includes(code)) problems.push(`${code}: its documented example's message does not name the code`);
-    } else if (!new RegExp(`^- \`${code}\`: \\S`, 'm').test(text)) {
+    const example = examples.get(code);
+    if (example?.section) {
+      if (!example.example) problems.push(`${code}: its ${RUNTIME_DOC_PATH} section has no "#### Example" with **Input.** and **Message.** blocks`);
+      else if (!example.message.includes(code)) problems.push(`${code}: its documented example's message does not name the code`);
+    } else if (!example) {
       problems.push(`${code}: ${RUNTIME_DOC_PATH} has no example line "- \`${code}\`: …" for its table row`);
     }
     const row = rows.get(code);
     if (!row) { problems.push(`${code}: not in the diagnostics JSON`); continue; }
     if (row.anchor !== code.toLowerCase()) problems.push(`${code}: anchor must be ${code.toLowerCase()}`);
     for (const key of ['title', 'why', 'fix']) if (typeof row[key] !== 'string' || !row[key].trim()) problems.push(`${code}: empty ${key} in the diagnostics JSON`);
+    if (example?.example && (typeof row.example !== 'string' || !row.example.trim())) problems.push(`${code}: no example in the diagnostics JSON`);
   }
-  for (const code of [...count.keys()].sort()) {
-    if (!named.has(code)) problems.push(`${code}: ${RUNTIME_DOC_PATH} documents it but no packages/*/src file names it; retire its entry with the code`);
+  if (stale) {
+    for (const code of [...count.keys()].sort()) {
+      if (!named.has(code)) problems.push(`${code}: ${RUNTIME_DOC_PATH} documents it but no packages/*/src file names it; retire its entry with the code`);
+    }
   }
   return problems;
 }

@@ -19,6 +19,8 @@ export interface DiagnosticRow {
   title: string;
   why: string;
   fix: string;
+  /** The documented example, as plain text lines (FORMA_E_* codes; FORMA-388, D52). */
+  example?: string;
   strict?: boolean;
   anchor: string;
   docs_url: string;

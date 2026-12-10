@@ -43,6 +43,12 @@
   `docs/DIAGNOSTICS.md` (D49), as the Rust family does: `--ref v3.2.0` now
   gives all 48 runtime codes, and the committed `@getforma/cli` knowledge
   bundle for 3.2.0 is regenerated with them, so `forma explain` resolves each.
+- Each `FORMA_E_*` row of the diagnostics JSON carries an `example` field, the
+  plain text of its documented example (D52; schema unchanged), and
+  `forma explain FORMA_E_X` shows it, cut on whole lines with a pointer to the
+  docs when the answer would pass 1,500 characters. At an older ref the
+  coverage rule checks only that ref's codes (`stale: false`), so a code
+  documented today but absent at the tag is no failure (D49).
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged

@@ -268,12 +268,90 @@ describe('every FORMA_E_* runtime code is documented, exemplified, anchored and 
   const tagged = (() => {
     try { return !!openSource(REPO, TAG); } catch { return process.env.FORMA_DIAGNOSTICS_REQUIRE_TAG === '1'; }
   })();
+  // At the tag only the tag's codes are checked: a code documented today that
+  // the tag lacks is legal (D49), so the stale-entry check is off.
   it.runIf(tagged)(`holds at ${TAG}: every code the tag names is in --ref ${TAG}, with today's entry`, () => {
     const named = runtimeCodes(openSource(REPO, TAG)) as Map<string, Set<string>>;
     const { doc } = buildDiagnostics({ root: REPO, ref: TAG }) as { doc: Doc };
     expect(named.size).toBe(48);
-    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc })).toEqual([]);
+    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc, stale: false })).toEqual([]);
     expect(doc.codes.filter((d) => d.family === 'FORMA_E').map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+  });
+
+  it('allows a code documented today but absent at an older ref, and still requires its docs on the tree', () => {
+    const { named, doc, docText } = tree();
+    const PLANTED = 'FORMA_E_PLANTED_MAIN';
+    const section = [
+      `### ${PLANTED} A code only main names`,
+      '',
+      'Planted by the test: main names it and the tag does not. Remove the planted code.',
+      '',
+      '#### Example',
+      '',
+      '**Input.** Anything.',
+      '',
+      '```ts',
+      'planted();',
+      '```',
+      '',
+      '**Message.**',
+      '',
+      '```text',
+      `${PLANTED}: planted`,
+      '```',
+      '',
+    ].join('\n');
+    const documented = docText.replace(/\n## Network diagnostics\n/, `\n${section}\n## Network diagnostics\n`);
+    expect(documented).not.toBe(docText);
+    const onMain = new Map(named);
+    onMain.set(PLANTED, new Set(['packages/core/src/planted.ts']));
+
+    // The tag's codes (here the tree's, which lack the planted one) with today's
+    // docs and the ref's JSON: legal (D49).
+    expect(runtimeCoverageProblems({ named, docText: documented, doc, stale: false })).toEqual([]);
+    if (tagged) {
+      const atTag = runtimeCodes(openSource(REPO, TAG)) as Map<string, Set<string>>;
+      const { doc: tagDoc } = buildDiagnostics({ root: REPO, ref: TAG }) as { doc: Doc };
+      expect(atTag.has(PLANTED)).toBe(false);
+      expect(runtimeCoverageProblems({ named: atTag, docText: documented, doc: tagDoc, stale: false })).toEqual([]);
+    }
+    // The stale check still runs on the working tree.
+    expect(runtimeCoverageProblems({ named, docText: documented, doc })).toEqual([
+      `${PLANTED}: docs/DIAGNOSTICS.md documents it but no packages/*/src file names it; retire its entry with the code`,
+    ]);
+    // On the working tree, where main names it, its docs are still required.
+    expect(runtimeCoverageProblems({ named: onMain, docText, doc })).toEqual([
+      `${PLANTED}: named in packages/core/src/planted.ts but docs/DIAGNOSTICS.md has no entry for it`,
+    ]);
+    expect(runtimeCoverageProblems({ named: onMain, docText, doc, stale: false })).toEqual([
+      `${PLANTED}: named in packages/core/src/planted.ts but docs/DIAGNOSTICS.md has no entry for it`,
+    ]);
+    expect(runtimeCoverageProblems({ named: onMain, docText: documented, doc })).toEqual([`${PLANTED}: not in the diagnostics JSON`]);
+  });
+
+  it('reads the table-row example lines under the Examples heading only', () => {
+    const { named, doc, docText } = tree();
+    // The same line outside the Examples heading is no example (N1).
+    const line = /^- `FORMA_E_HYDRATE_REF`: .*$/m.exec(docText)![0];
+    const moved = docText.replace(`${line}\n`, '').replace(/\n## Expression diagnostics\n\n/, `\n## Expression diagnostics\n\n${line}\n\n`);
+    expect(moved).not.toBe(docText);
+    expect(moved).toContain(line);
+    expect(runtimeCoverageProblems({ named, docText: moved, doc })).toEqual([
+      'FORMA_E_HYDRATE_REF: docs/DIAGNOSTICS.md has no example line "- `FORMA_E_HYDRATE_REF`: …" for its table row',
+    ]);
+  });
+
+  it('carries the documented example in the JSON, on FORMA_E_* rows only', () => {
+    const { named, doc } = tree();
+    const runtime = doc.codes.filter((d) => d.family === 'FORMA_E') as (Row & { example?: string })[];
+    expect(runtime.filter((d) => d.example?.trim()).map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+    const noExample = { ...doc, codes: doc.codes.map((d) => (d.code === 'FORMA_E_BUDGET' ? { ...d, example: undefined } : d)) };
+    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc: noExample })).toEqual(['FORMA_E_BUDGET: no example in the diagnostics JSON']);
+    const at = doc.codes.findIndex((d) => d.code === 'BUILD-601');
+    const onBuild = { ...doc, codes: doc.codes.map((d, k) => (k === at ? { ...d, example: 'x' } : d)) };
+    expect(validateDiagnostics(onBuild)).toEqual([`codes[${at}] BUILD-601: example is a non-empty string on FORMA_E codes only`]);
+    const blank = { ...doc, codes: doc.codes.map((d) => (d.code === 'FORMA_E_BUDGET' ? { ...d, example: ' ' } : d)) };
+    expect(validateDiagnostics(blank).join('\n')).toMatch(/FORMA_E_BUDGET: example is a non-empty string on FORMA_E codes only/);
   });
 
   it('reads a CRLF checkout of the docs as the LF one', () => {

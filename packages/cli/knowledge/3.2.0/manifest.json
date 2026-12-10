@@ -5,7 +5,7 @@
   "files": [
     {
       "path": "diagnostics.json",
-      "sha256": "74969b2ee69c6299ed36bdd3259039df76f8acc2fb0e1af2336c0b329d6d644c"
+      "sha256": "7f5669b4b4a0d4bcd60c8317add46b9509bcd8508240528ff509ca8dbcb32d34"
     },
     {
       "path": "pairs/BUILD-101/fail/app.tsx",
