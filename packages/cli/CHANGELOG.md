@@ -24,11 +24,17 @@
   blank braille pattern, a tab and a line break), so with `my log.txt` in
   the root `forma check --log 'my<U+00A0>log.txt'` answers `no log file
   "my<U+00A0>log.txt"`, never `no log file "my log.txt"`. Only U+0020 is
-  echoed as a space. From the third review: `forma docs --search` echoes its
-  query the same way on both doors, in the text and in the JSON `query`
-  (`forma docs --search "the<U+00A0>app": 0 sections`, never `"the app": 0
-  sections`), and a capped echo is cut before a character's name, never
-  inside it.
+  echoed as a space. From the third review: `forma docs --search` tells
+  the truth about what it searched. The query is normalized before the
+  search (unsafe characters stripped; every space separator, tab and line
+  break made a plain space; runs of spaces folded to one; both ends trimmed)
+  and the echo, in the text line and in the JSON `query` on both doors, is
+  that normalized query, the string that was searched. So `the<U+00A0>app`,
+  `the<TAB>app` and a padded ` the  app ` each answer as `the app` does
+  (`forma docs --search "the app": 37 sections`; before, `"the app": 0
+  sections` with a raw no-break space in the echo), and `the<U+200B>app`
+  answers for `"theapp"`. A capped echo is cut before a character's name,
+  never inside it.
 - Bug bash round 2, output safety (BB-048): every string a refusal's JSON
   detail carries is stripped and capped where the JSON is built, so the
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi
@@ -66,18 +72,17 @@
   behaviour is the SDK's and is unchanged (D38, D65(e), FORMA-378).
 - Bug bash round 2 (BB-044): an app root whose name the output strip changes
   (two spaces in a row, a tab, a zero-width character, a terminal escape) is
-  matched in its stripped spelling too, so a file inside it is shown
-  root-relative in `check`, `verify` and `info` messages instead of as
-  `<outside-root>/<basename>`. From the review: the root is taken out of a
-  message before its spaces are folded, so a root that ends in a space is
-  still relativized at the end of a text, and a sibling folder that differs
-  from the root only in its runs of spaces (`my app` beside `my  app`) is
-  never shown as inside it. From the later reviews: the root is matched as
-  it is written, before the strip, so neither is a sibling whose name is the
-  root's without a zero-width character (`myapp` beside `my<U+200B>app`) or
-  the root's with a terminal escape in it. Only a colour sequence is cut
-  from a text before the root is looked for, so a coloured path still
-  matches.
+  still the root, so a file inside it is shown root-relative in `check`,
+  `verify` and `info` messages instead of as `<outside-root>/<basename>`. The
+  root is matched as it is written, before the message's spaces are folded
+  and its invisible characters stripped, and never in a folded or stripped
+  spelling: a sibling folder that differs from the root only in its runs of
+  spaces (`my app` beside `my  app`) or by a character the strip removes
+  (`myapp` beside `my<U+200B>app`) is never shown as inside it. A message is
+  relativized as it is shown, with its terminal escapes removed, so a
+  coloured path is still the path. A root that ends in a space is not
+  relativized when it ends a log line: the log parsers trim the whole line
+  (a review nit, declined).
 - Bug bash round 2, output safety (BB-043): every installed version a message
   shows goes through one helper (`versionInText`: stripped, capped at 40 and
   quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer

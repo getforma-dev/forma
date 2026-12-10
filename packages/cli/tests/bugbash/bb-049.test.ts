@@ -341,55 +341,99 @@ describe('BB-049 (review 2): a space look-alike is never echoed as a plain space
   });
 });
 
-// The third review of #260 (FX-R2-B2c): one more echo of a caller's value.
-// `forma docs --search` echoed its query stripped, so a no-break space in it
-// was printed raw: 'the<U+00A0>app' read as "the app": 0 sections, a false
-// sentence beside "the app": 37 sections. And a capped echo could end inside
-// a character's name.
-describe('BB-049 (review 3): docs --search echoes its query as it was given', () => {
-  const BLANKS: Array<[string, string]> = [
-    ['\u00a0', '<U+00A0>'],
-    ['\u3000', '<U+3000>'],
-    ['\u2009', '<U+2009>'],
-    ['\u200b', '<U+200B>'],
+// The third review of #260 (FX-R2-B2c), ruled in FX-R2-B2e: `forma docs
+// --search` tells the truth about what it searched. A no-break space in the
+// query was printed raw ('the<U+00A0>app' read as "the app": 0 sections, a
+// false sentence beside "the app": 37 sections); then the echo named it while
+// the count was for another string (" the  app ": 37 sections, the count of
+// "the app"). The rule: the query is normalized before the search (unsafe
+// characters stripped; every space separator, tab and line break a plain
+// space; runs folded; both ends trimmed), and the echo is that normalized
+// query, the string that was searched.
+describe('BB-049 (review 3): docs --search echoes the query it searched', () => {
+  /** A query, and the string that is searched and echoed for it. */
+  const SAME_AS_THE_APP: Array<[string, string]> = [
+    ['the\u00a0app', 'U+00A0'],
+    ['the\u2007app', 'U+2007'],
+    ['the\u202fapp', 'U+202F'],
+    ['the\u3000app', 'U+3000'],
+    ['the\u2009app', 'U+2009'],
+    ['the\u1680app', 'U+1680'],
+    ['the\tapp', 'a tab'],
+    ['the\napp', 'a line feed'],
+    ['the\r\napp', 'CR LF'],
+    ['the\u2028app', 'U+2028'],
+    [' the  app ', 'padding and a run of spaces'],
+    ['\u00a0the \u3000\tapp\u2007', 'a mixed run and look-alikes at both ends'],
+    ['the\u001b[31m app\u001b[0m', 'a colour sequence'],
   ];
+  const line = (out: string) => out.split('\n')[1];
 
-  it('the shell door names a look-alike in the query, in the text and the JSON', async () => {
+  it('the shell door: a look-alike, a tab, a line break or padding searches and echoes "the app"', async () => {
     const root = makeStack(tempDir());
     const plain = await runIn(root, ['docs', '--search', 'the app']);
     expect(plain.exit).toBe(0);
-    expect(plain.out.split('\n')[1]).toMatch(/^forma docs --search "the app": [1-9]\d* sections?$/);
-    for (const [ch, name] of BLANKS) {
+    expect(line(plain.out)).toMatch(/^forma docs --search "the app": [1-9]\d* sections?$/);
+    const plainJson = JSON.parse((await runIn(root, ['docs', '--search', 'the app', '--json'])).out);
+    for (const [query, name] of SAME_AS_THE_APP) {
+      const text = await runIn(root, ['docs', '--search', query]);
+      expect(text.exit, name).toBe(0);
+      // The same sentence as the plain query: the same echo and the same count.
+      expect(line(text.out), name).toBe(line(plain.out));
+      expect(text.out, name).toBe(plain.out);
+      const json = JSON.parse((await runIn(root, ['docs', '--search', query, '--json'])).out);
+      expect(json.query, name).toBe('the app');
+      expect(json.total, name).toBe(plainJson.total);
+      expect(json.hits, name).toEqual(plainJson.hits);
+    }
+  });
+
+  it('a character that is stripped is not a space: the echo is the joined word that was searched', async () => {
+    const root = makeStack(tempDir());
+    const joined = JSON.parse((await runIn(root, ['docs', '--search', 'theapp', '--json'])).out);
+    for (const ch of ['\u200b', '\u2060', '\u00ad', '\u202e']) {
       const text = await runIn(root, ['docs', '--search', `the${ch}app`]);
-      expect(text.exit).toBe(0);
-      expect(text.out.split('\n')[1], name).toMatch(new RegExp(`^forma docs --search "the${name.replace('+', '\\+')}app": \\d+ sections?$`));
-      expect(text.out).not.toContain('"the app"');
+      expect(line(text.out)).toBe(`forma docs --search "theapp": ${joined.total} section${joined.total === 1 ? '' : 's'}`);
       expect(text.out).not.toContain(ch);
-      const json = await runIn(root, ['docs', '--search', `the${ch}app`, '--json']);
-      expect(JSON.parse(json.out).query, name).toBe(`the${name}app`);
-      expect(json.out).not.toContain(ch);
+      const json = JSON.parse((await runIn(root, ['docs', '--search', `the${ch}app`, '--json'])).out);
+      expect(json.query).toBe('theapp');
+      expect(json.total).toBe(joined.total);
     }
-    // The query's own spaces stay where the caller put them.
-    const padded = await runIn(root, ['docs', '--search', ' the  app ', '--json']);
-    expect(JSON.parse(padded.out).query).toBe(' the  app ');
   });
 
-  it('the MCP door names it too', async () => {
+  it('the MCP door searches and echoes the same string', async () => {
     const client = await connect(makeStack(tempDir()));
-    for (const [ch, name] of BLANKS.slice(0, 2)) {
-      const result = await call(client, 'docs', { search: `the${ch}app` });
+    const plain = await call(client, 'docs', { search: 'the app' });
+    const total = (plain.structuredContent as { total: number }).total;
+    expect(total).toBeGreaterThan(0);
+    for (const query of ['the\u00a0app', 'the\u3000app', 'the\tapp', ' the  app ']) {
+      const result = await call(client, 'docs', { search: query });
       expect(result.isError).not.toBe(true);
-      expect(textOf(result)).toContain(`forma docs --search "the${name}app": `);
-      expect(textOf(result)).not.toContain(ch);
-      expect((result.structuredContent as { query: string }).query).toBe(`the${name}app`);
+      expect(textOf(result)).toBe(textOf(plain));
+      expect(result.structuredContent as { query: string; total: number }).toMatchObject({ query: 'the app', total });
+    }
+    const joined = await call(client, 'docs', { search: 'the\u200bapp' });
+    expect((joined.structuredContent as { query: string }).query).toBe('theapp');
+  });
+
+  it('a query of look-alikes only searched nothing, and the echo is empty', async () => {
+    const root = makeStack(tempDir());
+    for (const query of ['\u00a0'.repeat(100), ' \u3000\t\u2007 ']) {
+      const r = await runIn(root, ['docs', '--search', query, '--json']);
+      expect(JSON.parse(r.out)).toMatchObject({ query: '', total: 0, hits: [] });
+      const text = await runIn(root, ['docs', '--search', query]);
+      expect(line(text.out)).toBe('forma docs --search "": 0 sections');
     }
   });
 
-  it('a query of 100 look-alikes is cut between two names, within the cap', async () => {
-    const r = await runIn(makeStack(tempDir()), ['docs', '--search', '\u00a0'.repeat(100), '--json']);
-    const query = JSON.parse(r.out).query as string;
-    expect(query).toMatch(/^(?:<U\+00A0>)+…$/);
-    expect(Array.from(query).length).toBeLessThanOrEqual(100);
+  it('no answer holds a raw look-alike or invisible character', async () => {
+    const root = makeStack(tempDir());
+    for (const [query] of SAME_AS_THE_APP) {
+      const text = await runIn(root, ['docs', '--search', query]);
+      const json = await runIn(root, ['docs', '--search', query, '--json']);
+      // eslint-disable-next-line no-control-regex
+      expect(text.out + json.out).not.toMatch(/[\u00a0\u1680\u2007\u2009\u202f\u3000\u2028\t\r\x1b]/);
+    }
   });
 });
 

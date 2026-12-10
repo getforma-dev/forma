@@ -19,7 +19,7 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
-import { ANSWER_CAP, cap, quoteExact, showInvisible, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+import { ANSWER_CAP, cap, quoteExact, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
 /** The most characters the index and a search answer take, as JSON and as text. */
 export const DOCS_SMALL_CAP = 1500;
@@ -257,15 +257,26 @@ export function searchText(data: DocsSearchData): string {
 
 const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searchText(data).length);
 
+/**
+ * The string a search looks for, which is also the string its answer echoes
+ * (BB-049): the query with its unsafe characters stripped, every space
+ * separator (the no-break, figure, narrow no-break and ideographic spaces
+ * ...), tab and line break a plain space, runs of spaces folded to one and
+ * both ends trimmed. An answer never names one string beside the count of
+ * another: a look-alike is not echoed as the plain space while it was
+ * searched as itself, nor named while the plain query was searched.
+ */
+export function searchQuery(query: string): string {
+  return stripUnsafe(query).replace(/\p{Zs}+/gu, ' ').trim();
+}
+
 /** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const documents = allDocuments(bundle);
-  // The query as it was given, for the echo (BB-049): its spaces kept and each
-  // look-alike or invisible character named, as a --log path is echoed. The
-  // search itself reads the stripped query, so `the<U+00A0>app` finds no
-  // section and the answer never says that "the app" found none.
-  const q = cap(showInvisible(query), SEARCH_ECHO_CAP);
-  const needle = stripUnsafe(query).toLowerCase();
+  // The search and its echo read one string (BB-049): `the<U+00A0>app`,
+  // ' the  app ' and a tab between the words each search, and echo, "the app".
+  const q = cap(searchQuery(query), SEARCH_ECHO_CAP);
+  const needle = q.toLowerCase();
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
   const seen = new Set<string>();
