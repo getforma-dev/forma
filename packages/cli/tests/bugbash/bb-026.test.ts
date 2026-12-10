@@ -117,6 +117,17 @@ describe('BB-026: a FIFO where the CLI reads a JSON file of its own accord', () 
     }, TEST_MS);
   }
 
+  // Node's own resolver reads typescript/package.json when the types layer
+  // loads the app's TypeScript: the layer is n/a with an info line instead.
+  it.skipIf(!POSIX)('at typescript/package.json: forma check answers within 5 s, the types layer n/a with an info line', () => {
+    const root = app();
+    write(path.join(root, 'admin', 'tsconfig.json'), '{}');
+    fifoAt(root, 'admin/node_modules/typescript/package.json');
+    const body = expectAnswered(forma(root, ['check']), 'forma check');
+    expect(body.layers?.types).toBe('n/a');
+    expect((body.info ?? []).some((l) => l.startsWith('types layer n/a') && l.includes('typescript/package.json') && l.includes('not a regular file'))).toBe(true);
+  }, TEST_MS);
+
   it('a regular @getforma/core/package.json is read as before', () => {
     const root = app();
     for (const argv of [['check', '--no-types'], ['info']]) {
