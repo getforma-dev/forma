@@ -1,0 +1,565 @@
+// A read-only text scan of the app's Rust (plan §4, rust-scan.ts): src/main.rs
+// and the files it declares with `mod name;`. It finds `#[derive(PageProps)]`
+// structs and their fields, `bind::<T>("page")` calls and `.route("/path", h)`
+// registrations (`minimal/src/main.rs:19-24,62-94,109-110`). It never runs
+// cargo or rustc and never guesses: what it cannot read (a non-literal page
+// name, a module file it cannot find, an `include!`) is listed in `unknown`,
+// and the matching answer for a page is then 'unknown', not a guess.
+//
+// The scan works on a blanked copy of each file, the same length as the
+// source, with comments and the insides of string and char literals turned to
+// spaces, so a `bind::<T>("x")` inside a comment or a string is never read.
+// Literal values and type text are then sliced from the original source.
+
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { isInsideRel } from './render.js';
+
+export interface RustField {
+  name: string;
+  /** The field's type as written, whitespace folded. */
+  type: string;
+  /** `#[props(rename = "...")]`, when present. */
+  rename?: string;
+}
+
+export interface RustStruct {
+  name: string;
+  /** Absolute path of the file that declares it. */
+  file: string;
+  line: number;
+  /** 'unknown' for a tuple struct or a body the scan cannot split. */
+  fields: RustField[] | 'unknown';
+}
+
+export interface RustBind {
+  /** The page name: a string literal argument, or null when it is not one. */
+  page: string | null;
+  /** The struct name (last path segment), or null when the type is not a plain path or is not written. */
+  type: string | null;
+  file: string;
+  line: number;
+}
+
+export interface RustRoute {
+  /** The route path: a string literal, or null when it is not one. */
+  path: string | null;
+  file: string;
+  line: number;
+}
+
+export interface RustScan {
+  /** False when src/main.rs could not be read: every answer is then 'unknown'. */
+  read: boolean;
+  /** Absolute paths of the files read. */
+  files: string[];
+  structs: RustStruct[];
+  binds: RustBind[];
+  routes: RustRoute[];
+  /** False when some bind may hide from the scan (a non-literal page, an unread module, a macro include). */
+  bindsComplete: boolean;
+  /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`). */
+  routesComplete: boolean;
+  /** What could not be read, one short line each; paths are absolute (the renderer relativizes). */
+  unknown: string[];
+}
+
+/** Largest Rust file read; larger files are reported unknown. */
+export const RUST_FILE_CAP = 1_048_576;
+/** Most files read through `mod` declarations. */
+export const RUST_FILES_CAP = 64;
+
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function isIdentChar(c: string | undefined): boolean {
+  return c !== undefined && /[A-Za-z0-9_]/.test(c);
+}
+
+/**
+ * The source with comments and the insides of string, raw string and char
+ * literals turned to spaces (newlines kept), so offsets and lines still match.
+ */
+export function blankRust(src: string): string {
+  const out = src.split('');
+  const n = src.length;
+  const blank = (a: number, b: number) => {
+    for (let k = a; k < Math.min(b, n); k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  while (i < n) {
+    const c = src[i];
+    const d = src[i + 1];
+    if (c === '/' && d === '/') {
+      let j = src.indexOf('\n', i);
+      if (j < 0) j = n;
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if (c === '/' && d === '*') {
+      let depth = 1;
+      let j = i + 2;
+      while (j < n && depth > 0) {
+        if (src[j] === '/' && src[j + 1] === '*') {
+          depth++;
+          j += 2;
+        } else if (src[j] === '*' && src[j + 1] === '/') {
+          depth--;
+          j += 2;
+        } else j++;
+      }
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if ((c === 'r' || c === 'b') && !isIdentChar(src[i - 1])) {
+      const raw = /^(?:br|r)(#*)"/.exec(src.slice(i, i + 300));
+      if (raw) {
+        const start = i + raw[0].length;
+        const close = `"${raw[1]}`;
+        const end = src.indexOf(close, start);
+        blank(start, end < 0 ? n : end);
+        i = end < 0 ? n : end + close.length;
+        continue;
+      }
+    }
+    if (c === '"') {
+      let j = i + 1;
+      while (j < n && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      blank(i + 1, j);
+      i = j + 1;
+      continue;
+    }
+    if (c === "'") {
+      // A lifetime ('a) has no closing quote, so it is no match.
+      const ch = /^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|[^\n])|[^\\'\n])'/u.exec(src.slice(i, i + 16));
+      if (ch) {
+        blank(i + 1, i + ch[0].length - 1);
+        i += ch[0].length;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out.join('');
+}
+
+// Angle brackets are tolerant: a `>` with no `<` open (`=>`, `a > b`) is
+// ignored, and a `<` left open (`a < b`) is dropped when an outer bracket closes.
+const OPEN: Record<string, string> = { '(': ')', '[': ']', '{': '}', '<': '>' };
+
+/** Feeds one character to a bracket stack; returns false on a mismatch. */
+function step(stack: string[], blank: string, i: number): boolean {
+  const c = blank[i];
+  if (c === '>' && (blank[i - 1] === '-' || blank[i - 1] === '=')) return true;
+  if (OPEN[c]) {
+    stack.push(OPEN[c]);
+    return true;
+  }
+  if (c === '>') {
+    if (stack[stack.length - 1] === '>') stack.pop();
+    return true;
+  }
+  if (c === ')' || c === ']' || c === '}') {
+    while (stack.length && stack[stack.length - 1] === '>') stack.pop();
+    return stack.pop() === c;
+  }
+  return true;
+}
+
+/** Index of the bracket that closes the one at `open`, in blanked text; -1 when unbalanced. */
+function matchClose(blank: string, open: number): number {
+  const stack: string[] = [];
+  for (let i = open; i < blank.length; i++) {
+    if (!step(stack, blank, i)) return -1;
+    if (stack.length === 0) return i;
+  }
+  return -1;
+}
+
+/** Top-level comma-separated ranges of blank[start, end). */
+function splitTop(blank: string, start: number, end: number): Array<[number, number]> {
+  const parts: Array<[number, number]> = [];
+  const stack: string[] = [];
+  let from = start;
+  for (let i = start; i < end; i++) {
+    if (blank[i] === ',' && stack.length === 0) {
+      parts.push([from, i]);
+      from = i + 1;
+      continue;
+    }
+    step(stack, blank, i);
+  }
+  parts.push([from, end]);
+  return parts.filter(([a, b]) => blank.slice(a, b).trim() !== '');
+}
+
+/** The value of a string literal that is the whole of `text`, or null. */
+export function stringLiteral(text: string): string | null {
+  const t = text.trim();
+  const raw = /^r(#*)"([\s\S]*)"\1$/.exec(t);
+  if (raw) return raw[2];
+  if (!/^"[\s\S]*"$/.test(t) || t.length < 2) return null;
+  const body = t.slice(1, -1);
+  let out = '';
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === '"') return null;
+    if (c !== '\\') {
+      out += c;
+      continue;
+    }
+    const e = body[++i];
+    if (e === 'n') out += '\n';
+    else if (e === 't') out += '\t';
+    else if (e === 'r') out += '\r';
+    else if (e === '0') out += '\0';
+    else if (e === '\\' || e === '"' || e === "'") out += e;
+    else if (e === '\n') {
+      while (/\s/.test(body[i + 1] ?? '')) i++;
+    } else if (e === 'x') {
+      out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else if (e === 'u') {
+      const m = /^\{([0-9a-fA-F]{1,6})\}/.exec(body.slice(i + 1));
+      if (!m) return null;
+      const cp = parseInt(m[1], 16);
+      if (cp > 0x10ffff) return null;
+      out += String.fromCodePoint(cp);
+      i += m[0].length;
+    } else return null;
+  }
+  return out;
+}
+
+function lineAt(starts: number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+function fold(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Brace depth at each offset is needed only for `mod` declarations. */
+function braceDepth(blank: string, offset: number): number {
+  let depth = 0;
+  for (let i = 0; i < offset; i++) {
+    if (blank[i] === '{') depth++;
+    else if (blank[i] === '}') depth--;
+  }
+  return depth;
+}
+
+/** Skips whitespace, outer attributes and a visibility from `i`; returns the next offset. */
+function skipAttrsAndVis(blank: string, i: number): number {
+  for (;;) {
+    while (i < blank.length && /\s/.test(blank[i])) i++;
+    if (blank[i] === '#') {
+      let j = i + 1;
+      while (/\s/.test(blank[j] ?? '')) j++;
+      if (blank[j] !== '[') return i;
+      const close = matchClose(blank, j);
+      if (close < 0) return i;
+      i = close + 1;
+      continue;
+    }
+    const vis = /^pub\b\s*(\((?:crate|self|super|in [^)]*)\))?/.exec(blank.slice(i, i + 200));
+    if (vis) {
+      i += vis[0].length;
+      continue;
+    }
+    return i;
+  }
+}
+
+export interface FileScan {
+  structs: RustStruct[];
+  binds: RustBind[];
+  routes: RustRoute[];
+  /** `mod name;` declarations at the top level of the file. */
+  mods: string[];
+  bindsComplete: boolean;
+  routesComplete: boolean;
+  unknown: string[];
+}
+
+/** Scans one Rust source. `file` (absolute) is used only to say where things are. */
+export function scanRustSource(src: string, file: string): FileScan {
+  const blank = blankRust(src);
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
+  const line = (offset: number) => lineAt(starts, offset);
+  const out: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  const where = (offset: number) => `${file}:${line(offset)}`;
+
+  // #[derive(..., PageProps, ...)] struct Name { field: Type, ... }
+  for (const m of blank.matchAll(/#\s*\[\s*derive\s*\(/g)) {
+    const attrOpen = blank.indexOf('[', m.index);
+    const attrClose = matchClose(blank, attrOpen);
+    if (attrClose < 0) continue;
+    const listOpen = blank.indexOf('(', attrOpen);
+    const listClose = matchClose(blank, listOpen);
+    if (listClose < 0 || listClose > attrClose) continue;
+    const derives = blank
+      .slice(listOpen + 1, listClose)
+      .split(',')
+      .map((d) => d.trim().split('::').pop()?.trim());
+    if (!derives.includes('PageProps')) continue;
+    let i = skipAttrsAndVis(blank, attrClose + 1);
+    const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(i, i + 200));
+    if (!head) {
+      out.unknown.push(`a #[derive(PageProps)] at ${where(m.index)} is not on a struct the scan can read`);
+      continue;
+    }
+    const struct: RustStruct = { name: head[1], file, line: line(i), fields: 'unknown' };
+    out.structs.push(struct);
+    i += head[0].length;
+    while (/\s/.test(blank[i] ?? '')) i++;
+    if (blank[i] === '<') {
+      const close = matchClose(blank, i);
+      if (close < 0) continue;
+      i = close + 1;
+    }
+    // A where clause runs to the body's brace.
+    let body = i;
+    while (body < blank.length && blank[body] !== '{' && blank[body] !== ';' && blank[body] !== '(') body++;
+    if (blank[body] === ';') {
+      struct.fields = [];
+      continue;
+    }
+    if (blank[body] !== '{') continue;
+    const close = matchClose(blank, body);
+    if (close < 0) continue;
+    const fields: RustField[] = [];
+    let readable = true;
+    for (const [a, b] of splitTop(blank, body + 1, close)) {
+      let k = a;
+      let rename: string | undefined;
+      for (;;) {
+        while (k < b && /\s/.test(blank[k])) k++;
+        if (blank[k] !== '#') break;
+        const open = blank.indexOf('[', k);
+        const end = open < 0 || open >= b ? -1 : matchClose(blank, open);
+        if (end < 0 || end >= b) {
+          readable = false;
+          break;
+        }
+        const attr = /^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$/.exec(src.slice(open + 1, end));
+        if (attr) rename = stringLiteral(attr[1]) ?? undefined;
+        k = end + 1;
+      }
+      if (!readable) break;
+      const vis = /^pub\b\s*(\([^)]*\))?\s*/.exec(blank.slice(k, b));
+      if (vis) k += vis[0].length;
+      const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(blank.slice(k, b));
+      if (!decl) {
+        readable = false;
+        break;
+      }
+      const type = fold(src.slice(k + decl[0].length, b));
+      if (!type) {
+        readable = false;
+        break;
+      }
+      const field: RustField = { name: decl[1], type };
+      if (rename !== undefined) field.rename = rename;
+      fields.push(field);
+    }
+    if (readable) struct.fields = fields;
+  }
+
+  // .bind::<T>("page") and .bind("page")
+  for (const m of blank.matchAll(/\.\s*bind\s*(::\s*<|\()/g)) {
+    let i = m.index + m[0].length - 1;
+    let type: string | null = null;
+    let turbofish = false;
+    if (blank[i] === '<') {
+      turbofish = true;
+      const close = matchClose(blank, i);
+      if (close < 0) continue;
+      const written = fold(src.slice(i + 1, close));
+      const plain = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(written);
+      type = plain ? plain[1] : null;
+      i = close + 1;
+      while (/\s/.test(blank[i] ?? '')) i++;
+      if (blank[i] !== '(') continue;
+    }
+    const close = matchClose(blank, i);
+    if (close < 0) continue;
+    const args = splitTop(blank, i + 1, close);
+    const page = args.length === 1 ? stringLiteral(src.slice(args[0][0], args[0][1])) : null;
+    // A bind without a turbofish is a page bind only with a literal page name
+    // (a socket's `.bind(addr)` is not one).
+    if (!turbofish && page === null) continue;
+    if (page === null) {
+      out.bindsComplete = false;
+      out.unknown.push(`a page bind at ${where(m.index)} does not name its page with a string literal`);
+    }
+    out.binds.push({ page, type, file, line: line(m.index) });
+  }
+
+  // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
+  for (const m of blank.matchAll(/\.\s*route\s*\(/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(blank, open);
+    if (close < 0) continue;
+    const args = splitTop(blank, open + 1, close);
+    if (args.length !== 2) continue;
+    const p = stringLiteral(src.slice(args[0][0], args[0][1]));
+    if (p === null) {
+      out.routesComplete = false;
+      out.unknown.push(`a route at ${where(m.index)} does not name its path with a string literal`);
+    }
+    out.routes.push({ path: p, file, line: line(m.index) });
+  }
+  for (const m of blank.matchAll(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
+    out.routesComplete = false;
+    out.unknown.push(`.${m[1]}( at ${where(m.index)} may serve routes the scan does not list`);
+  }
+
+  for (const m of blank.matchAll(/(?<![A-Za-z0-9_])include\s*!\s*[([{]/g)) {
+    out.bindsComplete = false;
+    out.routesComplete = false;
+    out.unknown.push(`include! at ${where(m.index)} pulls in code the scan does not read`);
+  }
+
+  // mod name;  (inline `mod name { .. }` bodies are already in this file)
+  for (const m of blank.matchAll(/(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*;/g)) {
+    // Its attributes: the run of #[...] right before it, past any visibility.
+    const a = m.index;
+    const before = blank.slice(Math.max(0, a - 400), a);
+    const attrs = /((?:#\s*\[[^\]]*\]\s*)*)(?:pub\b\s*(?:\([^)]*\))?\s*)?$/.exec(before);
+    const attrText = attrs ? attrs[1] : '';
+    if (/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(attrText)) continue;
+    if (/#\s*\[\s*path\b/.test(attrText) || braceDepth(blank, a) !== 0) {
+      out.bindsComplete = false;
+      out.routesComplete = false;
+      out.unknown.push(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
+      continue;
+    }
+    out.mods.push(m[1]);
+  }
+
+  return out;
+}
+
+function readSmall(file: string): string {
+  const st = statSync(file);
+  if (!st.isFile()) throw new Error('not a file');
+  if (st.size > RUST_FILE_CAP) throw new Error('too large');
+  return readFileSync(file, 'utf8');
+}
+
+/** The file a `mod name;` in `from` names, inside the root, or null. */
+function modFile(root: string, from: string, name: string): string | null {
+  const base = path.basename(from);
+  const dir = ['main.rs', 'lib.rs', 'mod.rs'].includes(base) ? path.dirname(from) : path.join(path.dirname(from), base.replace(/\.rs$/, ''));
+  for (const candidate of [path.join(dir, `${name}.rs`), path.join(dir, name, 'mod.rs')]) {
+    try {
+      const real = realpathSync.native(candidate);
+      if (!isInsideRel(path.relative(root, real))) continue;
+      if (statSync(real).isFile()) return real;
+    } catch {
+      // Not this candidate.
+    }
+  }
+  return null;
+}
+
+/** Scans `<root>/src/main.rs` and the modules it declares. `root` must be a real path. */
+export function scanRust(root: string): RustScan {
+  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  const main = path.join(root, 'src', 'main.rs');
+  let first: string;
+  try {
+    first = realpathSync.native(main);
+    if (!isInsideRel(path.relative(root, first))) throw new Error('outside');
+    readSmall(first);
+  } catch {
+    scan.bindsComplete = false;
+    scan.routesComplete = false;
+    scan.unknown.push(`${main} could not be read`);
+    return scan;
+  }
+  scan.read = true;
+  const queue = [first];
+  const seen = new Set<string>(queue);
+  while (queue.length) {
+    const file = queue.shift() as string;
+    let src: string;
+    try {
+      src = readSmall(file);
+    } catch {
+      scan.bindsComplete = false;
+      scan.routesComplete = false;
+      scan.unknown.push(`${file} could not be read`);
+      continue;
+    }
+    scan.files.push(file);
+    let result: FileScan;
+    try {
+      result = scanRustSource(src, file);
+    } catch {
+      scan.bindsComplete = false;
+      scan.routesComplete = false;
+      scan.unknown.push(`${file} could not be scanned`);
+      continue;
+    }
+    scan.structs.push(...result.structs);
+    scan.binds.push(...result.binds);
+    scan.routes.push(...result.routes);
+    scan.unknown.push(...result.unknown);
+    scan.bindsComplete &&= result.bindsComplete;
+    scan.routesComplete &&= result.routesComplete;
+    for (const name of result.mods) {
+      const next = modFile(root, file, name);
+      if (!next) {
+        scan.bindsComplete = false;
+        scan.routesComplete = false;
+        scan.unknown.push(`module ${name} declared in ${file} was not found inside the app root`);
+        continue;
+      }
+      if (seen.has(next)) continue;
+      if (seen.size >= RUST_FILES_CAP) {
+        scan.bindsComplete = false;
+        scan.routesComplete = false;
+        scan.unknown.push(`more than ${RUST_FILES_CAP} Rust files; ${next} and later ones were not read`);
+        break;
+      }
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return scan;
+}
+
+/** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
+export type PageStruct = { name: string; file: string | null; line: number | null; fields: RustField[] | 'unknown' } | null | 'unknown';
+
+/** The struct a page binds: matched by the page name in `bind::<T>("page")`. */
+export function pageStruct(scan: RustScan, page: string): PageStruct {
+  if (!scan.read) return 'unknown';
+  const binds = scan.binds.filter((b) => b.page === page);
+  if (binds.length === 0) return scan.bindsComplete ? null : 'unknown';
+  const types = new Set(binds.map((b) => b.type));
+  if (types.size !== 1) return 'unknown';
+  const type = binds[0].type;
+  if (type === null || !IDENT.test(type)) return 'unknown';
+  const found = scan.structs.filter((s) => s.name === type);
+  if (found.length === 1) return { name: found[0].name, file: found[0].file, line: found[0].line, fields: found[0].fields };
+  return { name: type, file: null, line: null, fields: 'unknown' };
+}
+
+/** Whether main.rs registers `route`: true, false, or 'unknown'. */
+export function routeRegistered(scan: RustScan, route: string): boolean | 'unknown' {
+  if (!scan.read) return 'unknown';
+  if (scan.routes.some((r) => r.path === route)) return true;
+  return scan.routesComplete ? false : 'unknown';
+}

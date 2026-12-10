@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+- `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
+  route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
+  `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or
+  no IR, or `missing`), entry, `rust_struct` and `rust_route`, and
+  `navigation_groups[]` with owners and outlets. A page declared `ssr` and built
+  `browser` is flagged `CLI-007` with the SSR build as its next line (the exit
+  status stays 0); the dashboard's declared-browser `/` is never flagged. The
+  new fields appear when the app has a `build.ts`; quoted names and paths go
+  through the renderer, and the text form starts with the untrusted banner.
+  A navigation layout owner is `layout_owner: true` and reads `layout (not a
+  route)`, before a build too, never "route not in main.rs". The answer stays
+  within the 12,000-character answer cap: `pages_total`, `truncated`, `cursor`
+  and `forma info --cursor <n>` page through the pages, navigation groups and
+  outlets are capped, and every cut is named in an `info` line. A flag never
+  fails `info` (D45).
+- `src/core/rust-scan.ts`: a read-only text scan of `src/main.rs` and the files
+  it declares with `mod` for `#[derive(PageProps)]` structs and their fields,
+  `bind::<T>("page")` calls and `.route(` registrations, with comments and
+  literals blanked first. It never runs cargo; a non-literal page name, a
+  missing module, `#[path]`, `include!` or a link out of the root makes the
+  answer `unknown`, not a guess.
 - New package `@getforma/cli` (private until its release wiring): the `forma`
   command with project discovery (stack and TypeScript-only modes, `CLI-003`),
   path containment through real paths (`CLI-002`), the version gate against the

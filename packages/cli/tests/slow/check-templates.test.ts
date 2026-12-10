@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
+import { infoCommand, type InfoData, type InfoPage } from '../../src/commands/info.js';
 import { toJson, UNTRUSTED_BANNER, type CheckData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 
@@ -273,5 +274,119 @@ describe('check-templates: guard (runs the compiler and esbuild only)', () => {
     expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
     for (const [file, mtime] of after) expect(mtime).toBe(before.get(file));
     expect(existsSync(path.join(tmpdir(), 'forma-check-never-written'))).toBe(false);
+  });
+});
+
+describe('info-templates: pages, modes, Rust structs and navigation groups (step 1.7)', () => {
+  function info(app: string): { exit: number; data: InfoData; text: string } {
+    const r = infoCommand.run({}, { cwd: app, cliVersion: ownVersion() }) as { exit: number; data: InfoData };
+    return { ...r, text: infoCommand.text(r.data) };
+  }
+  const struct = (p: InfoPage) => (p.rust_struct === null || p.rust_struct === 'unknown' ? p.rust_struct : `${p.rust_struct.name} ${JSON.stringify(p.rust_struct.fields)}`);
+  const rows = (data: InfoData) => (data.pages ?? []).map((p) => [p.name, p.route, p.mode_declared, p.mode_built, p.entry, struct(p), p.rust_route, p.flag]);
+
+  /** Runs an npm script in admin/, then the body, then removes the dist it wrote. */
+  function withBuild(app: string, script: string, body: () => void): void {
+    const dist = path.join(app, 'admin', 'dist');
+    expect(existsSync(dist)).toBe(false);
+    try {
+      npm(['run', script], path.join(app, 'admin'));
+      body();
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  }
+
+  /** Writes a seed file under the app root (not admin/), restored after the test. */
+  function seedRoot(app: string, rel: string, text: string): void {
+    const file = path.join(app, rel);
+    if (!restore.has(file)) restore.set(file, existsSync(file) ? readFileSync(file, 'utf8') : null);
+    writeFileSync(file, text);
+  }
+
+  it('minimal, unbuilt: two SSR pages, built modes missing, their structs and routes', () => {
+    const r = info(apps.minimal);
+    expect(r.exit).toBe(0);
+    expect(rows(r.data)).toEqual([
+      ['home', '/', 'ssr', 'missing', 'admin/src/home/app.tsx', 'HomeProps [{"name":"count","type":"u32"}]', true, null],
+      ['about', '/about', 'ssr', 'missing', 'admin/src/about/app.tsx', 'AboutProps []', true, null],
+    ]);
+    expect(r.data).toMatchObject({ navigation_groups: [], info: [], next: [] });
+  });
+
+  it('minimal after build:ssr: built ssr, nothing flagged', () => {
+    withBuild(apps.minimal, 'build:ssr', () => {
+      const r = info(apps.minimal);
+      expect(r.data.pages?.map((p) => [p.mode_declared, p.mode_built, p.flag])).toEqual([
+        ['ssr', 'ssr', null],
+        ['ssr', 'ssr', null],
+      ]);
+      expect(r.data.next).toEqual([]);
+    });
+  });
+
+  it('minimal after npm run build: both pages flagged CLI-007 with the SSR build as the next line', () => {
+    withBuild(apps.minimal, 'build', () => {
+      const r = info(apps.minimal);
+      expect(r.exit).toBe(0);
+      expect(r.data.pages?.map((p) => [p.name, p.mode_declared, p.mode_built, p.flag])).toEqual([
+        ['home', 'ssr', 'browser', 'CLI-007'],
+        ['about', 'ssr', 'browser', 'CLI-007'],
+      ]);
+      expect(r.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
+      expect(r.text).toContain('flag: CLI-007');
+    });
+  });
+
+  it('native-router, freshly scaffolded and unbuilt: the shell is a layout (not a route), never "route not in main.rs"', () => {
+    const r = info(apps['native-router']);
+    expect(r.exit).toBe(0);
+    expect(r.data.pages?.map((p) => [p.name, p.route, p.mode_built, p.rust_route, p.layout_owner ?? false])).toEqual([
+      ['shell', '/_layout', 'missing', false, true],
+      ['home', '/', 'missing', true, false],
+      ['about', '/about', 'missing', true, false],
+    ]);
+    expect(r.data.navigation_groups).toEqual([{ id: 'main', owners: ['shell', 'home', 'about'], outlets: 'unknown' }]);
+    expect(r.data.truncated).toBe(false);
+    expect(r.text).toContain('layout (not a route)');
+    expect(r.text).not.toContain('route not in main.rs');
+  });
+
+  it('native-router after build:ssr: three owners in group main, the shell owns outlet main at /_layout', () => {
+    withBuild(apps['native-router'], 'build:ssr', () => {
+      const r = info(apps['native-router']);
+      expect(rows(r.data)).toEqual([
+        ['shell', '/_layout', 'ssr', 'ssr', 'admin/src/shell/app.tsx', 'CountProps [{"name":"count","type":"u32"}]', false, null],
+        ['home', '/', 'ssr', 'ssr', 'admin/src/home/app.tsx', 'CountProps [{"name":"count","type":"u32"}]', true, null],
+        ['about', '/about', 'ssr', 'ssr', 'admin/src/about/app.tsx', 'AboutProps []', true, null],
+      ]);
+      expect(r.data.navigation_groups).toEqual([{ id: 'main', owners: ['shell', 'home', 'about'], outlets: [{ owner: 'shell', outlet: 'main', route: '/_layout' }] }]);
+      expect(r.data.info).toEqual([]);
+      expect(r.text).toContain('a layout owner (not an HTTP route)');
+    });
+  });
+
+  it("dashboard after its build: the browser '/' is declared browser and never flagged; no struct", () => {
+    withBuild(apps.dashboard, 'build', () => {
+      const r = info(apps.dashboard);
+      expect(rows(r.data)).toEqual([['dashboard', '/', 'browser', 'browser', 'admin/src/app.tsx', null, true, null]]);
+      expect(r.data).toMatchObject({ navigation_groups: [], info: [], next: [] });
+    });
+  });
+
+  it('a hand-edited main.rs gives unknown, not a crash', () => {
+    const main = readFileSync(path.join(apps.minimal, 'src', 'main.rs'), 'utf8');
+    const edited = main.replace('pages.bind::<HomeProps>("home")', 'pages.bind::<HomeProps>(HOME_PAGE)');
+    expect(edited).not.toBe(main);
+    seedRoot(apps.minimal, 'src/main.rs', edited);
+    const r = info(apps.minimal);
+    expect(r.exit).toBe(0);
+    expect(r.data.pages?.map(struct)).toEqual(['unknown', 'AboutProps []']);
+    expect(r.data.info).toEqual([expect.stringMatching(/^rust: a page bind at src\/main\.rs:\d+ does not name its page with a string literal$/)]);
+
+    seedRoot(apps.minimal, 'src/main.rs', `${main.slice(0, main.length / 2)}\n#[derive(PageProps)]\nstruct Broken {\n  r#"\u0000`);
+    const broken = info(apps.minimal);
+    expect(broken.exit).toBe(0);
+    expect(broken.data.pages).toHaveLength(2);
   });
 });
