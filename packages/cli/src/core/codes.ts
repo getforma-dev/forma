@@ -18,7 +18,13 @@ export type CliCode =
   | 'CLI-009'
   | 'CLI-010'
   | 'CLI-011'
-  | 'CLI-012';
+  | 'CLI-012'
+  | 'CLI-013'
+  | 'CLI-014'
+  | 'CLI-015'
+  | 'CLI-016'
+  | 'CLI-017'
+  | 'CLI-018';
 
 export interface CodeInfo {
   meaning: string;
@@ -36,10 +42,29 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-006': { meaning: 'Timeout (default 540 s)', exit: 3, next: 'Re-run the command in the background' },
   'CLI-007': { meaning: 'Stale or browser-mode dist for an SSR page', exit: 2, next: 'Run the SSR build' },
   'CLI-008': { meaning: 'Server listened off loopback', exit: 2, next: 'Fix the bind in src/main.rs' },
-  'CLI-009': { meaning: 'Differing forma-stack entry in a client config', exit: 2, next: 'Merge the forma-stack entry by hand' },
+  'CLI-009': { meaning: 'Differing forma-stack entry in a client config, or a differing skill copy', exit: 2, next: 'Merge the forma-stack entry by hand' },
   'CLI-010': { meaning: 'cargo or npm network or permission failure', exit: 3, next: 'cargo fetch --locked (with network approval)' },
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
+  'CLI-013': {
+    meaning: 'Another forma verify is running in this app',
+    exit: 3,
+    next: 'Wait for its pid; if none runs, delete target/forma-cli/verify.pid (or .lock)',
+  },
+  'CLI-014': {
+    meaning: 'A build step was stopped by a signal verify did not send (out of memory or killed)',
+    exit: 3,
+    next: 'Free memory or stop other builds, then run forma verify full again',
+  },
+  'CLI-015': {
+    meaning: 'forma mcp started outside <root>/admin/node_modules',
+    exit: 3,
+    next: 'node admin/node_modules/@getforma/cli/bin/forma.js mcp',
+  },
+  'CLI-016': { meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' },
+  // CLI-017 and CLI-018 belong to forma agents and forma new (FORMA-376).
+  'CLI-017': { meaning: 'Unsafe write target (symlink or hard link)', exit: 2, next: 'Check the named file: replace the link with a plain file, then re-run' },
+  'CLI-018': { meaning: 'Target directory already exists', exit: 2, next: 'Pick another name' },
 });
 
 /**

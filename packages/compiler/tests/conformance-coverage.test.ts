@@ -25,6 +25,13 @@
  *
  * A code added to the catalogue without a pair or an example, an anchor, a why
  * and a fix fails here, so CI refuses it.
+ *
+ * Part 2 (FORMA-388, step 8.8): every FORMA_E_* runtime code a file under
+ * packages/<name>/src names (tests excluded; scripts/diagnostics-json.mjs's
+ * runtimeCodes()) has one entry in docs/DIAGNOSTICS.md with a documented
+ * example, and a row in the diagnostics JSON with its anchor and a title, why
+ * and fix (runtimeCoverageProblems()). packages/cli/tests/runtime-codes.test.ts
+ * runs the same rule on macOS, which this suite's CI jobs do not.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -34,7 +41,7 @@ import { join, resolve } from 'node:path';
 import { DIAGNOSTIC_CATALOGUE } from '../src/diagnostics';
 // The repository's diagnostics JSON generator (plain ESM, no types).
 // @ts-expect-error -- untyped .mjs module outside the package
-import { buildDiagnostics, validateDiagnostics } from '../../../scripts/diagnostics-json.mjs';
+import { buildDiagnostics, openSource, runtimeCodes, runtimeCoverageProblems, validateDiagnostics } from '../../../scripts/diagnostics-json.mjs';
 
 const REPO = resolve(__dirname, '../../..');
 const CORPUS = resolve(__dirname, 'fixtures/conformance');
@@ -201,5 +208,168 @@ describe('every BUILD code is explained and anchored', () => {
     }
     // And the JSON's BUILD family is exactly the catalogue.
     expect(build.map((d) => d.code)).toEqual(CODES);
+  });
+});
+
+describe('every FORMA_E_* runtime code is documented, exemplified, anchored and explained', () => {
+  type Row = { code: string; family: string; anchor: string; title: string; why: string; fix: string };
+  type Doc = { codes: Row[] };
+  const DIAGNOSTICS_DOC = join(REPO, 'docs/DIAGNOSTICS.md');
+  const tree = () => {
+    const named = runtimeCodes(openSource(REPO)) as Map<string, Set<string>>;
+    const { doc } = buildDiagnostics({ root: REPO }) as { doc: Doc };
+    return { named, doc, docText: readText(DIAGNOSTICS_DOC) };
+  };
+
+  it('holds on the tree: every code packages/*/src names has a docs entry, an example and a JSON row', () => {
+    const { named, doc, docText } = tree();
+    // 48 when FORMA-388 landed; a code is added with its entry, never dropped silently.
+    expect(named.size).toBeGreaterThanOrEqual(48);
+    expect(runtimeCoverageProblems({ named, docText, doc })).toEqual([]);
+    const runtime = doc.codes.filter((d) => d.family === 'FORMA_E');
+    expect(validateDiagnostics({ ...doc, codes: runtime })).toEqual([]);
+    expect(runtime.map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+  });
+
+  it('refuses a planted undocumented code, a code without an example, a missing JSON row and a stale entry', () => {
+    const { named, doc, docText } = tree();
+    const planted = new Map(named);
+    planted.set('FORMA_E_PLANTED_UNDOCUMENTED', new Set(['packages/core/src/planted.ts']));
+    expect(runtimeCoverageProblems({ named: planted, docText, doc })).toEqual([
+      'FORMA_E_PLANTED_UNDOCUMENTED: named in packages/core/src/planted.ts but docs/DIAGNOSTICS.md has no entry for it',
+    ]);
+
+    const noExample = docText.replace(/(### FORMA_E_SYNTAX [^\n]*\n[\s\S]*?)#### Example/, '$1#### Sample');
+    expect(noExample).not.toBe(docText);
+    expect(runtimeCoverageProblems({ named, docText: noExample, doc })).toEqual([
+      'FORMA_E_SYNTAX: its docs/DIAGNOSTICS.md section has no "#### Example" with **Input.** and **Message.** blocks',
+    ]);
+    const noLine = docText.replace(/^- `FORMA_E_HYDRATE_REF`: .*$/m, '');
+    expect(runtimeCoverageProblems({ named, docText: noLine, doc })).toEqual([
+      'FORMA_E_HYDRATE_REF: docs/DIAGNOSTICS.md has no example line "- `FORMA_E_HYDRATE_REF`: …" for its table row',
+    ]);
+
+    const noRow = { ...doc, codes: doc.codes.filter((d) => d.code !== 'FORMA_E_BUDGET') };
+    expect(runtimeCoverageProblems({ named, docText, doc: noRow })).toEqual(['FORMA_E_BUDGET: not in the diagnostics JSON']);
+    const emptyFix = { ...doc, codes: doc.codes.map((d) => (d.code === 'FORMA_E_LIMIT' ? { ...d, fix: ' ' } : d)) };
+    expect(runtimeCoverageProblems({ named, docText, doc: emptyFix })).toEqual(['FORMA_E_LIMIT: empty fix in the diagnostics JSON']);
+
+    const retired = new Map(named);
+    retired.delete('FORMA_E_MOUNT_GONE');
+    expect(runtimeCoverageProblems({ named: retired, docText, doc })).toEqual([
+      'FORMA_E_MOUNT_GONE: docs/DIAGNOSTICS.md documents it but no packages/*/src file names it; retire its entry with the code',
+    ]);
+  });
+
+  // D49: --ref v3.2.0 gives every runtime code the tag's sources name, with the
+  // working tree's text. A clone without the tag skips this case, unless
+  // FORMA_DIAGNOSTICS_REQUIRE_TAG=1 (CI's check job) says the tag is there.
+  const TAG = 'v3.2.0';
+  const tagged = (() => {
+    try { return !!openSource(REPO, TAG); } catch { return process.env.FORMA_DIAGNOSTICS_REQUIRE_TAG === '1'; }
+  })();
+  // At the tag only the tag's codes are checked: a code documented today that
+  // the tag lacks is legal (D49), so the stale-entry check is off.
+  it.runIf(tagged)(`holds at ${TAG}: every code the tag names is in --ref ${TAG}, with today's entry`, () => {
+    const named = runtimeCodes(openSource(REPO, TAG)) as Map<string, Set<string>>;
+    const { doc } = buildDiagnostics({ root: REPO, ref: TAG }) as { doc: Doc };
+    expect(named.size).toBe(48);
+    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc, stale: false })).toEqual([]);
+    expect(doc.codes.filter((d) => d.family === 'FORMA_E').map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+  });
+
+  it('allows a code documented today but absent at an older ref, and still requires its docs on the tree', () => {
+    const { named, doc, docText } = tree();
+    const PLANTED = 'FORMA_E_PLANTED_MAIN';
+    const section = [
+      `### ${PLANTED} A code only main names`,
+      '',
+      'Planted by the test: main names it and the tag does not. Remove the planted code.',
+      '',
+      '#### Example',
+      '',
+      '**Input.** Anything.',
+      '',
+      '```ts',
+      'planted();',
+      '```',
+      '',
+      '**Message.**',
+      '',
+      '```text',
+      `${PLANTED}: planted`,
+      '```',
+      '',
+    ].join('\n');
+    const documented = docText.replace(/\n## Network diagnostics\n/, `\n${section}\n## Network diagnostics\n`);
+    expect(documented).not.toBe(docText);
+    const onMain = new Map(named);
+    onMain.set(PLANTED, new Set(['packages/core/src/planted.ts']));
+
+    // The tag's codes (here the tree's, which lack the planted one) with today's
+    // docs and the ref's JSON: legal (D49).
+    expect(runtimeCoverageProblems({ named, docText: documented, doc, stale: false })).toEqual([]);
+    if (tagged) {
+      const atTag = runtimeCodes(openSource(REPO, TAG)) as Map<string, Set<string>>;
+      const { doc: tagDoc } = buildDiagnostics({ root: REPO, ref: TAG }) as { doc: Doc };
+      expect(atTag.has(PLANTED)).toBe(false);
+      expect(runtimeCoverageProblems({ named: atTag, docText: documented, doc: tagDoc, stale: false })).toEqual([]);
+    }
+    // The stale check still runs on the working tree.
+    expect(runtimeCoverageProblems({ named, docText: documented, doc })).toEqual([
+      `${PLANTED}: docs/DIAGNOSTICS.md documents it but no packages/*/src file names it; retire its entry with the code`,
+    ]);
+    // On the working tree, where main names it, its docs are still required.
+    expect(runtimeCoverageProblems({ named: onMain, docText, doc })).toEqual([
+      `${PLANTED}: named in packages/core/src/planted.ts but docs/DIAGNOSTICS.md has no entry for it`,
+    ]);
+    expect(runtimeCoverageProblems({ named: onMain, docText, doc, stale: false })).toEqual([
+      `${PLANTED}: named in packages/core/src/planted.ts but docs/DIAGNOSTICS.md has no entry for it`,
+    ]);
+    expect(runtimeCoverageProblems({ named: onMain, docText: documented, doc })).toEqual([`${PLANTED}: not in the diagnostics JSON`]);
+  });
+
+  it('reads the table-row example lines under the Examples heading only', () => {
+    const { named, doc, docText } = tree();
+    // The same line outside the Examples heading is no example (N1).
+    const line = /^- `FORMA_E_HYDRATE_REF`: .*$/m.exec(docText)![0];
+    const moved = docText.replace(`${line}\n`, '').replace(/\n## Expression diagnostics\n\n/, `\n## Expression diagnostics\n\n${line}\n\n`);
+    expect(moved).not.toBe(docText);
+    expect(moved).toContain(line);
+    expect(runtimeCoverageProblems({ named, docText: moved, doc })).toEqual([
+      'FORMA_E_HYDRATE_REF: docs/DIAGNOSTICS.md has no example line "- `FORMA_E_HYDRATE_REF`: …" for its table row',
+    ]);
+  });
+
+  it('carries the documented example in the JSON, on FORMA_E_* rows only', () => {
+    const { named, doc } = tree();
+    const runtime = doc.codes.filter((d) => d.family === 'FORMA_E') as (Row & { example?: string })[];
+    expect(runtime.filter((d) => d.example?.trim()).map((d) => d.code).sort()).toEqual([...named.keys()].sort());
+    const noExample = { ...doc, codes: doc.codes.map((d) => (d.code === 'FORMA_E_BUDGET' ? { ...d, example: undefined } : d)) };
+    expect(runtimeCoverageProblems({ named, docText: readText(DIAGNOSTICS_DOC), doc: noExample })).toEqual(['FORMA_E_BUDGET: no example in the diagnostics JSON']);
+    const at = doc.codes.findIndex((d) => d.code === 'BUILD-601');
+    const onBuild = { ...doc, codes: doc.codes.map((d, k) => (k === at ? { ...d, example: 'x' } : d)) };
+    expect(validateDiagnostics(onBuild)).toEqual([`codes[${at}] BUILD-601: example is a non-empty string on FORMA_E codes only`]);
+    const blank = { ...doc, codes: doc.codes.map((d) => (d.code === 'FORMA_E_BUDGET' ? { ...d, example: ' ' } : d)) };
+    expect(validateDiagnostics(blank).join('\n')).toMatch(/FORMA_E_BUDGET: example is a non-empty string on FORMA_E codes only/);
+  });
+
+  it('reads a CRLF checkout of the docs as the LF one', () => {
+    const { named, doc, docText } = tree();
+    expect(runtimeCoverageProblems({ named, docText: docText.replace(/\n/g, '\r\n'), doc })).toEqual([]);
+  });
+
+  it('counts whole codes in non-test sources only: no prefix, no test file', () => {
+    const files: Record<string, string> = {
+      'packages/core/src/a.ts': "throw err('FORMA_E_PLANTED_ONE'); // refused with a `FORMA_E_GRANT_*` code",
+      'packages/core/src/b.ts': 'const code = `FORMA_E_RAW_${sink}`; // FORMA_E_PLANTED_TWO\r\n',
+    };
+    const source = { runtimeFiles: () => Object.keys(files), read: (path: string) => files[path]! };
+    const found = runtimeCodes(source) as Map<string, Set<string>>;
+    expect([...found.keys()].sort()).toEqual(['FORMA_E_PLANTED_ONE', 'FORMA_E_PLANTED_TWO']);
+    const listed = openSource(REPO).runtimeFiles() as string[];
+    expect(listed.some((path) => /__tests__\/|\.test\./.test(path))).toBe(false);
+    expect(listed).toContain('packages/core/src/expr/errors.ts');
+    expect(listed).toContain('packages/build/src/service-worker.ts');
   });
 });

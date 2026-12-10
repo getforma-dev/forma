@@ -2,6 +2,85 @@
 
 ## [Unreleased]
 
+- `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
+  and `typescript` are resolved once per server session under
+  `<root>/admin/node_modules` (realpath containment as before) and reused by
+  every call, with TypeScript's warm builder program (`src/core/toolchain.ts`);
+  a package that was missing is looked up again on the next call. The server
+  never re-executes another CLI: a bin whose version is not the installed
+  `admin/node_modules/@getforma/cli` refuses at startup with `CLI-001`; its
+  install line echoes the installed version only when it is strict semver,
+  and otherwise gives the compatibility table's line for this CLI's minor. `forma mcp --docs-only` serves
+  `explain` and `docs` only and loads no compiler, TypeScript or app code;
+  `check` and `info` stay listed and answer `CLI-005` with the shell line that
+  runs them. A session keeps one esbuild service and stops it only when the
+  session closes and no call holds it (D57), so concurrent `check` calls no
+  longer hang; the shell door still stops it after its one run. Tests, in
+  memory and as a stdio child in both modes, patch Node's socket, listener and
+  request entry points (`net`, `http`, `https`, `http2`, `tls`, `dgram`,
+  `fetch`, and `net.Socket.prototype.connect`) to throw, and find no attempt
+  and no listening handle; a dist test finds no network import, and the MCP
+  chunk bundles only the SDK's stdio server path.
+- `forma agents [--client c] [--skill] [--check]` (step 3.2): the managed block
+  in `AGENTS.md` between its markers (bytes outside untouched, a second run a
+  no-op, `CLI-004` on more than one marker pair), one `@AGENTS.md` line in
+  `CLAUDE.md`, and files for a named client only: `--client claude` merges the
+  `forma-stack` key into `.mcp.json` at the root and in `admin/` (D39),
+  `CLI-009` on a differing entry with nothing written; `codex` and
+  `claude-desktop` get a printed opt-in entry with the absolute bin path (D53).
+  `--skill` copies the bundled skill to `.claude/skills/forma-stack/`.
+  `--check` writes nothing and exits 2 when missing or stale. Every write is a
+  temp file plus a rename; a symlink on the way or a target with more than one
+  hard link is refused with the new `CLI-017`. The package now ships `skills/`.
+- `forma new <name> --template t [--agents c]` (step 3.3): runs the exact
+  `@getforma/create-app@3.2.0` (a new exact dependency; shrinkwrap gains it and
+  `prompts` 2.4.2, `kleur` 3.0.3, `sisteransi` 1.0.5, all MIT) through
+  `process.execPath`, no shell, no prompts, 60 s for it and its git commit
+  (`CLI-006`, process group killed); an existing folder is refused with the
+  new `CLI-018` and left untouched; with `--agents` the agent files follow,
+  uncommitted. The answer is `{dir, files[], next[]}` in loop (a)'s order,
+  ending with the `verify full` line and its timing note (D57).
+- The MCP door is off in 3.2.1 (`MCP_DOOR = false` in `src/core/release.ts`,
+  D56): `agents` and `new` write no `.mcp.json` and print no MCP opt-in entry
+  (each client is told MCP arrives in 3.2.2), and `agents --check` does not
+  require `.mcp.json`. `forma mcp` still runs when launched by hand. 3.2.2
+  sets it to true.
+- Eight recipes (plan step 3.4), `knowledge/3.2.0/recipes/<name>.md`: add-page,
+  add-island, add-prop-field, add-layout (a page in the native router's
+  layout; where `CLI-012` points), form-post, browser-page, testing and deploy,
+  each true for apps made by `create-app@3.2.0` and naming only 3.2.1
+  commands. `forma docs recipes` lists them, `forma docs recipes/<name>[#anchor]`
+  reads one (headings and anchors as for the docs; `CLI-016` on an unknown
+  name), `forma docs --search` covers them, and the docs index names
+  `forma docs recipes` in its `next`. The bundle generator carries them and
+  writes `recipes/index.json`; `scripts/check-recipes.mjs` (and
+  tests/recipes.test.ts) holds each to 1,200 tokens (ceil(chars/4)), resolving
+  links, the 3.2.1 command set and its target template.
+- The `forma-stack` skill is updated for 3.2.1: the install and launch lines,
+  the CLI loop (info, check, explain, docs, recipes, verify full) and the
+  `verify full` done rule, with the no-CLI done rule kept as the fallback.
+
+- `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
+  route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
+  `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or
+  no IR, or `missing`), entry, `rust_struct` and `rust_route`, and
+  `navigation_groups[]` with owners and outlets. A page declared `ssr` and built
+  `browser` is flagged `CLI-007` with the SSR build as its next line (the exit
+  status stays 0); the dashboard's declared-browser `/` is never flagged. The
+  new fields appear when the app has a `build.ts`; quoted names and paths go
+  through the renderer, and the text form starts with the untrusted banner.
+  A navigation layout owner is `layout_owner: true` and reads `layout (not a
+  route)`, before a build too, never "route not in main.rs". The answer stays
+  within the 12,000-character answer cap: `pages_total`, `truncated`, `cursor`
+  and `forma info --cursor <n>` page through the pages, navigation groups and
+  outlets are capped, and every cut is named in an `info` line. A flag never
+  fails `info` (D45).
+- `src/core/rust-scan.ts`: a read-only text scan of `src/main.rs` and the files
+  it declares with `mod` for `#[derive(PageProps)]` structs and their fields,
+  `bind::<T>("page")` calls and `.route(` registrations, with comments and
+  literals blanked first. It never runs cargo; a non-literal page name, a
+  missing module, `#[path]`, `include!` or a link out of the root makes the
+  answer `unknown`, not a guess.
 - New package `@getforma/cli` (private until its release wiring): the `forma`
   command with project discovery (stack and TypeScript-only modes, `CLI-003`),
   path containment through real paths (`CLI-002`), the version gate against the
@@ -41,3 +120,183 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- `forma check` gains the `lint` and `types` layers, run after the compiler
+  layer (`--no-types` skips types; the `forma-check/1` shape is unchanged apart
+  from `layers`, which now names `compiler`, `lint` and `types`, and the new
+  layer value `skipped`). `CHECK-101` ports the 3.3 compiler's `BUILD-304`
+  rule (D44) with `@babel/parser` only: a `createSignal` getter whose setter
+  is bound, or a memo over one, called with no arguments as an intrinsic child
+  or non-event attribute in a component, a `mount()` callback or module scope;
+  it runs on SSR and `ssr:false` entries and every module they import through
+  relative paths, and is skipped (one info line) when the installed compiler
+  exports `analyzeReactiveReadsFrom`. `CHECK-102` notes a page that calls
+  `mount()`, is built in SSR mode and is missing from an `ssrEntryPoints`
+  table. The types layer loads the app's own `typescript` (realpath under its
+  `node_modules`, else `CLI-002`) over its `tsconfig.json` with `noEmit`,
+  keeps a compiler host with a SourceFile cache and a semantic-diagnostics
+  builder per app, and reports `TS<number>` at file:line:col (3-4 ms warm on
+  the 3.2.0 templates, 0.4-0.6 s cold).
+- `forma check` exits 2 only when an error-severity finding exists (D45):
+  notes and warnings, `CHECK-102` among them, are listed with `ok: true` and
+  exit 0. A failure of the types layer other than the `CLI-002` refusal (a
+  `typescript` without the JS API, an exception inside TypeScript, an odd
+  `tsconfig.json`) makes the layer `n/a` with one info line and keeps the
+  compiler and lint findings. A TypeScript diagnostic with no file is located
+  at the `tsconfig.json`, and the text form never prints an empty page. The
+  types layer's SourceFile cache is keyed on a content hash, so an edit that
+  keeps the size and mtime is seen. `CHECK-101` no longer looks through an
+  angle-bracket cast (`<any>x`), matching `BUILD-304` exactly.
+- The 3.2.0 docs bundle `knowledge/3.2.0/docs/` (step 3.1, D48): the 24 guides
+  of getforma-site `content/docs/manifest-3.2.json`, vendored from site commit
+  d54aa3378735 with the site's curation (gate 1: MIT inside this package), plus
+  `docs/ROUTING.md` (`routing`) and `packages/router/README.md`
+  (`router-readme`) from tag v3.2.0; links rewritten to bundled `slug#anchor`,
+  to `blob/v3.2.0` for other repo files (never `blob/main`) and to
+  `getforma.dev/docs/3.2/` for site pages; `docs/index.json` (slugs, titles,
+  sources, headings with GitHub-style anchors and line ranges) and
+  `docs/SOURCES.json` (repo, ref, path, sha256, licence note per file).
+  `npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout>
+  --commit <sha>` re-vendors the guides; `--check` stays offline, regenerates
+  the mono docs from the tag and verifies each vendored guide by its sha256.
+- `forma docs [slug[#anchor]] [--search q] [--cursor n]` (MCP tool `docs`,
+  read-only, no exec): the index of slugs and titles (at most 1,500
+  characters), a document or one section paged at 12,000 characters with a line
+  cursor, or at most 10 search hits in 1,500 characters; bundle text goes
+  through the renderer's strip and JSON escaping. An unknown slug or anchor
+  refuses with the new `CLI-016` (exit 2, next `forma docs`).
+- Doc pointers: `forma explain` and `forma check` findings now carry `doc`, the
+  shortest bundled section of at most 60 lines whose heading names the code,
+  else the shortest such section whose body mentions it, else the code's own
+  `diagnostics.json` entry (`{path, lines}`; explain adds
+  `see`, the command that reads the same lines).
+- `forma mcp` (plan step 5.1): a stdio MCP server named `forma-stack`,
+  generated from the command table: one tool per command with an `mcpTool`
+  (today `info`, `check` and `explain`), its input schema the command's own zod
+  input as JSON Schema, so the tools take exactly the CLI's flags; every tool
+  `readOnlyHint:true, openWorldHint:false` and unprefixed. The server refuses to
+  start if a served command may write or execute. Results lead with `done` and
+  `next` inside `structuredContent` (D40; `explain` answers now carry them
+  too, within their 1,500 characters); a refusal is `isError` and its text
+  carries the code and every next line. The root comes from the real path of
+  the bin at `<root>/admin/node_modules/@getforma/cli/bin/forma.js` (D37) and
+  is never an input or the cwd; a bin anywhere else (an npx cache, a global
+  install, a checkout) refuses at startup with the new `CLI-015` (exit 3),
+  whose next line is the node launch line
+  (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`). `forma mcp`
+  never hands over to another CLI and has no `--root` flag (D53); a client
+  that needs an absolute line uses the absolute path of the app's
+  `admin/node_modules/@getforma/cli/bin/forma.js`. Tool arguments are the
+  input JSON Schema of the command, so a defaulted field is optional over MCP
+  as it is on the CLI.
+- `@modelcontextprotocol/sdk` 1.32.2 is an exact-pinned devDependency; tsup
+  bundles its stdio server into a chunk that only `forma mcp` loads (D38), and
+  `dist/THIRD-PARTY-NOTICES.txt` (written on every build, a fresh one
+  included) carries the bundled packages' licences. dist's JavaScript
+  grows from 58,038 to about 471,000 bytes; the files every other command loads
+  grow by about 3 KB.
+- `forma verify build` and `forma verify full` (plan steps 2.1-2.3), the only
+  command that executes and the only one with no MCP tool. `build` runs the
+  app's `build:ssr` (else `build`) script as `node <npm-cli.js> run <script>`
+  (npm_execpath, or the npm beside node; argv arrays, never a shell) and reads
+  its formatted diagnostic lines, the doubled `IR:` warnings (deduplicated), the
+  thrown `BUILD-8xx` refusals, the diagnostics JSON when build.ts names one, and
+  esbuild's errors when no JSON was written (`VERIFY-001`). `full` then checks
+  the manifest for browser-mode routes of pages build.ts declares
+  server-rendered (`CLI-007`), runs `cargo build --locked
+  --message-format=json` (rustc errors as layer `rust`, `VERIFY-002`; `CLI-010`
+  network or permission, `CLI-011` an out-of-date `Cargo.lock`), starts the
+  binary with `FORMA_PORT=0 FORMA_HOST=127.0.0.1 FORMA_CLI_CHECK=1`, parses BIND
+  and LOAD refusals with both locations (the TypeScript basename resolved
+  through the route, the manifest and build.ts), BIND-201 as a warning, and
+  `CLI-008` off loopback, then GETs each parameterless manifest route (layout
+  owners skipped, the navigation Accept only where a route has navigation),
+  non-200 as `VERIFY-004` and logged RENDER codes as findings. The answer is
+  `forma-verify/1` (`done`, `next`, `ok`, `dist_mode`, `stale`, `steps`,
+  `diagnostics[]`); exit 0 done, 2 findings, 3 environment.
+- Process handling for verify (`src/core/exec.ts`): each child in its own
+  process group (`taskkill /T /F` for the tree on Windows), a pidfile in
+  `target/forma-cli/` from which the next run reaps groups an earlier run left
+  (only when the leader still runs the recorded command), a stdin-EOF watchdog
+  that stops every group when the CLI dies (`kill -9` included), SIGINT,
+  SIGTERM and SIGHUP forwarded, and a 540 s bound (`--timeout`) that gives
+  `CLI-006`. `FORMA_CLI_NO_EXEC=1` refuses verify with `CLI-005`. A guard test
+  proves `check` and `info` start no process and no module they import reaches
+  `exec.ts`.
+- `build.ts` reading now also keeps a literal `outputDir` and `diagnosticsJson`.
+- verify review fixes (PR #242): a second `forma verify` in an app whose
+  verify is still running is refused at once with the new `CLI-013` (exit 3,
+  the next line naming the running pid), before it reaps, spawns or writes
+  anything; the pidfile is claimed with an exclusive create, and a later lock
+  wait never stops the groups of a live run. The PID-reuse guard compares each
+  recorded process's start time as well as its command (`ps -o lstart=` in the
+  C locale and UTC on macOS and Linux, the creation time on Windows), for the
+  owner and for every group. cargo ended by a signal is reported as stopped
+  (`VERIFY-002`), never as its last stderr line. A manifest route that is not a
+  local path (`//host`, `/\host`, a scheme, a control character) gets a
+  `VERIFY-004` finding and no request, and every GET is checked to stay on the
+  server's origin. A failing build script or crate is never `CLI-010`, whatever
+  words its output holds. After a forwarded signal verify runs no further step,
+  and on Windows it exits with 128 + the signal number instead of signalling
+  itself. The lifecycle tests run on Windows too (timeout, `close()`, the
+  kill-parent watchdog through `taskkill`, the pidfile reap and the PID-reuse
+  guards); only signal forwarding is POSIX-only.
+- verify review fixes, round 2 (PR #242): the owner check fails closed: a
+  live owner pid whose command or start time cannot be read (ps or PowerShell
+  failed, no ps) counts as alive, so the second run is refused with `CLI-013`
+  and no group of a live run is ever stopped; `CLI-013`'s next line adds the
+  way out for a reused pid (delete `target/forma-cli/verify.pid`). Reap and
+  claim run under a start lock (`target/forma-cli/verify.pid.lock`, exclusive
+  create, judged stale by the same identity rule), and a pidfile is deleted
+  only when it still holds what was read, so two runs starting together never
+  both claim. Linux reads the identity from `/proc` (no ps needed). The
+  `FORMA_LISTENING` line is parsed as a URL and must be http with no userinfo
+  on 127.0.0.1, localhost or [::1]; the probes go to its origin
+  (`http://[::1]@example.com/` is `CLI-008`, with no request). npm or cargo
+  ended by a signal verify did not send is the new `CLI-014` (exit 3, D51).
+  `spawn()` refuses from the moment a signal arrives, and a busy pidfile
+  rename on Windows is retried for at most 200 ms and never throws from a
+  child's close handler.
+- verify review fixes, round 3 (PR #242): the start lock
+  (`target/forma-cli/verify.pid.lock`) is the only mutual exclusion and is
+  held for the whole run; its content is the owner's pid and identity. A lock
+  whose owner is dead (pid gone, or identity read and different) is broken
+  only under a break mutex (`verify.pid.lock.break`, exclusive create, stale
+  after 10 s): the lock is re-read and unlinked only when it still holds the
+  stale bytes, then the create is retried a bounded number of times. The
+  rename-aside and put-back step is gone: only the lock's holder reads, reaps
+  and rewrites `verify.pid`, and `close()` unlinks the pidfile, then the lock.
+  `CLI-013` now names the lock. On Linux an identity compares the raw start
+  ticks of `/proc/<pid>/stat` plus `/proc/sys/kernel/random/boot_id`, so a
+  stepped clock cannot change it; the command check compares argv[0]'s
+  basename exactly (without `.exe` on Windows). cargo failing because rustc or
+  the linker was killed by a signal (`(signal: 9, SIGKILL: kill)`) is `CLI-014`
+  naming the signal, not `VERIFY-002`. A listen line on localhost is probed on
+  127.0.0.1, then [::1], never through the system resolver. Windows CI: the
+  lifecycle tests wait for the fake parent and its watchdog before removing
+  their temp dirs (with retries), the deadline test injects the identity
+  reader (no PowerShell reads), and the rename-retry test counts attempts
+  instead of timing them.
+- The bug bash harness (`scripts/e2e.mjs`, FORMA-395, D35): every command, on
+  the packed tarball installed with `npm install --save-dev` into fresh apps
+  from the published 3.2.0 packages (create-app's minimal, native-router and
+  dashboard, and a TypeScript-only package), through both launch lines of plan
+  section 7 and both CLI doors, from a data table (`scripts/e2e-table.mjs`) of
+  clean runs, planted faults and an adversarial group (paths outside the root,
+  hand-edited apps, version mismatch, injected text, bad input). It writes
+  `e2e-report.json` and a markdown summary, and a coverage guard fails on a
+  command without a scenario or a primary app without a clean run of it.
+  Codes and findings come only from where findings and refusals live
+  (`scripts/e2e-match.mjs`, D55): the JSON `code` and `diagnostics[].code`,
+  and on the text door only finding and refusal lines, never `next` lines or
+  paths; planted faults assert their exact `<file>:L:C CODE`. The `cli-e2e`
+  workflow runs it on Ubuntu, Windows and macOS. `dist/cli.js` now also
+  exports `COMMANDS` for the guard.
+- The harness covers the wave 5/6 commands (integration): `forma verify full`
+  clean on each primary app and the plan §8 loop (a) `BIND-101` with both
+  locations; `forma docs` (index, section, search, `CLI-016`); `forma check`'s
+  `TS2322` and `CHECK-101` plants; and the mcp door, a JSON-RPC client over the
+  server's stdio that calls every tool and checks that `structuredContent`
+  starts with `done` and `next` (D40). `forma mcp` itself is covered by an
+  mcp-door row and a `CLI-015` refusal row, which the coverage guard now asks
+  for. The Stack apps share one `CARGO_TARGET_DIR` under the work directory,
+  and the summary records the `verify full` time per app.

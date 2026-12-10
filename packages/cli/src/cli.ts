@@ -4,11 +4,17 @@
 // Exit statuses: 0 clean; 1 tool failure (an unexpected exception); 2
 // diagnostics or refusal (including an unknown command or flag); 3 environment.
 
-import { CODES, CliRefusal, EXIT, UsageError } from './core/codes.js';
+import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
-import { cap, MESSAGE_CAP, stripUnsafe, toJson } from './core/render.js';
+import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
+import { toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
+
+// The built command table, for scripts/e2e.mjs's coverage guard: every command
+// in this build needs a scenario there. The code table, so its MCP client gives
+// a refusal its code's exit status, as the CLI door does.
+export { CODES, COMMANDS };
 
 export interface Writer {
   write(chunk: string): unknown;
@@ -83,6 +89,11 @@ interface Parsed {
 }
 
 const GLOBAL_HELP = ['--help', '-h'];
+
+/** The command word of argv: its first argument that is not a flag. */
+function firstOperand(argv: string[]): string | undefined {
+  return argv.find((arg) => !arg.startsWith('-'));
+}
 
 /** Parses argv against the command table; throws UsageError on anything unknown. */
 export function parseArgv(argv: string[]): Parsed {
@@ -191,26 +202,6 @@ function helpText(spec?: AnyCommandSpec): string {
   return lines.join('\n');
 }
 
-function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
-  if (err instanceof CliRefusal) {
-    return {
-      schema: 'forma-refusal/1',
-      ok: false,
-      code: err.code,
-      meaning: CODES[err.code].meaning,
-      message: err.message,
-      next: err.next,
-      ...(err.detail ?? {}),
-    };
-  }
-  return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: err.message, next: err.next };
-}
-
-function refusalText(err: CliRefusal | UsageError): string {
-  const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${err.message}`;
-  return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
-}
-
 /**
  * Runs the CLI and returns its exit status. bin/forma.js calls this with
  * process.argv; tests call it with their own streams.
@@ -223,7 +214,9 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   const wantsJson = argv.includes('--json');
   try {
     const cliVersion = ownVersion();
-    if (opts.reexec ?? true) {
+    // The MCP door never hands over to another CLI (plan §4): its root and its
+    // version come from this bin (D37).
+    if ((opts.reexec ?? true) && firstOperand(argv) !== 'mcp') {
       let plan = null;
       try {
         plan = planReexec(findProject(cwd), { enabled: true, env, selfVersion: cliVersion });
@@ -255,7 +248,9 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion });
+    const result = await spec.run(checked.data, { cwd, cliVersion, env });
+    // A command that owns stdin and stdout (the MCP server) has printed all it prints.
+    if (spec.ownsStdio) return result.exit;
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
     return result.exit;
   } catch (err) {
@@ -264,11 +259,9 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       else stderr.write(`${refusalText(err)}\n`);
       return err.exit;
     }
-    // An unexpected exception may quote tool or project text: stripped and capped.
-    const message = cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
-    if (wantsJson) {
-      stdout.write(`${toJson({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
-    } else stderr.write(`forma: internal error: ${message}\n`);
+    const message = failureMessage(err);
+    if (wantsJson) stdout.write(`${toJson(failureJson(message))}\n`);
+    else stderr.write(`forma: internal error: ${message}\n`);
     return EXIT.failure;
   }
 }

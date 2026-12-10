@@ -1,18 +1,24 @@
 // `forma explain CODE`: why a diagnostic fires, how to fix it, and the compiler's
 // own fail/pass pair for it, from the version-matched knowledge bundle (plan §5,
-// §6, step 1.6). Every answer, JSON or text, is at most 1,500 characters: the
-// excerpts give way first, then the related codes. A code the bundle does not
-// know refuses with the nearest known code as the next line.
+// §6, step 1.6), or its documented example (the FORMA_E_* runtime codes,
+// FORMA-388, D52). Every answer, JSON or text, is at most 1,500 characters: the
+// excerpts give way first, then the related codes. A documented example gives
+// way on whole lines, down to its first line, then after the related codes down
+// to none; a cut example ends with a pointer to the whole one in the docs. A
+// code the bundle does not know refuses with the nearest known code as the next
+// line.
 //
 // The excerpts are the lines of the fail file that the pass file does not have,
-// and the other way round, so they show the fault and its fix. `doc` stays null
-// until the bundled docs land (step 3.1).
+// and the other way round, so they show the fault and its fix. `doc` points at the
+// bundled section that documents the code, at most 60 lines, or else at the
+// code's own entry in diagnostics.json (step 3.1).
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
+import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
 
 /** The most characters an answer may take, as JSON and as text (plan §5). */
@@ -30,6 +36,10 @@ export interface ExampleSide {
 }
 
 export interface ExplainData {
+  /** First, as in every answer a door sends (D40): explaining a code finishes nothing. */
+  done: false;
+  /** No next step of its own: fix the finding, then check again. */
+  next: string[];
   schema: 'forma-explain/1';
   /** The Forma version the knowledge comes from. */
   forma_version: string;
@@ -45,8 +55,14 @@ export interface ExplainData {
   fix: string;
   /** null when the code has no fail/pass pair yet. */
   examples: { fail: ExampleSide; pass: ExampleSide } | null;
-  /** The bundled doc lines; null until step 3.1 bundles the docs. */
-  doc: null;
+  /**
+   * The documented example, as plain text lines; null when the code has none.
+   * When it does not fit, the whole lines that fit and then a last line
+   * `… the whole example: <docs URL>`.
+   */
+  example: string | null;
+  /** The bundled section that documents the code (at most 60 lines), or its diagnostics.json entry. */
+  doc: DocPointer | null;
   related: string[];
 }
 
@@ -163,13 +179,15 @@ function side(c: Candidate, keep: number, clip = MAX_LINE): ExampleSide {
 
 export function explainText(data: ExplainData): string {
   const out = [`${data.code} (${data.family}): ${data.title}`, `why: ${data.why}`, `fix: ${data.fix}`];
-  if (data.examples === null) out.push('example: none yet');
-  else {
+  if (data.example !== null) out.push('example:', ...data.example.split('\n').map((l) => `  | ${l}`));
+  else if (data.examples === null) out.push('example: none yet');
+  if (data.examples !== null) {
     for (const [label, s] of [['fail', data.examples.fail], ['pass', data.examples.pass]] as const) {
       out.push(`${label}: ${s.path}`);
       if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
     }
   }
+  if (data.doc) out.push(`doc: ${data.doc.see} (${data.doc.path}:${data.doc.lines[0]}-${data.doc.lines[1]})`);
   if (data.related.length) out.push(`related: ${data.related.join(' ')}`);
   out.push(`(Forma ${data.forma_version} knowledge; paths are in the @getforma/cli package)`);
   return out.join('\n');
@@ -190,6 +208,8 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   }
   const pair = pairCandidates(bundle, row.code);
   const data: ExplainData = {
+    done: false,
+    next: [],
     schema: 'forma-explain/1',
     forma_version: bundle.version,
     knowledge: bundle.rel,
@@ -199,7 +219,8 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
     why: row.why,
     fix: row.fix,
     examples: null,
-    doc: null,
+    example: row.example ?? null,
+    doc: docPointer(bundle, row.code),
     related: relatedCodes(row, codes),
   };
   if (pair) {
@@ -219,9 +240,20 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
       fill();
     }
   }
+  const documented = row.example ? row.example.split('\n') : [];
+  let keepLines = documented.length;
+  const cut = () => (data.example = keepLines >= documented.length ? row.example! : [...documented.slice(0, keepLines), `… the whole example: ${row.docs_url}`].join('\n'));
+  while (size(data) > EXPLAIN_MAX_CHARS && keepLines > 1) {
+    keepLines--;
+    cut();
+  }
   while (size(data) > EXPLAIN_MAX_CHARS && data.related.length) data.related.pop();
+  while (size(data) > EXPLAIN_MAX_CHARS && keepLines > 0) {
+    keepLines--;
+    cut();
+  }
   if (size(data) > EXPLAIN_MAX_CHARS) {
-    throw new Error(`${row.code}: the answer is over ${EXPLAIN_MAX_CHARS} characters even with one clipped excerpt line a side`);
+    throw new Error(`${row.code}: the answer is over ${EXPLAIN_MAX_CHARS} characters even with one clipped excerpt line a side and no example lines`);
   }
   return data;
 }
@@ -230,6 +262,8 @@ export const explainCommand: CommandSpec<typeof input, ExplainData> = {
   name: 'explain',
   summary: 'Explain a diagnostic code: why, fix, and a fail/pass example from this Forma version',
   mcpTool: 'explain',
+  // Reads the bundled knowledge only: forma mcp --docs-only serves it.
+  knowledgeOnly: true,
   positional: 'code',
   input,
   caps: { writes: false, execs: false },

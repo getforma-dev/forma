@@ -6,6 +6,10 @@
 //                                                             folder; exit 1 on any
 //                                                             byte difference
 //   node scripts/bundle-knowledge.mjs --tag v3.2.0 --dir <d>  another bundle folder
+//   node scripts/bundle-knowledge.mjs --tag v3.2.0 --vendor-site <site checkout> --commit <sha>
+//                                                             re-vendors the getforma-site
+//                                                             guides from that commit, then
+//                                                             writes the bundle (D48)
 //
 // Everything comes from the tag, never from the working tree:
 //
@@ -15,14 +19,22 @@
 //                      every BUILD-* pair directory of
 //                      packages/compiler/tests/fixtures/conformance at the tag,
 //                      copied whole, blob by blob, with `git cat-file`;
+//   docs/              the bundled docs (scripts/docs-bundle.mjs, step 3.1, D48):
+//                      the mono docs from the tag, and the site guides as last
+//                      vendored, each verified against its sha256 in
+//                      docs/SOURCES.json (offline; only --vendor-site changes them);
+//   recipes/           the hand-written recipes (step 3.4), carried from the
+//                      bundle folder like the vendored guides, with their
+//                      index (scripts/docs-bundle.mjs buildRecipes);
 //   manifest.json      {forma_version, source_ref, source_sha, files[{path, sha256}]}.
 //
-// The one exception is diagnostics-json.mjs's own input docs/diagnostics-rust.json,
-// which did not exist at v3.2.0; that script reads it from the working tree and
-// keeps only the codes whose literal exists in crates/*/src at the tag.
-// Decision D42: a change to docs/diagnostics-rust.json must regenerate
-// knowledge/3.2.0 (run this script with --tag v3.2.0) in the same PR, or CI's
-// --check fails.
+// The exceptions are diagnostics-json.mjs's text inputs, read from the working
+// tree: docs/diagnostics-rust.json, which did not exist at v3.2.0 (it keeps
+// only the codes whose literal exists in crates/*/src at the tag), and the
+// FORMA_E_* entries of docs/DIAGNOSTICS.md (decision D49: it keeps only the
+// codes packages/*/src names at the tag). Decision D42, extended to
+// docs/DIAGNOSTICS.md: a change to either must regenerate knowledge/3.2.0 (run
+// this script with --tag v3.2.0) in the same PR, or CI's --check fails.
 //
 // The generated folder is committed (D41); CI fetches the tag and runs --check.
 // Exit 0 clean, 1 on a difference or a failure, 2 on bad arguments.
@@ -35,6 +47,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildDocs, buildRecipes, readRecipes, readSiteGuides, readVendored } from './docs-bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** The @getforma/cli package directory. */
@@ -90,9 +103,12 @@ function writeFile(dir, rel, bytes) {
 
 /**
  * Writes the bundle for `tag` into `outDir` (which must not exist or be empty).
- * Returns what it wrote and the diagnostics codes that have no pair.
+ * `vendored`: the site guides to carry (readVendored entries); `site`: a site
+ * checkout and commit to vendor them from instead; `recipes`: the recipes to
+ * carry (readRecipes entries). Returns what it wrote and the diagnostics codes
+ * that have no pair.
  */
-export function generateBundle({ root = REPO_ROOT, tag, outDir }) {
+export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], site = null, recipes = [] }) {
   const version = versionOfTag(tag);
   const sha = tagSha(root, tag);
   mkdirSync(outDir, { recursive: true });
@@ -137,11 +153,20 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir }) {
   const pairs = [...sides.keys()].sort();
   const withoutPair = diagnostics.codes.map((entry) => entry.code).filter((code) => !sides.has(code));
 
+  // docs/: the mono docs from the tag, the site guides vendored or carried.
+  const fresh = site ? readSiteGuides({ siteRoot: site.root, commit: site.commit, tagSha: sha }) : null;
+  const docs = buildDocs({ root, tag, sha, version, fresh, vendored });
+  for (const [rel, bytes] of docs.files) writeFile(outDir, rel, bytes);
+
+  // recipes/: carried as written, with their index.
+  const recipeFiles = buildRecipes({ tag, version, entries: recipes });
+  for (const [rel, bytes] of recipeFiles.files) writeFile(outDir, rel, bytes);
+
   // manifest.json: every other file with its SHA-256.
   const files = listFiles(outDir).map((rel) => ({ path: rel, sha256: sha256(readFileSync(path.join(outDir, ...rel.split('/')))) }));
   const manifest = { forma_version: version, source_ref: tag, source_sha: sha, files };
   writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, files: files.length + 1 };
+  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, docs: docs.documents, recipes: recipeFiles.documents, files: files.length + 1 };
 }
 
 /** Every difference between two bundle folders; empty when byte-identical. */
@@ -167,7 +192,10 @@ export function compareTrees(expectedDir, actualDir) {
 export function checkBundle({ root = REPO_ROOT, tag, dir }) {
   const temp = mkdtempSync(path.join(tmpdir(), 'forma-knowledge-'));
   try {
-    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle') });
+    const vendored = readVendored(dir, readFileSync);
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle'), vendored: vendored.entries, recipes: recipes.entries });
+    if (vendored.problems.length || recipes.problems.length) return { ...result, problems: [...vendored.problems, ...recipes.problems] };
     let problems;
     try {
       statSync(dir);
@@ -183,11 +211,19 @@ export function checkBundle({ root = REPO_ROOT, tag, dir }) {
 }
 
 /** Writes the bundle to `dir`, replacing what was there only once it is complete. */
-export function writeBundle({ root = REPO_ROOT, tag, dir }) {
+export function writeBundle({ root = REPO_ROOT, tag, dir, site = null }) {
   const staging = `${dir}.tmp-${process.pid}`;
   rmSync(staging, { recursive: true, force: true });
   try {
-    const result = generateBundle({ root, tag, outDir: staging });
+    let vendored = [];
+    if (!site) {
+      const read = readVendored(dir, readFileSync);
+      if (read.problems.length) throw new Error(read.problems.join('; '));
+      vendored = read.entries;
+    }
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    if (recipes.problems.length) throw new Error(recipes.problems.join('; '));
+    const result = generateBundle({ root, tag, outDir: staging, vendored, site, recipes: recipes.entries });
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);
     return result;
@@ -201,12 +237,14 @@ function parseArgs(argv) {
   for (let k = 0; k < argv.length; k++) {
     const arg = argv[k];
     if (arg === '--check') options.check = true;
-    else if (arg === '--tag' || arg === '--dir') {
+    else if (arg === '--tag' || arg === '--dir' || arg === '--vendor-site' || arg === '--commit') {
       if (!argv[k + 1] || argv[k + 1].startsWith('--')) throw new Error(`${arg} needs a value`);
-      options[arg.slice(2)] = argv[++k];
+      options[arg.slice(2).replace('vendor-site', 'site')] = argv[++k];
     } else throw new Error(`unknown argument ${arg}`);
   }
   if (!options.tag) throw new Error('--tag is required');
+  if (Boolean(options.site) !== Boolean(options.commit)) throw new Error('--vendor-site and --commit go together');
+  if (options.site && options.check) throw new Error('--vendor-site writes; it does not go with --check');
   versionOfTag(options.tag);
   return options;
 }
@@ -217,13 +255,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
     console.error(`bundle-knowledge: ${error.message}`);
-    console.error('usage: bundle-knowledge.mjs --tag vX.Y.Z [--check] [--dir <bundle folder>]');
+    console.error('usage: bundle-knowledge.mjs --tag vX.Y.Z [--check] [--dir <bundle folder>] [--vendor-site <site checkout> --commit <sha>]');
     process.exit(2);
   }
   const dir = path.resolve(options.dir ?? path.join(PACKAGE_DIR, 'knowledge', versionOfTag(options.tag)));
   try {
-    const result = options.check ? checkBundle({ tag: options.tag, dir }) : writeBundle({ tag: options.tag, dir });
-    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.files} files at ${options.tag} (${result.sha})`;
+    const site = options.site ? { root: path.resolve(options.site), commit: options.commit } : null;
+    const result = options.check ? checkBundle({ tag: options.tag, dir }) : writeBundle({ tag: options.tag, dir, site });
+    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.docs} docs, ${result.recipes} recipes, ${result.files} files at ${options.tag} (${result.sha})`;
     console.log(`bundle-knowledge: ${result.withoutPair.length} codes without a pair: ${result.withoutPair.join(' ')}`);
     if (options.check && result.problems.length) {
       for (const problem of result.problems) console.error(`bundle-knowledge: ${problem}`);

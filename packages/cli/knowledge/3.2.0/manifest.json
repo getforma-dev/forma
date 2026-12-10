@@ -5,7 +5,119 @@
   "files": [
     {
       "path": "diagnostics.json",
-      "sha256": "dc4b33860257d80278732410474dd63ca4146cec12e40b04bc6c5a22f042337e"
+      "sha256": "7f5669b4b4a0d4bcd60c8317add46b9509bcd8508240528ff509ca8dbcb32d34"
+    },
+    {
+      "path": "docs/SOURCES.json",
+      "sha256": "9e1dea87570beecb47836cab6fd8236cb05330716ab9bc2cfb8af87ba94fc323"
+    },
+    {
+      "path": "docs/build.md",
+      "sha256": "12267b484ff00ee32032d7952c28af329803b75c052aeeaf4319065c9bf80c81"
+    },
+    {
+      "path": "docs/coming-from-react.md",
+      "sha256": "3b03290317129912065a8e984b96b6cc02945b40f5f7402836b4d1e6daa2a775"
+    },
+    {
+      "path": "docs/compatibility.md",
+      "sha256": "8371e28d047aa245a8d47f82de2e353020bb31a7e534ce5fdf4c8fc9257757e7"
+    },
+    {
+      "path": "docs/compiler.md",
+      "sha256": "7783c2d604b8fea624fd5e14273bb672fe6e44b9591d1b6bdebb69d377ee2971"
+    },
+    {
+      "path": "docs/content-security-policy.md",
+      "sha256": "284e2759840b8414715bf7ff010f958f8ac73c636d81a3e017906bbeceb32585"
+    },
+    {
+      "path": "docs/core-api.md",
+      "sha256": "b522e1553c93caa5a9f34d4f14b898ca1d802427442b709f17ea7cac7daecf1b"
+    },
+    {
+      "path": "docs/declared-props.md",
+      "sha256": "11ffdf6c7fb7e5d3a39d7edede547fa457f9a20c8d9a661655367c87a244b362"
+    },
+    {
+      "path": "docs/derive.md",
+      "sha256": "4dfd876a50aa84e685f53eea491e4dbfa9a47bee4199e591dfed327880ec71d0"
+    },
+    {
+      "path": "docs/diagnostics.md",
+      "sha256": "7b139fef715b1b9716c90aaf961beccab93802883e4d06e8622acb34d3ce2605"
+    },
+    {
+      "path": "docs/fmir-format.md",
+      "sha256": "3785f78345353441e5ed1fa32188aaf510a509d8ecc747f3051cbb166a1122c0"
+    },
+    {
+      "path": "docs/html-runtime.md",
+      "sha256": "4f55cd90a5d96968d4db20f3e161bc642bb4d74c0572b8a2d1f0e64e53bc821e"
+    },
+    {
+      "path": "docs/index.json",
+      "sha256": "75f0268ff80354cf3a67e6e91fa7cf8cd6b4ef9818a9d6bec486294a1138f834"
+    },
+    {
+      "path": "docs/ir.md",
+      "sha256": "799c4a1bed15482daf4fa44c3752b785a9ed0c5fa8e40a6647a873a5a8f71be6"
+    },
+    {
+      "path": "docs/island-state.md",
+      "sha256": "d4a691f8e5fdbf49a1631fab68510e3deffd82f1983934ca77a4b9c0e1cac3c4"
+    },
+    {
+      "path": "docs/islands.md",
+      "sha256": "f01f234e677fc786a66abc5a708cb76068e68fcc3f91158b65f05c85d142ed7b"
+    },
+    {
+      "path": "docs/minimal-template.md",
+      "sha256": "88f69efca04dc36e856507c83504de50396c92438ae9bc82be8b03cad2f9012d"
+    },
+    {
+      "path": "docs/native-subset.md",
+      "sha256": "1d41c455d551a9c4ed44c2aea1690bd1631b895ab91960d49f42c8345746edc6"
+    },
+    {
+      "path": "docs/ownership.md",
+      "sha256": "f1f4614b700055660ab6eff413918ba7f2f10f6c90beb6583d8ca50456d932f3"
+    },
+    {
+      "path": "docs/parity.md",
+      "sha256": "10010c13a4d0edacdf460596ac61c7c395daa9c3cdf89dcf27eaa4c45bb2c6da"
+    },
+    {
+      "path": "docs/rendering-modes.md",
+      "sha256": "f076b6b81e9b308d1b3add987b241c246f28bf2002633a186d03d24e88c17d91"
+    },
+    {
+      "path": "docs/router-readme.md",
+      "sha256": "7029dd5d5c7f626733cec6f6088a218934955b791f617ddb81dd00244f47c8e8"
+    },
+    {
+      "path": "docs/routing.md",
+      "sha256": "f57e263ca0f5a22bc96cf7d7266f9089722fa72b7b5567940ce0fa3634cbb6d1"
+    },
+    {
+      "path": "docs/rust-overview.md",
+      "sha256": "6a894c045d98ed8bfa3d30fe5e294c1c27b290150a81ce9a839b8d78d85a72e0"
+    },
+    {
+      "path": "docs/security.md",
+      "sha256": "9299b91ec768b012996e7f6246c85bf6c34f90f8820d63dd7fbf21fb004b926b"
+    },
+    {
+      "path": "docs/server.md",
+      "sha256": "7925c9154ace4dfaa0504c028e31946a8352ba5298457ecd0d0fad16fa2c28e9"
+    },
+    {
+      "path": "docs/stability.md",
+      "sha256": "03683c22f86bbbc8c2fd20df832e21d19f28e4fd5f11d0dcd399ca07c0603457"
+    },
+    {
+      "path": "docs/trusted-types.md",
+      "sha256": "3ace7dd2610eccb7c32f357d2ea52a0b9373ac22c7c087fc2dac2f80f6b93962"
     },
     {
       "path": "pairs/BUILD-101/fail/app.tsx",
@@ -454,6 +566,42 @@
     {
       "path": "pairs/BUILD-707/pass/app.tsx",
       "sha256": "ab1e6eeef1c04b2e896694008b56accfe0663d0c4081e5f2161bcef93063b85f"
+    },
+    {
+      "path": "recipes/add-island.md",
+      "sha256": "ca7aca91d09e8b5d60c1328387184b161275128d91c50f12310d525812fa6c5d"
+    },
+    {
+      "path": "recipes/add-layout.md",
+      "sha256": "b922bcdb0d96e78f7ea37287c0abaa53b32c962116628476590dd28152b93448"
+    },
+    {
+      "path": "recipes/add-page.md",
+      "sha256": "0bb4f0e8151b2d93c1444a4d72e1a90404f13fd45a1928999068409c965dcd26"
+    },
+    {
+      "path": "recipes/add-prop-field.md",
+      "sha256": "63ab3728d9a4a4b96ee1e87e55cd7ff523506dbb3f6f0ca7da34cfe00670a55f"
+    },
+    {
+      "path": "recipes/browser-page.md",
+      "sha256": "2d846d2e3d54da0bb780b0ff418c5b6d02aedfa3d451fa9d085504e6d0d81864"
+    },
+    {
+      "path": "recipes/deploy.md",
+      "sha256": "ae6cebce7307934baf7c236c1588100ab47e7236c17d578012b1b3d653e3bd83"
+    },
+    {
+      "path": "recipes/form-post.md",
+      "sha256": "6910cb9fe4b3403a26d4e373b6a5b6be45cda3bd0ae5db0d11586d81edf30c25"
+    },
+    {
+      "path": "recipes/index.json",
+      "sha256": "5d6ee250301c509fb0d10fb09061a9988fa3db552bdac1c558bf846fac57c82f"
+    },
+    {
+      "path": "recipes/testing.md",
+      "sha256": "8ad1cb9c8b8e2c8db98711db83466ee643225f136c84317a3c6af08af966279a"
     }
   ]
 }

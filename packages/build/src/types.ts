@@ -258,6 +258,12 @@ export interface BuildDiagnostic {
   fix: string;
   /** BUILD-403: the composition chain from the page down. */
   chain?: BuildDiagnosticChainLink[];
+  /**
+   * The code's documentation: `https://getforma.dev/docs/<major.minor>/diagnostics/#<code lowercased>`,
+   * under `@getforma/build`'s own version (FORMA-383, F3). Set on every
+   * diagnostic the build reports; optional so a hand-made one still type-checks.
+   */
+  docs?: string;
 }
 
 export interface BuildResult {

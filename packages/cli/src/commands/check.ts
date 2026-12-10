@@ -1,10 +1,16 @@
-// `forma check`, level fast (plan §5, steps 1.2 and 1.3): a static check that
-// never runs app code. This step brings the compiler layer: the app's SSR
-// entries, read from build.ts without running it, through the app's own
-// compiler and esbuild (D36). Lints (1.4) and types (1.5) join later.
+// `forma check`, level fast (plan §5, steps 1.2-1.5): a static check that
+// never runs app code. Three layers, run and reported in this order:
+// - compiler: the app's SSR entries, read from build.ts without running it,
+//   through the app's own compiler and esbuild (D36);
+// - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
+//   every entry and the modules it imports, and CHECK-102 (a mounted SSR page
+//   missing from ssrEntryPoints), src/core/lint.ts;
+// - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
+//   long-lived process (src/core/types.ts); --no-types skips it.
 //
-// Exit 0 when there is nothing to report (still done:false, next: verify full);
-// 2 when there are findings; 3 on a version mismatch (CLI-001) or a broken
+// Exit 2 only when an error-severity finding exists (D45); notes and warnings
+// (CHECK-102, a non-strict compiler note, a TS warning) are listed but exit 0
+// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
 // install (CLI-003).
 
 import { realpathSync } from 'node:fs';
@@ -12,8 +18,11 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, loadCompiler, loadEsbuild, NOT_INSTALLED } from '../core/compiler.js';
+import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
+import { docPointer } from '../core/docs.js';
 import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
+import { type Bundle, loadBundle } from '../core/knowledge.js';
+import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
 import { containedPath, findProject, type Project } from '../core/project.js';
 import {
   checkText,
@@ -22,15 +31,19 @@ import {
   skippedEntryInfo,
   type CatalogueLookup,
   type CheckData,
+  type DocLookup,
   type LayerState,
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { freshToolchain, type Toolchain } from '../core/toolchain.js';
+import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
 const input = z
   .object({
     cursor: z.number().int().min(0).optional().describe('Show findings from this position (a truncated answer names it)'),
+    noTypes: z.boolean().optional().describe('Skip the TypeScript layer'),
   })
   .strict();
 
@@ -60,7 +73,7 @@ interface CompilerLayer {
 }
 
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
-export async function compilerLayer(project: Project, ctx: PathContext): Promise<CompilerLayer> {
+export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
   if (!compilerInstalled(project.npmDir)) {
     layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}`);
@@ -88,12 +101,12 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
     return layer;
   }
   // Imported only now that there is a page to check.
-  const { compiler, reason } = await loadCompiler(project.npmDir);
+  const { compiler, reason } = await toolchain.compiler(project.npmDir);
   if (!compiler) {
     layer.info.push(`compiler layer n/a: ${reason}`);
     return layer;
   }
-  const esbuild = await loadEsbuild(project.npmDir);
+  const esbuild = await toolchain.esbuild(project.npmDir);
   try {
     layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir);
   } finally {
@@ -104,29 +117,57 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
   return layer;
 }
 
+/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
+function docLookup(coreVersion: string): DocLookup {
+  let bundle: Bundle | null = null;
+  try {
+    bundle = loadBundle(coreVersion);
+  } catch {
+    bundle = null;
+  }
+  return (code) => {
+    const pointer = bundle ? docPointer(bundle, code) : null;
+    return pointer ? { path: pointer.path, lines: pointer.lines } : null;
+  };
+}
+
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
   name: 'check',
-  summary: 'Static check of the app without running it: compiler findings for its server-rendered pages',
+  summary: 'Static check of the app without running it: compiler, lint and TypeScript findings',
   mcpTool: 'check',
   input,
-  // Runs the app's compiler and esbuild's own service, nothing else (plan §10 A1).
+  // Runs the app's compiler, esbuild's own service and the app's TypeScript in
+  // process, nothing else (plan §10 A1).
   caps: { writes: false, execs: false },
   async run(args, ctx) {
     const project = findProject(ctx.cwd);
     const report = readVersions(project, ctx.cliVersion);
     assertVersionsMatch(report);
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
-    const compiler = await compilerLayer(project, pathCtx);
+    // The MCP door passes its session's toolchain, resolved once (step 5.2).
+    const toolchain = ctx.toolchain ?? freshToolchain;
+    const compiler = await compilerLayer(project, pathCtx, toolchain);
+    const config = readBuildConfig(project);
+    const lint = lintLayer(project, config, pathCtx, {
+      compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
+    });
+    const types = args.noTypes
+      ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
+      : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+    const catalogue: CatalogueLookup = (code) =>
+      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null);
     const data = renderCheck({
       versions: report.versions,
-      layers: { compiler: compiler.state },
-      info: compiler.info,
-      diagnostics: compiler.diagnostics,
+      layers: { compiler: compiler.state, lint: lint.state, types: types.state },
+      // A page skipped for its path is named once, whichever layer met it first.
+      info: [...new Set([...compiler.info, ...lint.info, ...types.info])],
+      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics],
       cursor: args.cursor ?? 0,
       ctx: pathCtx,
-      catalogue: compiler.catalogue,
+      catalogue,
+      docs: docLookup(report.versions.core),
     });
-    return { exit: data.total > 0 ? EXIT.refused : EXIT.ok, data };
+    return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },
   text: checkText,
 };

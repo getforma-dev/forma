@@ -11,7 +11,7 @@ import { checkCommand } from '../src/commands/check.js';
 import { CliRefusal } from '../src/core/codes.js';
 import { commandTableProblems, COMMANDS } from '../src/core/commands.js';
 import { BUNDLE_FAILURE, loadCompiler } from '../src/core/compiler.js';
-import { CHECK_NEXT, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ANSWER_CAP, CHECK_NEXT, PAGE_SIZE, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
 import { BUILD_TS, makeCheckApp } from './check-fixtures.js';
 import { makeStack, makeTsOnly, tempDir, write } from './fixtures.js';
@@ -75,7 +75,7 @@ describe('check-fast: the compiler layer', () => {
     const r = await check(root);
     expect(r.exit).toBe(2);
     expect(r.data.ok).toBe(false);
-    expect(r.data.layers).toEqual({ compiler: 'ran' });
+    expect(r.data.layers).toEqual({ compiler: 'ran', lint: 'ran', types: 'n/a' });
     expect(r.data.diagnostics).toEqual([
       {
         layer: 'compiler',
@@ -89,9 +89,10 @@ describe('check-fast: the compiler layer', () => {
         message: "signal 'rows' cannot be evaluated",
         why: 'why-501',
         fix: 'fix-501',
-        doc: null,
+        doc: { path: 'knowledge/3.2.0/docs/native-subset.md', lines: [390, 399] },
       },
     ]);
+    expect(r.text).toContain('  doc: knowledge/3.2.0/docs/native-subset.md:390-399');
     expect(r.text).toContain("admin/src/home/app.tsx:3:29 BUILD-501 Fake signal init");
     expect(r.text).toContain('  fix: fix-501');
     expect(g.__formaFakeStops).toBe(1);
@@ -166,6 +167,24 @@ describe('check-fast: the compiler layer', () => {
     expect(r.text).toContain('BUILD-205 Fake note (note)');
   });
 
+  it('exits 0 with ok:true on a note alone, listing it (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: '// note: BUILD-205 2 1 advisory only\n' });
+    const r = await check(root);
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false, total: 1 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note']);
+    expect(r.data.next).toContain(CHECK_NEXT.verifyFull);
+  });
+
+  it('exits 2 with ok:false on a note plus an error (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: "// note: BUILD-205 2 1 advisory only\n// report: BUILD-501 3 29 signal 'rows' cannot be evaluated\n" });
+    const r = await check(root);
+    expect(r.exit).toBe(2);
+    expect(r.data).toMatchObject({ ok: false, done: false, total: 2 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note', 'BUILD-501 error']);
+    expect(r.data.next).toContain(CHECK_NEXT.fixThenRecheck);
+  });
+
   it('prints none of the compiler console output (IR lines) through the console', async () => {
     const warn = vi.spyOn(console, 'warn');
     const log = vi.spyOn(console, 'log');
@@ -190,18 +209,41 @@ describe('check-fast: the compiler layer', () => {
   });
 
   it('pages with a cursor', async () => {
+    // The margin is under one finding: 39 of these findings make 11,697 chars of
+    // JSON, and a 40th (about 300 chars with its doc pointer) passes ANSWER_CAP
+    // (12,000), so the renderer cuts the page at 39. A small change to a
+    // finding's fields, its doc pointer lines or the info lines can move this
+    // pin; the next test pins PAGE_SIZE (40) on its own.
     const lines = Array.from({ length: 45 }, (_, i) => `// report: BUILD-501 ${i + 1} 1 finding ${i + 1}`);
     const root = makeCheckApp(tempDir(), { home: lines.join('\n') });
     const first = await check(root);
     expect(first.data.total).toBe(45);
     expect(first.data.truncated).toBe(true);
-    expect(first.data.diagnostics).toHaveLength(40);
+    expect(first.data.diagnostics).toHaveLength(39);
+    expect(first.data.cursor).toBe(39);
+    expect(first.data.next[0]).toBe('forma check --cursor 39');
+    const second = await check(root, 39);
+    expect(second.data.diagnostics.map((d) => d.line)).toEqual([40, 41, 42, 43, 44, 45]);
+    expect(second.data.truncated).toBe(false);
+    expect(second.data.cursor).toBeUndefined();
+  });
+
+  it('pages at PAGE_SIZE (40) when the findings are short enough to fit the cap', async () => {
+    // BUILD-101 findings with a one-letter message: 40 make about 10,400 chars of
+    // JSON, about 1,500 under ANSWER_CAP, so only PAGE_SIZE cuts this page.
+    const lines = Array.from({ length: 45 }, (_, i) => `// report: BUILD-101 ${i + 1} 1 f`);
+    const root = makeCheckApp(tempDir(), { home: lines.join('\n') });
+    const first = await check(root);
+    expect(PAGE_SIZE).toBe(40);
+    expect(first.data.total).toBe(45);
+    expect(first.data.truncated).toBe(true);
+    expect(first.data.diagnostics).toHaveLength(PAGE_SIZE);
+    expect(first.json.length).toBeLessThan(ANSWER_CAP - 1000);
     expect(first.data.cursor).toBe(40);
     expect(first.data.next[0]).toBe('forma check --cursor 40');
     const second = await check(root, 40);
     expect(second.data.diagnostics.map((d) => d.line)).toEqual([41, 42, 43, 44, 45]);
     expect(second.data.truncated).toBe(false);
-    expect(second.data.cursor).toBeUndefined();
   });
 });
 
@@ -211,9 +253,10 @@ describe('check-fast: the layer is n/a (D15)', () => {
     write(path.join(root, 'admin', 'build.ts'), BUILD_TS);
     const r = await check(root);
     expect(r.exit).toBe(0);
-    expect(r.data.layers).toEqual({ compiler: 'n/a' });
-    expect(r.data.info).toHaveLength(1);
+    expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'n/a' });
+    expect(r.data.info).toHaveLength(2);
     expect(r.data.info[0]).toMatch(/^compiler layer n\/a: @getforma\/compiler is not installed/);
+    expect(r.data.info[1]).toBe('types layer n/a: typescript is not installed in admin/');
     expect(`${r.json}\n${r.text}`).not.toMatch(/npm (i|install)|install @getforma\/compiler/);
     expect(r.text).toContain('info: compiler layer n/a');
   });
@@ -223,14 +266,18 @@ describe('check-fast: the layer is n/a (D15)', () => {
     const r = await check(root);
     expect(r.exit).toBe(0);
     expect(r.data.layers.compiler).toBe('n/a');
-    expect(r.data.info).toEqual(['compiler layer n/a: no build.ts in the app root']);
+    expect(r.data.info).toEqual([
+      'compiler layer n/a: no build.ts in the app root',
+      'lint layer n/a: no build.ts in the app root',
+      'types layer n/a: typescript is not installed in the app root',
+    ]);
   });
 
   it('when build.ts declares no server-rendered entry', async () => {
     const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('  ssr: true,\n', ''));
     const r = await check(root);
     expect(r.data.layers.compiler).toBe('n/a');
-    expect(r.data.info).toEqual(['compiler layer n/a: build.ts declares no server-rendered entry']);
+    expect(r.data.info).toEqual(['compiler layer n/a: build.ts declares no server-rendered entry', 'types layer n/a: typescript is not installed in admin/']);
     expect(g.__formaFakeCalls).toEqual([]);
   });
 
@@ -240,7 +287,7 @@ describe('check-fast: the layer is n/a (D15)', () => {
     const buildTs = BUILD_TS.replace("'src/about/app.tsx'", JSON.stringify(path.join(elsewhere, 'evil.tsx')));
     const root = makeCheckApp(tempDir(), {}, buildTs);
     const r = await check(root);
-    expect(r.data.info).toEqual(['page about skipped: its entry "<outside-root>/evil.tsx" is outside the app root']);
+    expect(r.data.info).toEqual(['page about skipped: its entry "<outside-root>/evil.tsx" is outside the app root', 'types layer n/a: typescript is not installed in admin/']);
     expect(g.__formaFakeCalls?.map((c) => c.page)).toEqual(['home']);
     expect(r.json).not.toContain(elsewhere);
   });

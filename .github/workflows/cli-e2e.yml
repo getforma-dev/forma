@@ -1,0 +1,65 @@
+name: CLI e2e
+
+# The bug bash harness (FORMA-395; plan D35): every forma command, through the
+# plan's launch lines, on the packed @getforma/cli tarball installed into fresh
+# apps made from the published 3.2.0 packages (create-app@3.2.0's minimal,
+# native-router and dashboard, and a TypeScript-only package), plus the
+# adversarial group. Needs the npm registry. The report is an artifact.
+on:
+  pull_request:
+    paths:
+      - 'packages/cli/**'
+      - '.github/workflows/cli-e2e.yml'
+  workflow_dispatch:
+
+# One run per ref. A second push to the same branch cancels the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            node-version: 24
+          - os: windows-latest
+            node-version: 24
+          - os: macos-latest
+            node-version: 24
+          - os: ubuntu-24.04
+            node-version: 22
+    runs-on: ${{ matrix.os }}
+    # Locally on macOS: setup about 20 s with a warm npm cache; the scenarios
+    # now include verify full on the three Stack apps, which compile Rust (one
+    # shared CARGO_TARGET_DIR under the work dir, so the dependencies compile
+    # once). The summary records the verify full time per app. 90 bounds a
+    # cold Windows runner and a slow registry.
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: packages/cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: packages/cli/npm-shrinkwrap.json
+      - run: npm ci --ignore-scripts
+      # e2e.mjs builds and packs the CLI itself, so the build runs once.
+      - run: node scripts/e2e.mjs --report e2e-report.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-e2e-${{ matrix.os }}-node${{ matrix.node-version }}
+          path: |
+            packages/cli/e2e-report.json
+            packages/cli/e2e-report.md
+          if-no-files-found: warn

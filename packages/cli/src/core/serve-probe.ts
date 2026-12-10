@@ -1,0 +1,305 @@
+// The server level of `forma verify full` (plan §5 steps 4-5, step 2.2): start
+// the app binary on a free loopback port, wait for FORMA_LISTENING, check the
+// address is loopback (else CLI-008), GET each parameterless manifest route,
+// then stop the tree.
+//
+// Environment: FORMA_PORT=0 and FORMA_HOST=127.0.0.1 (only dashboard reads
+// FORMA_HOST; minimal and native-router bind 127.0.0.1 always), and
+// FORMA_CLI_CHECK=1, which nothing reads at 3.2.0. Layout owners (a manifest
+// route whose navigation.outlet is set, native-router's /_layout) are not HTTP
+// routes and get no GET. The navigation Accept goes only to routes with a
+// navigation entry.
+//
+// Loopback only: the listen line is parsed as a URL and accepted only when it
+// is http:, has no username or password, and its hostname is 127.0.0.1,
+// localhost or [::1]; the GETs go to that URL's origin, never to text taken
+// from the line ('http://[::1]@example.com/' has the host example.com, and is
+// CLI-008 with no request). A listen line on localhost is never resolved
+// through the system resolver (the hosts file can point it anywhere): the probe
+// connects to 127.0.0.1, then [::1], and GETs the first that accepts. A route is requested only when it is a local path (exactly one
+// leading '/', no backslash, no whitespace or control character), and only when
+// the URL it resolves to has the server's own origin. A manifest route such as
+// '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
+// request.
+
+import { connect } from 'node:net';
+import type { Manifest } from './build-report.js';
+import type { ProcessSession, Spawned } from './exec.js';
+import { ExecTimeout } from './exec.js';
+import type { RawVerifyDiagnostic } from './render.js';
+
+export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
+export const VERIFY_SERVER_EXITED = 'VERIFY-003';
+export const VERIFY_PAGE_STATUS = 'VERIFY-004';
+export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
+/** How long the binary may take to print FORMA_LISTENING (spike 0.2: 330-620 ms). */
+export const LISTEN_TIMEOUT_MS = 30_000;
+export const GET_TIMEOUT_MS = 10_000;
+
+const LISTENING = /^FORMA_LISTENING (https?:\/\/(\S+))\s*$/;
+
+/** The serve environment: the caller's, with the port, host and check switch set. */
+export function serveEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, FORMA_PORT: '0', FORMA_HOST: '127.0.0.1', FORMA_CLI_CHECK: '1', NO_COLOR: '1' };
+}
+
+/** Whether `host:port` (or `[v6]:port`) is a loopback address. */
+export function isLoopback(addr: string): boolean {
+  const host = addr.startsWith('[') ? addr.slice(1, addr.indexOf(']')) : addr.replace(/:\d+$/, '');
+  if (host === 'localhost' || host === '::1') return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || /^::ffff:127\./i.test(host);
+}
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * The origin to probe for the URL a FORMA_LISTENING line printed, or null when
+ * it is not plain http on a loopback host (CLI-008): it must parse as a URL,
+ * use http:, carry no username or password, and have the hostname 127.0.0.1,
+ * localhost or [::1] (as the URL parser normalizes it).
+ */
+export function listenOrigin(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' || url.username !== '' || url.password !== '') return null;
+  return LOOPBACK_HOSTNAMES.has(url.hostname) ? url.origin : null;
+}
+
+/** Whether a TCP connect to host:port succeeds within `ms`. */
+export function canConnect(host: string, port: number, ms = 2_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(ms, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+/**
+ * The base the GETs go to for a loopback listen origin. 127.0.0.1 and [::1]
+ * are used as they are. localhost is never resolved: 127.0.0.1 is tried first,
+ * then [::1], each with a TCP connect; when neither accepts, 127.0.0.1 (its
+ * GETs then answer nothing, which is a finding).
+ */
+export async function loopbackBase(origin: string, tryConnect: (host: string, port: number) => Promise<boolean> = canConnect): Promise<string> {
+  const url = new URL(origin);
+  if (url.hostname !== 'localhost') return origin;
+  const port = Number(url.port || 80);
+  const v4 = new URL(origin);
+  v4.hostname = '127.0.0.1';
+  if (await tryConnect('127.0.0.1', port)) return v4.origin;
+  if (await tryConnect('::1', port)) {
+    const v6 = new URL(origin);
+    v6.hostname = '[::1]';
+    return v6.origin;
+  }
+  return v4.origin;
+}
+
+export interface ProbeRoute {
+  route: string;
+  navigation: boolean;
+}
+
+/**
+ * Whether a manifest route is a path on the server itself: one leading '/', not
+ * two ('//host' is a network-path reference), no backslash (URL parsers read
+ * '/\\host' as '//host'), no whitespace or control character (the parser drops
+ * tabs and newlines, so '/\t/host' would become '//host').
+ */
+export function isLocalRoute(route: string): boolean {
+  return /^\/(?![/\\])/.test(route) && !/[\\\s\u0000-\u001f\u007f]/.test(route);
+}
+
+/** A route that would leave the server if it were requested: a scheme, '//', or a backslash or control character after the '/'. */
+function unsafeRoute(route: string): boolean {
+  return !isLocalRoute(route) && (route.startsWith('/') || route.startsWith('\\') || /^[a-z][a-z0-9+.-]*:/i.test(route));
+}
+
+/** The URL of a route on the server at `base`, or null when it would leave that origin. */
+export function probeUrl(base: string, route: string): URL | null {
+  if (!isLocalRoute(route)) return null;
+  let url: URL;
+  try {
+    url = new URL(route, base);
+  } catch {
+    return null;
+  }
+  return url.origin === new URL(base).origin ? url : null;
+}
+
+/** The routes to GET: local, parameterless, not a layout owner; navigation entries flagged. */
+export function probeRoutes(manifest: Manifest): ProbeRoute[] {
+  const out: ProbeRoute[] = [];
+  for (const [route, r] of Object.entries(manifest.routes)) {
+    if (!isLocalRoute(route) || /[{}:*]/.test(route)) continue;
+    if (r?.navigation && r.navigation.outlet !== null && r.navigation.outlet !== undefined) continue;
+    out.push({ route, navigation: !!r?.navigation });
+  }
+  return out;
+}
+
+export interface ServeResult {
+  /** The URL the server printed, when it listened. */
+  url: string | null;
+  loopback: boolean;
+  /** The process exited before it listened. */
+  exitedEarly: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  findings: RawVerifyDiagnostic[];
+  pages: number;
+}
+
+/**
+ * Starts the binary and probes it. Findings here are the HTTP ones (non-200,
+ * CLI-008, no listen); the caller parses the output for BIND, LOAD and RENDER.
+ * The server is stopped before this returns.
+ */
+export async function serveAndProbe(
+  session: ProcessSession,
+  executable: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  manifest: Manifest | null,
+): Promise<ServeResult> {
+  let listenLine: string | null = null;
+  let onListen: (() => void) | null = null;
+  const proc: Spawned = session.spawn(executable, [], {
+    cwd,
+    env: serveEnv(env),
+    onStdoutLine: (line) => {
+      if (listenLine === null && LISTENING.test(line)) {
+        listenLine = line;
+        onListen?.();
+      }
+    },
+  });
+  const result: ServeResult = { url: null, loopback: false, exitedEarly: false, exitCode: null, stdout: '', stderr: '', findings: [], pages: 0 };
+  const listened = new Promise<'listening'>((resolve) => {
+    onListen = () => resolve('listening');
+    if (listenLine !== null) resolve('listening');
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const slow = new Promise<'slow'>((resolve) => {
+    timer = setTimeout(() => resolve('slow'), Math.min(LISTEN_TIMEOUT_MS, session.remainingMs()));
+  });
+  const first = await Promise.race([listened, proc.exited.then(() => 'exited' as const), slow]);
+  clearTimeout(timer);
+  try {
+    if (first === 'exited') {
+      const info = await proc.exited;
+      result.exitedEarly = true;
+      result.exitCode = info.code;
+      if (info.error) throw info.error;
+      return result;
+    }
+    if (first === 'slow') {
+      if (session.remainingMs() <= 0) throw new ExecTimeout('the app server');
+      result.findings.push({
+        layer: 'serve',
+        code: VERIFY_NEVER_LISTENED,
+        severity: 'error',
+        file: '',
+        line: 0,
+        column: 0,
+        message: `the server printed no FORMA_LISTENING line within ${LISTEN_TIMEOUT_MS / 1000} s`,
+      });
+      return result;
+    }
+    const m = LISTENING.exec(listenLine ?? '')!;
+    result.url = m[1];
+    const origin = listenOrigin(m[1]);
+    result.loopback = origin !== null;
+    if (origin === null) {
+      result.findings.push({
+        layer: 'serve',
+        code: 'CLI-008',
+        severity: 'error',
+        file: '',
+        line: 0,
+        column: 0,
+        message: `the server listened on ${m[2]}, which is not plain http on 127.0.0.1, localhost or [::1]`,
+      });
+      return result;
+    }
+    const probed = await probePages(await loopbackBase(origin), manifest, session);
+    result.findings.push(...probed.findings);
+    result.pages = probed.pages;
+    // Let a RENDER line logged for the last request reach the pipe.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return result;
+  } finally {
+    await session.stop(proc);
+    result.stdout = proc.stdout();
+    result.stderr = proc.stderr();
+  }
+}
+
+/**
+ * One GET per probe route of the manifest on the server at `base` (a loopback
+ * URL the server printed). A route that would leave that origin is a finding,
+ * never a request.
+ */
+export async function probePages(
+  base: string,
+  manifest: Manifest | null,
+  session: Pick<ProcessSession, 'remainingMs'>,
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number }> {
+  const findings: RawVerifyDiagnostic[] = [];
+  let pages = 0;
+  const finding = (route: string, message: string): RawVerifyDiagnostic => ({
+    layer: 'serve',
+    code: VERIFY_PAGE_STATUS,
+    severity: 'error',
+    file: '',
+    line: 0,
+    column: 0,
+    route,
+    message,
+  });
+  for (const route of Object.keys(manifest?.routes ?? {})) {
+    if (unsafeRoute(route)) findings.push(finding(route, `route ${JSON.stringify(route)} is not a path on the server (one leading /, no //, scheme or backslash); verify sent it no request`));
+  }
+  for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
+    const url = probeUrl(base, route);
+    if (!url) {
+      findings.push(finding(route, `route ${JSON.stringify(route)} resolves outside the server's origin; verify sent it no request`));
+      continue;
+    }
+    for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
+      pages++;
+      const status = await get(url, route, accept, session);
+      if (status !== 200) {
+        findings.push(finding(route, `GET ${route}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
+      }
+    }
+  }
+  return { findings, pages };
+}
+
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
+  const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
+  if (ms <= 0) throw new ExecTimeout(`GET ${route}`);
+  try {
+    const res = await fetch(url, {
+      redirect: 'manual',
+      headers: accept ? { accept } : {},
+      signal: AbortSignal.timeout(ms),
+    });
+    await res.arrayBuffer();
+    return res.status;
+  } catch {
+    if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${route}`);
+    return null;
+  }
+}

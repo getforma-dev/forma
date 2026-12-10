@@ -58,6 +58,8 @@ export interface LoadedCompiler {
   file: string;
   formaSsrPlugin: SsrPluginFactory;
   catalogue: CatalogueLookup;
+  /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
+  reportsReactiveReads: boolean;
 }
 
 export interface LoadedEsbuild {
@@ -180,8 +182,29 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
       file: found.file,
       formaSsrPlugin: mod.formaSsrPlugin as SsrPluginFactory,
       catalogue: catalogueFrom(mod),
+      reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
     },
   };
+}
+
+/**
+ * The installed compiler's version when it reports BUILD-304 itself (it
+ * exports analyzeReactiveReadsFrom, 3.3 and later), so CHECK-101 is left to
+ * it; null otherwise, and when it cannot be loaded. The module cache makes
+ * the import free after the compiler layer's.
+ */
+export async function compilerReportsReactiveReads(npmDir: string): Promise<string | null> {
+  if (!compilerInstalled(npmDir)) return null;
+  try {
+    const found = resolveInstalled(npmDir, '@getforma/compiler', false);
+    if (!found) return null;
+    const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+    return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
+  } catch {
+    // A compiler that cannot be loaded covers nothing; the compiler layer
+    // reports the install problem where it needs the compiler.
+    return null;
+  }
 }
 
 /** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
@@ -199,18 +222,29 @@ export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 
+/** How many quietly() calls are running, and the console they found. */
+let quietDepth = 0;
+let quietSaved: Array<(typeof console)[(typeof CONSOLE_METHODS)[number]]> = [];
+
 /**
  * Runs `fn` with the console silenced: the compiler prints `IR:` lines and
- * progress through it, and no tool output reaches the doors raw. The same
- * findings arrive through onDiagnostics.
+ * progress through it, and no tool output reaches the doors raw (in an MCP
+ * session stdout is the JSON-RPC channel). The same findings arrive through
+ * onDiagnostics. Reference-counted: calls may overlap (two check calls in one
+ * MCP session), so the first saves the console and the last gives it back.
  */
-async function quietly<T>(fn: () => Promise<T>): Promise<T> {
-  const saved = CONSOLE_METHODS.map((m) => console[m]);
-  for (const m of CONSOLE_METHODS) console[m] = () => {};
+export async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+  if (quietDepth++ === 0) {
+    quietSaved = CONSOLE_METHODS.map((m) => console[m]);
+    for (const m of CONSOLE_METHODS) console[m] = () => {};
+  }
   try {
     return await fn();
   } finally {
-    CONSOLE_METHODS.forEach((m, i) => (console[m] = saved[i]));
+    if (--quietDepth === 0) {
+      CONSOLE_METHODS.forEach((m, i) => (console[m] = quietSaved[i]));
+      quietSaved = [];
+    }
   }
 }
 

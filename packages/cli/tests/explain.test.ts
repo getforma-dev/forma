@@ -20,23 +20,30 @@ const ctx = (cwd: string) => ({ cwd, cliVersion: '3.2.1' });
 describe('forma explain', () => {
   it('resolves every code of the v3.2.0 diagnostics within the cap, with its pair when it has one', () => {
     expect(bundle.version).toBe('3.2.0');
-    expect(bundle.diagnostics.codes).toHaveLength(144);
+    expect(bundle.diagnostics.codes).toHaveLength(180); // 144 before FORMA-388 (D49): + 36 runtime codes
     const withoutPair: string[] = [];
     for (const row of bundle.diagnostics.codes) {
       const data = explainCode(bundle, row.code);
       expect(JSON.stringify(data).length, row.code).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
       expect(explainText(data).length, row.code).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
       expect([data.code, data.family, data.title, data.why, data.fix]).toEqual([row.code, row.family, row.title, row.why, row.fix]);
-      expect(data.doc).toBeNull();
+      // Step 3.1: every code points at at most 60 bundled lines (docs-bundle.test.ts checks the targets).
+      expect(data.doc, row.code).not.toBeNull();
+      expect(data.doc!.lines[1] - data.doc!.lines[0] + 1, row.code).toBeLessThanOrEqual(60);
+      expect(explainText(data)).toContain(`doc: ${data.doc!.see} (${data.doc!.path}:${data.doc!.lines[0]}-${data.doc!.lines[1]})`);
       expect(data.related).not.toContain(row.code);
       const hasPair = existsSync(path.join(bundle.dir, 'pairs', row.code));
       if (!hasPair) {
         withoutPair.push(row.code);
         expect(data.examples, row.code).toBeNull();
-        expect(explainText(data)).toContain('example: none yet');
+        // A documented example (the FORMA_E_* codes, FORMA-388) stands in for the pair.
+        if (row.example) expect(explainText(data)).toContain('example:\n  | ');
+        else expect(explainText(data)).toContain('example: none yet');
+        expect(data.example !== null, row.code).toBe(row.family === 'FORMA_E');
         continue;
       }
       expect(data.examples, row.code).not.toBeNull();
+      expect(data.example, row.code).toBeNull();
       for (const side of ['fail', 'pass'] as const) {
         const ex = data.examples![side];
         expect(existsSync(path.join(ownPackageDir(), ...ex.path.split('/'))), ex.path).toBe(true);
@@ -45,7 +52,7 @@ describe('forma explain', () => {
         expect(ex.excerpt.length, `${row.code} ${side} excerpt`).toBeGreaterThan(0);
       }
     }
-    expect(withoutPair).toHaveLength(144 - 52);
+    expect(withoutPair).toHaveLength(180 - 52);
     expect(withoutPair.filter((c) => c.startsWith('BUILD-'))).toEqual([
       'BUILD-606', 'BUILD-801', 'BUILD-805', 'BUILD-806', 'BUILD-807', 'BUILD-808', 'BUILD-809', 'BUILD-810',
       'BUILD-811', 'BUILD-812', 'BUILD-813', 'BUILD-814', 'BUILD-815', 'BUILD-816', 'BUILD-817', 'BUILD-818',
