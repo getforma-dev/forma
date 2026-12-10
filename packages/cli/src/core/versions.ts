@@ -216,7 +216,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run npm ci in ${where}`, ['npm ci'], { dir: project.npmDir });
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run npm ci in ${where}`, ['npm ci'], {
+      dir: project.npmDir,
+      untrusted_fields: ['dir'],
+    });
   }
   for (const name of OPTIONAL) {
     const line = notRead.get(name);

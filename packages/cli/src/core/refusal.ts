@@ -8,17 +8,36 @@
 import { CODES, CliRefusal, type UsageError } from './codes.js';
 import { cap, MESSAGE_CAP, quote, stripUnsafe } from './render.js';
 
+/**
+ * A refusal's detail as the JSON carries it (BB-048): every string in it, at
+ * any depth, is stripped and capped like a message, since a detail may hold a
+ * path or other project text (CLI-003's `dir`). Numbers and booleans pass.
+ * Rendering here, where the JSON is built, covers any detail added later.
+ */
+function renderDetail(value: unknown): unknown {
+  if (typeof value === 'string') return cap(stripUnsafe(value), MESSAGE_CAP);
+  if (Array.isArray(value)) return value.map(renderDetail);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, renderDetail(inner)]));
+  }
+  return value;
+}
+
 export function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
-    return {
+    const json: Record<string, unknown> = {
       schema: 'forma-refusal/1',
       ok: false,
       code: err.code,
       meaning: CODES[err.code].meaning,
       message: refusalMessage(err),
       next: err.next,
-      ...(err.detail ?? {}),
     };
+    // A detail adds fields; it never replaces one of the refusal's own.
+    for (const [key, value] of Object.entries(err.detail ?? {})) {
+      if (!Object.hasOwn(json, key)) json[key] = renderDetail(value);
+    }
+    return json;
   }
   return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: usageMessage(err), next: err.next };
 }

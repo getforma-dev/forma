@@ -246,6 +246,9 @@ export const PLANTS = Object.freeze({
   // source, so forma agents' version gate has a non-semver version to show.
   'installed-core-version-shell-source': (fx) =>
     fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
+  // BB-048: @getforma/core is not installed (its package.json is gone), so the
+  // version gate refuses with CLI-003 and names the folder in `dir`.
+  'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -1187,6 +1190,12 @@ const adversarial = [
     id: 'injected/explain/default-ignorable',
     app: 'ts-only', door: 'cli-json', launch: 'node', command: 'explain', args: ['AB\u180b\u180f\u17b4\u2065\ufff0CD'],
     expect: { exit: 2, json: USAGE_JSON, text: ['unknown code', 'ABCD'] },
+  },
+  {
+    // BB-048: the CLI-003 refusal's `dir` is a path, so the refusal names it untrusted.
+    id: 'injected/info/not-installed-dir',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'core-not-installed',
+    expect: { exit: 3, codes: ['CLI-003'], json: { ...REFUSAL_JSON, required: [...REFUSAL_JSON.required, 'dir'], equal: { ok: false, code: 'CLI-003', 'untrusted_fields.0': 'dir' } } },
   },
 
   // Bad input.

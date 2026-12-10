@@ -217,7 +217,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
 export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   const found = resolveInstalled(npmDir, 'esbuild', true);
   if (!found) {
-    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir });
+    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
   }
   const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
