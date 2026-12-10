@@ -348,3 +348,46 @@ describe('a BIND-2xx finding is a warning on every stream and in every form (BB-
     expect(await run(`${PROPS_201}\n${C.BIND_101_LABEL}\n`)).toEqual([2, false, ['note BIND-201', 'error BIND-101']]);
   });
 });
+
+// The review's nit (PR #259), a change from main: a coded line in no fixed
+// form that quotes a props, load or tracing form later was cut at the quote
+// and gave the quoted code (or nothing) in place of its own. Text that names
+// a server code is no capture prefix.
+describe('a coded line in no fixed form keeps its own code when it quotes a fixed form later (BB-042)', () => {
+  const TS = '2026-12-10T04:00:00.000000Z';
+  /** A line, the code it must give, and the layer. */
+  const LINES: Array<[string, string, string]> = [
+    ['MANIFEST-101 bad manifest (while handling BIND-101 route / props x: y)', 'MANIFEST-101', 'bind'],
+    ['Error: admin/dist/manifest.json: MANIFEST-101 bad manifest; last finding was RENDER-404 route / props count: missing', 'MANIFEST-101', 'bind'],
+    ['HEAD-101 duplicate title (seen after route /about: IR file about.ir: LOAD-102 bad signature)', 'HEAD-101', 'serve'],
+    [`FRAME-104 frame length 9 is past the body, logged at ${TS} ERROR app: x`, 'FRAME-104', 'bind'],
+    ['startup refused: BIND-102 count is not a number, then BIND-101 route / props label: msg', 'BIND-102', 'bind'],
+  ];
+
+  it.each(LINES)('%s', (line, code, layer) => {
+    const ctx = context();
+    expect(cutCapturePrefix(line)).toBe(line);
+    for (const found of [parseServerLog(`${line}\n`, ctx), parseServerOutput('', `${line}\n`, ctx)]) {
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ code, layer, severity: 'error' });
+      expect(found[0].route).toBeUndefined();
+    }
+    // Behind a capture prefix the line is the same coded line.
+    for (const [name, prefix] of PREFIXES) expect(parseServerLog(`${prefix}${line}\n`, ctx), name).toEqual(parseServerLog(`${line}\n`, ctx));
+  });
+
+  it('a prefix that names no code is still cut, and a code glued to a word is no code', () => {
+    const props = 'BIND-101 route / props a: m';
+    expect(cutCapturePrefix(`app-1  | ${props}`)).toBe(props);
+    expect(cutCapturePrefix(`pod/xMANIFEST-101 MANIFEST-1011 ${props}`)).toBe(props);
+    expect(cutCapturePrefix(`MANIFEST-101: ${props}`)).toBe(`MANIFEST-101: ${props}`);
+  });
+
+  it('a 10,000-character line of codes before a props form parses in linear time', () => {
+    const ctx = context();
+    const line = ('MANIFEST-101 '.repeat(760) + 'BIND-101 route / props a: m').padEnd(10_000, 'z');
+    const t0 = performance.now();
+    parseServerLog(`${line}\n`.repeat(50), ctx);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
