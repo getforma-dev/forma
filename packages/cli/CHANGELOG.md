@@ -505,3 +505,13 @@
   a `..` segment that stays inside is normalised (`sub/../a.tsx` is
   `a.tsx`). A line, column or position past 2^53 - 1 is 0, not
   `1.2345678901234568e+29`.
+- BB-042: a server line behind a capture prefix (docker compose's `app-1  | `,
+  journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's `Error: `) gives
+  the finding its bare line gives, in every family: the prefix is cut before
+  any pattern runs, so a prefixed BIND or RENDER props line keeps its route,
+  props path and both locations (a prefixed BIND line gave "no findings",
+  exit 0), a prefixed LOAD line keeps its route, a prefixed tracing WARN
+  with `BIND-201` is a warning, and a prefixed tracing INFO line that names
+  a code is no finding. A BIND code in no fixed form is a coded finding like
+  the other families' (a `BIND-2xx` a warning). Every new pattern runs in
+  linear time (D60), with a timing test each.

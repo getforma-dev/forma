@@ -917,6 +917,24 @@ const adversarial = [
       forbid: ['../', 'e+29', 'e+30', NO_ABS_PATH],
     },
   },
+  // BB-042: a captured log with a prefix on every line (docker compose's,
+  // then journald's). The props refusal behind either is the bare line's
+  // finding, once, with both locations; the INFO lines stay no finding.
+  {
+    id: 'prefixed/check/log/BIND-101',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types', '--log', '-'],
+    stdin: [...SERVER_INFO_LINES.map((line) => `app-1  | ${line}`), `app-1  | ${BIND_101_LINE}`, `Dec 10 04:00:00 host app[123]: ${BIND_101_LINE}`, ''].join('\n'),
+    expect: {
+      exit: 2,
+      codes: ['BIND-101'],
+      findings: ['admin/src/home/app.tsx:4:39 BIND-101'],
+      json: {
+        ...CHECK_JSON,
+        equal: { ok: false, total: 1, 'diagnostics.0.route': '/', 'diagnostics.0.prop_path': 'label', 'diagnostics.0.ts.file': 'admin/src/home/app.tsx', 'diagnostics.0.rust.file': 'src/main.rs', 'diagnostics.0.rust.line': 20 },
+      },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   // Paths outside the root.
   {
     id: 'outside/check/linked-entry',
