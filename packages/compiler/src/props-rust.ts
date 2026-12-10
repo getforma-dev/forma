@@ -57,6 +57,8 @@ const KEYWORDS = new Set([
 const NOT_RAW = new Set(['crate', 'self', 'super', 'Self']);
 /** Names the generated module itself refers to; a struct of the same name would shadow them. */
 const RESERVED_STRUCTS = new Set(['PageProps', 'String', 'Vec', 'Option', 'Debug', 'Clone', 'PartialEq']);
+/** Text a `///` comment cannot hold safely: control characters and Unicode line or paragraph separators. */
+const UNSAFE_COMMENT = /[\p{Cc}\u2028\u2029]/u;
 /** Bound on enumerated field paths; a schema past it is refused rather than truncated. */
 const MAX_PATHS = 65536;
 
@@ -109,7 +111,7 @@ function leaf(type: SchemaType): SchemaType {
   return type;
 }
 
-interface StructPlan { object: number; name: string; comment: string }
+interface StructPlan { object: number; name: string; comment: string; path: string }
 
 /** Generate the Rust `PageProps` module for one page's declared schema. */
 export function pagePropsRust(schema: PropsSchema, options: PagePropsRustOptions): PagePropsRustResult {
@@ -120,12 +122,12 @@ export function pagePropsRust(schema: PropsSchema, options: PagePropsRustOptions
   if (!/^[A-Z][A-Za-z0-9]*$/.test(options.name) || RESERVED_STRUCTS.has(options.name)) {
     report('name', '', `root struct name ${JSON.stringify(options.name)} must be UpperCamelCase ASCII and not one of ${[...RESERVED_STRUCTS].join(', ')}`);
   }
-  if (/[\r\n]/.test(options.source)) report('name', '', 'the source label must be a single line');
+  if (UNSAFE_COMMENT.test(options.source)) report('name', '', 'the source label must be a single line without control characters');
   if (diagnostics.length) return { source: '', diagnostics };
 
   // Every path to every field, in declaration order. Nested structs take the
   // name of the first path that reaches them, so the result is deterministic.
-  const structs: StructPlan[] = [{ object: 0, name: options.name, comment: `TypeScript: ${options.source}` }];
+  const structs: StructPlan[] = [{ object: 0, name: options.name, comment: `TypeScript: ${options.source}`, path: '' }];
   const structOf = new Map<number, StructPlan>([[0, structs[0]!]]);
   const usedStructNames = new Map<string, string>([[options.name, '']]);
   const fieldPaths = new Map<string, { object: number; field: number }[]>();
@@ -148,9 +150,10 @@ export function pagePropsRust(schema: PropsSchema, options: PagePropsRustOptions
           const suffix = pascal(field.name);
           const name = suffix === undefined ? undefined : structName + suffix;
           if (name === undefined) report('name', path, `cannot derive a Rust struct name from field ${JSON.stringify(field.name)}`);
+          else if (RESERVED_STRUCTS.has(name)) report('collision', path, `nested struct name ${name} is a name the generated module uses (${[...RESERVED_STRUCTS].join(', ')}); rename the field or the root struct`);
           else if (usedStructNames.has(name)) report('collision', path, `nested struct name ${name} is also generated for ${usedStructNames.get(name) || 'the root'}`);
           else usedStructNames.set(name, path);
-          plan = { object: type.object, name: name ?? '', comment: `TypeScript: the object type of \`${path}\`, declared in ${schema[type.object]?.[0]?.file ?? field.file}` };
+          plan = { object: type.object, name: name ?? '', comment: `TypeScript: the object type of \`${path}\`, declared in ${schema[type.object]?.[0]?.file ?? field.file}`, path };
           structOf.set(type.object, plan); structs.push(plan);
           walk(type.object, through, plan.name);
         } else walk(type.object, through, plan.name);
@@ -206,6 +209,7 @@ export function pagePropsRust(schema: PropsSchema, options: PagePropsRustOptions
 
   const blocks: string[] = [];
   for (const plan of structs) {
+    if (UNSAFE_COMMENT.test(plan.comment)) report('name', plan.path, `the comment for struct ${plan.name} would contain a line break or control character (from the field path or the schema's file text); it must be a single line`);
     const lines = [`/// ${plan.comment}`, '#[derive(Debug, Clone, PartialEq, PageProps)]'];
     const fields: string[] = [];
     const idents = new Map<string, string>();
