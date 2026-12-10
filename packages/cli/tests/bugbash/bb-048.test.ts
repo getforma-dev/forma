@@ -9,6 +9,7 @@ import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { infoText } from '../../src/commands/info.js';
 import { CliRefusal } from '../../src/core/codes.js';
 import { loadEsbuild } from '../../src/core/compiler.js';
 import { refusalJson } from '../../src/core/refusal.js';
@@ -132,5 +133,31 @@ describe('BB-048 (review): a detail string is stripped but never folded', () => 
     expect(r.data.code).toBe('CLI-003');
     expect(String(r.data.dir).endsWith('/my  app/admin')).toBe(true);
     expect(existsSync(String(r.data.dir))).toBe(true);
+  });
+});
+
+// The second review of #260 (FX-R2-B2b): info's `root` was rendered with the
+// fold, the flaw the first review found in `dir`. For an app under `my  app`
+// the JSON and the text named `my app`, another folder (one that may exist).
+describe("BB-048 (review 2): info's root is stripped but never folded", () => {
+  it.runIf(POSIX)('forma info under `my  app`: root names the folder that exists, in the JSON and in the text', async () => {
+    const root = makeCheckApp(path.join(tempDir(), 'my  app'));
+    const r = await json(root, ['info']);
+    expect(r.data.schema).toBe('forma-info/1');
+    expect(String(r.data.root).endsWith('/my  app')).toBe(true);
+    expect(existsSync(String(r.data.root))).toBe(true);
+    let out = '';
+    const io = { stdout: { write: (s: string) => ((out += s), true) }, stderr: { write: () => true } };
+    await run(['info'], { cwd: root, env: {}, reexec: false, ...io });
+    const line = out.split('\n').find((l) => / app at /.test(l)) ?? '';
+    expect(line.endsWith('/my  app"'), line).toBe(true);
+    expect(line).toContain(JSON.stringify(String(r.data.root)));
+  });
+
+  it('the text line keeps every space of the root and strips what cannot be seen', async () => {
+    const r = await json(makeCheckApp(tempDir()), ['info']);
+    const data = { ...r.data, root: '/t/my  ​app\u001b[2J/in\there ' } as unknown as Parameters<typeof infoText>[0];
+    const line = infoText(data).split('\n').find((l) => / app at /.test(l)) ?? '';
+    expect(line.endsWith(' app at "/t/my  app/in here "'), line).toBe(true);
   });
 });
