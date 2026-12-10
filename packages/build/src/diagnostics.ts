@@ -34,7 +34,10 @@ export interface CompilerDiagnostic {
   chain?: BuildDiagnostic['chain'];
 }
 
-/** Where the published subset and catalogue live. */
+/**
+ * Where the published subset and catalogue live. The refusals link it beside
+ * DIAGNOSTICS_DOCS_URL until it is dropped (D47): main's tests pin it.
+ */
 export const CATALOGUE_URL = 'https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md';
 
 /**
@@ -432,7 +435,8 @@ export function strictFailure(
   const error = new Error(
     `@getforma/build: ${headline}:\n`
     + errors.map(formatBuildDiagnostic).join('\n')
-    + `\nEach code, with its fix: ${CATALOGUE_URL}`,
+    + `\nEach code, with its fix: ${CATALOGUE_URL}`
+    + `\nEach code's page for this release: ${DIAGNOSTICS_DOCS_URL}`,
   ) as Error & { diagnostics: BuildDiagnostic[] };
   error.name = 'FormaStrictBuildError';
   error.diagnostics = errors;

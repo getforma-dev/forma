@@ -703,11 +703,16 @@ The direct compiler plugin applies the same gate.
 behavior. The build reads no command-line flags. A watch rebuild that fails keeps
 the page's last good product, then publishes normally after the source is fixed.
 
+A refusal's message ends with two links: the catalogue on GitHub
+(`packages/compiler/docs/subset.md`) and the diagnostics page for this release,
+`https://getforma.dev/docs/<major.minor>/diagnostics/`. Both stay until the
+GitHub link is dropped.
+
 `diagnosticsJson: "<path>"` writes `{ version, strict: true, diagnostics }`, including
 on failure. Each diagnostic carries `code`, `severity`, `page`, `file`, `line`,
-`column`, `message`, `why` and `fix`; in `result.diagnostics` and a refusal's
-`error.diagnostics` each also carries `docs`, the code's page,
-`https://getforma.dev/docs/<major.minor>/diagnostics/#<code lowercased>`. Its path must be outside `outputDir`, including
+`column`, `message`, `why`, `fix` and `docs`, the code's page,
+`https://getforma.dev/docs/<major.minor>/diagnostics/#<code lowercased>`; so does each
+diagnostic in `result.diagnostics` and a refusal's `error.diagnostics`. The report's path must be outside `outputDir`, including
 through symlinks, hard links to files in `outputDir` included: the report is written to a
 new file beside the path and renamed over it, so an existing file (a hard-linked one too)
 is replaced and never written through (a report path that is a symbolic link to a file keeps the link and replaces its target; one that is a symbolic link to nothing is replaced by the report; a FIFO or device such as `/dev/null` is written in place; a report in a directory the build cannot write to fails with `EACCES`). An NFC and an NFD spelling of the same name
