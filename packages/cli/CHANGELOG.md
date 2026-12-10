@@ -19,4 +19,9 @@
   fail/pass excerpts and related codes for every BUILD, Rust and `FORMA_E_*`
   code, at most 1,500 characters, from the bundle of the app's installed core
   version; an unknown code refuses with the nearest known code as the next
-  line. The CLI door takes one positional argument for such commands.
+  line. The CLI door takes one positional argument for such commands, and a
+  missing one refuses plainly (`forma explain needs a CODE argument`). Example
+  and bundle paths are relative to the package (`knowledge/3.2.0/...`), so the
+  answer does not depend on the install location. A change to
+  `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
+  (D42).

@@ -35,8 +35,10 @@ export interface DiagnosticsDoc {
 export interface Bundle {
   /** The Forma version the bundle was generated from (`3.2.0`). */
   version: string;
-  /** Real path of knowledge/<version>/. */
+  /** Path of knowledge/<version>/. */
   dir: string;
+  /** The same folder relative to the package, `/`-separated (`knowledge/3.2.0`); what answers show. */
+  rel: string;
   diagnostics: DiagnosticsDoc;
 }
 
@@ -103,7 +105,7 @@ export function loadBundle(version: string, root: string = knowledgeRoot()): Bun
   if (picked === null) throw new Error(`this CLI ships no knowledge for Forma ${version} (looked in ${root})`);
   const dir = path.join(root, picked);
   const diagnostics = JSON.parse(readFileSync(path.join(dir, 'diagnostics.json'), 'utf8')) as DiagnosticsDoc;
-  return { version: picked, dir, diagnostics };
+  return { version: picked, dir, rel: `knowledge/${picked}`, diagnostics };
 }
 
 /** Every file under `dir`, as sorted `/`-separated relative paths; [] when it does not exist. */

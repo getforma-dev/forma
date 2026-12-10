@@ -1,6 +1,7 @@
 // scripts/bundle-knowledge.mjs (plan step 1.6, D41): the committed
 // knowledge/3.2.0 is the tag's, copied whole, and --check catches any change.
-// Needs tag v3.2.0 in the clone; CI fetches it before the tests.
+// Needs tag v3.2.0 in the clone. Without it a local run skips this file and
+// prints the fetch line; under CI=true it never skips, it fails with that line.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,8 +16,20 @@ const BUNDLE = path.join(PACKAGE_DIR, 'knowledge', '3.2.0');
 const SCRIPT = path.join(PACKAGE_DIR, 'scripts', 'bundle-knowledge.mjs');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' });
 const manifest = JSON.parse(readFileSync(path.join(BUNDLE, 'manifest.json'), 'utf8'));
+const FETCH_LINE = `git fetch --no-tags --depth=1 origin +refs/tags/${TAG}:refs/tags/${TAG}`;
+const tagPresent =
+  spawnSync('git', ['rev-parse', '-q', '--verify', `refs/tags/${TAG}^{commit}`], { cwd: REPO_ROOT, encoding: 'utf8' }).status === 0;
+const inCi = process.env.CI === 'true';
+const skip = !tagPresent && !inCi;
+if (skip) console.warn(`tests/knowledge-bundle.test.ts skipped: tag ${TAG} is not in this clone. Fetch it with:\n  ${FETCH_LINE}`);
 
-describe('knowledge bundle 3.2.0', () => {
+describe('knowledge bundle tag', () => {
+  it.runIf(inCi)(`has tag ${TAG} under CI`, () => {
+    expect(tagPresent, `tag ${TAG} is missing; fetch it with: ${FETCH_LINE}`).toBe(true);
+  });
+});
+
+describe.skipIf(skip)('knowledge bundle 3.2.0', () => {
   it('names tag v3.2.0 and its full commit SHA', () => {
     expect(manifest.forma_version).toBe('3.2.0');
     expect(manifest.source_ref).toBe(TAG);

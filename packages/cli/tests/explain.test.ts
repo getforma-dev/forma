@@ -2,14 +2,15 @@
 // resolves within 1,500 characters, unknown codes refuse with a next line, and
 // the bundle follows the app's installed core version.
 
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { flagsFor, parseCommandFlags } from '../src/cli.js';
+import { flagsFor, parseCommandFlags, run } from '../src/cli.js';
 import { CliRefusal, UsageError } from '../src/core/codes.js';
 import { commandTableProblems } from '../src/core/commands.js';
-import { bundledVersions, knowledgeVersionFor, loadBundle, pickBundle } from '../src/core/knowledge.js';
-import { EXPLAIN_MAX_CHARS, explainCode, explainCommand, explainText, nearestCode } from '../src/commands/explain.js';
+import { bundledVersions, knowledgeRoot, knowledgeVersionFor, loadBundle, pickBundle } from '../src/core/knowledge.js';
+import { ownPackageDir } from '../src/core/versions.js';
+import { EXPLAIN_MAX_CHARS, excerptLines, explainCode, explainCommand, explainText, nearestCode } from '../src/commands/explain.js';
 import { infoCommand } from '../src/commands/info.js';
 import { makeStack, makeTsOnly, tempDir } from './fixtures.js';
 
@@ -38,8 +39,8 @@ describe('forma explain', () => {
       expect(data.examples, row.code).not.toBeNull();
       for (const side of ['fail', 'pass'] as const) {
         const ex = data.examples![side];
-        expect(existsSync(path.join(data.knowledge, ex.path)), ex.path).toBe(true);
-        expect(ex.path.startsWith(`pairs/${row.code}/${side}/`)).toBe(true);
+        expect(existsSync(path.join(ownPackageDir(), ...ex.path.split('/'))), ex.path).toBe(true);
+        expect(ex.path.startsWith(`knowledge/3.2.0/pairs/${row.code}/${side}/`)).toBe(true);
         expect(ex.files.length).toBeGreaterThan(0);
         expect(ex.excerpt.length, `${row.code} ${side} excerpt`).toBeGreaterThan(0);
       }
@@ -57,9 +58,65 @@ describe('forma explain', () => {
     expect(data.code).toBe('BUILD-601');
     expect(data.examples!.fail.excerpt).toContain('// expect: BUILD-601');
     expect(data.examples!.pass.excerpt).toContain('mount(');
-    expect(data.examples!.fail.path).toBe('pairs/BUILD-601/fail/app.tsx');
-    expect(data.knowledge).toBe(bundle.dir);
+    expect(data.examples!.fail.path).toBe('knowledge/3.2.0/pairs/BUILD-601/fail/app.tsx');
+    expect(data.knowledge).toBe('knowledge/3.2.0');
+    expect(explainText(data)).not.toContain(bundle.dir);
     expect(explainText(data)).toMatch(/^BUILD-601 \(BUILD\): /);
+  });
+
+  it('gives the same answer, to the character, wherever the CLI is installed', () => {
+    let deep = tempDir();
+    while (deep.length < 400) deep = path.join(deep, 'node_modules', '.pnpm', '@getforma+cli@3.2.1', 'node_modules', '@getforma', 'cli');
+    const root = path.join(deep, 'knowledge');
+    mkdirSync(root, { recursive: true });
+    cpSync(knowledgeRoot(), root, { recursive: true });
+    const moved = loadBundle('3.2.0', root);
+    expect(moved.dir.length).toBeGreaterThan(400);
+    for (const row of bundle.diagnostics.codes) {
+      const here = explainCode(bundle, row.code);
+      const there = explainCode(moved, row.code);
+      expect(JSON.stringify(there).length, row.code).toBe(JSON.stringify(here).length);
+      expect(explainText(there).length, row.code).toBe(explainText(here).length);
+      expect(there, row.code).toEqual(here);
+    }
+  });
+
+  it('dedents the indented lines of an excerpt that also has a top-level line', () => {
+    expect(excerptLines('const a = 1;\n    <ul>\n      <li/>\n    </ul>\n', '')).toEqual(['const a = 1;', '<ul>', '  <li/>', '</ul>']);
+    expect(excerptLines('  x\n    y\n', '')).toEqual(['x', '  y']);
+    const fail = explainCode(bundle, 'BUILD-701').examples!.fail.excerpt.split('\n');
+    expect(fail[0]).toBe("const items = ['a', 'b'];");
+    expect(fail[1]).toMatch(/^<ul>/);
+  });
+
+  it('answers through the door: --json exits 0, an unknown code exits 2 with a next line, no code is a plain refusal', async () => {
+    const cwd = tempDir();
+    const door = async (argv: string[]) => {
+      let out = '';
+      let err = '';
+      const exit = await run(argv, {
+        cwd,
+        env: {},
+        reexec: false,
+        stdout: { write: (s: string) => (out += s) },
+        stderr: { write: (s: string) => (err += s) },
+      });
+      return { exit, out, err };
+    };
+    const ok = await door(['explain', 'BUILD-601', '--json']);
+    expect(ok.exit).toBe(0);
+    const data = JSON.parse(ok.out);
+    expect([data.schema, data.code, data.knowledge]).toEqual(['forma-explain/1', 'BUILD-601', 'knowledge/3.2.0']);
+
+    const nope = await door(['explain', 'NOPE']);
+    expect(nope.exit).toBe(2);
+    expect(nope.err).toContain('unknown code "NOPE"');
+    expect(nope.err).toMatch(/next: forma explain [A-Z]/);
+
+    const none = await door(['explain']);
+    expect(none.exit).toBe(2);
+    expect(none.err).toContain('forma explain needs a CODE argument');
+    expect(none.err).not.toMatch(/expected string|Invalid input/);
   });
 
   it('answers Rust and runtime codes, and BIND-101 mentions casing and rename', () => {

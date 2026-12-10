@@ -249,6 +249,9 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     const checked = spec.input.safeParse(parsed.raw);
     if (!checked.success) {
       const issue = checked.error.issues[0];
+      if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
+        throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
+      }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
     const result = await spec.run(checked.data, { cwd, cliVersion });

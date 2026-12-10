@@ -22,7 +22,7 @@ const MIN_CLIP = 24;
 const MAX_RELATED = 4;
 
 export interface ExampleSide {
-  /** The file the excerpt is from, relative to `knowledge` (`pairs/BUILD-601/fail/app.tsx`). */
+  /** The file the excerpt is from, relative to the @getforma/cli package (`knowledge/3.2.0/pairs/BUILD-601/fail/app.tsx`). */
   path: string;
   /** Every file of the side's directory, relative to it; the directory is a whole compiler input. */
   files: string[];
@@ -33,7 +33,10 @@ export interface ExplainData {
   schema: 'forma-explain/1';
   /** The Forma version the knowledge comes from. */
   forma_version: string;
-  /** Absolute path of the knowledge bundle the example paths are relative to. */
+  /**
+   * The knowledge bundle, relative to the @getforma/cli package (`knowledge/3.2.0`).
+   * Relative, so the answer and its size do not depend on where the CLI is installed.
+   */
   knowledge: string;
   code: string;
   family: string;
@@ -102,20 +105,27 @@ function lines(text: string): string[] {
   return text.split(/\r?\n/).map((l) => l.trimEnd());
 }
 
-/** The lines of `mine` that `other` lacks, dedented and clipped; the first lines when none differ. */
+/**
+ * The lines of `mine` that `other` lacks, dedented and clipped; the first lines
+ * when none differ. A top-level line among them does not pin the dedent to 0:
+ * the indented lines lose their smallest indent, so a `const` line and the JSX
+ * lines after it line up.
+ */
 export function excerptLines(mine: string, other: string): string[] {
   const theirs = new Set(lines(other).map((l) => l.trim()));
   let picked = lines(mine).filter((l) => l.trim() !== '' && !theirs.has(l.trim()));
   if (picked.length === 0) picked = lines(mine).filter((l) => l.trim() !== '');
-  const indent = Math.min(...picked.map((l) => /^\s*/.exec(l)![0].length));
+  const indentOf = (l: string) => /^\s*/.exec(l)![0].length;
+  const indented = picked.map(indentOf).filter((n) => n > 0);
+  const cut = indented.length ? Math.min(...indented) : 0;
   return picked.map((l) => {
-    const s = l.slice(Number.isFinite(indent) ? indent : 0);
+    const s = l.slice(Math.min(cut, indentOf(l)));
     return s.length > MAX_LINE ? `${s.slice(0, MAX_LINE - 1)}…` : s;
   });
 }
 
 interface Candidate {
-  /** The side's directory, relative to the bundle (`pairs/BUILD-601/fail`). */
+  /** The side's directory, relative to the package (`knowledge/3.2.0/pairs/BUILD-601/fail`). */
   dir: string;
   file: string;
   files: string[];
@@ -138,8 +148,8 @@ function pairCandidates(bundle: Bundle, code: string): { fail: Candidate; pass: 
   const failText = read(failDir, failFile, failFiles) ?? '';
   const passText = read(passDir, passFile, passFiles) ?? '';
   return {
-    fail: { dir: `pairs/${code}/fail`, file: failFile, files: failFiles, lines: excerptLines(failText, passText) },
-    pass: { dir: `pairs/${code}/pass`, file: passFile, files: passFiles, lines: excerptLines(passText, failText) },
+    fail: { dir: `${bundle.rel}/pairs/${code}/fail`, file: failFile, files: failFiles, lines: excerptLines(failText, passText) },
+    pass: { dir: `${bundle.rel}/pairs/${code}/pass`, file: passFile, files: passFiles, lines: excerptLines(passText, failText) },
   };
 }
 
@@ -161,7 +171,7 @@ export function explainText(data: ExplainData): string {
     }
   }
   if (data.related.length) out.push(`related: ${data.related.join(' ')}`);
-  out.push(`(Forma ${data.forma_version} knowledge at ${data.knowledge})`);
+  out.push(`(Forma ${data.forma_version} knowledge; paths are in the @getforma/cli package)`);
   return out.join('\n');
 }
 
@@ -182,7 +192,7 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const data: ExplainData = {
     schema: 'forma-explain/1',
     forma_version: bundle.version,
-    knowledge: bundle.dir,
+    knowledge: bundle.rel,
     code: row.code,
     family: row.family,
     title: row.title,
