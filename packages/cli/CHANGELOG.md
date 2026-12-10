@@ -52,11 +52,17 @@
   carries the code and every next line. The root comes from the real path of
   the bin at `<root>/admin/node_modules/@getforma/cli/bin/forma.js` (D37) and
   is never an input or the cwd; a bin anywhere else (an npx cache, a global
-  install, a checkout) refuses at startup with the new `CLI-014` (exit 3),
-  whose next line is the node launch line. `forma mcp` never hands over to
-  another CLI.
+  install, a checkout) refuses at startup with the new `CLI-015` (exit 3),
+  whose next line is the node launch line
+  (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`). `forma mcp`
+  never hands over to another CLI and has no `--root` flag (D53); a client
+  that needs an absolute line uses the absolute path of the app's
+  `admin/node_modules/@getforma/cli/bin/forma.js`. Tool arguments are the
+  input JSON Schema of the command, so a defaulted field is optional over MCP
+  as it is on the CLI.
 - `@modelcontextprotocol/sdk` 1.32.2 is an exact-pinned devDependency; tsup
   bundles its stdio server into a chunk that only `forma mcp` loads (D38), and
-  `dist/THIRD-PARTY-NOTICES.txt` carries the bundled packages' licences. dist's JavaScript
+  `dist/THIRD-PARTY-NOTICES.txt` (written on every build, a fresh one
+  included) carries the bundled packages' licences. dist's JavaScript
   grows from 58,038 to about 471,000 bytes; the files every other command loads
   grow by about 3 KB.

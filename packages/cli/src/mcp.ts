@@ -7,7 +7,7 @@
 //
 // The root comes from the realpath of this CLI's bin, which must sit at
 // <root>/admin/node_modules/@getforma/cli/bin/forma.js (D37); anything else (an
-// npx cache, a global install, a repo checkout) refuses with CLI-014. The root
+// npx cache, a global install, a repo checkout) refuses with CLI-015. The root
 // is never an input and never process.cwd().
 //
 // Results (D40): structuredContent starts with done and next, then the
@@ -44,21 +44,21 @@ const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 
 /**
  * The app root of a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js,
- * from its real path. Refuses with CLI-014 when the bin sits anywhere else.
+ * from its real path. Refuses with CLI-015 when the bin sits anywhere else.
  */
 export function mcpRootFromBin(bin: string): string {
   let real: string;
   try {
     real = realpathSync.native(bin);
   } catch {
-    throw new CliRefusal('CLI-014', `cannot resolve this CLI's bin (${cap(stripUnsafe(bin), 200)})`);
+    throw new CliRefusal('CLI-015', `cannot resolve this CLI's bin (${cap(stripUnsafe(bin), 200)})`);
   }
   let dir = real;
   for (const name of [...BIN_UNDER_ROOT].reverse()) {
     if (path.basename(dir) !== name) {
       throw new CliRefusal(
-        'CLI-014',
-        `this CLI's bin is at ${cap(stripUnsafe(real), 200)}, not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app`,
+        'CLI-015',
+        `this CLI's bin is at ${cap(stripUnsafe(real), 200)}, not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
       );
     }
     dir = path.dirname(dir);
@@ -86,9 +86,12 @@ export function mcpProblems(specs: readonly AnyCommandSpec[]): string[] {
   return problems;
 }
 
-/** A command's input as the JSON Schema of its tool's arguments. */
+/**
+ * A command's input as the JSON Schema of its tool's arguments. These are
+ * inputs, so a field with a default is optional, as it is on the CLI.
+ */
 export function inputSchemaFor(spec: AnyCommandSpec): Tool['inputSchema'] {
-  const { $schema: _drop, ...schema } = z.toJSONSchema(spec.input) as Record<string, unknown>;
+  const { $schema: _drop, ...schema } = z.toJSONSchema(spec.input, { io: 'input' }) as Record<string, unknown>;
   return schema as Tool['inputSchema'];
 }
 

@@ -5,9 +5,11 @@
 // no row or key is removed.
 
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { flagsFor } from '../src/cli.js';
-import { COMMANDS } from '../src/core/commands.js';
-import { connect } from './mcp-client.js';
+import { COMMANDS, type AnyCommandSpec } from '../src/core/commands.js';
+import { inputSchemaFor } from '../src/mcp.js';
+import { call, connect } from './mcp-client.js';
 import { makeStack, tempDir } from './fixtures.js';
 
 /** Tool name → its argument names (extend-only). */
@@ -76,5 +78,41 @@ describe('parity: MCP tools from the command table', () => {
       expect(tool.name).toMatch(/^[a-z][a-z0-9_]*$/);
       expect(tool.name.startsWith('forma')).toBe(false);
     }
+  });
+});
+
+describe('parity: a defaulted field is optional on both doors', () => {
+  // A synthetic spec: a later command (docs, FORMA-376) may carry a defaulted
+  // flag, which must not become a mandatory MCP argument.
+  const seen: unknown[] = [];
+  const spec: AnyCommandSpec = {
+    name: 'probe',
+    summary: 'probe',
+    mcpTool: 'probe',
+    positional: 'code',
+    input: z.object({ code: z.string(), depth: z.number().int().default(2).describe('How deep') }).strict(),
+    caps: { writes: false, execs: false },
+    run: (args) => {
+      seen.push(args);
+      return { exit: 0, data: { done: true } };
+    },
+    text: () => 'ok',
+  };
+
+  it('lists the defaulted field as an optional argument, like its CLI flag', () => {
+    const schema = inputSchemaFor(spec);
+    expect(Object.keys(schema.properties ?? {}).sort()).toEqual(['code', 'depth']);
+    expect(schema.required).toEqual(['code']);
+    expect(flagsFor(spec).map((f) => f.flag)).toEqual(['--depth']);
+    expect(spec.input.safeParse({ code: 'x' })).toMatchObject({ success: true, data: { code: 'x', depth: 2 } });
+  });
+
+  it('runs the tool without the defaulted argument and applies the default', async () => {
+    const client = await connect(makeStack(tempDir()), [spec]);
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'probe');
+    expect(tool?.inputSchema.required).toEqual(['code']);
+    const result = await call(client, 'probe', { code: 'x' });
+    expect(result.isError ?? false).toBe(false);
+    expect(seen.at(-1)).toEqual({ code: 'x', depth: 2 });
   });
 });

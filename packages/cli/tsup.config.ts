@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'esbuild';
 import { defineConfig } from 'tsup';
@@ -26,7 +26,9 @@ const notices: Plugin = {
         return `${pkg.name}@${pkg.version} (${pkg.license ?? 'unknown'})\n\n${text}\n`;
       });
       const out = build.initialOptions.outdir ?? 'dist';
-      if (!existsSync(out)) return;
+      // esbuild's onEnd runs before tsup writes the chunks, so on a fresh build
+      // the out dir does not exist yet.
+      mkdirSync(out, { recursive: true });
       writeFileSync(
         path.join(out, 'THIRD-PARTY-NOTICES.txt'),
         `Packages bundled into @getforma/cli's dist/, with their licences.\n\n${blocks.join('\n---\n\n')}`,

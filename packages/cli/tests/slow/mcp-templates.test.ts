@@ -21,6 +21,7 @@ const PKG = fileURLToPath(new URL('../..', import.meta.url));
 const SDK = '@modelcontextprotocol/sdk';
 const keep = process.env.FORMA_CLI_SLOW_WORK;
 const work = keep ? path.resolve(keep) : mkdtempSync(path.join(tmpdir(), 'forma-cli-slow-mcp-'));
+let packedFiles: string[] = [];
 let root = '';
 let admin = '';
 
@@ -100,8 +101,12 @@ function result(s: Session, id: number): Record<string, unknown> {
 
 beforeAll(() => {
   mkdirSync(work, { recursive: true });
+  // One build from an empty dist, so the packed files are what a clean
+  // checkout produces (the notices file once appeared only on a second build).
+  rmSync(path.join(PKG, 'dist'), { recursive: true, force: true });
   npm(['run', 'build'], PKG);
-  const packed = JSON.parse(npm(['pack', '--json', '--pack-destination', work], PKG)) as Array<{ filename: string }>;
+  const packed = JSON.parse(npm(['pack', '--json', '--pack-destination', work], PKG)) as Array<{ filename: string; files: Array<{ path: string }> }>;
+  packedFiles = packed[0].files.map((f) => f.path);
   const tarball = path.join(work, packed[0].filename);
   const app = path.join(work, 'mcp-app-minimal');
   if (!existsSync(path.join(app, 'admin', 'node_modules', '@getforma', 'core', 'package.json'))) {
@@ -119,6 +124,12 @@ afterAll(() => {
 });
 
 describe('mcp-templates: the packed package', () => {
+  it('ships dist/THIRD-PARTY-NOTICES.txt from a single build of an empty dist', () => {
+    expect(packedFiles).toContain('dist/THIRD-PARTY-NOTICES.txt');
+    const notices = readFileSync(path.join(admin, 'node_modules', '@getforma', 'cli', 'dist', 'THIRD-PARTY-NOTICES.txt'), 'utf8');
+    expect(notices).toContain(`${SDK}@`);
+  });
+
   it('has no runtime dependency on the MCP SDK, and installs none', () => {
     const pkg = JSON.parse(readFileSync(path.join(admin, 'node_modules', '@getforma', 'cli', 'package.json'), 'utf8'));
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) expect(pkg[field]?.[SDK], field).toBeUndefined();

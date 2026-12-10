@@ -1,7 +1,7 @@
 // The MCP door (step 5.1) over the SDK's in-memory transport: results lead with
 // done and next (D40), a clean check is not done and names verify first, every
 // refusal is isError with its code and next lines in the text, the root comes
-// from the bin (D37, CLI-014), and the server refuses to start with a tool
+// from the bin (D37, CLI-015), and the server refuses to start with a tool
 // that may write or execute (plan §10 A1).
 
 import { spawnSync } from 'node:child_process';
@@ -190,36 +190,54 @@ describe('mcp: the root comes from the bin (D37)', () => {
     expect(mcpRootFromBin(path.join(link, 'admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'))).toBe(root);
   });
 
-  it('refuses an npx-cache bin with CLI-014 and the node launch line', () => {
+  it('refuses an npx-cache bin with CLI-015 and the node launch line', () => {
     const cache = path.join(tempDir(), '.npm', '_npx', '0123abcd');
     const bin = fakeBin(cache);
-    expect(() => mcpRootFromBin(bin)).toThrow(expect.objectContaining({ code: 'CLI-014', exit: 3, next: [CODES['CLI-014'].next] }));
-    expect(CODES['CLI-014'].next).toMatch(/^node admin\/node_modules\/@getforma\/cli\/bin\/forma\.js mcp/);
+    expect(() => mcpRootFromBin(bin)).toThrow(expect.objectContaining({ code: 'CLI-015', exit: 3, next: [CODES['CLI-015'].next] }));
+    expect(CODES['CLI-015']).toEqual({
+      meaning: 'forma mcp started outside <root>/admin/node_modules',
+      exit: 3,
+      next: 'node admin/node_modules/@getforma/cli/bin/forma.js mcp',
+    });
   });
 
   it('refuses a global install, a repo checkout, a missing bin, and a link into an npx cache', () => {
-    expect(() => mcpRootFromBin(fakeBin(path.join(tempDir(), 'lib')))).toThrow(expect.objectContaining({ code: 'CLI-014' }));
-    expect(() => mcpRootFromBin(path.join(PKG, 'bin', 'forma.js'))).toThrow(expect.objectContaining({ code: 'CLI-014' }));
-    expect(() => mcpRootFromBin(path.join(tempDir(), 'nope.js'))).toThrow(expect.objectContaining({ code: 'CLI-014' }));
+    expect(() => mcpRootFromBin(fakeBin(path.join(tempDir(), 'lib')))).toThrow(expect.objectContaining({ code: 'CLI-015' }));
+    expect(() => mcpRootFromBin(path.join(PKG, 'bin', 'forma.js'))).toThrow(expect.objectContaining({ code: 'CLI-015' }));
+    expect(() => mcpRootFromBin(path.join(tempDir(), 'nope.js'))).toThrow(expect.objectContaining({ code: 'CLI-015' }));
     const cache = path.join(tempDir(), '_npx', 'ffff');
     fakeBin(cache);
     const app = makeStack(tempDir());
     mkdirSync(path.join(app, 'admin', 'node_modules', '@getforma'), { recursive: true });
     symlinkSync(path.join(cache, 'node_modules', '@getforma', 'cli'), path.join(app, 'admin', 'node_modules', '@getforma', 'cli'), 'junction');
     expect(() => mcpRootFromBin(path.join(app, 'admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'))).toThrow(
-      expect.objectContaining({ code: 'CLI-014' }),
+      expect.objectContaining({ code: 'CLI-015' }),
     );
   });
 
-  it('forma mcp from this checkout refuses at startup: CLI-014 and its next line on stderr, nothing on stdout, exit 3', async () => {
+  it('forma mcp from this checkout refuses at startup: CLI-015 and its next line on stderr, nothing on stdout, exit 3', async () => {
     const out: string[] = [];
     const err: string[] = [];
     const app = makeStack(tempDir());
     const exit = await run(['mcp'], { cwd: app, stdout: { write: (s: string) => out.push(s) }, stderr: { write: (s: string) => err.push(s) } });
     expect(exit).toBe(3);
     expect(out.join('')).toBe('');
-    expect(err.join('')).toContain('CLI-014');
-    expect(err.join('')).toContain(`next: ${CODES['CLI-014'].next}`);
+    expect(err.join('')).toContain('CLI-015');
+    expect(err.join('')).toContain(`next: ${CODES['CLI-015'].next}`);
+  });
+
+  it('has no --root flag (D53): not in its help, and refused as a usage error', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { stdout: { write: (s: string) => out.push(s) }, stderr: { write: (s: string) => err.push(s) } };
+    await run(['mcp', '--help'], { cwd: tempDir(), ...io });
+    expect(out.join('') + err.join('')).toContain('mcp');
+    expect(out.join('') + err.join('')).not.toContain('--root');
+    out.length = 0;
+    err.length = 0;
+    expect(await run(['mcp', '--root', tempDir()], { cwd: tempDir(), ...io })).toBe(2);
+    expect(out.join('')).toBe('');
+    expect(err.join('')).not.toContain('CLI-015');
   });
 
   it('the built bin refuses the same way, without re-executing the app’s own CLI', () => {
@@ -228,7 +246,7 @@ describe('mcp: the root comes from the bin (D37)', () => {
     const r = spawnSync(process.execPath, [path.join(PKG, 'bin', 'forma.js'), 'mcp'], { cwd: app, encoding: 'utf8', input: '' });
     expect(r.status).toBe(3);
     expect(r.stdout).toBe('');
-    expect(r.stderr).toContain('CLI-014');
+    expect(r.stderr).toContain('CLI-015');
   });
 });
 
@@ -254,6 +272,17 @@ describe('mcp: the SDK is bundled, not installed (D38)', () => {
       expect(text.includes('StdioServerTransport'), file).toBe(file === mcpChunks[0]);
     }
   });
+
+  it('writes the notices on a single build into an empty out dir', () => {
+    const out = path.join(tempDir(), 'dist');
+    const r = spawnSync(process.execPath, [path.join(PKG, 'node_modules', 'tsup', 'dist', 'cli-default.js'), '--out-dir', out], {
+      cwd: PKG,
+      encoding: 'utf8',
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readdirSync(out)).toContain('THIRD-PARTY-NOTICES.txt');
+    expect(readFileSync(path.join(out, 'THIRD-PARTY-NOTICES.txt'), 'utf8')).toContain(`${SDK}@${pkg.devDependencies?.[SDK]} (MIT)`);
+  }, 60_000);
 
   it('ships the bundled packages’ licence notices in dist', () => {
     const notices = readFileSync(path.join(PKG, 'dist', 'THIRD-PARTY-NOTICES.txt'), 'utf8');

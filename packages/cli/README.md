@@ -24,7 +24,14 @@ forma --version
 `forma-stack`. It serves the app it is installed in and nothing else, so a
 client launches it from the app root with
 `node admin/node_modules/@getforma/cli/bin/forma.js mcp`; run from anywhere
-else (an npx cache, a global install, this checkout) it refuses with `CLI-014`.
+else (an npx cache, a global install, this checkout) it refuses with `CLI-015`.
+It has no `--root` flag (D53): a client that needs an absolute line uses the
+absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
+and that path fixes the root.
+
+| Code | Exit | Meaning | Next |
+|---|---|---|---|
+| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
 
 `forma check` (steps 1.2 and 1.3) is built in `src/commands/check.ts`: a static
 check that never runs app code. It reads `admin/build.ts` without running it,
