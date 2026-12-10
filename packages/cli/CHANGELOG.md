@@ -24,11 +24,17 @@
   blank braille pattern, a tab and a line break), so with `my log.txt` in
   the root `forma check --log 'my<U+00A0>log.txt'` answers `no log file
   "my<U+00A0>log.txt"`, never `no log file "my log.txt"`. Only U+0020 is
-  echoed as a space. From the third review: `forma docs --search` echoes its
-  query the same way on both doors, in the text and in the JSON `query`
-  (`forma docs --search "the<U+00A0>app": 0 sections`, never `"the app": 0
-  sections`), and a capped echo is cut before a character's name, never
-  inside it.
+  echoed as a space. From the third review: `forma docs --search` tells
+  the truth about what it searched. The query is normalized before the
+  search (unsafe characters stripped; every space separator, tab and line
+  break made a plain space; runs of spaces folded to one; both ends trimmed)
+  and the echo, in the text line and in the JSON `query` on both doors, is
+  that normalized query, the string that was searched. So `the<U+00A0>app`,
+  `the<TAB>app` and a padded ` the  app ` each answer as `the app` does
+  (`forma docs --search "the app": 37 sections`; before, `"the app": 0
+  sections` with a raw no-break space in the echo), and `the<U+200B>app`
+  answers for `"theapp"`. A capped echo is cut before a character's name,
+  never inside it.
 - Bug bash round 2, output safety (BB-048): every string a refusal's JSON
   detail carries is stripped and capped where the JSON is built, so the
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi
