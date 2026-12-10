@@ -1,0 +1,310 @@
+{
+  "$comment": "FORMA-388 (F11 part 1): how each BUILD code in packages/compiler/src/diagnostics.ts is exercised. 'pair': a fail/pass fixture pair in tests/fixtures/conformance/<code>/, run by tests/diagnostics-conformance.test.ts. 'example': a code no page can trigger (the build's own, its config, the raw-entry lint, or the compiler failing); docs/subset.md carries an Example subsection with the triggering input and the message, and tested_by names the tests that trigger it. Checked by tests/conformance-coverage.test.ts. This file sits beside the corpus, not in it: the corpus directory may hold only code directories.",
+  "version": 1,
+  "codes": {
+    "BUILD-101": {
+      "kind": "pair"
+    },
+    "BUILD-102": {
+      "kind": "pair"
+    },
+    "BUILD-103": {
+      "kind": "pair"
+    },
+    "BUILD-104": {
+      "kind": "pair"
+    },
+    "BUILD-105": {
+      "kind": "pair"
+    },
+    "BUILD-106": {
+      "kind": "pair"
+    },
+    "BUILD-107": {
+      "kind": "pair"
+    },
+    "BUILD-201": {
+      "kind": "pair"
+    },
+    "BUILD-202": {
+      "kind": "pair"
+    },
+    "BUILD-203": {
+      "kind": "pair"
+    },
+    "BUILD-204": {
+      "kind": "pair"
+    },
+    "BUILD-205": {
+      "kind": "pair"
+    },
+    "BUILD-206": {
+      "kind": "pair"
+    },
+    "BUILD-207": {
+      "kind": "pair"
+    },
+    "BUILD-301": {
+      "kind": "pair"
+    },
+    "BUILD-302": {
+      "kind": "pair"
+    },
+    "BUILD-304": {
+      "kind": "pair"
+    },
+    "BUILD-401": {
+      "kind": "pair"
+    },
+    "BUILD-402": {
+      "kind": "pair"
+    },
+    "BUILD-403": {
+      "kind": "pair"
+    },
+    "BUILD-404": {
+      "kind": "pair"
+    },
+    "BUILD-405": {
+      "kind": "pair"
+    },
+    "BUILD-406": {
+      "kind": "pair"
+    },
+    "BUILD-407": {
+      "kind": "pair"
+    },
+    "BUILD-501": {
+      "kind": "pair"
+    },
+    "BUILD-502": {
+      "kind": "pair"
+    },
+    "BUILD-503": {
+      "kind": "pair"
+    },
+    "BUILD-601": {
+      "kind": "pair"
+    },
+    "BUILD-602": {
+      "kind": "pair"
+    },
+    "BUILD-603": {
+      "kind": "pair"
+    },
+    "BUILD-604": {
+      "kind": "pair"
+    },
+    "BUILD-605": {
+      "kind": "pair"
+    },
+    "BUILD-606": {
+      "kind": "example",
+      "tested_by": [
+        "packages/compiler/tests/diagnostics-conformance.test.ts"
+      ]
+    },
+    "BUILD-610": {
+      "kind": "pair"
+    },
+    "BUILD-611": {
+      "kind": "pair"
+    },
+    "BUILD-612": {
+      "kind": "pair"
+    },
+    "BUILD-613": {
+      "kind": "pair"
+    },
+    "BUILD-614": {
+      "kind": "pair"
+    },
+    "BUILD-615": {
+      "kind": "pair"
+    },
+    "BUILD-616": {
+      "kind": "pair"
+    },
+    "BUILD-617": {
+      "kind": "pair"
+    },
+    "BUILD-618": {
+      "kind": "pair"
+    },
+    "BUILD-619": {
+      "kind": "pair"
+    },
+    "BUILD-620": {
+      "kind": "pair"
+    },
+    "BUILD-621": {
+      "kind": "pair"
+    },
+    "BUILD-622": {
+      "kind": "pair"
+    },
+    "BUILD-623": {
+      "kind": "pair"
+    },
+    "BUILD-624": {
+      "kind": "pair"
+    },
+    "BUILD-701": {
+      "kind": "pair"
+    },
+    "BUILD-702": {
+      "kind": "pair"
+    },
+    "BUILD-703": {
+      "kind": "pair"
+    },
+    "BUILD-704": {
+      "kind": "pair"
+    },
+    "BUILD-705": {
+      "kind": "pair"
+    },
+    "BUILD-707": {
+      "kind": "pair"
+    },
+    "BUILD-801": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/strict-compiler.test.ts"
+      ]
+    },
+    "BUILD-805": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/preview-frame.test.ts"
+      ]
+    },
+    "BUILD-806": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/preview-frame.test.ts"
+      ]
+    },
+    "BUILD-807": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/preview-frame.test.ts"
+      ]
+    },
+    "BUILD-808": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/server-functions-removed.test.ts"
+      ]
+    },
+    "BUILD-809": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/compatibility.test.ts"
+      ]
+    },
+    "BUILD-810": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/raw-lint.test.ts"
+      ]
+    },
+    "BUILD-811": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/raw-lint.test.ts"
+      ]
+    },
+    "BUILD-812": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/raw-lint.test.ts"
+      ]
+    },
+    "BUILD-813": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/raw-lint.test.ts"
+      ]
+    },
+    "BUILD-814": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/raw-lint.test.ts"
+      ]
+    },
+    "BUILD-815": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/compatibility.test.ts"
+      ]
+    },
+    "BUILD-816": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/manifest-compatibility.test.ts"
+      ]
+    },
+    "BUILD-817": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/static-manifest.test.ts"
+      ]
+    },
+    "BUILD-818": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/service-worker.test.ts"
+      ]
+    },
+    "BUILD-819": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/route-size.test.ts",
+        "packages/build/tests/size-budgets.test.ts"
+      ]
+    },
+    "BUILD-820": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/retention.test.ts"
+      ]
+    },
+    "BUILD-821": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/retention.test.ts"
+      ]
+    },
+    "BUILD-822": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/retention.test.ts"
+      ]
+    },
+    "BUILD-823": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/preview-frame.test.ts"
+      ]
+    },
+    "BUILD-824": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/build.test.ts"
+      ]
+    },
+    "BUILD-826": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/size-budgets.test.ts"
+      ]
+    },
+    "BUILD-827": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/navigation-code.test.ts"
+      ]
+    }
+  }
+}
