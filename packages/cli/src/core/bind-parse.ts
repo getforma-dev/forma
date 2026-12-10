@@ -71,25 +71,11 @@ export interface BindFinding {
   rust: SourceLocation | null;
 }
 
-/**
- * A line's message with its end as the line wrote it. A log line is never
- * trimmed at its end before it is rendered (BB-044): the last thing on it may
- * be the app root, and a root whose name ends in a space is the root only
- * with that space. renderMessage trims the message after it has looked for
- * the root. A message of spaces alone is empty.
- */
-function keepEnd(message: string): string {
-  return message.trim() ? message : '';
-}
-
 /** Parses one line in the PropsError Display form; null when it is not one. */
 export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindFinding | null {
-  const text = line.replace(ANSI, '').trimStart();
-  const m = pattern.exec(text.trimEnd());
+  const m = pattern.exec(line.replace(ANSI, '').trim());
   if (!m) return null;
-  const [, code, route, prop, said, tsFile, tsLine, tsCol, rsFile, rsLine, rsCol] = m;
-  // A message that ends the line keeps the line's trailing space (BB-044).
-  const message = tsFile || rsFile ? said : `${said}${text.slice(text.trimEnd().length)}`;
+  const [, code, route, prop, message, tsFile, tsLine, tsCol, rsFile, rsLine, rsCol] = m;
   return {
     code,
     route,
@@ -102,7 +88,7 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
 
 /** Strips ANSI and a tracing prefix and fields; null when the line is not a WARN or ERROR event. */
 export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message: string } | null {
-  const m = TRACING.exec(line.replace(ANSI, '').trimStart());
+  const m = TRACING.exec(line.replace(ANSI, '').trim());
   if (!m) return null;
   return { level: m[1] as 'WARN' | 'ERROR', message: stripFields(m[2]) };
 }
@@ -139,10 +125,10 @@ export function stripFields(message: string): string {
  * RENDER and LOAD outside their forms are the serve layer's.
  */
 export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
-  const m = CODED_LINE.exec(line.replace(ANSI, '').trimStart());
+  const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
   if (!m) return null;
   const code = m[1];
-  const rest = keepEnd(m[2].replace(CODED_SEPARATOR, ''));
+  const rest = m[2].replace(CODED_SEPARATOR, '').trim();
   const startup = code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
   return { layer: startup ? 'bind' : 'serve', code, severity, file: '', line: 0, column: 0, message: rest || code };
 }
@@ -223,7 +209,7 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
       add(toFinding(bind, 'error', ctx));
       continue;
     }
-    const m = LOAD_LINE.exec(line.replace(ANSI, '').trimStart());
+    const m = LOAD_LINE.exec(line.replace(ANSI, '').trim());
     if (m) {
       add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
       continue;

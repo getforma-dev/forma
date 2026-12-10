@@ -93,13 +93,12 @@ describe.runIf(POSIX)('BB-044 (review): the root is matched before the fold', ()
   });
 });
 
-// The second review of #260 (FX-R2-B2b): two more leftovers, both needing an
-// odd folder name. `check --log` trimmed a log line before it rendered it, so
-// a root that ends in a space, named last on the line, had lost its space
-// before the root was looked for. And the root was matched in its stripped
+// The second review of #260 (FX-R2-B2b): the root was matched in its stripped
 // spelling, so a sibling folder with that very name (`myapp` beside
 // `my<U+200B>app`) read as inside the root. The root is matched while the
-// text still holds what the strip removes.
+// text still holds what the strip removes. (`check --log` trims a log line
+// before it reads it, as main does: a root that ends in a space, named last
+// on a line, prints absolute. The third review's tests below say why.)
 describe.runIf(POSIX)('BB-044 (review 2): the root is matched as it is written', () => {
   const ZW = '​';
 
@@ -128,17 +127,11 @@ describe.runIf(POSIX)('BB-044 (review 2): the root is matched as it is written',
     expect(renderMessage('\u001b[31m/t/app/admin/a.tsx\u001b[0m:1:2', { root })).toBe('admin/a.tsx:1:2');
   });
 
-  it('check --log: a root that ends in a space, named last on a log line, is relativized', async () => {
+  it('check --log: a file under a root that ends in a space is root-relative', async () => {
     const root = makeCheckApp(path.join(tempDir(), 'e', 'app '));
     const real = realpathSync(root);
     expect(real.endsWith('/e/app ')).toBe(true);
-    const log = [
-      `FRAME-104 cwd is ${real}`,
-      `2026-12-10T04:00:00.000000Z ERROR app::head: HEAD-103 started in ${real}`,
-      `route /x: IR file a.ir: LOAD-102 nothing under ${real}`,
-      `FRAME-204 read ${real}/admin/src/home/app.tsx `,
-      '',
-    ].join('\n');
+    const log = `FRAME-204 read ${real}/admin/src/home/app.tsx \n`;
     let out = '';
     await run(['check', '--log', '-', '--no-types', '--json'], {
       cwd: root,
@@ -148,11 +141,7 @@ describe.runIf(POSIX)('BB-044 (review 2): the root is matched as it is written',
       stdin: Readable.from([Buffer.from(log)]),
     });
     const data = JSON.parse(out) as { diagnostics: Array<{ code: string; message: string }> };
-    const said = (code: string) => data.diagnostics.find((d) => d.code === code)?.message;
-    expect(said('FRAME-104')).toBe('cwd is .');
-    expect(said('HEAD-103')).toBe('started in .');
-    expect(said('LOAD-102')).toBe('IR file a.ir: nothing under .');
-    expect(said('FRAME-204')).toBe('read admin/src/home/app.tsx');
+    expect(data.diagnostics.find((d) => d.code === 'FRAME-204')?.message).toBe('read admin/src/home/app.tsx');
     expect(out).not.toContain('/e/app');
   });
 });
