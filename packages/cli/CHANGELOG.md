@@ -16,11 +16,18 @@
   folder (BB-034). A `target/` copied with its app and its file times (`cp
   -a`, `rsync -a`, Finder Duplicate) or moved with it holds a binary cargo
   calls fresh and that reads the ORIGINAL folder's dist. Before the cargo
-  step verify reads the dep-info files in `target/debug`; when they name
-  another folder it runs `cargo clean -p <crate>` (the app crate's own
-  artifacts, under `target/` only), says so in an info line, and the cargo
-  step rebuilds the binary here. A copy with a real `BIND-101` now reports
-  it; a renamed app is done after the rebuild instead of `VERIFY-003`.
+  step verify reads, in `target/debug`, the dep-info of the app crate's own
+  targets; when it names another folder verify runs `cargo clean -p <crate>`
+  (the app crate's own artifacts, under `target/` only), says so in an info
+  line, and the cargo step rebuilds the binary here. A copy with a real
+  `BIND-101` now reports it; a renamed app is done after the rebuild instead
+  of `VERIFY-003`. Any other dep-info file there is not read (D65a): one that
+  cargo no longer rewrites (a bin that was removed or renamed) would make
+  every later run clean again. A crate inside the app root that holds an
+  embed struct (`#[folder = "..."]` in a workspace member or a path
+  dependency) is cleaned with the app crate (`-p <crate> -p <member>`), and
+  its dep-info is read too; when cargo refuses a crate by that name the whole
+  target is cleaned.
 - `forma verify full` ties the folder the build wrote to the folder the
   binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
   of the frontend than the `#[folder = "..."]` in the Rust sources, the dist

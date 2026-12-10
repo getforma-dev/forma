@@ -56,7 +56,7 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { builtElsewhere, CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
+import { builtElsewhere, CARGO_ARGS, crateArtifacts, crateName, embedCrates, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
@@ -370,21 +370,57 @@ export function targetFolder(project: Project, env: NodeJS.ProcessEnv): string {
 }
 
 /**
+ * What a target/ built in another folder needs (BB-034, D65a): the crates to
+ * clean, the root's own first and then each crate inside the root that holds
+ * an embed struct, and the dep-info names of their targets, the only ones the
+ * check reads. Null when Cargo.toml names no package: nothing can be told.
+ */
+function cleanPlan(project: Project): { crates: string[]; artifacts: string[] } | null {
+  let toml: string;
+  try {
+    const read = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    if (!read.ok) return null;
+    toml = read.text;
+  } catch {
+    return null;
+  }
+  const root = crateName(toml);
+  if (root === null) return null;
+  const members = embedCrates(project.root, toml).filter((m) => m.name !== root);
+  return {
+    crates: [root, ...members.map((m) => m.name)],
+    artifacts: [...crateArtifacts(project.root, toml), ...members.flatMap((m) => m.artifacts)],
+  };
+}
+
+/**
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
  * fresh and that reads the OTHER folder's dist. verify cleans the app crate's
- * own artifacts (`cargo clean -p <crate>`, under target/ only, where verify
- * already writes: plan §10 A2), so the cargo step rebuilds the binary here and
- * the bind and pages steps meet this folder's dist. False when the clean
- * failed: the cargo step is failed, because the binary cannot be trusted.
+ * own artifacts and those of each crate in the root that holds an embed
+ * struct (`cargo clean -p <crate> ...`, under target/ only, where verify
+ * already writes: plan §10 A2, D65a), so the cargo step rebuilds them here
+ * and the bind and pages steps meet this folder's dist. Only the dep-info of
+ * those crates' targets is read: the clean removes it and the build writes it
+ * again, so the next run finds nothing and does not clean a second time. When
+ * cargo refuses a crate by name, the whole target is cleaned instead. False
+ * when the clean failed: the cargo step is failed, because the binary cannot
+ * be trusted.
  */
 async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const from = builtElsewhere(path.join(targetFolder(project, env), 'debug'));
+  const plan = cleanPlan(project);
+  if (plan === null) return true;
+  const from = builtElsewhere(path.join(targetFolder(project, env), 'debug'), plan.artifacts);
   if (from === null) return true;
-  const crate = rootCrate(project);
-  const args = ['clean', '--locked', ...(crate ? ['-p', crate] : [])];
+  const clean = (args: string[]) => session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+  let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
+  let r = await clean(args);
+  if (!r.error && r.code !== 0 && plan.crates.length > 1) {
+    // A crate cargo does not know by that name (not in the build's graph): everything, then.
+    args = ['clean', '--locked'];
+    r = await clean(args);
+  }
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
-  const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
   if (r.error) {
     if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
     throw r.error;
