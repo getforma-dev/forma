@@ -2,6 +2,97 @@
 
 ## [Unreleased]
 
+- Bug bash round 2 (BB-049): a flag-value refusal stays true to what was
+  passed and is in the CLI's own words. A padded number flag is echoed as one
+  JSON string with its spaces kept and gets its own reason (`invalid cursor:
+  " 2" has spaces around the number; pass plain digits`); before, the echo was
+  trimmed and read `2 is not a whole number`. A value the flag's schema
+  refuses is worded by the CLI (`it must be 1 or more`, `it must be at most
+  200 characters`, `it must be one of: build, full`), never by the schema
+  library. A `--log` path and a docs slug or anchor are echoed with their
+  spaces kept, and the doors no longer fold runs of spaces in a refusal
+  message. From the review: `forma docs 'core-api #signals'` no longer says
+  `no document core-api` while core-api exists (it echoes `"core-api "` and
+  adds `a slug holds no space`), and a value that holds an invisible
+  character is never echoed as the plain value: every echo of a caller's
+  value (a number flag, a `--log` path, a docs slug or anchor, an explain
+  code, an unknown command, flag, argument or tool) names each such character
+  in its place (`"server.log<U+200B>"`, `"2<U+200B>" is not a whole number`)
+  and keeps the value's spaces. From the second review: a blank that is
+  not the plain space is named too (the no-break space, the figure, thin,
+  narrow no-break and ideographic spaces, every other space separator, the
+  blank braille pattern, a tab and a line break), so with `my log.txt` in
+  the root `forma check --log 'my<U+00A0>log.txt'` answers `no log file
+  "my<U+00A0>log.txt"`, never `no log file "my log.txt"`. Only U+0020 is
+  echoed as a space. From the third review: `forma docs --search` echoes its
+  query the same way on both doors, in the text and in the JSON `query`
+  (`forma docs --search "the<U+00A0>app": 0 sections`, never `"the app": 0
+  sections`), and a capped echo is cut before a character's name, never
+  inside it.
+- Bug bash round 2, output safety (BB-048): every string a refusal's JSON
+  detail carries is stripped and capped where the JSON is built, so the
+  `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi
+  or zero-width characters from the folder the app sits in; that refusal now
+  lists `dir` in `untrusted_fields`. A detail adds fields and never replaces
+  one of the refusal's own (`schema`, `ok`, `code`, `message`, `next`). A
+  detail string is stripped but never folded or trimmed, so the `dir` of an
+  app under `my  app` names the folder that exists. From the second review:
+  `forma info`'s `root` is rendered the same way, in the JSON and in the
+  text line; it was folded, so that app was shown at `my app`. From the
+  third review: so is every file path an answer shows (a finding's `file`,
+  `chain[].file`, `ts.file` and `rust.file`, and the files `forma info`
+  lists); a file under `src/my  page` was shown under `src/my page`.
+- Bug bash round 2, output safety (BB-047): the renderer strips the whole
+  Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
+  tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D
+  and U+180F (Mongolian variation selectors), U+17B4, U+17B5, U+2065, U+FFF0
+  to U+FFF8 and the unassigned code points of U+E0000 to U+E0FFF in quoted
+  text.
+- Bug bash round 2, output safety (BB-046): no door prints another library's
+  text bare. An MCP argument the schema refuses is told in the CLI's own words
+  (`unknown argument "<key>"`, `it must be a whole number`, `it must be 0 or
+  more`, `it must not be empty`), with the caller's key quoted; the schema
+  library's message is never forwarded. `CLI-015` quotes the path of the bin
+  and puts it last, so the sentence that says what to do is never cut; the
+  echo holds up to 200 characters, and a path too long for the message loses
+  its start, never its end. An
+  internal error's message, and the SDK error `forma mcp` writes to stderr,
+  are one quoted string each, with `$` and the backtick escaped.
+- Bug bash round 2 (BB-045): when an MCP session ends on the SDK's read
+  buffer, `forma mcp`'s stderr line no longer says "one message may be at most
+  10485760 bytes". It says what the limit is: the server holds at most
+  10485760 bytes (10 MiB) of unread input, so one message larger than that,
+  or a smaller one with more input right behind it, goes over it. The
+  behaviour is the SDK's and is unchanged (D38, D65(e), FORMA-378).
+- Bug bash round 2 (BB-044): an app root whose name the output strip changes
+  (two spaces in a row, a tab, a zero-width character, a terminal escape) is
+  matched in its stripped spelling too, so a file inside it is shown
+  root-relative in `check`, `verify` and `info` messages instead of as
+  `<outside-root>/<basename>`. From the review: the root is taken out of a
+  message before its spaces are folded, so a root that ends in a space is
+  still relativized at the end of a text, and a sibling folder that differs
+  from the root only in its runs of spaces (`my app` beside `my  app`) is
+  never shown as inside it. From the later reviews: the root is matched as
+  it is written, before the strip, so neither is a sibling whose name is the
+  root's without a zero-width character (`myapp` beside `my<U+200B>app`) or
+  the root's with a terminal escape in it. Only a colour sequence is cut
+  from a text before the root is looked for, so a coloured path still
+  matches.
+- Bug bash round 2, output safety (BB-043): every installed version a message
+  shows goes through one helper (`versionInText`: stripped, capped at 40 and
+  quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
+  prints a hand-edited `@getforma/core` version bare; it names the full
+  installed version and carries `untrusted_fields`. Every refusal message is
+  capped at 300 characters on both doors. The refusals that named project or
+  environment text bare now quote it: a missing ESM entry (`CLI-003`), a
+  working folder that does not exist (`CLI-003`), and a path outside the root
+  or through a dangling link (`CLI-002`).
+  From the review: a version that is not strict semver is unreadable, and the
+  sentence says so. It is shown as it is (its spaces kept, an invisible
+  character named; quoted unless it is a plain token), followed by `(not a
+  version forma can read)`, so ` 3.2.0` and `v3.2.0` no longer read `has
+  @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules`. The
+  `versions` fields keep such a version's spaces too.
 - `forma agents` writes its files in two phases (BB-035): every changing file
   is first staged as a temp file beside its target, its folders made, and only
   when all are staged is each renamed into place. A target that cannot be

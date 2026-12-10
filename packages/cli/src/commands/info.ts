@@ -17,7 +17,7 @@ import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
-import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
+import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
@@ -310,8 +310,10 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
     const report = readVersions(project, ctx.cliVersion);
     const data: InfoData = {
       schema: 'forma-info/1',
-      // The root is a directory name the user chose: stripped, still absolute (plan §5).
-      root: stripUnsafe(project.root),
+      // The root is a directory name the user chose: stripped, still absolute
+      // (plan §5), and never folded or trimmed: `my  app` folded is `my app`,
+      // another folder (BB-048).
+      root: stripKeepSpaces(project.root),
       mode: project.mode,
       versions: report.versions,
       match: report.match,
@@ -412,7 +414,7 @@ export function infoText(data: InfoData): string {
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
-  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripUnsafe(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripKeepSpaces(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
   if (data.match) {
     lines.push('match: yes');
   } else {

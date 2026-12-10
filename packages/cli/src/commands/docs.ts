@@ -19,13 +19,15 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
-import { ANSWER_CAP, cap, quote, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+import { ANSWER_CAP, cap, quoteExact, showInvisible, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
 /** The most characters the index and a search answer take, as JSON and as text. */
 export const DOCS_SMALL_CAP = 1500;
 /** The most hits a search returns. */
 export const SEARCH_MAX_HITS = 10;
 const SNIPPET_MAX = 100;
+/** The most characters of a search query an answer echoes. */
+const SEARCH_ECHO_CAP = 100;
 const TARGET = /^([a-z0-9][a-z0-9/-]*?)(?:\.md)?(?:#(.*))?$/;
 
 const input = z
@@ -99,7 +101,8 @@ function requireIndex(bundle: Bundle) {
   return index;
 }
 
-const shown = (s: string) => quote(cap(stripUnsafe(s), 60));
+/** A slug or anchor as it was given: its spaces kept, an invisible character named (BB-049). */
+const shown = (s: string) => quoteExact(s, 60);
 
 /**
  * The recipes list as a target (BB-058), in every spelling a document's slug
@@ -158,9 +161,14 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
     // The list is not a document: a caller that asks for a part of it is told so (BB-058).
     const list = recipesListTarget(target);
     if (list !== null) throw recipesListOnly(list.anchor === '' ? 'pages' : `sections (${shown(`#${list.anchor}`)})`);
-    const slug = target.split('#')[0];
-    const index = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
-    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [index]);
+    // The part before `#` of the target as it was looked up: trimmed at its
+    // two ends only (BB-049). A target the pattern refused was never looked
+    // up, so the space or character that made it miss stays in the echo:
+    // 'core-api #signals' is "core-api ", never the core-api that exists.
+    const slug = target.trim().split('#')[0];
+    const index = slug.trimStart().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    const why = /\s/.test(slug) ? '; a slug holds no space' : '';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs${why}`, [index]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };
@@ -252,8 +260,12 @@ const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searc
 /** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const documents = allDocuments(bundle);
-  const q = cap(stripUnsafe(query), 100);
-  const needle = q.toLowerCase();
+  // The query as it was given, for the echo (BB-049): its spaces kept and each
+  // look-alike or invisible character named, as a --log path is echoed. The
+  // search itself reads the stripped query, so `the<U+00A0>app` finds no
+  // section and the answer never says that "the app" found none.
+  const q = cap(showInvisible(query), SEARCH_ECHO_CAP);
+  const needle = stripUnsafe(query).toLowerCase();
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
   const seen = new Set<string>();

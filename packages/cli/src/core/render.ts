@@ -5,7 +5,8 @@
 //
 // What it does to quoted text:
 // - strips ANSI escapes, C0 and C1 control characters, Unicode tag characters
-//   (U+E0000-E007F), bidi controls, zero-width and other invisible characters;
+//   (U+E0000-E007F), bidi controls, zero-width and other invisible characters
+//   (the whole Default_Ignorable_Code_Point set);
 // - relativizes absolute paths inside the text, not only in the file field (the
 //   compiler embeds `BUILD-610 /abs/path/app.tsx:6:11: ...`), and names a path
 //   outside the app root `<outside-root>/<basename>`;
@@ -42,12 +43,14 @@ const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^
 // Line breaks and tabs become spaces before the strip.
 // eslint-disable-next-line no-control-regex
 const SPACES = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
-// Control (Cc: C0, DEL, C1) and format (Cf: bidi controls, zero-width
-// characters, tag characters, soft hyphen, BOM) characters, variation
-// selectors, the combining grapheme joiner and the invisible Hangul fillers.
-// The whole tag block U+E0000-E007F is named: \p{Cf} skips its unassigned
-// code points (U+E0000, U+E0002-E001F).
-const INVISIBLE = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
+// The one pattern for what a reader cannot see (BB-047): control (Cc: C0,
+// DEL, C1) and format (Cf) characters, the bidi controls, and the whole
+// Unicode Default_Ignorable_Code_Point set: zero-width characters, every
+// variation selector (the Mongolian ones too), the combining grapheme joiner,
+// the invisible Hangul and Khmer fillers, U+2065, U+FFF0-FFF8, and all of
+// U+E0000-E0FFF, assigned or not (the tag block is in it). Unicode keeps the
+// property; no range is listed by hand. Node 22 and later know it.
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/gu;
 const CODE_TOKEN = /\b([A-Z]{2,8}-\d{3})\b(?:[\s:]+\1\b)+/g;
 const SAFE_BARE = /^[A-Za-z0-9._/@+-]+$/;
 
@@ -64,10 +67,58 @@ export function stripUnsafeLine(text: string): string {
   return String(text).replace(ANSI, '').replace(/\t/g, '  ').replace(SPACES, ' ').replace(INVISIBLE, '').trimEnd();
 }
 
-/** Caps `text` at `max` code points, ending a cut text with an ellipsis. */
+/**
+ * stripUnsafe without the fold and the trim: escapes and invisible characters
+ * go, a line break or tab becomes a space, and every space stays where the
+ * caller put it (leading, trailing, runs). The doors pass a whole message
+ * through it, so a value a site quoted with its padding (quoteExact) arrives
+ * as the site wrote it (BB-049).
+ */
+export function stripKeepSpaces(text: string): string {
+  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '');
+}
+
+// A code point's name as showInvisible writes it, `<U+200B>`: at most 10 characters.
+const NAME_AT = /^<U\+[0-9A-F]{4,6}>/;
+const NAME_MAX = 10;
+
+/**
+ * Where the name that holds the cut at `at` starts and ends, when the cut
+ * falls inside one (BB-049): a cut name, `<U+…`, reads as text the caller
+ * wrote. Null when the cut is between two characters of plain text.
+ */
+function nameAcross(points: string[], at: number): [number, number] | null {
+  for (let i = at - 1; i >= 0 && i > at - NAME_MAX; i--) {
+    if (points[i] !== '<') continue;
+    const m = NAME_AT.exec(points.slice(i, i + NAME_MAX).join(''));
+    return m && i + m[0].length > at ? [i, i + m[0].length] : null;
+  }
+  return null;
+}
+
+/**
+ * Caps `text` at `max` code points, ending a cut text with an ellipsis. A cut
+ * never falls inside a `<U+XXXX>` name: the text is cut before the name.
+ */
 export function cap(text: string, max: number): string {
   const points = Array.from(text);
-  return points.length <= max ? text : `${points.slice(0, max - 1).join('')}…`;
+  if (points.length <= max) return text;
+  const at = Math.max(0, max - 1);
+  const name = nameAcross(points, at);
+  return `${points.slice(0, name ? name[0] : at).join('')}…`;
+}
+
+/**
+ * Caps `text` at `max` code points keeping its end: a cut text starts with an
+ * ellipsis. A cut never falls inside a `<U+XXXX>` name: the text starts after
+ * the name.
+ */
+export function capKeepEnd(text: string, max: number): string {
+  const points = Array.from(text);
+  if (points.length <= max) return text;
+  const at = points.length - Math.max(0, max - 1);
+  const name = nameAcross(points, at);
+  return `…${points.slice(name ? name[1] : at).join('')}`;
 }
 
 /** Collapses a code repeated back to back (`BUILD-610 BUILD-610` → `BUILD-610`). */
@@ -104,7 +155,8 @@ export function isInsideRel(rel: string): boolean {
  * A relative path as shown: as written when it has no `..` segment; else
  * normalised, and `<outside-root>/<basename>` when it then climbs out of the
  * root it is relative to (BB-041: a log's `../../etc/passwd` was shown as
- * written). Stripped first, so no invisible character hides a `..`.
+ * written). Stripped first, so no invisible character hides a `..`; never
+ * folded or trimmed (BB-048), so every space of the path stays.
  * The basename is the normalised path's last segment, so a path that is only
  * `..` segments is `<outside-root>/..`, never an empty name. A drive-relative
  * path (`C:..\\..\\z.tsx`) is relative to that drive's working folder, not to
@@ -112,7 +164,7 @@ export function isInsideRel(rel: string): boolean {
  * the bare name its segments normalise to.
  */
 function displayRelative(file: string): string {
-  const clean = stripUnsafe(file.replace(/\\/g, '/'));
+  const clean = stripKeepSpaces(file.replace(/\\/g, '/'));
   const drive = /^[A-Za-z]:/.test(clean);
   const rest = drive ? clean.slice(2) : clean;
   if (!rest.split('/').includes('..')) return cap(clean, MESSAGE_CAP);
@@ -122,17 +174,67 @@ function displayRelative(file: string): string {
   return cap(`${OUTSIDE_ROOT}/${base}`, MESSAGE_CAP);
 }
 
-/** A file path as the answer shows it: root-relative with `/`, or `<outside-root>/<basename>`. */
+/**
+ * A file path as the answer shows it: root-relative with `/`, or
+ * `<outside-root>/<basename>`. Stripped, never folded or trimmed (BB-048):
+ * `src/my  page/a.tsx` folded is `src/my page/a.tsx`, another path.
+ */
 export function displayPath(file: string, ctx: PathContext): string {
   if (!file) return '';
   if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return displayRelative(file);
   for (const prefix of prefixes(ctx)) {
     const rel = path.relative(prefix, file);
     if (rel === '') return '.';
-    if (isInsideRel(rel)) return cap(stripUnsafe(rel.split(path.sep).join('/')), MESSAGE_CAP);
+    if (isInsideRel(rel)) return cap(stripKeepSpaces(rel.split(path.sep).join('/')), MESSAGE_CAP);
   }
   const base = file.split(/[\\/]/).filter(Boolean).pop() ?? '';
-  return cap(stripUnsafe(`${OUTSIDE_ROOT}/${base}`), MESSAGE_CAP);
+  return cap(stripKeepSpaces(`${OUTSIDE_ROOT}/${base}`), MESSAGE_CAP);
+}
+
+/**
+ * Every spelling of the root and its aliases a text may hold, longest first:
+ * as given, and with either slash. Never a folded, trimmed or stripped
+ * spelling (BB-044): `/t/my  app` folded is `/t/my app`, and
+ * `/t/my<U+200B>app` stripped is `/t/myapp`, each another folder.
+ */
+function rootSpellings(ctx: PathContext): string[] {
+  const all = new Set<string>();
+  for (const prefix of prefixes(ctx)) {
+    const trimmed = prefix.replace(/[\\/]+$/, '');
+    for (const v of [trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]) all.add(v);
+  }
+  return [...all].sort((a, b) => b.length - a.length);
+}
+
+// A colour sequence (SGR): `ESC [ params m`. The only escape cut from a text
+// before the root is looked for (BB-044).
+// eslint-disable-next-line no-control-regex
+const SGR = /\x1b\[[0-9;:]*m/g;
+
+/**
+ * Whether cutting the colour sequences from a text would change this spelling
+ * of the root in it. Tried with a path under it, so a sequence that only
+ * starts at the root's end counts.
+ */
+function holdsColour(spelling: string): boolean {
+  const under = `${spelling}/x`;
+  return under.replace(SGR, '') !== under;
+}
+
+// A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
+const FILE_URL = /file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi;
+
+/** Rewrites each spelling of the root in `text`, with the path under it, as a root-relative path. */
+function relativizeRoots(text: string, spellings: string[]): string {
+  let out = text.replace(FILE_URL, '');
+  const flags = process.platform === 'win32' ? 'gi' : 'g';
+  for (const v of spellings) {
+    const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
+    // A backslash is a separator only on Windows; elsewhere it is part of the
+    // name the user wrote (src\home\app.tsx is one file name, BB-020).
+    out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
+  }
+  return out;
 }
 
 /**
@@ -141,19 +243,11 @@ export function displayPath(file: string, ctx: PathContext): string {
  * segments, a file extension) becomes `<outside-root>/<basename>`.
  */
 export function relativizeText(text: string, ctx: PathContext): string {
-  // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
-  let out = text.replace(/file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi, '');
-  const flags = process.platform === 'win32' ? 'gi' : 'g';
-  for (const prefix of prefixes(ctx)) {
-    const trimmed = prefix.replace(/[\\/]+$/, '');
-    const variants = new Set([trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]);
-    for (const v of variants) {
-      const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
-      // A backslash is a separator only on Windows; elsewhere it is part of the
-      // name the user wrote (src\home\app.tsx is one file name, BB-020).
-      out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
-    }
-  }
+  return outsideRootText(relativizeRoots(text, rootSpellings(ctx)));
+}
+
+/** Names every absolute file path still in `text` `<outside-root>/<basename>`. */
+function outsideRootText(text: string): string {
   // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
   // basename is the shortest run ending in an extension. A colon may lead a
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
@@ -165,7 +259,7 @@ export function relativizeText(text: string, ctx: PathContext): string {
     String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
-  return out.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
+  return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
 }
 
 /**
@@ -246,11 +340,35 @@ function renderHead(text: string, max: number): string {
   return space > 0 ? head.slice(0, space) : head.replace(/[\ud800-\udbff]$/, '');
 }
 
-/** A quoted message: stripped, cut to a bounded head, paths relativized, a doubled code collapsed, capped. */
+/**
+ * A quoted message: the root relativized, stripped, folded, cut to a bounded
+ * head, other paths named outside the root, a doubled code collapsed, capped.
+ *
+ * The root is taken out before the strip and the fold (BB-044), while the
+ * text still holds every character of a folder's name. After the fold
+ * `/t/my  app` and `/t/my app` are one spelling, and after the strip so are
+ * `/t/my<U+200B>app` and `/t/myapp`, and `/t/a<ESC>[2Jpp` and `/t/app`: a
+ * sibling of the root read as inside it, and a root that ends in a space had
+ * lost it at the text's end. So the root is matched as it is written, in two
+ * passes: a root with a colour sequence in its name on the text as given;
+ * then, with the text's colour sequences cut (a coloured path is still the
+ * path), every other root. Only a colour sequence (SGR) is cut: any other
+ * escape in a path is part of the name the text wrote, so that path is not
+ * the root. Each pass is one literal search per spelling, so a 1 MiB log line
+ * still costs no more than its strip; the outside-root pattern, the costly
+ * one, runs on the head only.
+ */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
-  const stripped = stripUnsafe(text);
+  const spellings = rootSpellings(ctx);
+  const coloured = spellings.filter(holdsColour);
+  const given = coloured.length > 0 ? relativizeRoots(String(text), coloured) : String(text);
+  const rooted = relativizeRoots(
+    given.replace(SGR, ''),
+    spellings.filter((v) => !holdsColour(v)),
+  );
+  const stripped = stripKeepSpaces(rooted).replace(/ {2,}/g, ' ').trim();
   const head = renderHead(stripped, max);
-  const body = collapseDoubledCode(relativizeText(head, ctx));
+  const body = collapseDoubledCode(outsideRootText(head));
   // A cut head shows that it was cut, even when it relativized to under max.
   return cap(head.length < stripped.length ? `${body}…` : body, max);
 }
@@ -276,9 +394,61 @@ export function quote(text: string): string {
 /** Cap on one argv token or tool argument a usage refusal echoes. */
 export const ARG_CAP = 80;
 
-/** An argument a door echoes back (argv, a tool name): stripped, capped and quoted. */
+/** A code point by its name, `<U+200B>`: plain ASCII, so it passes every door. */
+const codePointName = (ch: string) => `<U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
+
+// What an echo names (BB-049): everything INVISIBLE holds (a tab and a line
+// break are in it), the line and paragraph separators, and the blanks a reader
+// takes for a plain space: every space separator but U+0020 (the no-break
+// space, the figure, thin and narrow no-break spaces, the ideographic space,
+// the Ogham space mark ...) and the blank braille pattern. The blanks are
+// visible characters, so the strip leaves them in a text; in an echo of a
+// caller's value they would read as the plain value.
+const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}/gu;
+
+/**
+ * A caller's value with what a reader cannot tell from the plain value made
+ * visible (BB-049): each control, format, bidi or other invisible character
+ * (the set stripUnsafe removes, an escape's ESC too), each tab and line
+ * break, and each blank that is not the plain space (U+00A0, U+2007, U+202F,
+ * U+3000 ...) becomes its name, `<U+200B>`, in its place. Every plain space
+ * stays where the caller put it. The result is printable and holds nothing
+ * invisible, so it is as safe to print as a stripped text, and it is never
+ * the plain value when the value was not plain: `my<U+00A0>log.txt` is not
+ * echoed as "my log.txt", the name of another file.
+ */
+export function showInvisible(text: string): string {
+  return String(text).replace(NOT_PLAIN, codePointName);
+}
+
+/**
+ * showInvisible for a text read from the project that a sentence holds on one
+ * line (an installed version): a tab or line break is a space, as the doors'
+ * strip makes it, and everything else is named as showInvisible names it.
+ */
+export function showInvisibleLine(text: string): string {
+  return showInvisible(String(text).replace(SPACES, ' '));
+}
+
+/**
+ * A value a refusal echoes back as it was given (BB-049): its spaces kept,
+ * its invisible characters named (showInvisible), capped and quoted. A
+ * trimmed, folded or stripped echo made false sentences: "no log file
+ * server.log" for ' server.log' or for server.log with a zero-width space
+ * after it, "2 is not a whole number" for ' 2'. Here the padding stays,
+ * inside a JSON string, and an invisible character shows as `<U+200B>`.
+ */
+export function quoteExact(text: string, max = ARG_CAP): string {
+  return quote(cap(showInvisible(text), max));
+}
+
+/**
+ * An argument a door echoes back (argv, a tool name, a path it was given):
+ * the same exact echo. A caller's value is never trimmed, folded or stripped
+ * on its way into a sentence about it ("unknown command info" for ' info').
+ */
 export function quoteArg(text: string, max = ARG_CAP): string {
-  return quote(cap(stripUnsafe(text), max));
+  return quoteExact(text, max);
 }
 
 // ---------------------------------------------------------------------------

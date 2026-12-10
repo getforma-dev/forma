@@ -298,6 +298,13 @@ export const PLANTS = Object.freeze({
     fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
   // BB-032: an AGENTS.md over the cap forma reads (4 MiB). It is never read.
   'agents-md-oversized': (fx) => fx.write('AGENTS.md', `# big\n${`${'x'.repeat(79)}\n`.repeat(53_000)}`),
+  // BB-043: the installed @getforma/core's package.json version edited to shell
+  // source, so forma agents' version gate has a non-semver version to show.
+  'installed-core-version-shell-source': (fx) =>
+    fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
+  // BB-048: @getforma/core is not installed (its package.json is gone), so the
+  // version gate refuses with CLI-003 and names the folder in `dir`.
+  'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -1514,6 +1521,32 @@ const adversarial = [
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-stamp-shell-source', cleanup: AGENTS_FILES,
     expect: { exit: 2, text: ['stamped "3.1.0\\u0024(touch e2e-pwned) cli=\\u0060id\\u0060"'], absent: ['e2e-pwned'] },
   },
+  {
+    // BB-043: a hand-edited installed version is one quoted string in agents' CLI-001.
+    id: 'injected/agents/check/installed-version',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], plant: 'installed-core-version-shell-source',
+    expect: { exit: 3, codes: ['CLI-001'], text: ['@getforma/core "3.1.0 \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'] },
+  },
+  {
+    // BB-046: an unknown MCP argument key is echoed as one quoted string, in the CLI's own words.
+    id: 'injected/check/mcp-argument-key',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: { 'x $(touch e2e-pwned) `id`': 1 },
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown argument "x \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'], forbid: ['Unrecognized'] },
+  },
+  {
+    // BB-047: default-ignorable code points outside Cc and Cf (Mongolian variation
+    // selectors, U+17B4, U+2065, U+FFF0) never reach a door raw. BB-049: the
+    // echo names each one in its place, so it is not the plain ABCD either.
+    id: 'injected/explain/default-ignorable',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'explain', args: ['AB\u180b\u180f\u17b4\u2065\ufff0CD'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown code', 'AB<U+180B><U+180F><U+17B4><U+2065>'], forbid: ['ABCD'] },
+  },
+  {
+    // BB-048: the CLI-003 refusal's `dir` is a path, so the refusal names it untrusted.
+    id: 'injected/info/not-installed-dir',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'core-not-installed',
+    expect: { exit: 3, codes: ['CLI-003'], json: { ...REFUSAL_JSON, required: [...REFUSAL_JSON.required, 'dir'], equal: { ok: false, code: 'CLI-003', 'untrusted_fields.0': 'dir' } } },
+  },
 
   // Bad input.
   {
@@ -1531,6 +1564,18 @@ const adversarial = [
     id: 'bad-input/info/hex-cursor',
     app: 'native-router', door: 'cli-json', launch: 'node', command: 'info', args: ['--cursor', '0x10'],
     expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor', 'not a whole number'] },
+  },
+  {
+    // BB-049: a padded cursor is echoed with its padding, so the sentence is true as printed.
+    id: 'bad-input/info/padded-cursor',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'info', args: ['--cursor', ' 2'],
+    expect: { exit: 2, text: ['invalid cursor: " 2" has spaces around the number; pass plain digits', 'next: forma info --help'], forbid: [': 2 is not a whole number'] },
+  },
+  {
+    // BB-049: a value the schema refuses is told in the CLI's own words.
+    id: 'bad-input/docs/cursor-zero',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'docs', args: ['diagnostics', '--cursor', '0'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor: it must be 1 or more'], forbid: ['Too small', 'expected number'] },
   },
   {
     // ... and a cursor past the end is an empty page that says so, with the total.

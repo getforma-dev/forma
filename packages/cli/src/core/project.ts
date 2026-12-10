@@ -9,6 +9,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import path from 'node:path';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
+import { quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -19,6 +20,9 @@ export interface Project {
   /** Real path of the directory whose node_modules holds the Forma packages. */
   npmDir: string;
 }
+
+/** Cap on a path a refusal echoes (a cwd, a target): quoted through quoteArg (BB-043). */
+const PATH_ECHO_CAP = 200;
 
 /** The line that starts a new app; step 3.3 switches it to `forma new`. */
 export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
@@ -132,7 +136,7 @@ export function findProject(cwd: string): Project {
     start = realpathSync.native(cwd);
   } catch (err) {
     if (isPermissionError(err)) throw unreadableCwd();
-    throw new CliRefusal('CLI-003', `No Forma app found: ${cwd} does not exist`, [CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
   for (const dir of chain) {
@@ -232,12 +236,15 @@ const LINK_REASON: Record<'dangling-link' | 'link-loop', string> = {
 export const PATH_DENIED_REASON = 'permission was denied on its path';
 
 function unresolvedRefusal(target: string, code: string | undefined): ContainmentRefusal {
-  if (code === 'ENOENT' || code === 'ENOTDIR') return new ContainmentRefusal('CLI-002', 'dangling-link', `Path ${LINK_REASON['dangling-link']}: ${target}`);
-  if (code === 'ELOOP') return new ContainmentRefusal('CLI-002', 'link-loop', `Path ${LINK_REASON['link-loop']}: ${target}`);
+  // The target is the caller's text: echoed exactly, quoted when it is not plain (BB-043, BB-049).
+  const shown = quoteArg(target, PATH_ECHO_CAP);
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new ContainmentRefusal('CLI-002', 'dangling-link', `Path ${LINK_REASON['dangling-link']}: ${shown}`);
+  if (code === 'ELOOP') return new ContainmentRefusal('CLI-002', 'link-loop', `Path ${LINK_REASON['link-loop']}: ${shown}`);
   // D62(c): a read that fails on a permission is the environment, CLI-019.
-  if (code === 'EACCES' || code === 'EPERM') return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${target}: ${PATH_DENIED_REASON}`);
+  if (code === 'EACCES' || code === 'EPERM') return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${shown}: ${PATH_DENIED_REASON}`);
   const errno = typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
-  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${target}`, errno);
+  // Quoted, not capped: the errno is often about the path's own length (ENAMETOOLONG), and the path is the answer.
+  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${quoteArg(target, Number.MAX_SAFE_INTEGER)}`, errno);
 }
 
 /**
@@ -284,7 +291,7 @@ export function containedPath(root: string, target: string): string {
   const real = realpathAllowMissing(realRoot, target);
   const rel = path.relative(realRoot, real);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${target}`);
+    throw new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${quoteArg(target, PATH_ECHO_CAP)}`);
   }
   return real;
 }

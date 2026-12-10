@@ -31,6 +31,8 @@ import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
 import { readJsonFile } from './project.js';
+import { quoteArg } from './render.js';
+import { shownVersion, versionInText } from './versions.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -143,13 +145,17 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
     const code = (err as NodeJS.ErrnoException).code;
     const gone = code === 'ENOENT' || code === 'ENOTDIR';
     const why = gone ? 'is missing from node_modules' : `could not be resolved in node_modules (${typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error'})`;
-    throw new CliRefusal('CLI-003', `${name}'s entry ${target} ${why}; run npm ci`, ['npm ci']);
+    // The target is text from the installed package.json: quoted (BB-043).
+    throw new CliRefusal('CLI-003', `${name}'s entry ${quoteArg(target)} ${why}; run npm ci`, ['npm ci'], {
+      untrusted_fields: ['message'],
+    });
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
   }
-  return { file, version: typeof pkg.version === 'string' ? pkg.version : '' };
+  // The version is text from the installed package.json: rendered here, once (BB-043).
+  return { file, version: typeof pkg.version === 'string' ? shownVersion(pkg.version) : '' };
 }
 
 function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
@@ -187,7 +193,7 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
   const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
   if (typeof mod.formaSsrPlugin !== 'function') {
-    return { compiler: null, reason: `the installed @getforma/compiler ${found.version} has no formaSsrPlugin` };
+    return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
   return {
     compiler: {
@@ -224,7 +230,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
 export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   const found = resolveInstalled(npmDir, 'esbuild', true);
   if (!found) {
-    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir });
+    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
   }
   const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
