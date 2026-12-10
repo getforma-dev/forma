@@ -4,6 +4,7 @@
 //   (CLI-002 otherwise), opened without following a last-moment link and
 //   without blocking on a last-moment FIFO;
 // - '-' reads stdin, and only the shell door has one (the MCP tool takes a path);
+//   a terminal stdin is refused (it would wait for an EOF);
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
 //   within them (its last whole UTF-8 character when no line ends there), and
 //   an info line says so;
@@ -123,7 +124,12 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
   let total: string;
   if (src.log === LOG_STDIN) {
     if (!src.stdin) throw new UsageError('the MCP check tool reads a log file: pass a path inside the app root, not -', [LOG_NEXT]);
-    const r = await readStream(src.stdin(), max);
+    const stdin = src.stdin();
+    // A terminal never ends a log: refuse rather than wait for an EOF the user may not know to type.
+    if ((stdin as NodeJS.ReadableStream & { isTTY?: boolean }).isTTY) {
+      throw new UsageError('--log - reads a piped log, and stdin is a terminal', [LOG_NEXT]);
+    }
+    const r = await readStream(stdin, max);
     bytes = r.bytes;
     cut = r.more;
     total = `more than ${max}`;

@@ -17,7 +17,7 @@ import { parseServerLog, parseServerOutput, tracingMessage, type ResolveContext 
 import { readBuildConfig } from '../src/core/entries.js';
 import { CliRefusal, UsageError } from '../src/core/codes.js';
 import { loadBundle } from '../src/core/knowledge.js';
-import { LOG_MAX_BYTES, readLog } from '../src/core/log-input.js';
+import { LOG_MAX_BYTES, LOG_NEXT, readLog } from '../src/core/log-input.js';
 import { findProject } from '../src/core/project.js';
 import { CHECK_LOG_UNTRUSTED_FIELDS, CHECK_NEXT, renderMessage, renderVerify, renderVerifyDiagnostic, toJson, verifyText, type CatalogueLookup, type CheckData } from '../src/core/render.js';
 import type { ServeResult } from '../src/core/serve-probe.js';
@@ -384,6 +384,30 @@ describe('ingest: forma check --log', () => {
     const read = await readLog({ log: '-', cwd: root, root, stdin: () => Readable.from([Buffer.from(big)]) });
     expect(read.info[0]).toMatch(/^log cut at 1 MiB: read the first \d+ of more than 1048576 bytes/);
     expect(Buffer.byteLength(read.text)).toBeLessThanOrEqual(LOG_MAX_BYTES);
+  });
+
+  it('refuses - when stdin is a terminal, with a next line to pipe the log or pass a file', async () => {
+    const root = makeCheckApp(tempDir());
+    const tty = () => Object.assign(Readable.from([]), { isTTY: true });
+    const err = await readLog({ log: '-', cwd: root, root, stdin: tty }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UsageError);
+    expect((err as UsageError).message).toContain('stdin is a terminal');
+    expect((err as UsageError).next).toEqual([LOG_NEXT]);
+    expect(LOG_NEXT).toMatch(/pass its path .*or pipe it to forma check --log -$/);
+    // Through the shell door: a usage refusal, its next line, and no layer run.
+    let out = '';
+    let errText = '';
+    const exit = await run(['check', '--log', '-', '--no-types'], {
+      cwd: root,
+      reexec: false,
+      stdout: { write: (s: string) => (out += s) },
+      stderr: { write: (s: string) => (errText += s) },
+      stdin: tty(),
+    });
+    expect(exit).toBe(new UsageError('x').exit);
+    expect(`${out}${errText}`).toContain('stdin is a terminal');
+    expect(`${out}${errText}`).toContain(LOG_NEXT);
+    expect(g.__formaFakeCalls).toEqual([]);
   });
 
   it('refuses - where there is no stdin (the MCP door)', async () => {
