@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
-import { cap, showInvisible, toJson } from './render.js';
+import { cap, quote, showInvisible, stripKeepSpaces } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -39,13 +39,12 @@ export const VERSION_CAP = 40;
 export const VERSION_UNTRUSTED_FIELDS: readonly string[] = Object.freeze(['versions.*', 'message']);
 
 /**
- * A version read from the project as the doors show it: strict semver as is.
- * Anything else is shown as it is, capped: its spaces kept and each invisible
- * character named (showInvisible), never stripped down to a token that reads
- * as a plain version (' 3.2.0' stays ' 3.2.0', BB-043).
+ * A version read from the project as the `versions` fields show it: strict
+ * semver as is, anything else stripped and capped. Its spaces are kept, so
+ * ' 3.2.0' is not folded into a token that reads as a plain version (BB-043).
  */
 export function shownVersion(version: string): string {
-  return STRICT_SEMVER.test(version) ? version : cap(showInvisible(version), VERSION_CAP);
+  return STRICT_SEMVER.test(version) ? version : cap(stripKeepSpaces(version), VERSION_CAP);
 }
 
 /** What a sentence says after a version that is not strict semver. */
@@ -55,13 +54,14 @@ export const UNREADABLE_VERSION_NOTE = '(not a version forma can read)';
  * A version read from the project as a sentence shows it (BB-043): the one
  * helper for every message, info line and refusal that names an installed
  * version. A strict semver stays bare. Anything else is unreadable, and the
- * sentence says so: always one JSON string (so it cannot end the line or pose
- * as a next line, and 'v3.2.0' is never a bare token) followed by the note.
- * ' 3.2.0' and 'v3.2.0' are not Forma 3.2; shown plain, the refusal read "has
+ * sentence says so: the version as it is (its spaces kept, each invisible
+ * character named, capped), quoted unless it is a plain token, so it cannot
+ * end the line or pose as a next line, and then the note. ' 3.2.0' and
+ * 'v3.2.0' are not Forma 3.2; without the note the refusal read "has
  * @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules".
  */
 export function versionInText(version: string): string {
-  return STRICT_SEMVER.test(version) ? version : `${toJson(shownVersion(version))} ${UNREADABLE_VERSION_NOTE}`;
+  return STRICT_SEMVER.test(version) ? version : `${quote(cap(showInvisible(version), VERSION_CAP))} ${UNREADABLE_VERSION_NOTE}`;
 }
 
 /** The major.minor of a version read from the project; null unless it is strict semver. */

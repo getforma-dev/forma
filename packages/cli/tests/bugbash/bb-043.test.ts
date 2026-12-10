@@ -163,12 +163,17 @@ describe('BB-043: the class, a version of an installed tool', () => {
 // contradiction. A version that is not strict semver is unreadable, and the
 // message says so.
 describe('BB-043 (review): a version that is not strict semver is told as unreadable, never as a plain version', () => {
-  /** The installed core named as a plain 3.2.0 or v3.2.0, outside a JSON string. */
-  const PLAIN = /@getforma\/core v?3\.2\.0(?![\w.])/;
+  /** The installed core named as a plain 3.2.0 or v3.2.0 with nothing that says it is unreadable. */
+  const PLAIN = /@getforma\/core v?3\.2\.0(?![\w.]| \(not a version forma can read\))/;
   const NOTE = '(not a version forma can read)';
 
-  for (const version of [' 3.2.0', 'v3.2.0']) {
-    const shown = `@getforma/core ${JSON.stringify(version)} ${NOTE}`;
+  // A plain token stays bare before the note: the e2e table on main pins
+  // `forma-server not-a-version` in the message (scripts/e2e-table.mjs).
+  for (const [version, quoted] of [
+    [' 3.2.0', '" 3.2.0"'],
+    ['v3.2.0', 'v3.2.0'],
+  ]) {
+    const shown = `@getforma/core ${quoted} ${NOTE}`;
     const app = () => makeStack(tempDir(), { core: version, build: '3.2.0', compiler: '3.2.0' });
 
     for (const argv of [['agents', '--check'], ['agents'], ['info'], ['check', '--no-types']]) {
