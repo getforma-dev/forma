@@ -284,3 +284,67 @@ describe('a bare tracing line whose timer is not RFC 3339 parses as it does with
     }
   });
 });
+
+// The review's second item (PR #259, D45): BIND-2xx is a warning whatever
+// stream it came on, in the props form too. The stderr pass made every props
+// line an error, so `BIND-201 route / props extra: ...` on stderr (or behind a
+// capture prefix the cut removes) failed a check that the same code in any
+// other form passes.
+describe('a BIND-2xx finding is a warning on every stream and in every form (BB-042, D45)', () => {
+  const TS = '2026-12-10T04:00:00.000000Z';
+  const PROPS_201 = 'BIND-201 route / props extra: extra Rust field is ignored and never encoded; Rust src/main.rs:22:5';
+  const FIELDS = ' code="BIND-201" route=/ path=extra';
+
+  it('verify\'s server parser: the props form on stderr is a warning, and the same finding as the tracing WARN line on stdout', () => {
+    const ctx = context();
+    const onStderr = parseServerOutput('', `${PROPS_201}\n`, ctx);
+    expect(onStderr).toHaveLength(1);
+    expect(onStderr[0]).toMatchObject({ layer: 'bind', code: 'BIND-201', severity: 'warning', route: '/', prop_path: 'extra' });
+    expect(onStderr[0].rust).toMatchObject({ line: 22, col: 5 });
+    expect(onStderr).toEqual(parseServerOutput(`${C.BIND_201_STDOUT}\n`, '', ctx));
+    // One finding when both streams carry it.
+    expect(parseServerOutput(`${C.BIND_201_STDOUT}\n`, `${PROPS_201}\n`, ctx)).toEqual(onStderr);
+  });
+
+  it('check --log\'s parser: bare, behind every prefix, and behind a prefix with a timer that is not RFC 3339', () => {
+    const ctx = context();
+    const bare = parseServerLog(`${PROPS_201}\n`, ctx);
+    expect(bare).toMatchObject([{ code: 'BIND-201', severity: 'warning' }]);
+    for (const [name, prefix] of PREFIXES) expect(parseServerLog(`${prefix}${PROPS_201}\n`, ctx), name).toEqual(bare);
+    for (const timer of ['   0.123456s', '04:00:00.123']) {
+      const found = parseServerLog(`app-1  | ${timer}  WARN forma_server: ${PROPS_201}${FIELDS}\n`, ctx);
+      expect(found, timer).toMatchObject([{ code: 'BIND-201', severity: 'warning', route: '/', prop_path: 'extra' }]);
+    }
+  });
+
+  it('a tracing ERROR line cannot make BIND-2xx an error either, in the props form or outside it', () => {
+    const ctx = context();
+    expect(parseServerOutput(`${TS} ERROR app: ${PROPS_201}${FIELDS}\n`, '', ctx)).toMatchObject([{ code: 'BIND-201', severity: 'warning' }]);
+    expect(parseServerOutput(`${TS} ERROR app: BIND-202 route / props a b: extra\n`, '', ctx)).toMatchObject([{ code: 'BIND-202', severity: 'warning' }]);
+    expect(parseServerOutput('', 'BIND-201 route / props a b: extra\n', ctx)).toMatchObject([{ code: 'BIND-201', severity: 'warning' }]);
+  });
+
+  it('every other props code keeps its stream\'s severity', () => {
+    const ctx = context();
+    expect(parseServerOutput('', `${C.BIND_101_LABEL}\n${C.BIND_102_TYPE}\n`, ctx).map((d) => `${d.severity} ${d.code}`)).toEqual(['error BIND-101', 'error BIND-102']);
+    expect(parseServerOutput('', 'RENDER-204 route / props a: m\nBIND-020 route / props a: m\nBIND-301 route / props a: m\n', ctx).map((d) => `${d.severity} ${d.code}`)).toEqual([
+      'error RENDER-204',
+      'error BIND-020',
+      'error BIND-301',
+    ]);
+    expect(parseServerOutput(`${TS}  WARN app: RENDER-404 route / props a: m\n`, '', ctx)).toMatchObject([{ code: 'RENDER-404', severity: 'warning' }]);
+    expect(parseServerOutput(`${C.RENDER_404_STDOUT}\n`, '', ctx)).toMatchObject([{ code: 'RENDER-404', severity: 'error' }]);
+  });
+
+  it('forma check --log: the props form of BIND-201 is a note, exit 0, bare and behind a prefix; with a BIND-101 the check still fails', async () => {
+    const run = async (log: string) => {
+      const root = makeCheckApp(tempDir());
+      writeFileSync(path.join(root, 'server.log'), log);
+      const result = await checkCommand.run({ log: 'server.log', noTypes: true }, { cwd: root, cliVersion: ownVersion() });
+      return [result.exit, result.data.ok, result.data.diagnostics.map((d) => `${d.severity} ${d.code}`)];
+    };
+    expect(await run(`${PROPS_201}\n`)).toEqual([0, true, ['note BIND-201']]);
+    expect(await run(`app-1  |    0.123456s  WARN forma_server: ${PROPS_201}${FIELDS}\n`)).toEqual([0, true, ['note BIND-201']]);
+    expect(await run(`${PROPS_201}\n${C.BIND_101_LABEL}\n`)).toEqual([2, false, ['note BIND-201', 'error BIND-101']]);
+  });
+});
