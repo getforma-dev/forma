@@ -84,6 +84,12 @@ export function cap(text: string, max: number): string {
   return points.length <= max ? text : `${points.slice(0, max - 1).join('')}…`;
 }
 
+/** Caps `text` at `max` code points keeping its end: a cut text starts with an ellipsis. */
+export function capKeepEnd(text: string, max: number): string {
+  const points = Array.from(text);
+  return points.length <= max ? text : `…${points.slice(points.length - (max - 1)).join('')}`;
+}
+
 /** Collapses a code repeated back to back (`BUILD-610 BUILD-610` → `BUILD-610`). */
 export function collapseDoubledCode(text: string): string {
   return text.replace(CODE_TOKEN, '$1');

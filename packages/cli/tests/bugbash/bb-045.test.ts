@@ -98,6 +98,9 @@ describe('BB-045: what forma mcp says when the session ends on the read buffer',
     expect(s.stderr).not.toContain('one message may be at most');
     expect(s.stderr).toMatch(/at most 10485760 bytes \(10 MiB\) of unread input/);
     expect(s.stderr).toContain('or a smaller one with more input right behind it');
+    // D65(e), the review of #260: the SDK refuses on "larger than"; "passes it" read as "is allowed".
+    expect(s.stderr).toContain('one message larger than that');
+    expect(s.stderr).not.toContain('passes it');
     // stdout stays the JSON-RPC channel: the answers so far, nothing else.
     for (const line of s.stdout.trim().split('\n')) expect(JSON.parse(line)).toMatchObject({ jsonrpc: '2.0' });
   }, 40_000);

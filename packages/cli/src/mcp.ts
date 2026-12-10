@@ -41,7 +41,7 @@ import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject, readJsonFile } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { quote, quoteArg } from './core/render.js';
+import { capKeepEnd, MESSAGE_CAP, quote, quoteArg, showInvisible } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -57,7 +57,26 @@ export const VERIFY_SHELL_LINE = 'npx --offline --no-install @getforma/cli verif
  * Cap on the bin path CLI-015 echoes. The path is quoted (BB-046) and comes
  * last in the message, so the sentence that says what to do is never cut.
  */
-const BIN_ECHO_CAP = 100;
+const BIN_ECHO_CAP = 200;
+
+/**
+ * The bin path as CLI-015 shows it: quoted, at most BIN_ECHO_CAP characters
+ * and at most `room` once quoted, so the door's message cap never cuts it. A
+ * path too long for that loses its start, not its end: the end says where the
+ * bin is, and a long absolute prefix says little.
+ */
+function binEcho(bin: string, room: number): string {
+  const shown = showInvisible(bin);
+  for (let max = BIN_ECHO_CAP; ; max--) {
+    const quoted = quote(capKeepEnd(shown, max));
+    if (quoted.length <= room || max <= 8) return quoted;
+  }
+}
+
+/** A CLI-015 message: `head`, then the bin path in brackets after `label`, within the message cap. */
+function binMessage(head: string, label: string, bin: string): string {
+  return `${head} (${label}${binEcho(bin, MESSAGE_CAP - head.length - label.length - 3)})`;
+}
 
 /** Tool names are unprefixed: the platform MCP owns forma_* (plan §5). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
@@ -71,14 +90,18 @@ export function mcpRootFromBin(bin: string): string {
   try {
     real = realpathSync.native(bin);
   } catch {
-    throw new CliRefusal('CLI-015', `cannot resolve this CLI's bin (${quoteArg(bin, BIN_ECHO_CAP)})`);
+    throw new CliRefusal('CLI-015', binMessage("cannot resolve this CLI's bin", '', bin));
   }
   let dir = real;
   for (const name of [...BIN_UNDER_ROOT].reverse()) {
     if (path.basename(dir) !== name) {
       throw new CliRefusal(
         'CLI-015',
-        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root (the bin is at ${quoteArg(real, BIN_ECHO_CAP)})`,
+        binMessage(
+          `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+          'the bin is at ',
+          real,
+        ),
       );
     }
     dir = path.dirname(dir);
@@ -311,7 +334,8 @@ export function routeConsoleToStderr(): () => void {
  * The most unread input the server holds: the size of the SDK's read buffer
  * (its default, named here). The SDK enforces it, not the CLI (D38), and it
  * counts the bytes buffered plus the read that just arrived, before any
- * complete message is taken out (BB-045). So one message of this size passes
+ * complete message is taken out (BB-045). The SDK refuses on "larger than",
+ * so a message of exactly this size is taken; one larger than this goes over
  * it, and so does a smaller one (within one stdin read, about 64 KiB) when
  * more input arrives in the same read. It is not a per-message limit, and no
  * sentence of the CLI calls it one.
@@ -319,7 +343,7 @@ export function routeConsoleToStderr(): () => void {
 export const MAX_FRAME_BYTES = 10 * 1024 * 1024;
 
 /** What the stderr line says about MAX_FRAME_BYTES when the session ends on it. */
-export const READ_BUFFER_NOTE = `the server holds at most ${MAX_FRAME_BYTES} bytes (10 MiB) of unread input; one message of that size, or a smaller one with more input right behind it, passes it`;
+export const READ_BUFFER_NOTE = `the server holds at most ${MAX_FRAME_BYTES} bytes (10 MiB) of unread input; one message larger than that, or a smaller one with more input right behind it, goes over it`;
 
 export interface ServeResult {
   /** The error the session ended on (stripped and capped); null when the client ended it. */

@@ -103,6 +103,23 @@ describe('BB-046: CLI-015 quotes the path of the bin', () => {
     const message = String(refusalJson(refusalOf(() => mcpRootFromBin(bin))).message);
     expect(message.length).toBeLessThanOrEqual(300);
     expect(message).toContain('launch it from the app root');
+    // The review of #260: a path too long for the message loses its start, never its end.
+    expect(message.endsWith(`${'e'.repeat(60)}/forma.js")`)).toBe(true);
+    expect(message).toContain('(the bin is at "…');
+  });
+
+  it('the echo holds up to 200 characters of the path, and a hostile long path still fits the message', () => {
+    const base = tempDir();
+    const gone = path.join(base, 'd'.repeat(Math.max(1, 180 - base.length)), 'gone.js');
+    const whole = String(refusalJson(refusalOf(() => mcpRootFromBin(gone))).message);
+    expect(gone.length).toBeGreaterThan(100);
+    expect(gone.length).toBeLessThanOrEqual(200);
+    expect(whole).toBe(`cannot resolve this CLI's bin (${gone})`);
+    const hostile = path.join(tempDir(), '$(id)`'.repeat(30), 'x'.repeat(100), 'forma.js');
+    write(hostile, '');
+    const message = String(refusalJson(refusalOf(() => mcpRootFromBin(hostile))).message);
+    expect(message.length).toBeLessThanOrEqual(300);
+    expect(message.endsWith('/forma.js")')).toBe(true);
   });
 });
 

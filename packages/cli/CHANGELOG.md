@@ -38,15 +38,17 @@
   (`unknown argument "<key>"`, `it must be a whole number`, `it must be 0 or
   more`, `it must not be empty`), with the caller's key quoted; the schema
   library's message is never forwarded. `CLI-015` quotes the path of the bin
-  and puts it last, so the sentence that says what to do is never cut. An
+  and puts it last, so the sentence that says what to do is never cut; the
+  echo holds up to 200 characters, and a path too long for the message loses
+  its start, never its end. An
   internal error's message, and the SDK error `forma mcp` writes to stderr,
   are one quoted string each, with `$` and the backtick escaped.
 - Bug bash round 2 (BB-045): when an MCP session ends on the SDK's read
   buffer, `forma mcp`'s stderr line no longer says "one message may be at most
   10485760 bytes". It says what the limit is: the server holds at most
-  10485760 bytes (10 MiB) of unread input, so one message of that size, or a
-  smaller one with more input right behind it, passes it. The behaviour is
-  the SDK's and is unchanged (D38, FORMA-378).
+  10485760 bytes (10 MiB) of unread input, so one message larger than that,
+  or a smaller one with more input right behind it, goes over it. The
+  behaviour is the SDK's and is unchanged (D38, D65(e), FORMA-378).
 - Bug bash round 2 (BB-044): an app root whose name the output strip changes
   (two spaces in a row, a tab, a zero-width character, a terminal escape) is
   matched in its stripped spelling too, so a file inside it is shown
