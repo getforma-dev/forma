@@ -98,10 +98,13 @@ npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, buil
 npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
 npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
+npm test -- recipes skill              # step 3.4: the eight recipes, their validator, the forma-stack skill
 npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
 npm run test:slow                      # forma check and forma mcp on scaffolded 3.2.0 templates (needs the registry), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
+node scripts/check-recipes.mjs         # the recipes: budget, links, commands, target template
+node scripts/check-skill.mjs           # the forma-stack skill
 ```
 
 `knowledge/3.2.0/docs/` holds the bundled docs (`forma docs`). The mono docs
@@ -111,6 +114,16 @@ getforma-site guides change only by an explicit re-vendor from a site commit:
 ```sh
 npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit <sha>
 ```
+
+`knowledge/3.2.0/recipes/` holds the eight recipes (`forma docs recipes`,
+`forma docs recipes/<name>`), written by hand for apps made by
+`create-app@3.2.0`. They are the source: edit a recipe, then rerun
+`npm run bundle-knowledge -- --tag v3.2.0`, which carries them, writes
+`recipes/index.json` and rehashes the manifest (`--check` fails until you do).
+Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
+
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.1: the install
+lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed
 block's two texts; `templates/docs-slugs.json` lists the docs slugs they may

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- Eight recipes (plan step 3.4), `knowledge/3.2.0/recipes/<name>.md`: add-page,
+  add-island, add-prop-field, add-layout (a page in the native router's
+  layout; where `CLI-012` points), form-post, browser-page, testing and deploy,
+  each true for apps made by `create-app@3.2.0` and naming only 3.2.1
+  commands. `forma docs recipes` lists them, `forma docs recipes/<name>[#anchor]`
+  reads one (headings and anchors as for the docs; `CLI-016` on an unknown
+  name), `forma docs --search` covers them, and the docs index names
+  `forma docs recipes` in its `next`. The bundle generator carries them and
+  writes `recipes/index.json`; `scripts/check-recipes.mjs` (and
+  tests/recipes.test.ts) holds each to 1,200 tokens (ceil(chars/4)), resolving
+  links, the 3.2.1 command set and its target template.
+- The `forma-stack` skill is updated for 3.2.1: the install and launch lines,
+  the CLI loop (info, check, explain, docs, recipes, verify full) and the
+  `verify full` done rule, with the no-CLI done rule kept as the fallback.
+
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
   `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or
