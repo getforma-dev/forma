@@ -395,3 +395,47 @@
   mcp-door row and a `CLI-015` refusal row, which the coverage guard now asks
   for. The Stack apps share one `CARGO_TARGET_DIR` under the work directory,
   and the summary records the `verify full` time per app.
+- BB-015: `forma verify` proves that this run's build wrote admin/dist. A
+  build script that exits 0 without writing `dist/manifest.json` in this run
+  is `CLI-007` (layer build, steps.dist failed), so verify full no longer says
+  done on an earlier build's dist. "In this run" means the manifest changed
+  since verify looked at it just before the script ran (mtime, size or a hash
+  of its bytes; a manifest that was not there counts), never the wall clock
+  alone, so 2 s mtimes or a remote file system's clock give no false
+  `CLI-007`, and a dist written a moment before the run does not pass for
+  this run's. With no manifest at all the message says so.
+- BB-016: when `forma check` cannot read build.ts's entries without running
+  it (a non-literal entry, or a build.ts that does not parse), the compiler
+  layer says it could not run and why, instead of claiming build.ts declares
+  no server-rendered entry. A build.ts that does not parse is named with
+  Babel's line:col and message, in `check` and `info`. New lint code
+  `CHECK-103` (D62b), in the lint catalogue: a build.ts that parses but whose
+  entries are not a plain literal is a note (exit 0) located where build.ts
+  names its entries, saying the check could not find the pages statically
+  and pointing to `forma verify build`.
+- BB-017: every JSON file the CLI reads goes through one helper
+  (`src/core/json.ts`) that drops a leading UTF-8 byte order mark, so a
+  package.json saved with a BOM no longer gives a false `CLI-003` in verify,
+  discovery, the version gate or agents. A package.json that does not parse
+  is named as such instead of "has no build:ssr or build script".
+- BB-018: `forma agents` gates on the `@getforma/core` installed in
+  admin/node_modules, as every other command does; the declared pin decides
+  only before `npm ci`. A `^3.1.0` range with 3.2.0 installed is no longer
+  refused with `CLI-001`.
+- BB-019: a missing Cargo.lock (cargo's "cannot create the lock file ...
+  because --locked was passed") is `CLI-011`, exit 3, saying the lock is
+  missing, instead of a `VERIFY-002` Rust finding.
+- BB-020: `CHECK-001` for an SSR entry esbuild cannot read (missing,
+  unreadable) is located at the entry, page-level, instead of inside
+  admin/node_modules/esbuild; a real place in the app's sources is kept.
+  Outside Windows a backslash in a message path stays as written, so
+  `src\home\app.tsx` is no longer shown as the existing `src/home/app.tsx`.
+- BB-021: one cursor rule (`src/core/cursor.ts`, `src/core/number-flag.ts`). A number flag on the
+  command line must be a plain decimal: a blank, hex, exponent, signed or
+  padded `--cursor` (or `--timeout`) is a usage refusal, exit 2. In `info`
+  and `check`, a cursor past the end gives an empty page with an info line
+  that says so and names the total, instead of "showing pages 3-2 of 2" or a
+  silent empty page; the line ends "run forma info for the first page".
+  `forma docs` keeps refusing a line outside the document or section (D62a:
+  its cursor is a line in one document, not a place in a list). Digits past
+  2^53 - 1 are refused as "too large", not as "not a whole number".

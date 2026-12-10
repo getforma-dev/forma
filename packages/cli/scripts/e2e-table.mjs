@@ -73,7 +73,7 @@ export const COMMAND_APPS = Object.freeze({
 
 // ---------------------------------------------------------------------------
 // Plants: faults written into an app for one row and undone after it. Each
-// gets `fx`: write(rel, text), replace(rel, from, to), editJson(rel, fn),
+// gets `fx`: write(rel, text), replace(rel, from, to), remove(rel), editJson(rel, fn),
 // linkOutside(relDir, files) (the directory becomes a link to a directory
 // outside the app holding `files`). Paths are relative to the app root.
 // ---------------------------------------------------------------------------
@@ -204,6 +204,26 @@ export const PLANTS = Object.freeze({
   'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
   // BB-006, D61: the app root without write permission.
   'app-root-read-only': (fx) => fx.readOnly(''),
+  // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
+  // literal the check can read without running it.
+  'build-ts-entry-not-literal': (fx) =>
+    fx.replace('admin/build.ts', "{ entry: 'src/home/app.tsx', outfile: 'home.js' }", "{ entry: ['src/home/app.tsx'][0], outfile: 'home.js' }"),
+  // BB-015: build:ssr exits 0 without writing admin/dist, so the dist there
+  // (if any) is an earlier build's.
+  'build-script-writes-nothing': (fx) =>
+    fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
+  // BB-017: admin/package.json saved with a UTF-8 byte order mark, as npm accepts.
+  'admin-package-json-bom': (fx) => fx.replace('admin/package.json', /^(?!\uFEFF)/, '\uFEFF'),
+  // BB-018: admin/package.json declares a range whose floor is 3.1; 3.2.0 is installed.
+  'core-range-3.1': (fx) =>
+    fx.editJson('admin/package.json', (pkg) => {
+      for (const field of ['dependencies', 'devDependencies']) if (pkg[field]?.['@getforma/core']) pkg[field]['@getforma/core'] = '^3.1.0';
+      return pkg;
+    }),
+  // BB-019: no Cargo.lock at all; verify builds with --locked.
+  'cargo-lock-missing': (fx) => fx.remove('Cargo.lock'),
+  // BB-020: home's SSR entry names a file that does not exist.
+  'ssr-entry-missing': (fx) => fx.replace('admin/build.ts', /home: 'src\/home\/app\.tsx',(\r?\n    about:)/, "home: 'src/home/missing.tsx',$1"),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -636,6 +656,12 @@ main.push(
     },
   },
   {
+    // BB-018: the installed core (3.2.0) decides, not the declared range's floor.
+    id: 'minimal/agents/core-range-3.1',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'core-range-3.1', cleanup: AGENTS_FILES,
+    expect: { exit: 0, json: { ...AGENTS_JSON, equal: { ok: true } }, forbid: ['CLI-001'], files: { present: ['AGENTS.md'] } },
+  },
+  {
     id: 'native-router/agents/CLI-009',
     app: 'native-router', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'claude', '--skill'], plant: 'skill-copy-differs', cleanup: AGENTS_FILES,
     expect: {
@@ -921,6 +947,79 @@ const adversarial = [
       text: ['does not parse', 'skipped'],
     },
   },
+  {
+    // BB-016: entries check could not read are not "no entries".
+    id: 'hand-edited/check/build-ts/text',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-build-ts',
+    expect: {
+      exit: 0,
+      findings: [],
+      text: ['info: build.ts (does not parse) at ', 'compiler layer n/a: it could not run, because build.ts does not parse'],
+      forbid: ['declares no server-rendered entry', 'is not a literal'],
+    },
+  },
+  {
+    // D62b: entries that are not a plain literal are a CHECK-103 note (exit 0)
+    // on build.ts: the check says it could not find the pages statically.
+    id: 'hand-edited/check/build-ts-entry-not-literal',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'build-ts-entry-not-literal',
+    expect: {
+      exit: 0,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:7:3 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'diagnostics.0.layer': 'lint', 'diagnostics.0.severity': 'note' } },
+      text: ['check could not find the pages statically', 'forma verify build'],
+    },
+  },
+
+  {
+    // BB-015: verify proves this run wrote admin/dist; a script that writes
+    // nothing is CLI-007, and cargo never embeds the older dist.
+    id: 'hand-edited/verify/build-script-writes-nothing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'build-script-writes-nothing',
+    expect: {
+      exit: 2,
+      codes: ['CLI-007'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.build': 'ok', 'steps.dist': 'failed' } },
+      text: ['did not write admin/dist/manifest.json in this run'],
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-017: a BOM before admin/package.json is not "no build script" (CLI-003).
+    id: 'hand-edited/verify/admin-package-json-bom',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'admin-package-json-bom',
+    expect: { exit: 0, findings: [], json: { ...VERIFY_JSON, equal: { done: true, ok: true, 'steps.build': 'ok' } }, forbid: ['CLI-003'] },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-019: a missing Cargo.lock is CLI-011 (exit 3), not a Rust error.
+    id: 'hand-edited/verify/cargo-lock-missing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'cargo-lock-missing',
+    expect: {
+      exit: 3,
+      codes: ['CLI-011'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.cargo': 'failed' } },
+      text: ['Cargo.lock is missing', 'cargo build once, then re-run'],
+      forbid: ['VERIFY-002'],
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-020: CHECK-001 for an entry esbuild cannot read is located at the entry, not in esbuild.
+    id: 'hand-edited/check/ssr-entry-missing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'ssr-entry-missing',
+    expect: {
+      exit: 2,
+      codes: ['CHECK-001'],
+      findings: ['admin/src/home/missing.tsx:0:0 CHECK-001'],
+      json: { ...CHECK_JSON, equal: { ok: false, 'diagnostics.0.file': 'admin/src/home/missing.tsx', 'diagnostics.0.page': 'home' } },
+      forbid: ['node_modules'],
+    },
+  },
 
   // BB-003: verify writes nothing through a linked target/forma-cli.
   {
@@ -1068,6 +1167,18 @@ const adversarial = [
     id: 'bad-input/check/bad-cursor',
     app: 'minimal', door: 'cli-text', launch: 'npx', command: 'check', args: ['--cursor', '-1'],
     expect: { exit: 2, text: ['invalid cursor', 'next: forma check --help'] },
+  },
+  {
+    // BB-021: one cursor rule. A non-decimal cursor is a usage refusal ...
+    id: 'bad-input/info/hex-cursor',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'info', args: ['--cursor', '0x10'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor', 'not a whole number'] },
+  },
+  {
+    // ... and a cursor past the end is an empty page that says so, with the total.
+    id: 'bad-input/check/past-end-cursor',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: ['--cursor', '999'],
+    expect: { exit: 0, findings: [], text: ['info: cursor 999 is past the end: 0 findings in all'] },
   },
   {
     id: 'bad-input/explain/missing-argument',

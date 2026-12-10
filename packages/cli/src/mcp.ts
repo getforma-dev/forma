@@ -43,6 +43,7 @@ import { failureJson, failureMessage, refusalJson, refusalText } from './core/re
 import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
+import { parseJson } from './core/json.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -163,7 +164,7 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   const pkgFile = path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json');
   let installed: unknown;
   try {
-    installed = (JSON.parse(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>).version;
+    installed = (parseJson(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>).version;
   } catch {
     installed = undefined;
   }

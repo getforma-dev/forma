@@ -3,8 +3,9 @@
 // - compiler: the app's SSR entries, read from build.ts without running it,
 //   through the app's own compiler and esbuild (D36);
 // - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
-//   every entry and the modules it imports, and CHECK-102 (a mounted SSR page
-//   missing from ssrEntryPoints), src/core/lint.ts;
+//   every entry and the modules it imports, CHECK-102 (a mounted SSR page
+//   missing from ssrEntryPoints) and CHECK-103 (entries that are not a plain
+//   literal, so the pages were not found statically, D62b), src/core/lint.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it;
 // - log, with --log <file|->: a captured server log's BIND, LOAD, RENDER,
@@ -14,7 +15,7 @@
 //   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
 // install (CLI-003).
 
@@ -27,7 +28,7 @@ import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '.
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
-import { readBuildConfig, ssrEntries, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
@@ -102,7 +103,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: ${config.notRead}`);
     return layer;
   }
-  for (const key of config.unread) layer.info.push(`build.ts: ${key} is not a literal the check can read without running build.ts; it was skipped`);
+  layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
   const declared = ssrEntries(config);
   for (const entry of declared) {
@@ -130,7 +131,16 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     entries.push(entry);
   }
   if (entries.length === 0) {
-    layer.info.push(declared.length === 0 ? 'compiler layer n/a: build.ts declares no server-rendered entry' : 'compiler layer n/a: every server-rendered entry was skipped');
+    // Entries that were read and all skipped are not "no entries" (BB-002,
+    // BB-022), and neither are entries that could not be read (BB-016).
+    const unknown = entriesUnknown(config);
+    layer.info.push(
+      declared.length > 0
+        ? 'compiler layer n/a: every server-rendered entry was skipped'
+        : unknown
+          ? `compiler layer n/a: it could not run, because ${unknown}; forma verify build runs the real build`
+          : 'compiler layer n/a: build.ts declares no server-rendered entry',
+    );
     return layer;
   }
   // Imported only now that there is a page to check.

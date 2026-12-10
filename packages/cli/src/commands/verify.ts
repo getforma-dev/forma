@@ -31,6 +31,7 @@
 // CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
 // CLI-014 (and the version and install refusals).
 
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -75,6 +76,7 @@ import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SER
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
+import { parseJson } from '../core/json.js';
 
 const input = z
   .object({
@@ -119,11 +121,12 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
 }
 
-function readJson(file: string): unknown {
+/** The parsed file, or null with why it could not be read (missing, or not JSON). */
+function readJson(file: string): { value: unknown; error: string | null } {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
+    return { value: parseJson(readFileSync(file, 'utf8')), error: null };
+  } catch (err) {
+    return { value: null, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -190,15 +193,59 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
-async function buildLevel(project: Project, config: BuildConfig | null, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const script = buildScript(readJson(path.join(project.npmDir, 'package.json')));
+/** What tells one write of a file from another: its mtime, its size and a hash of its bytes. */
+export interface FileStamp {
+  mtimeMs: number;
+  size: number;
+  hash: string;
+}
+
+/** The stamp of `file` as it is now, or null when it is missing or cannot be read. */
+export function fileStamp(file: string): FileStamp | null {
+  try {
+    const bytes = readFileSync(file);
+    const s = statSync(file);
+    return { mtimeMs: s.mtimeMs, size: s.size, hash: createHash('sha256').update(bytes).digest('hex') };
+  } catch {
+    return null;
+  }
+}
+
+/** The coarsest mtime a file system the CLI meets keeps (FAT and exFAT: 2 s). */
+const COARSE_MTIME_MS = 2000;
+
+/**
+ * Whether the run that started at `started` wrote the file, from its stamp
+ * taken before the run (`before`) and after it (`after`); BB-015.
+ * - No file after the run: not written.
+ * - No file before it, or a changed mtime, size or content: written. The wall
+ *   clock has no say, so a file system with coarse mtimes or its own clock (a
+ *   network mount) cannot make a real build look stale.
+ * - An unchanged stamp: not written, with one exception. On a file system
+ *   that keeps whole seconds, the same bytes rewritten inside the tick of the
+ *   earlier write leave the stamp as it was; there, and only when the stamp is
+ *   within one coarse tick of the start, the run gets the benefit of the doubt.
+ */
+export function writtenInRun(before: FileStamp | null, after: FileStamp | null, started: number): boolean {
+  if (!after) return false;
+  if (!before) return true;
+  if (after.mtimeMs !== before.mtimeMs || after.size !== before.size || after.hash !== before.hash) return true;
+  return after.mtimeMs % 1000 === 0 && after.mtimeMs + COARSE_MTIME_MS >= started;
+}
+
+async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+  const pkg = readJson(path.join(project.npmDir, 'package.json'));
+  const script = buildScript(pkg.value);
   if (!script) {
     st.steps.build = 'failed';
-    st.diagnostics.push(cliFinding('CLI-003', 'build', 'package.json has no build:ssr or build script'));
+    // A package.json that does not parse is not one without a script (BB-017).
+    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${pkg.error}` : 'package.json has no build:ssr or build script'));
     return false;
   }
   const npm = npmCliPath(env);
   if (!npm) throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', []);
+  // Taken before the script runs: what it leaves is compared with this.
+  const manifestBefore = fileStamp(manifestPath);
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
   if (r.error) throw r.error;
@@ -228,6 +275,20 @@ async function buildLevel(project: Project, config: BuildConfig | null, session:
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
   st.steps.build = failed ? 'failed' : 'ok';
   if (failed) st.info.push('a failed build leaves the previous admin/dist in place; nothing after the build ran');
+  if (!failed) {
+    const manifestAfter = fileStamp(manifestPath);
+    if (!writtenInRun(manifestBefore, manifestAfter, started)) {
+      // The script passed but wrote no manifest in this run (BB-015): what
+      // admin/dist holds, if anything, is an earlier build's, and the binary
+      // would embed it.
+      const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
+      const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
+      st.steps.dist = 'failed';
+      st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
+      st.next.push(VERIFY_NEXT.ssrBuild);
+      return false;
+    }
+  }
   return !failed;
 }
 
@@ -436,7 +497,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, {
         build: async () => {
-          const built = await buildLevel(project, config, session, env, st);
+          const built = await buildLevel(project, config, manifestPath, session, env, st);
           manifest = readManifest(manifestPath);
           return built;
         },

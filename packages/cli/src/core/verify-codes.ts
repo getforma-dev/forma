@@ -46,8 +46,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-007': {
     title: CODES['CLI-007'].meaning,
-    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script.',
-    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts), then run forma verify full again.',
+    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing admin/dist/manifest.json in this run, so the dist is an earlier build\'s and the binary would embed it.',
+    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts and writes admin/dist), then run forma verify full again.',
   },
   'CLI-008': {
     title: CODES['CLI-008'].meaning,
@@ -66,7 +66,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-011': {
     title: CODES['CLI-011'].meaning,
-    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
+    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, or there is no Cargo.lock, and verify builds with --locked, which may not write it.',
     fix: 'Run cargo build once to update Cargo.lock, then run forma verify full again.',
   },
 });

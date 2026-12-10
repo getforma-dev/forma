@@ -86,7 +86,9 @@ denied or a read-only file system). Every code is in the table below.
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
   entry and the modules it imports; `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`;
+  missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
+  entries are not a plain literal, so the check could not find the pages
+  without running it and points to `forma verify build`;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it.
@@ -119,7 +121,7 @@ and TypeScript sees any other such file (over 16 MiB there) as missing, named
 in one info line.
 
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
-and warnings (`CHECK-102`, a non-strict compiler note, a TypeScript warning)
+and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
 are listed, but the check exits 0 with `ok: true` (`done` stays false).
 
 `forma info` lists each page `admin/build.ts` declares: its route, the mode

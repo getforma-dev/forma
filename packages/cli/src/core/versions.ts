@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, readContained, type Project } from './project.js';
 import { cap, quote, stripUnsafe } from './render.js';
+import { parseJson } from './json.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -91,7 +92,7 @@ export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
 
 function readJson(file: string): Record<string, unknown> | null {
   try {
-    const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const value: unknown = parseJson(readFileSync(file, 'utf8'));
     return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
   } catch {
     return null;

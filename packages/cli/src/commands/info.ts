@@ -14,11 +14,13 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { pastTheEnd } from '../core/cursor.js';
+import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
+import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
 export type BuiltMode = 'ssr' | 'browser' | 'missing';
@@ -169,7 +171,7 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
   }
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = parseJson(text);
   } catch {
     return { routes: null, info: [`${shown} is not valid JSON; built modes were not read`] };
   }
@@ -192,7 +194,7 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
 /** The SSR build line for CLI-007: the app's build:ssr script when it has one. */
 export function ssrBuildLine(project: Project): string {
   try {
-    const pkg: unknown = JSON.parse(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
+    const pkg: unknown = parseJson(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
       return project.mode === 'stack' ? 'npm --prefix admin run build:ssr (the SSR build)' : 'npm run build:ssr (the SSR build)';
     }
@@ -318,7 +320,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const pathCtx: PathContext = { root: project.root };
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
-      for (const key of config.unread) info.push(`build.ts: ${key} is not a literal info can read without running build.ts; it was skipped`);
+      info.push(...unreadInfo(config, 'info'));
       const manifest = readManifest(project, pathCtx);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
@@ -354,6 +356,8 @@ export function fitInfo(
 ): void {
   const total = shape.pages.length;
   const start = Math.min(Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0, total);
+  // BB-021: a cursor past the end is an empty page that says so, never "pages 3-2".
+  const past = pastTheEnd(Number.isSafeInteger(cursor) ? cursor : 0, total, 'page', 'info');
   const baseNext = [...data.next];
   let pages = shape.pages.slice(start, start + INFO_CAPS.pages);
   let groups = shape.navigation_groups;
@@ -367,7 +371,8 @@ export function fitInfo(
     const groupsLeft = shape.navigation_groups.length - groups.length;
     if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (fields !== null) lines.push(`page ${pages[0]?.name ?? ''}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
-    if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
+    if (past) lines.push(past);
+    else if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
     let all = [...lines, ...info];
     const infoCut = all.length > INFO_CAPS.info;
     if (infoCut) all = [...all.slice(0, INFO_CAPS.info - 1), `${all.length - INFO_CAPS.info + 1} more info lines were left out`];

@@ -26,6 +26,7 @@ import { mcpDoor } from './release.js';
 import { cap, quote, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
+import { parseJson } from './json.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -252,7 +253,7 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(existing);
+    parsed = parseJson(existing);
   } catch {
     throw mergeConflict(rel, 'is not valid JSON', entry);
   }
@@ -347,11 +348,25 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
 // Version gate
 // ---------------------------------------------------------------------------
 
-/** The Forma minor that admin/package.json declares for @getforma/core, or null. */
+/**
+ * The Forma minor of the @getforma/core installed in admin/node_modules, or
+ * null when none is installed (BB-018: the installed version decides, as
+ * plan §4 versions.ts does for every command).
+ */
+function installedMinor(root: string): string | null {
+  try {
+    const pkg: unknown = parseJson(readFileSync(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'), 'utf8'));
+    return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Forma minor that admin/package.json declares for @getforma/core, or null (the gate before npm ci). */
 function declaredMinor(root: string): string | null {
   let pkg: unknown;
   try {
-    pkg = JSON.parse(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
+    pkg = parseJson(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
   } catch {
     return null;
   }
@@ -379,12 +394,14 @@ interface Change {
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
-  const appMinor = declaredMinor(root);
+  const installed = installedMinor(root);
+  const appMinor = installed ?? declaredMinor(root);
   if (appMinor !== null && appMinor !== cliMinor) {
+    const where = installed !== null ? `admin/node_modules has @getforma/core ${appMinor}` : `admin/package.json pins @getforma/core ${appMinor}.x`;
     throw new CliRefusal(
       'CLI-001',
-      `admin/package.json pins @getforma/core ${appMinor}.x; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-      nextLinesFor(appMinor),
+      `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
+      nextLinesFor(majorMinor(`${appMinor}.0`) ?? null),
     );
   }
   const block = renderBlock(opts.cliVersion);

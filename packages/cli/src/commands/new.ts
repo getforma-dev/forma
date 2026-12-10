@@ -22,6 +22,7 @@ import { realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
+import { parseJson } from '../core/json.js';
 
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
 export const CREATE_APP_VERSION = '3.2.0';
@@ -71,7 +72,7 @@ function cannotCreate(name: string, errno: string): CliRefusal {
 export function createAppBin(): string {
   const require = createRequire(import.meta.url);
   const pkgFile = require.resolve('@getforma/create-app/package.json');
-  const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { version?: string; bin?: Record<string, string> | string };
+  const pkg = parseJson(readFileSync(pkgFile, 'utf8')) as { version?: string; bin?: Record<string, string> | string };
   if (pkg.version !== CREATE_APP_VERSION) {
     throw new Error(`@getforma/create-app ${String(pkg.version)} is installed; this CLI runs exactly ${CREATE_APP_VERSION}`);
   }
