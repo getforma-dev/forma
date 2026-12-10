@@ -18,6 +18,7 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
+import { realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
@@ -181,7 +182,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
     if (execDisabled(ctx.env ?? process.env)) {
       throw new CliRefusal('CLI-005', `forma new runs create-app and git, and ${NO_EXEC_ENV} is set`);
     }
-    const cwd = realpathSync.native(ctx.cwd);
+    const cwd = realWorkingDir(ctx.cwd, [`cd into a folder that exists, then re-run forma new ${name} --template ${template}`]);
     const dest = path.join(cwd, name);
     if (exists(dest)) {
       throw new CliRefusal('CLI-018', `${name} already exists here; forma new creates only a new folder and left it as it was`, [

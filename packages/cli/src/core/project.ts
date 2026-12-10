@@ -56,8 +56,39 @@ function ancestors(start: string): string[] {
   }
 }
 
+/**
+ * Stands in for the working directory when process.cwd() fails because the
+ * folder was deleted (BB-001). findProject and realWorkingDir refuse it with
+ * CLI-003, so commands that need no folder (--version, docs, explain) answer.
+ */
+export const MISSING_CWD = '\0forma:working-folder-missing';
+
+/** process.cwd(), or MISSING_CWD when the working folder no longer exists. */
+export function currentDir(): string {
+  try {
+    return process.cwd();
+  } catch {
+    return MISSING_CWD;
+  }
+}
+
+function missingCwd(next: string[]): CliRefusal {
+  return new CliRefusal('CLI-003', 'No Forma app found: the working folder no longer exists', next);
+}
+
+/** The real path of the working folder `cwd`; CLI-003 when it is gone. */
+export function realWorkingDir(cwd: string, next: string[]): string {
+  if (cwd === MISSING_CWD) throw missingCwd(next);
+  try {
+    return realpathSync.native(cwd);
+  } catch {
+    throw missingCwd(next);
+  }
+}
+
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
+  if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
   let start: string;
   try {
     start = realpathSync.native(cwd);

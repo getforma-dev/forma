@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- BB-001: a working folder that was deleted no longer crashes every command
+  with a Node stack. `--version`, `docs` and `explain` answer; commands that
+  need an app refuse `CLI-003` (exit 3) naming the missing working folder.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
