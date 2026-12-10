@@ -112,6 +112,8 @@ describe('forma add page --write, then check and verify full, on the 3.2.0 templ
     const app = copy('minimal');
     const added = await addCommand.run({ kind: 'page', name: 'routing', route: '/routing', write: true }, { cwd: app, cliVersion: ownVersion() });
     expect(added.exit).toBe(0);
+    // The copy has no admin/dist; RustEmbed only needs the folder to exist for cargo check.
+    mkdirSync(path.join(app, 'admin', 'dist'), { recursive: true });
     const cargo = spawnSync('cargo', ['check', '--quiet'], { cwd: app, env, encoding: 'utf8', timeout: 900_000 });
     expect(cargo.status, cargo.stderr).toBe(0);
   }, 900_000);
