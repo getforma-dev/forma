@@ -5,7 +5,7 @@
 // untrusted_fields; no JSON answer of a read-only command holds a raw escape,
 // bidi or zero-width character from the folder the app sits in.
 
-import { renameSync } from 'node:fs';
+import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
@@ -106,4 +106,31 @@ describe.runIf(POSIX)('BB-048: the class, every JSON answer of a read-only comma
       expect(r.data.schema).toMatch(/^forma-/);
     });
   }
+});
+
+// The review of #260 (FX-R2-B2): the rendered `dir` was folded as well as
+// stripped, so for an app under `my  app` it named a folder that does not exist.
+describe('BB-048 (review): a detail string is stripped but never folded', () => {
+  it('refusalJson keeps every space of a detail string and strips what cannot be seen', () => {
+    const refusal = new CliRefusal('CLI-003', 'm', [], {
+      dir: '/t/my  app/admin',
+      hidden: '/t/my ​ app\u001b[2J/admin ',
+      lines: 'a\n\tb',
+    });
+    const data = refusalJson(refusal) as { dir: string; hidden: string; lines: string };
+    expect(data.dir).toBe('/t/my  app/admin');
+    expect(data.hidden).toBe('/t/my  app/admin ');
+    expect(data.lines).toBe('a  b');
+  });
+
+  it.runIf(POSIX)('forma info --json under `my  app`: dir names the folder that exists', async () => {
+    const root = makeCheckApp(path.join(tempDir(), 'my  app'));
+    const core = path.join(root, 'admin', 'node_modules', '@getforma', 'core');
+    renameSync(core, `${core}.away`);
+    const r = await json(root, ['info']);
+    expect(r.exit).toBe(3);
+    expect(r.data.code).toBe('CLI-003');
+    expect(String(r.data.dir).endsWith('/my  app/admin')).toBe(true);
+    expect(existsSync(String(r.data.dir))).toBe(true);
+  });
 });
