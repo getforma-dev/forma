@@ -468,3 +468,11 @@
   `forma docs` keeps refusing a line outside the document or section (D62a:
   its cursor is a line in one document, not a place in a list). Digits past
   2^53 - 1 are refused as "too large", not as "not a whole number".
+- BB-037: a permission error on `forma check --log` is `CLI-019` (D62c),
+  exit 3, with the catalogue's next line, whether the log file or a folder on
+  the way to it cannot be read, on the CLI and over MCP; it was an uncoded
+  usage refusal (exit 2) or an internal error with the absolute path (exit 1).
+  The same class: a working folder under a folder without search permission
+  is `CLI-019`, not `CLI-003` "does not exist"; an internal error names a
+  file-system error's path by its last segment only, never the absolute path;
+  `forma explain CLI-019` names the log read.

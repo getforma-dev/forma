@@ -14,7 +14,7 @@
 
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal, UsageError } from './codes.js';
+import { CliRefusal, isPermissionError, UsageError } from './codes.js';
 import { containedPath } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
@@ -75,7 +75,23 @@ export function wholeUtf8(bytes: Uint8Array): number {
   return need > tail + 1 ? i - 1 : bytes.length;
 }
 
+/**
+ * The log file's bytes, or the refusal for what stopped the read. The stat,
+ * the open, the fstat and the read are one read to the user, so a permission
+ * error from any of them (the file, or a folder on the way to it) is CLI-019
+ * (D62c, BB-037), named by the path the user gave: never Node's text, which
+ * carries the absolute path.
+ */
 function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
+  try {
+    return readRegularCapped(real, given, max);
+  } catch (err) {
+    if (isPermissionError(err)) throw new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}`);
+    throw err;
+  }
+}
+
+function readRegularCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
   // A FIFO or a device would block the open itself: only a regular file is opened.
   const pre = statSync(real, { throwIfNoEntry: false });
   if (pre && !pre.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
@@ -90,6 +106,7 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
     // fstat below refuses it, as it refuses any non-regular file.
     fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch (err) {
+    if (isPermissionError(err)) throw err;
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') throw new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
     if (code === 'ELOOP') throw new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
@@ -114,8 +131,9 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
 
 /**
  * The text of a log, cut and decoded by the input rules. Throws CLI-002 for a
- * path outside the root, and a usage refusal for a missing or unreadable file
- * or for '-' without stdin.
+ * path outside the root, CLI-019 for a file or folder forma may not read, and
+ * a usage refusal for a missing file, one that is not a regular file, or '-'
+ * without stdin.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];

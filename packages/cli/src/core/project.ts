@@ -7,7 +7,7 @@
 
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal } from './codes.js';
+import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
@@ -75,6 +75,15 @@ function missingCwd(next: string[], message = 'No Forma app found: the working f
 }
 
 /**
+ * The working folder exists but the system will not resolve it: a folder on
+ * the way to it has no search permission. That is CLI-019 (D62c), not
+ * CLI-003's "does not exist" (BB-037's class).
+ */
+function unreadableCwd(): CliRefusal {
+  return new CliRefusal('CLI-019', 'forma cannot read the working folder, or a folder above it');
+}
+
+/**
  * The real path of the working folder `cwd`; CLI-003 when it is gone.
  * `message` is for a command that needs the folder but no app in it (forma
  * new): it says what the command wanted there.
@@ -83,7 +92,8 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   if (cwd === MISSING_CWD) throw missingCwd(next, message);
   try {
     return realpathSync.native(cwd);
-  } catch {
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
     throw missingCwd(next, message);
   }
 }
@@ -94,7 +104,8 @@ export function findProject(cwd: string): Project {
   let start: string;
   try {
     start = realpathSync.native(cwd);
-  } catch {
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
     throw new CliRefusal('CLI-003', `No Forma app found: ${cwd} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
