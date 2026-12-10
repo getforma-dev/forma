@@ -156,3 +156,44 @@ describe('BB-043: the class, a version of an installed tool', () => {
     expect(reason).toBe('the installed @getforma/compiler 3.2.0 has no formaSsrPlugin');
   });
 });
+
+// The review of #260 (FX-R2-B2): the strip turned ' 3.2.0' into the plain
+// token 3.2.0, and 'v3.2.0' was shown bare, so the refusal read "has
+// @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules": a
+// contradiction. A version that is not strict semver is unreadable, and the
+// message says so.
+describe('BB-043 (review): a version that is not strict semver is told as unreadable, never as a plain version', () => {
+  /** The installed core named as a plain 3.2.0 or v3.2.0, outside a JSON string. */
+  const PLAIN = /@getforma\/core v?3\.2\.0(?![\w.])/;
+  const NOTE = '(not a version forma can read)';
+
+  for (const version of [' 3.2.0', 'v3.2.0']) {
+    const shown = `@getforma/core ${JSON.stringify(version)} ${NOTE}`;
+    const app = () => makeStack(tempDir(), { core: version, build: '3.2.0', compiler: '3.2.0' });
+
+    for (const argv of [['agents', '--check'], ['agents'], ['info'], ['check', '--no-types']]) {
+      it(`forma ${argv.join(' ')} with @getforma/core ${JSON.stringify(version)}`, async () => {
+        const text = await runIn(app(), argv);
+        expect(text.exit).toBe(3);
+        const said = text.out + text.err;
+        expect(said).not.toMatch(PLAIN);
+        expect(said).toContain(shown);
+        const json = await runIn(app(), [...argv, '--json']);
+        const data = JSON.parse(json.out) as { message: string; versions?: { core: string } };
+        expect(data.message).not.toMatch(PLAIN);
+        expect(data.message).toContain(shown);
+        // The versions field holds the version as it is, its padding kept.
+        if (data.versions) expect(data.versions.core).toBe(version);
+      });
+    }
+  }
+
+  it('a version with an invisible character is named, and a strict semver stays bare', async () => {
+    const hidden = await runIn(makeStack(tempDir(), { core: '3.2.0​', build: '3.2.0', compiler: '3.2.0' }), ['agents', '--check']);
+    expect(hidden.err).not.toMatch(PLAIN);
+    expect(hidden.err).toContain(`@getforma/core "3.2.0<U+200B>" ${NOTE}`);
+    const strict = await runIn(makeStack(tempDir(), { core: '3.1.4', build: '3.1.4' }), ['agents', '--check']);
+    expect(strict.err).toContain('@getforma/core 3.1.4;');
+    expect(strict.err).not.toContain(NOTE);
+  });
+});
