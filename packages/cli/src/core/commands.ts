@@ -10,6 +10,7 @@ import { infoCommand } from '../commands/info.js';
 import { explainCommand } from '../commands/explain.js';
 import { checkCommand } from '../commands/check.js';
 import { docsCommand } from '../commands/docs.js';
+import { mcpCommand } from '../commands/mcp.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -43,6 +44,8 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;
+  /** The command owns stdin and stdout while it runs (the MCP server); the CLI door prints no result. */
+  ownsStdio?: boolean;
   run(input: z.infer<I>, ctx: CommandContext): CommandResult<O> | Promise<CommandResult<O>>;
   /** The short text form of a result. */
   text(data: O): string;
@@ -56,7 +59,7 @@ export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
 
-export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand, docsCommand];
+export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand, docsCommand, mcpCommand];
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {

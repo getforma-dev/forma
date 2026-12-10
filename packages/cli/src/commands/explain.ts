@@ -36,6 +36,10 @@ export interface ExampleSide {
 }
 
 export interface ExplainData {
+  /** First, as in every answer a door sends (D40): explaining a code finishes nothing. */
+  done: false;
+  /** No next step of its own: fix the finding, then check again. */
+  next: string[];
   schema: 'forma-explain/1';
   /** The Forma version the knowledge comes from. */
   forma_version: string;
@@ -204,6 +208,8 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   }
   const pair = pairCandidates(bundle, row.code);
   const data: ExplainData = {
+    done: false,
+    next: [],
     schema: 'forma-explain/1',
     forma_version: bundle.version,
     knowledge: bundle.rel,

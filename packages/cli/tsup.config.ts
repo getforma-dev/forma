@@ -1,7 +1,47 @@
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Plugin } from 'esbuild';
 import { defineConfig } from 'tsup';
 
-// One ESM file that bin/forma.js imports. zod stays an installed dependency
-// (exact pin, npm-shrinkwrap.json), not bundled.
+/**
+ * Writes dist/THIRD-PARTY-NOTICES.txt: the name, version, licence and licence
+ * text of every package bundled into dist (the MCP SDK and what it imports,
+ * D38). Installed dependencies are not bundled and keep their own notices.
+ */
+const notices: Plugin = {
+  name: 'third-party-notices',
+  setup(build) {
+    build.initialOptions.metafile = true;
+    build.onEnd((result) => {
+      if (result.errors.length || !result.metafile) return;
+      const dirs = new Set<string>();
+      for (const input of Object.keys(result.metafile.inputs)) {
+        const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/\\/g, '/'));
+        if (m) dirs.add(m[1]);
+      }
+      const blocks = [...dirs].sort().map((dir) => {
+        const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string };
+        const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
+        const text = file ? readFileSync(path.join(dir, file), 'utf8').trim() : `(no licence file; package.json says ${pkg.license ?? 'nothing'})`;
+        return `${pkg.name}@${pkg.version} (${pkg.license ?? 'unknown'})\n\n${text}\n`;
+      });
+      const out = build.initialOptions.outdir ?? 'dist';
+      // esbuild's onEnd runs before tsup writes the chunks, so on a fresh build
+      // the out dir does not exist yet.
+      mkdirSync(out, { recursive: true });
+      writeFileSync(
+        path.join(out, 'THIRD-PARTY-NOTICES.txt'),
+        `Packages bundled into @getforma/cli's dist/, with their licences.\n\n${blocks.join('\n---\n\n')}`,
+      );
+    });
+  },
+};
+
+// The ESM entry that bin/forma.js imports (dist/cli.js), plus the chunks of its
+// dynamic imports. zod stays an installed dependency (exact pin,
+// npm-shrinkwrap.json), not bundled. The MCP SDK is a devDependency that is
+// bundled (D38); splitting keeps it, and the zod subpaths it imports, in the
+// chunk that only `forma mcp` loads.
 export default defineConfig({
   entry: { cli: 'src/cli.ts' },
   format: ['esm'],
@@ -9,5 +49,6 @@ export default defineConfig({
   platform: 'node',
   clean: true,
   sourcemap: false,
-  splitting: false,
+  splitting: true,
+  esbuildPlugins: [notices],
 });

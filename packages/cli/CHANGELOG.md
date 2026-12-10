@@ -111,3 +111,28 @@
   else the shortest such section whose body mentions it, else the code's own
   `diagnostics.json` entry (`{path, lines}`; explain adds
   `see`, the command that reads the same lines).
+- `forma mcp` (plan step 5.1): a stdio MCP server named `forma-stack`,
+  generated from the command table: one tool per command with an `mcpTool`
+  (today `info`, `check` and `explain`), its input schema the command's own zod
+  input as JSON Schema, so the tools take exactly the CLI's flags; every tool
+  `readOnlyHint:true, openWorldHint:false` and unprefixed. The server refuses to
+  start if a served command may write or execute. Results lead with `done` and
+  `next` inside `structuredContent` (D40; `explain` answers now carry them
+  too, within their 1,500 characters); a refusal is `isError` and its text
+  carries the code and every next line. The root comes from the real path of
+  the bin at `<root>/admin/node_modules/@getforma/cli/bin/forma.js` (D37) and
+  is never an input or the cwd; a bin anywhere else (an npx cache, a global
+  install, a checkout) refuses at startup with the new `CLI-015` (exit 3),
+  whose next line is the node launch line
+  (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`). `forma mcp`
+  never hands over to another CLI and has no `--root` flag (D53); a client
+  that needs an absolute line uses the absolute path of the app's
+  `admin/node_modules/@getforma/cli/bin/forma.js`. Tool arguments are the
+  input JSON Schema of the command, so a defaulted field is optional over MCP
+  as it is on the CLI.
+- `@modelcontextprotocol/sdk` 1.32.2 is an exact-pinned devDependency; tsup
+  bundles its stdio server into a chunk that only `forma mcp` loads (D38), and
+  `dist/THIRD-PARTY-NOTICES.txt` (written on every build, a fresh one
+  included) carries the bundled packages' licences. dist's JavaScript
+  grows from 58,038 to about 471,000 bytes; the files every other command loads
+  grow by about 3 KB.

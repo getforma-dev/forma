@@ -17,7 +17,7 @@ const spec = (name: string, caps: AnyCommandSpec['caps'], mcpTool?: string): Any
 
 describe('command table', () => {
   it('ships info, read-only and served by MCP, and the table passes the guard', () => {
-    expect(COMMANDS.map((c) => c.name)).toEqual(['info', 'check', 'explain', 'docs']);
+    expect(COMMANDS.map((c) => c.name)).toEqual(['info', 'check', 'explain', 'docs', 'mcp']);
     expect(COMMANDS[0].caps).toEqual({ writes: false, execs: false });
     expect(commandTableProblems(COMMANDS)).toEqual([]);
   });

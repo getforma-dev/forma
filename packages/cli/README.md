@@ -19,6 +19,20 @@ forma info [--json]     # app root, mode, versions, match; pages, modes, Rust st
 forma --version
 ```
 
+`forma mcp` serves the read-only tools of the command table (today `info`,
+`check` and `explain`) to an MCP client over stdio, as the server
+`forma-stack`. It serves the app it is installed in and nothing else, so a
+client launches it from the app root with
+`node admin/node_modules/@getforma/cli/bin/forma.js mcp`; run from anywhere
+else (an npx cache, a global install, this checkout) it refuses with `CLI-015`.
+It has no `--root` flag (D53): a client that needs an absolute line uses the
+absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
+and that path fixes the root.
+
+| Code | Exit | Meaning | Next |
+|---|---|---|---|
+| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
+
 `forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
@@ -84,7 +98,8 @@ npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, buil
 npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
 npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
-npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry), tarball size
+npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
+npm run test:slow                      # forma check and forma mcp on scaffolded 3.2.0 templates (needs the registry), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 ```
