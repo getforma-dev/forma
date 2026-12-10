@@ -10,6 +10,10 @@ import { findProject } from './core/project.js';
 import { cap, MESSAGE_CAP, stripUnsafe, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
+// The built command table, for scripts/e2e.mjs's coverage guard: every command
+// in this build needs a scenario there.
+export { COMMANDS };
+
 export interface Writer {
   write(chunk: string): unknown;
 }

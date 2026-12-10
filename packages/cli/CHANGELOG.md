@@ -41,3 +41,13 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- The bug bash harness (`scripts/e2e.mjs`, FORMA-395, D35): every command, on
+  the packed tarball installed with `npm install --save-dev` into fresh apps
+  from the published 3.2.0 packages (create-app's minimal, native-router and
+  dashboard, and a TypeScript-only package), through both launch lines of plan
+  section 7 and both CLI doors, from a data table (`scripts/e2e-table.mjs`) of
+  clean runs, planted faults and an adversarial group (paths outside the root,
+  hand-edited apps, version mismatch, injected text, bad input). It writes
+  `e2e-report.json` and a markdown summary, and a coverage guard fails on a
+  command without a scenario. The `cli-e2e` workflow runs it on Ubuntu,
+  Windows and macOS. `dist/cli.js` now also exports `COMMANDS` for the guard.
