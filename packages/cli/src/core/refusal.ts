@@ -37,9 +37,27 @@ export function refusalText(err: CliRefusal | UsageError): string {
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
 }
 
-/** An unexpected exception may quote tool or project text: stripped and capped. */
+/** The last segment of a path, whichever separator it uses. */
+function baseName(file: string): string {
+  return file.split(/[\\/]/).filter(Boolean).pop() ?? '';
+}
+
+/**
+ * An unexpected exception may quote tool or project text: stripped and capped.
+ * Node's file-system errors carry the absolute path they failed on (`path`,
+ * and `dest` for a rename or a link) in their text; no door prints it, so the
+ * path is shown by its last segment only (BB-037's class guard: this is the
+ * one line every uncoded failure leaves through).
+ */
 export function failureMessage(err: unknown): string {
-  return cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
+  let text = err instanceof Error ? err.message : String(err);
+  if (err instanceof Error) {
+    const { path: file, dest } = err as NodeJS.ErrnoException & { dest?: unknown };
+    for (const p of [file, dest]) {
+      if (typeof p === 'string' && p !== '' && p !== baseName(p)) text = text.split(p).join(baseName(p));
+    }
+  }
+  return cap(stripUnsafe(text), MESSAGE_CAP);
 }
 
 export function failureJson(message: string): Record<string, unknown> {

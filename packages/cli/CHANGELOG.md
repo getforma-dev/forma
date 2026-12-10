@@ -536,3 +536,62 @@
   `forma docs` keeps refusing a line outside the document or section (D62a:
   its cursor is a line in one document, not a place in a list). Digits past
   2^53 - 1 are refused as "too large", not as "not a whole number".
+- BB-037: a permission error on `forma check --log` is `CLI-019` (D62c),
+  exit 3, with the catalogue's next line, whether the log file or a folder on
+  the way to it cannot be read, on the CLI and over MCP; it was an uncoded
+  usage refusal (exit 2) or an internal error with the absolute path (exit 1).
+  The same class: a working folder under a folder without search permission
+  is `CLI-019`, not `CLI-003` "does not exist"; an internal error names a
+  file-system error's path by its last segment only, never the absolute path;
+  `forma explain CLI-019` names the log read.
+- BB-038: a log path the file system rejects is a usage refusal (exit 2) with
+  the log next line, on the CLI and over MCP: a control character in the path
+  (a NUL through the MCP `check` tool) is refused before any file-system
+  call, and every other error of the read (a name or path too long, an
+  invalid argument) names the path as given and the error's code token. It
+  was an internal error with Node's text and the absolute path. A link loop
+  inside the root answers `CLI-002` with its own reason ("is a link loop;
+  forma reads no log through one"), not "outside the app root".
+- BB-039: `forma check`'s line for the next page carries the flags of the run
+  that printed it: `forma check --no-types --log server.log --cursor 40`
+  instead of `forma check --cursor 40`, which read no log and answered "no
+  findings". A log from stdin, or a path that is not a plain relative token,
+  never enters a next line: the line is then "Run the same forma check --log
+  command again with --cursor 40". With `--log`, the past-the-end info line
+  names the same flags for the first page.
+- BB-040: `forma check --log` reads a UTF-16 log (what Windows PowerShell 5.1
+  writes for `2> server.log`): a byte order mark (LE or BE), or NUL bytes in
+  every second place of the head, makes it UTF-16, with the info line `log:
+  read as UTF-16 LE text`; the 1 MiB cut ends on a whole line or character
+  there too, and invalid UTF-16 is replaced with U+FFFD. It was decoded as
+  UTF-8 and answered "no findings", exit 0. A log that still holds NUL bytes
+  and names no Forma code (UTF-32, a binary file) is a usage refusal, exit 2;
+  one that names a code keeps its findings, with an info line about the NUL
+  bytes.
+- BB-041: a relative path that climbs out of the app root is shown as
+  `<outside-root>/<basename>` wherever a finding names a file (`file`, `ts`,
+  `rust`, a chain link), in `check` and `verify`: a log's `TypeScript
+  ../../../../../etc/passwd:4:39` was shown as written. A relative path with
+  a `..` segment that stays inside is normalised (`sub/../a.tsx` is
+  `a.tsx`). A path that is only `..` segments is `<outside-root>/..`, never
+  an empty name, and a drive-relative path with a `..` segment
+  (`C:..\..\z.tsx`) is always `<outside-root>/<basename>`, never a bare
+  name. A line, column or position past 2^53 - 1 is 0, not
+  `1.2345678901234568e+29`.
+- BB-042: a server line behind a capture prefix (docker compose's `app-1  | `,
+  journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's `Error: `) gives
+  the finding its bare line gives, in every family: the prefix is cut before
+  any pattern runs, so a prefixed BIND or RENDER props line keeps its route,
+  props path and both locations (a prefixed BIND line gave "no findings",
+  exit 0), a prefixed LOAD line keeps its route, a prefixed tracing WARN
+  with `BIND-201` is a warning, and a prefixed tracing INFO line that names
+  a code is no finding. A BIND code in no fixed form is a coded finding like
+  the other families' (a `BIND-2xx` a warning). Two kinds of line are never
+  cut, so they parse as they did before: a line that already is a tracing
+  line, whatever its timer prints (tracing-subscriber's `uptime()`, a time of
+  day), and a line whose text before the fixed form names a server code
+  (`MANIFEST-101 ... (while handling BIND-101 route / props x: y)` keeps
+  `MANIFEST-101`). A `BIND-2xx` is a warning in the props form too, on either
+  stream and at any tracing level (D45): `BIND-201 route / props extra: ...`
+  on stderr was an error, exit 2. Every new pattern runs in linear time
+  (D60), with a timing test each.

@@ -282,6 +282,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       ctx: pathCtx,
       catalogue,
       docs: docLookup(bundle),
+      // Every input but the cursor: the lines that name another page carry them (BB-039).
+      flags: { noTypes: args.noTypes === true, ...(args.log !== undefined ? { log: args.log } : {}) },
     });
     return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },

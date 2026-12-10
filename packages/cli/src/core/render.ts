@@ -100,10 +100,32 @@ export function isInsideRel(rel: string): boolean {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !rel.startsWith('../') && !path.isAbsolute(rel);
 }
 
+/**
+ * A relative path as shown: as written when it has no `..` segment; else
+ * normalised, and `<outside-root>/<basename>` when it then climbs out of the
+ * root it is relative to (BB-041: a log's `../../etc/passwd` was shown as
+ * written). Stripped first, so no invisible character hides a `..`.
+ * The basename is the normalised path's last segment, so a path that is only
+ * `..` segments is `<outside-root>/..`, never an empty name. A drive-relative
+ * path (`C:..\\..\\z.tsx`) is relative to that drive's working folder, not to
+ * the root: with a `..` segment it is always named outside, never shown as
+ * the bare name its segments normalise to.
+ */
+function displayRelative(file: string): string {
+  const clean = stripUnsafe(file.replace(/\\/g, '/'));
+  const drive = /^[A-Za-z]:/.test(clean);
+  const rest = drive ? clean.slice(2) : clean;
+  if (!rest.split('/').includes('..')) return cap(clean, MESSAGE_CAP);
+  const rel = path.posix.normalize(rest);
+  if (!drive && rel !== '..' && !rel.startsWith('../')) return cap(rel, MESSAGE_CAP);
+  const base = rel.split('/').filter((segment) => segment !== '' && segment !== '.').pop() ?? '.';
+  return cap(`${OUTSIDE_ROOT}/${base}`, MESSAGE_CAP);
+}
+
 /** A file path as the answer shows it: root-relative with `/`, or `<outside-root>/<basename>`. */
 export function displayPath(file: string, ctx: PathContext): string {
   if (!file) return '';
-  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return cap(stripUnsafe(file.replace(/\\/g, '/')), MESSAGE_CAP);
+  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return displayRelative(file);
   for (const prefix of prefixes(ctx)) {
     const rel = path.relative(prefix, file);
     if (rel === '') return '.';
@@ -358,21 +380,75 @@ export const CHECK_LOG_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'diagnostics[].rust.file',
 ]);
 
-/** The next lines a check answer may carry: constants, and one validated token. */
+/**
+ * The flags of a check run that the answer's own lines carry on: every input
+ * of the command but the cursor (BB-039). A line that sends the caller to
+ * another page and drops one of them checks something else: without --log it
+ * reads no log and says "no findings".
+ */
+export interface CheckFlags {
+  noTypes?: boolean;
+  log?: string;
+}
+
+/** The longest log path a next line repeats. */
+const LOG_TOKEN_CAP = 200;
+
+/**
+ * `forma check` with the flags of the run, as a line to run as printed; null
+ * when the log is stdin or a path that is not a plain relative token. No
+ * caller text enters a next line (plan §10), so the callers then say it in a
+ * constant sentence instead.
+ */
+export function checkAgain(flags: CheckFlags = {}): string | null {
+  const parts = ['forma check'];
+  if (flags.noTypes) parts.push('--no-types');
+  if (flags.log !== undefined) {
+    const log = flags.log;
+    if (log.length > LOG_TOKEN_CAP || !SAFE_BARE.test(log) || log.startsWith('-') || log.startsWith('/')) return null;
+    parts.push('--log', log);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * The words that send the caller back to the first page of a log check, for
+ * pastTheEnd; undefined without --log, where pastTheEnd's own "run forma
+ * check" stands (tests/bugbash/bb-021.test.ts pins it, with --no-types too:
+ * the first page of the fuller check loses nothing).
+ */
+function checkFirstPage(flags: CheckFlags | undefined): string | undefined {
+  if (flags?.log === undefined) return undefined;
+  const again = checkAgain(flags);
+  return again !== null ? `run ${again} for the first page` : 'run the same forma check --log command without --cursor for the first page';
+}
+
+/** The next lines a check answer may carry: constants, and validated tokens. */
 export const CHECK_NEXT = Object.freeze({
   fixThenRecheck: 'Fix each finding at its file:line, then run forma check again',
   verifyFull: 'forma verify full (the done command: the real build, the server and its pages)',
   oneAtATime:
     'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix',
-  more: (cursor: number) => `forma check --cursor ${Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0}`,
+  more: (cursor: number, flags?: CheckFlags) => {
+    const n = Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0;
+    const again = checkAgain(flags);
+    return again !== null ? `${again} --cursor ${n}` : `Run the same forma check --log command again with --cursor ${n}`;
+  },
   newLog: 'A log is one past run: after the fix, run the server again for a new log, or forma verify full',
 });
 
 /** A code token: a Forma code (BUILD-610, CHECK-101) or a TypeScript code (TS2322). */
 const CODE = /^(?:[A-Z]{2,8}-\d{3}|TS\d{1,5})$/;
 
+/**
+ * A line, column or position as a number forma prints: a whole number of at
+ * most 2^53 - 1, else 0 ("no place"). A log's 30-digit line number is finite
+ * but prints as 1.2345678901234568e+29 (BB-041).
+ */
 function int(n: unknown): number {
-  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  if (typeof n !== 'number' || !(n >= 0)) return 0;
+  const whole = Math.floor(n);
+  return Number.isSafeInteger(whole) ? whole : 0;
 }
 
 /** Renders one engine finding: every quoted field through the strip, catalogue fields by code. */
@@ -421,6 +497,8 @@ export interface CheckInput {
   catalogue: CatalogueLookup;
   /** Doc pointers by code; without it every doc is null. */
   docs?: DocLookup;
+  /** The run's own flags, for the lines that name another page (BB-039). */
+  flags?: CheckFlags;
 }
 
 /** Whether any finding is error-severity: the only thing that fails a check (D45). */
@@ -428,9 +506,9 @@ export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic
   return diagnostics.some((d) => d.severity === 'error');
 }
 
-function checkNext(errors: boolean, nextCursor: number | undefined, logErrors = false): string[] {
+function checkNext(errors: boolean, nextCursor: number | undefined, logErrors = false, flags?: CheckFlags): string[] {
   const next: string[] = [];
-  if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor));
+  if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor, flags));
   next.push(errors ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
   if (logErrors) next.push(CHECK_NEXT.newLog);
   next.push(CHECK_NEXT.oneAtATime);
@@ -444,7 +522,7 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
   const errors = hasErrors(all);
   const data: CheckData = {
     done: false,
-    next: checkNext(errors, truncated ? end : undefined, hasErrors(all.filter((d) => d.layer === 'log'))),
+    next: checkNext(errors, truncated ? end : undefined, hasErrors(all.filter((d) => d.layer === 'log')), input.flags),
     schema: 'forma-check/1',
     ok: !errors,
     level: 'fast',
@@ -469,7 +547,7 @@ export function renderCheck(input: CheckInput): CheckData {
   const all = input.diagnostics.map((d) => renderDiagnostic(d, input.ctx, input.catalogue, input.docs));
   const start = Math.min(int(input.cursor), all.length);
   // BB-021: a cursor past the end is an empty page that says so.
-  const past = pastTheEnd(int(input.cursor), all.length, 'finding', 'check');
+  const past = pastTheEnd(int(input.cursor), all.length, 'finding', 'check', checkFirstPage(input.flags));
   if (past) input = { ...input, info: [past, ...input.info] };
   let page = all.slice(start, start + PAGE_SIZE);
   for (;;) {

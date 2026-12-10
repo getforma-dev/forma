@@ -109,7 +109,7 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 const CLI_WHY: Partial<Record<CliCode, string>> = {
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
-    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission. Nothing was half-written; the refusal names the file or folder.',
+    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given. Nothing was half-written; the refusal names the file or folder.',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);

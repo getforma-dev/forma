@@ -7,7 +7,7 @@
 
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal } from './codes.js';
+import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
@@ -95,6 +95,15 @@ function missingCwd(next: string[], message = 'No Forma app found: the working f
 }
 
 /**
+ * The working folder exists but the system will not resolve it: a folder on
+ * the way to it has no search permission. That is CLI-019 (D62c), not
+ * CLI-003's "does not exist" (BB-037's class).
+ */
+function unreadableCwd(): CliRefusal {
+  return new CliRefusal('CLI-019', 'forma cannot read the working folder, or a folder above it');
+}
+
+/**
  * The real path of the working folder `cwd`; CLI-003 when it is gone.
  * `message` is for a command that needs the folder but no app in it (forma
  * new): it says what the command wanted there.
@@ -103,7 +112,8 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   if (cwd === MISSING_CWD) throw missingCwd(next, message);
   try {
     return realpathSync.native(cwd);
-  } catch {
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
     throw missingCwd(next, message);
   }
 }
@@ -114,7 +124,8 @@ export function findProject(cwd: string): Project {
   let start: string;
   try {
     start = realpathSync.native(cwd);
-  } catch {
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
     throw new CliRefusal('CLI-003', `No Forma app found: ${cwd} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
@@ -133,6 +144,9 @@ export function findProject(cwd: string): Project {
     [CREATE_APP_LINE],
   );
 }
+
+/** How containedPath's refusal of a link loop starts (isLinkLoopRefusal). */
+const LINK_LOOP = 'Path goes through a link loop';
 
 /**
  * Real path of `target` relative to the real directory `base`, resolving one
@@ -165,12 +179,19 @@ function realpathAllowMissing(base: string, target: string): string {
     }
     try {
       current = realpathSync.native(next);
-    } catch {
+    } catch (err) {
+      // Links that lead back to themselves: the path names no file, inside or outside.
+      if ((err as NodeJS.ErrnoException).code === 'ELOOP') throw new CliRefusal('CLI-002', `${LINK_LOOP}: ${target}`, []);
       // A link whose target is missing: where a write would land is not provable.
       throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${target}`, []);
     }
   }
   return current;
+}
+
+/** Whether `err` is containedPath's refusal of a link loop: a path that resolves nowhere, which is not "outside the root" (BB-038). */
+export function isLinkLoopRefusal(err: unknown): boolean {
+  return err instanceof CliRefusal && err.code === 'CLI-002' && err.message.startsWith(`${LINK_LOOP}: `);
 }
 
 function entryExists(p: string): boolean {
@@ -186,7 +207,8 @@ function entryExists(p: string): boolean {
  * Resolves `target` (relative to `root` unless absolute) and returns its real
  * path if it lies inside `root`; otherwise refuses with CLI-002. Both sides go
  * through realpathSync.native, so a symlink or junction that points out of the
- * root is refused.
+ * root is refused. A dangling link and a link loop are refused with CLI-002
+ * too, each with its own reason (isLinkLoopRefusal).
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);

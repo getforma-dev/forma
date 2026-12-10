@@ -8,14 +8,20 @@
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
 //   within them (its last whole UTF-8 character when no line ends there), and
 //   an info line says so;
-// - invalid UTF-8 becomes U+FFFD, and an info line says so;
+// - UTF-16 text (a byte order mark, or NUL bytes in every second place: what
+//   Windows PowerShell 5.1 writes for `2> file`) is read as UTF-16, and an
+//   info line says so; text that still holds NUL bytes and names no server
+//   code (UTF-32, a binary file) is refused, never answered "no findings"
+//   (BB-040);
+// - invalid UTF-8 (or UTF-16) becomes U+FFFD, and an info line says so;
 // - nothing in it is executed or echoed: only coded lines become findings, and
 //   every quoted part of them goes through the renderer.
 
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal, UsageError } from './codes.js';
-import { containedPath } from './project.js';
+import { SERVER_CODE } from './bind-parse.js';
+import { CliRefusal, isPermissionError, UsageError } from './codes.js';
+import { containedPath, isLinkLoopRefusal } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
@@ -75,26 +81,66 @@ export function wholeUtf8(bytes: Uint8Array): number {
   return need > tail + 1 ? i - 1 : bytes.length;
 }
 
-function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
+/** An errno or Node error code as a token (`ENAMETOOLONG`, `ERR_INVALID_ARG_VALUE`); never free text. */
+const ERROR_TOKEN = /^[A-Z][A-Z0-9_]{1,39}$/;
+// A C0 control character or DEL in a path: a NUL makes Node throw before any
+// system call, and no door prints the others.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\x00-\x1f\x7f]/;
+
+/**
+ * The refusal for whatever stopped the read of the log file `given` (the path
+ * as the user gave it, rendered). The one place a file-system error of the log
+ * path becomes an answer, so none leaves as an internal error with Node's text
+ * and the absolute path (BB-037, BB-038):
+ * - EACCES, EPERM, EROFS: CLI-019 (D62c), for the file or a folder on the way;
+ * - a missing file, or a link swapped in: the usage refusals they had;
+ * - anything else (ENAMETOOLONG, EINVAL, EISDIR, EIO, ...): a usage refusal
+ *   that names the path and the error's code token, nothing of its message.
+ */
+function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
+  if (err instanceof CliRefusal || err instanceof UsageError) return err;
+  if (isPermissionError(err)) return new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}`);
+  const raw = err instanceof Error ? (err as NodeJS.ErrnoException).code : undefined;
+  const code = typeof raw === 'string' && ERROR_TOKEN.test(raw) ? raw : 'error';
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
+  if (code === 'ELOOP') return new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
+  return new UsageError(`cannot read the log file ${shown(given)} (${code})`, [LOG_NEXT]);
+}
+
+/**
+ * The bytes of the log file at `src.log`, by the input rules: a path with a
+ * control character is refused before any file-system call; the real path must
+ * be inside the root (CLI-002; a link loop is CLI-002 too, with that reason);
+ * the containment check, the stat, the open, the fstat and the read are one
+ * read to the user, and every error of theirs leaves through readRefusal.
+ */
+function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number } {
+  if (CONTROL.test(src.log)) throw new UsageError(`the log path ${shown(src.log)} holds a control character; forma reads no such path`, [LOG_NEXT]);
+  // An absolute path is named root-relative, or by its basename outside the root (plan §10 A1's <outside-root>).
+  const named = path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
+  try {
+    return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
+  } catch (err) {
+    // A link loop resolves nowhere: it is refused with the same code, and says so (BB-038).
+    if (isLinkLoopRefusal(err)) throw new CliRefusal('CLI-002', `the log file ${shown(named)} is a link loop; forma reads no log through one`);
+    if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
+    throw readRefusal(err, named);
+  }
+}
+
+function readRegularCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
   // A FIFO or a device would block the open itself: only a regular file is opened.
   const pre = statSync(real, { throwIfNoEntry: false });
   if (pre && !pre.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
-  let fd: number;
-  try {
-    // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.
-    // It guards the last path component only: a parent folder swapped for a
-    // link between containedPath's realpath and this open is followed. That
-    // needs another process of the same user racing the check; the risk is
-    // accepted (a log is only read, never written or run).
-    // O_NONBLOCK: a FIFO swapped in after the stat does not block the open;
-    // fstat below refuses it, as it refuses any non-regular file.
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') throw new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
-    if (code === 'ELOOP') throw new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
-    throw new UsageError(`cannot read the log file ${shown(given)} (${code ?? 'error'})`, [LOG_NEXT]);
-  }
+  // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.
+  // It guards the last path component only: a parent folder swapped for a
+  // link between containedPath's realpath and this open is followed. That
+  // needs another process of the same user racing the check; the risk is
+  // accepted (a log is only read, never written or run).
+  // O_NONBLOCK: a FIFO swapped in after the stat does not block the open;
+  // fstat below refuses it, as it refuses any non-regular file.
+  const fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
@@ -112,10 +158,142 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
   }
 }
 
+/** How a log's bytes are read as text. */
+export type LogEncoding = 'utf-8' | 'utf-16le' | 'utf-16be';
+
+/** The next line when a log is not text forma reads: constants only. */
+export const LOG_TEXT_NEXT = 'Save the server log as UTF-8 text in a file inside the app root, then run forma check --log <file> again';
+
+/** The bytes at the head of a log that the UTF-16 test without a byte order mark reads. */
+const SNIFF_BYTES = 4096;
+
+/**
+ * The encoding of a log (BB-040). Windows PowerShell 5.1 writes `2> file` as
+ * UTF-16 LE with a byte order mark; read as UTF-8 that text is NUL-interleaved,
+ * no pattern matches it, and the check would say "no findings".
+ * - A byte order mark decides: FF FE is UTF-16 LE, FE FF is UTF-16 BE.
+ * - Without one, the head decides by where its NUL bytes are: text that is
+ *   mostly ASCII has them in every second byte, the high one (odd offsets for
+ *   LE, even for BE). At least 40% of the pairs on one side and at most 10% on
+ *   the other is UTF-16.
+ * - Anything else is UTF-8, as before (D59: invalid UTF-8 is replaced).
+ */
+export function logEncoding(bytes: Uint8Array): LogEncoding {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  const n = Math.min(bytes.length, SNIFF_BYTES) & ~1;
+  const pairs = n / 2;
+  if (pairs === 0) return 'utf-8';
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < n; i += 2) {
+    if (bytes[i] === 0) even++;
+    if (bytes[i + 1] === 0) odd++;
+  }
+  if (odd >= pairs * 0.4 && even <= pairs * 0.1) return 'utf-16le';
+  if (even >= pairs * 0.4 && odd <= pairs * 0.1) return 'utf-16be';
+  return 'utf-8';
+}
+
+// A surrogate without its other half: invalid UTF-16.
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+interface Decoded {
+  text: string;
+  /** Bytes kept: all of them, or up to the cut. */
+  read: number;
+  /** Where a cut ended. */
+  to: 'line' | 'character';
+  /** Info lines about the decoding. */
+  info: string[];
+}
+
+/**
+ * UTF-16 bytes as text. A cut ends after the last line break, or else on a
+ * whole character (never between a code unit's two bytes or a pair's two
+ * halves), as the UTF-8 cut does. A lone surrogate, and an odd last byte of
+ * an uncut log, become U+FFFD with the info line invalid UTF-8 gets.
+ */
+function decodeUtf16(bytes: Buffer, encoding: 'utf-16le' | 'utf-16be', cut: boolean): Decoded {
+  const le = encoding === 'utf-16le';
+  const info = [`log: read as UTF-16 ${le ? 'LE' : 'BE'} text`];
+  const unit = (i: number) => (le ? bytes[i] | (bytes[i + 1] << 8) : (bytes[i] << 8) | bytes[i + 1]);
+  let end = bytes.length & ~1;
+  let to: Decoded['to'] = 'character';
+  if (cut) {
+    // Whole code units only, read from the end: the last line break, or none.
+    let nl = -1;
+    for (let i = end - 2; i >= 0; i -= 2) {
+      if (unit(i) === 0x0a) {
+        nl = i;
+        break;
+      }
+    }
+    if (nl >= 0) {
+      end = nl + 2;
+      to = 'line';
+    } else if (end >= 2 && unit(end - 2) >= 0xd800 && unit(end - 2) <= 0xdbff) {
+      end -= 2;
+    }
+  }
+  const units = Buffer.from(bytes.subarray(0, end));
+  if (!le) units.swap16();
+  let text = units.toString('utf16le');
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const odd = !cut && bytes.length % 2 === 1;
+  const whole = text.replace(LONE_SURROGATE, '�') + (odd ? '�' : '');
+  if (whole !== text) info.push('log: invalid UTF-16 was replaced with U+FFFD');
+  return { text: whole, read: end, to, info };
+}
+
+/**
+ * The text of a log's bytes, UTF-8 or UTF-16 (logEncoding). `cut` says more
+ * bytes followed: the rest is not read, and a line cut in two would parse as
+ * a shorter finding, so the text ends after its last line break; with none,
+ * on a whole character, so a valid log is never reported as invalid (D60).
+ * Text that still holds a NUL character may be no text at all (UTF-32, a
+ * binary file, UTF-16 this test did not know): when it names no server code
+ * either, it is refused, never answered "no findings"; when it does (a log
+ * with a hole, as a truncating log rotation leaves), its findings are given
+ * and an info line names the NUL bytes.
+ */
+function decodeLog(bytes: Buffer, cut: boolean): Decoded {
+  const encoding = logEncoding(bytes);
+  let decoded: Decoded;
+  if (encoding === 'utf-8') {
+    let kept = bytes;
+    let to: Decoded['to'] = 'character';
+    if (cut) {
+      const nl = bytes.lastIndexOf(0x0a);
+      kept = bytes.subarray(0, nl >= 0 ? nl + 1 : wholeUtf8(bytes));
+      if (nl >= 0) to = 'line';
+    }
+    const info: string[] = [];
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(kept);
+    } catch {
+      text = new TextDecoder('utf-8').decode(kept);
+      info.push('log: invalid UTF-8 was replaced with U+FFFD');
+    }
+    decoded = { text, read: kept.length, to, info };
+  } else {
+    decoded = decodeUtf16(bytes, encoding, cut);
+  }
+  if (decoded.text.includes('\0')) {
+    if (!SERVER_CODE.test(decoded.text)) {
+      throw new UsageError('the log holds NUL bytes and names no Forma code: it is not text forma can read (UTF-8 or UTF-16)', [LOG_TEXT_NEXT]);
+    }
+    decoded.info.push('log: it holds NUL bytes, which are not text; a line with one may give no finding');
+  }
+  return decoded;
+}
+
 /**
  * The text of a log, cut and decoded by the input rules. Throws CLI-002 for a
- * path outside the root, and a usage refusal for a missing or unreadable file
- * or for '-' without stdin.
+ * path outside the root, CLI-019 for a file or folder forma may not read, and
+ * a usage refusal for a missing file, one that is not a regular file, '-'
+ * without stdin, or bytes that are not text.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];
@@ -134,35 +312,15 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
     cut = r.more;
     total = `more than ${max}`;
   } else {
-    // An absolute path is named root-relative, or by its basename outside the root (plan §10 A1's <outside-root>).
-    const named = path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
-    let real: string;
-    try {
-      real = containedPath(src.root, path.resolve(src.cwd, src.log));
-    } catch (err) {
-      if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
-      throw err;
-    }
-    const r = readFileCapped(real, named, max);
+    const r = readLogFile(src, max);
     cut = r.bytes.length > max;
     bytes = cut ? r.bytes.subarray(0, max) : r.bytes;
     total = String(r.size);
   }
+  const decoded = decodeLog(bytes, cut);
   if (cut) {
-    // The rest is not read; a line cut in two would parse as a shorter finding.
-    // With no newline in the part read, the cut ends on a whole UTF-8
-    // character, so a valid log is never reported as invalid UTF-8 (D60).
-    const nl = bytes.lastIndexOf(0x0a);
-    bytes = bytes.subarray(0, nl >= 0 ? nl + 1 : wholeUtf8(bytes));
-    const to = nl >= 0 ? 'line' : 'character';
-    info.push(`log cut at 1 MiB: read the first ${bytes.length} of ${total} bytes, to the last whole ${to}; the rest was not read`);
+    info.push(`log cut at 1 MiB: read the first ${decoded.read} of ${total} bytes, to the last whole ${decoded.to}; the rest was not read`);
   }
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    text = new TextDecoder('utf-8').decode(bytes);
-    info.push('log: invalid UTF-8 was replaced with U+FFFD');
-  }
-  return { text, info };
+  info.push(...decoded.info);
+  return { text: decoded.text, info };
 }
