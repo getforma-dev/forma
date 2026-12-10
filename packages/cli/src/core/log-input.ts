@@ -9,7 +9,7 @@
 // - nothing in it is executed or echoed: only coded lines become findings, and
 //   every quoted part of them goes through the renderer.
 
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, UsageError } from './codes.js';
 import { containedPath } from './project.js';
@@ -59,6 +59,9 @@ export async function readStream(stream: NodeJS.ReadableStream, max: number): Pr
 }
 
 function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
+  // A FIFO or a device would block the open itself: only a regular file is opened.
+  const pre = statSync(real, { throwIfNoEntry: false });
+  if (pre && !pre.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
   let fd: number;
   try {
     // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.

@@ -4,6 +4,7 @@
 // (plan §10 A3): inside the root (CLI-002), or stdin; at most 1 MiB; invalid
 // UTF-8 replaced; every quoted string through the renderer; nothing runs.
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -163,10 +164,16 @@ describe('ingest: forma check --log', () => {
     expect(g.__formaFakeCalls).toEqual([]);
   });
 
-  it('refuses a missing log or a directory as a usage error', async () => {
+  it('refuses a missing log, a directory or a FIFO as a usage error', async () => {
     const root = makeCheckApp(tempDir());
     mkdirSync(path.join(root, 'logs'));
-    for (const log of ['nope.log', 'logs']) {
+    const names = ['nope.log', 'logs'];
+    if (process.platform !== 'win32') {
+      // A FIFO would block a plain open: it is refused before it is opened.
+      execFileSync('mkfifo', [path.join(root, 'pipe.log')]);
+      names.push('pipe.log');
+    }
+    for (const log of names) {
       const err = await check(root, log).catch((e: unknown) => e);
       expect(err, log).toBeInstanceOf(UsageError);
     }
