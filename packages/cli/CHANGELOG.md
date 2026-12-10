@@ -514,3 +514,11 @@
   only from `[[package]]` tables. A `[[patch.unused]]` table (cargo writes one
   for an unused `[patch]` entry) or a `[metadata]` table naming forma-server
   or forma-ir at another minor no longer gives a false `CLI-001`.
+- Bug bash round 2 (BB-056): before `npm ci` (no `@getforma/core` installed),
+  `forma agents` reads the range `admin/package.json` declares by one rule: a
+  range admits this CLI's minor only if it can resolve to a version of it.
+  `~3.1`, `3.1.x`, `3.1`, `>=3.1.0 <3.2.0` and `3.1.0 - 3.1.9` now refuse
+  with `CLI-001` (they passed, and the 3.2 block was written into a 3.1 app);
+  `^3.1.0`, which npm may resolve to 3.2.x, now passes (it refused). A spec
+  that is not a semver range (a tag, a git or file spec) passes as before, and
+  an installed core still decides first.

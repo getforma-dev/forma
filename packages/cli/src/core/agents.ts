@@ -24,11 +24,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, quote, stripUnsafe } from './render.js';
+import { cap, quote, stripUnsafe, toJson } from './render.js';
 import { readSafeBytes, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 import { parseJson } from './json.js';
 import { readJsonFile } from './project.js';
+import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -436,17 +437,35 @@ function installedMinor(root: string): string | null {
   return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
 }
 
-/** The Forma minor that admin/package.json declares for @getforma/core, or null (the gate before npm ci). */
-function declaredMinor(root: string): string | null {
+/** The range admin/package.json declares for @getforma/core, or null when it declares none. */
+function declaredRange(root: string): string | null {
   const read = readJsonFile(path.join(root, 'admin', 'package.json'));
   const pkg = read.ok ? read.value : null;
   if (!isPlainObject(pkg)) return null;
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];
     const spec = isPlainObject(deps) ? deps['@getforma/core'] : undefined;
-    if (typeof spec === 'string') return majorMinor(spec.trim().replace(/^[=^~v]+/, ''));
+    if (typeof spec === 'string') return spec;
   }
   return null;
+}
+
+/**
+ * The gate before npm ci (BB-056): refuses with CLI-001 when the declared
+ * range cannot resolve to a version of this CLI's minor. `^3.1.0` can resolve
+ * to 3.2.x, so it passes; `~3.1`, `3.1.x`, `>=3.1.0 <3.2.0` cannot. A spec
+ * that is not a semver range (a tag, a git or file spec) is unknown and passes.
+ */
+function refuseDeclared(root: string, cliMinor: string | null): void {
+  const spec = declaredRange(root);
+  if (spec === null || cliMinor === null) return;
+  const verdict = rangeAdmitsMinor(spec, cliMinor);
+  if (verdict === null || verdict.admits) return;
+  const where =
+    verdict.only !== null
+      ? `admin/package.json pins @getforma/core ${verdict.only}.x`
+      : `admin/package.json declares @getforma/core ${toJson(cap(stripUnsafe(spec.trim()), 40))}, which cannot resolve to ${cliMinor}.x`;
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
 }
 
 // ---------------------------------------------------------------------------
@@ -464,16 +483,16 @@ interface Change {
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
+  // The installed version decides (BB-018); the declared range only before npm ci (BB-056).
   const installed = installedMinor(root);
-  const appMinor = installed ?? declaredMinor(root);
-  if (appMinor !== null && appMinor !== cliMinor) {
-    const where = installed !== null ? `admin/node_modules has @getforma/core ${appMinor}` : `admin/package.json pins @getforma/core ${appMinor}.x`;
+  if (installed !== null && installed !== cliMinor) {
     throw new CliRefusal(
       'CLI-001',
-      `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-      nextLinesFor(majorMinor(`${appMinor}.0`) ?? null),
+      `admin/node_modules has @getforma/core ${installed}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
+      nextLinesFor(majorMinor(`${installed}.0`) ?? null),
     );
   }
+  if (installed === null) refuseDeclared(root, cliMinor);
   const block = renderBlock(opts.cliVersion);
   const changes: Change[] = [
     { rel: 'AGENTS.md', merge: mergeBlockBytes(readSafeBytes(root, 'AGENTS.md'), block) },

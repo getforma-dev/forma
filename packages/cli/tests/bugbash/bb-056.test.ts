@@ -14,6 +14,7 @@ import { syncAgents } from '../../src/core/agents.js';
 import { CliRefusal } from '../../src/core/codes.js';
 import { UPGRADE_GUIDE_LINE } from '../../src/core/versions.js';
 import { install, makeStack, tempDir, write } from '../fixtures.js';
+import { ADMITS_3_2, NOT_A_RANGE, ONLY_3_1 } from './bb-056-ranges.js';
 
 const CLI = '3.2.1';
 
@@ -33,10 +34,6 @@ function gate(root: string): CliRefusal | null {
     throw err;
   }
 }
-
-export const ONLY_3_1 = ['3.1.0', '=3.1.4', 'v3.1.0', '~3.1.0', '~3.1', '3.1.x', '3.1.X', '3.1.*', '3.1', '>=3.1.0 <3.2.0', '>=3.1.0 <=3.1.99', '>3.0.9 <3.2', '3.1.0 - 3.1.9', '3.1 - 3.1', '~3.1.0 || ~3.0.0', '<3.2.0', '^3.1.0 <3.2.0-0'];
-export const ADMITS_3_2 = ['^3.1.0', '^3.2.0', '~3.2', '~3.2.0', '3.2.0', '=3.2.0', '3.2.x', '3.x', '3', '*', 'x', '', '>=3.1.0', '>=3.1.0 <4', '3.1.0 - 3.2.0', '3.1 - 3.2', '~3.1.0 || ~3.2.0', '>3.1.9', '<=3.2.0', '^3'];
-export const NOT_A_RANGE = ['latest', 'next', 'workspace:*', 'file:../core', 'github:getforma-dev/forma', 'git+https://example.invalid/forma.git', 'npm:@other/core@3.1.0', 'https://example.invalid/core.tgz'];
 
 describe('BB-056: the declared-range gate (nothing installed)', () => {
   for (const spec of ONLY_3_1) {
