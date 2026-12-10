@@ -292,11 +292,12 @@ describe('doc pointers', () => {
         expect(diagnostics.slice(first - 1, last).join('\n'), row.code).toContain(`"code": "${row.code}"`);
       }
     }
-    // At this writing, of 144 codes: the 75 BUILD codes and FORMA_E_MOUNT_SSR
-    // have a section by heading, 52 more by a body mention (BIND-101..109 in
-    // diagnostics#declared-handler-diagnostics-forma-102 among them), 16 fall
+    // At this writing, of 180 codes (144 before FORMA-388 added 36 runtime
+    // codes): the 75 BUILD codes and FORMA_E_MOUNT_SSR have a section by
+    // heading, 81 more by a body mention (BIND-101..109 in
+    // diagnostics#declared-handler-diagnostics-forma-102 among them), 23 fall
     // back to their explain entry.
-    expect(counts).toEqual({ heading: 76, body: 52, explain: 16 });
+    expect(counts).toEqual({ heading: 76, body: 81, explain: 23 });
     expect(docPointer(bundle, 'BIND-101')!.see).toBe('forma docs diagnostics#declared-handler-diagnostics-forma-102');
     expect(docPointer(bundle, 'NOPE-999')).toBeNull();
   });
