@@ -481,7 +481,9 @@
   (a NUL through the MCP `check` tool) is refused before any file-system
   call, and every other error of the read (a name or path too long, an
   invalid argument) names the path as given and the error's code token. It
-  was an internal error with Node's text and the absolute path.
+  was an internal error with Node's text and the absolute path. A link loop
+  inside the root answers `CLI-002` with its own reason ("is a link loop;
+  forma reads no log through one"), not "outside the app root".
 - BB-039: `forma check`'s line for the next page carries the flags of the run
   that printed it: `forma check --no-types --log server.log --cursor 40`
   instead of `forma check --cursor 40`, which read no log and answered "no
@@ -503,7 +505,10 @@
   `rust`, a chain link), in `check` and `verify`: a log's `TypeScript
   ../../../../../etc/passwd:4:39` was shown as written. A relative path with
   a `..` segment that stays inside is normalised (`sub/../a.tsx` is
-  `a.tsx`). A line, column or position past 2^53 - 1 is 0, not
+  `a.tsx`). A path that is only `..` segments is `<outside-root>/..`, never
+  an empty name, and a drive-relative path with a `..` segment
+  (`C:..\..\z.tsx`) is always `<outside-root>/<basename>`, never a bare
+  name. A line, column or position past 2^53 - 1 is 0, not
   `1.2345678901234568e+29`.
 - BB-042: a server line behind a capture prefix (docker compose's `app-1  | `,
   journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's `Error: `) gives
@@ -513,5 +518,12 @@
   exit 0), a prefixed LOAD line keeps its route, a prefixed tracing WARN
   with `BIND-201` is a warning, and a prefixed tracing INFO line that names
   a code is no finding. A BIND code in no fixed form is a coded finding like
-  the other families' (a `BIND-2xx` a warning). Every new pattern runs in
-  linear time (D60), with a timing test each.
+  the other families' (a `BIND-2xx` a warning). Two kinds of line are never
+  cut, so they parse as they did before: a line that already is a tracing
+  line, whatever its timer prints (tracing-subscriber's `uptime()`, a time of
+  day), and a line whose text before the fixed form names a server code
+  (`MANIFEST-101 ... (while handling BIND-101 route / props x: y)` keeps
+  `MANIFEST-101`). A `BIND-2xx` is a warning in the props form too, on either
+  stream and at any tracing level (D45): `BIND-201 route / props extra: ...`
+  on stderr was an error, exit 2. Every new pattern runs in linear time
+  (D60), with a timing test each.
