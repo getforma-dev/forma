@@ -36,11 +36,33 @@ export interface CompilerDiagnostic {
 /** Where the published subset and catalogue live. */
 export const CATALOGUE_URL = 'https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md';
 
+/** The environment variable that asks for the JSON report when the config does not (FORMA-382, F2). */
+export const DIAGNOSTICS_JSON_ENV = 'FORMA_DIAGNOSTICS_JSON';
+
+/**
+ * Where the JSON report goes, and which setting asked for it: the config's
+ * `diagnosticsJson` when it is set (an explicit `''` too, which asks for no
+ * report), else `FORMA_DIAGNOSTICS_JSON` when it is set and not empty, so an
+ * agent gets the report without editing the build script (FORMA-382, F2). The
+ * path is returned as written: like the config's, it is resolved against the
+ * working directory when the report is written.
+ * Verified by: packages/build/tests/diagnostics-json-env.test.ts > "an explicit diagnosticsJson wins over FORMA_DIAGNOSTICS_JSON, and an empty variable asks for nothing"
+ */
+export function diagnosticsJsonSetting(
+  config: Pick<BuildConfig, 'diagnosticsJson'>,
+  env: NodeJS.ProcessEnv = process.env,
+): { path: string; from: 'diagnosticsJson' | typeof DIAGNOSTICS_JSON_ENV } | undefined {
+  if (config.diagnosticsJson !== undefined) return config.diagnosticsJson ? { path: config.diagnosticsJson, from: 'diagnosticsJson' } : undefined;
+  const value = env[DIAGNOSTICS_JSON_ENV];
+  return value ? { path: value, from: DIAGNOSTICS_JSON_ENV } : undefined;
+}
+
 /**
  * 3.0 always rejects unsupported native constructs. The old config and
  * environment switches remain accepted no-ops through 3.x; invalid environment
  * spellings still fail rather than being mistaken for a valid option.
- * `diagnosticsJson` remains config only. No command-line flag is read here.
+ * `diagnosticsJson` comes from the config, else from `FORMA_DIAGNOSTICS_JSON`
+ * (see `diagnosticsJsonSetting`). No command-line flag is read here.
  * Verified by: packages/build/tests/strict-only.test.ts > "accepts old false flags as no-ops while reporting the effective strict mode"
  */
 export function resolveDiagnosticOptions(
@@ -55,7 +77,8 @@ export function resolveDiagnosticOptions(
       );
     }
   }
-  return { strict: true, ...(config.diagnosticsJson ? { diagnosticsJson: config.diagnosticsJson } : {}) };
+  const report = diagnosticsJsonSetting(config, env);
+  return { strict: true, ...(report ? { diagnosticsJson: report.path } : {}) };
 }
 
 /**
@@ -196,7 +219,7 @@ export const DIAGNOSTICS_JSON_VERSION = 1;
  * beside it: it describes the user's path, not an SSR construct.
  * Verified by: packages/build/tests/strict.test.ts > "refuses a report whose parent is a link to nothing, naming the link and where it points, before creating anything"
  */
-export function danglingReportParent(report: string): string | undefined {
+export function danglingReportParent(report: string, setting = 'diagnosticsJson'): string | undefined {
   let current = dirname(resolve(report));
   for (;;) {
     let isLink = false;
@@ -220,7 +243,7 @@ export function danglingReportParent(report: string): string | undefined {
         // Reported as unreadable.
       }
       return (
-        `diagnosticsJson '${report}' needs the directory '${current}', a symbolic link to '${target}', ` +
+        `${setting} '${report}' needs the directory '${current}', a symbolic link to '${target}', ` +
         (loop ? 'which loops back on itself' : 'which does not exist') +
         ': ' + (loop ? 'remove the link' : 'create that directory, remove the link') + ', or write the report somewhere else'
       );
@@ -292,7 +315,7 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
         // A filesystem without permission bits keeps what it has.
       }
     }
-    renameSync(temporary, destination);
+    renameReport(temporary, destination);
   } catch (error) {
     try {
       unlinkSync(temporary);
@@ -302,6 +325,35 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
     throw error;
   }
   return target;
+}
+
+/** Codes a rename over an open file can fail with on Windows (MoveFileExW). */
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** Waits before attempts 2..5: 100 ms in total, as write-file-atomic retries. */
+const RENAME_RETRY_DELAYS_MS = [10, 20, 30, 40];
+
+/**
+ * Rename the temporary report over its path. On Windows a reader holding the
+ * report open (an agent polling it in watch mode) can make the rename fail with
+ * EPERM, EACCES or EBUSY; the rename is tried up to five times with a short
+ * backoff before the last error is thrown. Any other error is thrown at once.
+ * Verified by: packages/build/tests/report-write-retry.test.ts
+ */
+function renameReport(temporary: string, destination: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(temporary, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (attempt >= RENAME_RETRY_DELAYS_MS.length || code === undefined || !TRANSIENT_RENAME_CODES.has(code)) throw error;
+      sleepSync(RENAME_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /** One diagnostic as `file:line:column  CODE  message`, then why and fix. */
