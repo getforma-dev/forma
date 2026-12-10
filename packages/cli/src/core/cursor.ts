@@ -14,5 +14,5 @@
  */
 export function pastTheEnd(cursor: number, total: number, unit: string, command: string): string | null {
   if (!(cursor > 0 && cursor >= total)) return null;
-  return `cursor ${cursor} is past the end: ${total} ${unit}${total === 1 ? '' : 's'} in all; forma ${command} shows the first page`;
+  return `cursor ${cursor} is past the end: ${total} ${unit}${total === 1 ? '' : 's'} in all; run forma ${command} for the first page`;
 }

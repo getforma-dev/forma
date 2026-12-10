@@ -331,5 +331,7 @@
   padded `--cursor` (or `--timeout`) is a usage refusal, exit 2. In `info`
   and `check`, a cursor past the end gives an empty page with an info line
   that says so and names the total, instead of "showing pages 3-2 of 2" or a
-  silent empty page. `forma docs` keeps refusing a line outside the document
-  or section.
+  silent empty page; the line ends "run forma info for the first page".
+  `forma docs` keeps refusing a line outside the document or section (D62a:
+  its cursor is a line in one document, not a place in a list). Digits past
+  2^53 - 1 are refused as "too large", not as "not a whole number".
