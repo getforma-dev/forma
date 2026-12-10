@@ -6,8 +6,8 @@
 
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { infoCommand, type InfoData } from '../src/commands/info.js';
-import { toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
+import { INFO_CAPS, infoCommand, type InfoData } from '../src/commands/info.js';
+import { ANSWER_CAP, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
 import { makeStack, makeTsOnly, tempDir, write } from './fixtures.js';
 import { MINIMAL_MAIN_RS } from './rust-fixtures.js';
@@ -86,8 +86,8 @@ function stackApp(buildTs: string | null, mainRs: string | null, dist: string | 
   return root;
 }
 
-function info(cwd: string): { exit: number; data: InfoData; text: string } {
-  const r = infoCommand.run({}, { cwd, cliVersion: CLI }) as { exit: number; data: InfoData };
+function info(cwd: string, cursor?: number): { exit: number; data: InfoData; text: string } {
+  const r = infoCommand.run(cursor === undefined ? {} : { cursor }, { cwd, cliVersion: CLI }) as { exit: number; data: InfoData };
   return { ...r, text: infoCommand.text(r.data) };
 }
 
@@ -275,5 +275,158 @@ await build({
     const r = info(root);
     expect(r.data.pages?.map((p) => p.mode_built)).toEqual(['missing', 'missing']);
     expect(r.data.info).toEqual(['admin/dist/manifest.json is outside the app root; built modes were not read']);
+  });
+});
+
+describe('info: layout owners before a build', () => {
+  it('native-router, unbuilt: the shell is a layout (not a route), never "route not in main.rs"', () => {
+    const r = info(stackApp(NATIVE_ROUTER_BUILD, NATIVE_ROUTER_MAIN_RS, null));
+    expect(r.data.pages?.map((p) => [p.name, p.rust_route, p.layout_owner ?? false])).toEqual([
+      ['shell', false, true],
+      ['home', true, false],
+      ['about', true, false],
+    ]);
+    expect(r.text).toContain('shell: route /_layout, declared ssr, built missing, entry admin/src/shell/app.tsx, rust CountProps {count: u32} (src/main.rs:2), layout (not a route)');
+    expect(r.text).not.toContain('route not in main.rs');
+    expect(r.exit).toBe(0);
+  });
+
+  it('a page outside every navigation group that main.rs does not route is still "route not in main.rs"', () => {
+    const r = info(stackApp(MINIMAL_BUILD, MINIMAL_MAIN_RS.replace('.route("/about", get(about))', ''), null));
+    expect(r.data.pages?.map((p) => [p.name, p.rust_route, p.layout_owner ?? false])).toEqual([
+      ['home', true, false],
+      ['about', false, false],
+    ]);
+    expect(r.text).toContain('about: route /about, declared ssr, built missing, entry admin/src/about/app.tsx, rust AboutProps {} (src/main.rs:12), route not in main.rs');
+  });
+
+  it('after a build the manifest decides: an owner the manifest gives no outlet is not a layout', () => {
+    const nav = (owner: string, outlet: string | null) => ({ group: 'main', owner, outlet });
+    const mainRs = NATIVE_ROUTER_MAIN_RS.replace('.route("/about", get(about))', '');
+    const root = stackApp(
+      NATIVE_ROUTER_BUILD,
+      mainRs,
+      manifest({
+        '/_layout': { mode: 'ssr', ir: true, navigation: nav('shell', 'main') },
+        '/': { mode: 'ssr', ir: true, navigation: nav('home', null) },
+        '/about': { mode: 'ssr', ir: true, navigation: nav('about', null) },
+      }),
+    );
+    const r = info(root);
+    expect(r.data.pages?.map((p) => [p.name, p.layout_owner ?? false])).toEqual([
+      ['shell', true],
+      ['home', false],
+      ['about', false],
+    ]);
+    expect(r.text).toContain('a layout owner (not an HTTP route)');
+    expect(r.text).toContain('about: route /about, declared ssr, built ssr, entry admin/src/about/app.tsx, rust AboutProps {} (src/main.rs:6), route not in main.rs');
+  });
+});
+
+function manyPagesBuild(n: number, groups = ''): string {
+  const entries = Array.from({ length: n }, (_, i) => `    { entry: 'src/p${i}/app.tsx', outfile: 'page${i}.js' },`).join('\n');
+  const routes = Array.from({ length: n }, (_, i) => `    '/p${i}': { js: ['page${i}'] },`).join('\n');
+  return `import { build } from '@getforma/build';\nawait build({\n  ssr: true,\n  entryPoints: [\n${entries}\n  ],\n${groups}  routes: {\n${routes}\n  },\n  outputDir: 'dist',\n});\n`;
+}
+
+function within(r: { data: InfoData; text: string }): void {
+  expect(toJson(r.data).length).toBeLessThanOrEqual(ANSWER_CAP);
+  expect(r.text.length).toBeLessThanOrEqual(ANSWER_CAP);
+}
+
+describe('info: the answer cap', () => {
+  it('a small app is not truncated', () => {
+    const r = info(stackApp(MINIMAL_BUILD, MINIMAL_MAIN_RS, null));
+    expect(r.data).toMatchObject({ truncated: false, pages_total: 2 });
+    expect(r.data).not.toHaveProperty('cursor');
+  });
+
+  it('250 pages: within ANSWER_CAP, truncated with a count, a cursor and a next line; the cursor walks every page once', () => {
+    const root = stackApp(manyPagesBuild(250), 'fn main() {}\n', null);
+    const seen: string[] = [];
+    let cursor: number | undefined = undefined;
+    for (let round = 0; round < 250; round++) {
+      const r = info(root, cursor);
+      expect(r.exit).toBe(0);
+      within(r);
+      expect(r.data.pages_total).toBe(250);
+      const shown = r.data.pages ?? [];
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown.length).toBeLessThanOrEqual(INFO_CAPS.pages);
+      seen.push(...shown.map((p) => p.name));
+      if (r.data.cursor === undefined) {
+        expect(r.data.next.some((n) => n.startsWith('forma info --cursor'))).toBe(false);
+        break;
+      }
+      expect(r.data.truncated).toBe(true);
+      expect(r.data.cursor).toBe((cursor ?? 0) + shown.length);
+      expect(r.data.next).toContain(`forma info --cursor ${r.data.cursor}`);
+      expect(r.data.info).toContainEqual(`showing pages ${(cursor ?? 0) + 1}-${r.data.cursor} of 250; the rest with forma info --cursor ${r.data.cursor}`);
+      expect(r.text).toContain(`pages: 250 (showing ${shown.length})`);
+      cursor = r.data.cursor;
+    }
+    expect(seen).toEqual(Array.from({ length: 250 }, (_, i) => `page${i}`));
+  });
+
+  it('the 200-page cut is never silent, even when the pages fit', () => {
+    const root = makeTsOnly(tempDir());
+    write(path.join(root, 'build.ts'), manyPagesBuild(INFO_CAPS.pages + 5).replace('ssr: true', 'ssr: false'));
+    const r = info(root);
+    within(r);
+    expect(r.data.truncated).toBe(true);
+    expect(r.data.pages_total).toBe(INFO_CAPS.pages + 5);
+    expect(r.data.cursor).toBe(r.data.pages?.length);
+    expect(r.data.info?.some((l) => l.startsWith('showing pages 1-'))).toBe(true);
+  });
+
+  it('navigation groups and outlets are capped, each cut in an info line', () => {
+    const groups = `  navigationGroups: [\n${Array.from({ length: INFO_CAPS.groups + 3 }, (_, i) => `    { id: 'g${i}', owners: ['page0'] },`).join('\n')}\n  ],\n`;
+    const routes: Record<string, Route> = {};
+    for (let i = 0; i < INFO_CAPS.outlets + 6; i++) routes[`/o${i}`] = { mode: 'ssr', ir: true, navigation: { group: 'g0', owner: 'page0', outlet: `o${i}` } };
+    const r = info(stackApp(manyPagesBuild(1, groups), 'fn main() {}\n', manifest(routes)));
+    within(r);
+    expect(r.data.truncated).toBe(true);
+    expect(r.data.navigation_groups?.length).toBeLessThanOrEqual(INFO_CAPS.groups);
+    const g0 = r.data.navigation_groups?.[0];
+    expect(g0?.outlets === 'unknown' ? -1 : g0?.outlets.length).toBe(INFO_CAPS.outlets);
+    expect(r.data.info).toContain(`3 of ${INFO_CAPS.groups + 3} navigation groups were left out (at most ${INFO_CAPS.groups})`);
+    expect(r.data.info).toContain(`navigation group g0: 6 of ${INFO_CAPS.outlets + 6} outlets were left out (at most ${INFO_CAPS.outlets})`);
+  });
+
+  it('one page whose struct alone passes the cap: its fields are cut to fit, and said so', () => {
+    const long = `Vec<${'Option<'.repeat(40)}u8${'>'.repeat(40)}>`;
+    const fields = Array.from({ length: 70 }, (_, i) => `    field_${i}: ${long},`).join('\n');
+    const mainRs = `#[derive(PageProps)]\nstruct BigProps {\n${fields}\n}\nfn main() { pages.bind::<BigProps>("page0"); }\n`;
+    const r = info(stackApp(manyPagesBuild(1), mainRs, null));
+    within(r);
+    expect(r.exit).toBe(0);
+    expect(r.data.truncated).toBe(true);
+    const struct = r.data.pages?.[0]?.rust_struct;
+    const kept = struct && struct !== 'unknown' && struct.fields !== 'unknown' ? struct.fields.length : -1;
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(INFO_CAPS.fields);
+    expect(r.data.info).toContain(`page page0: 6 of 70 Rust fields of BigProps were left out (at most ${INFO_CAPS.fields})`);
+    expect(r.data.info).toContain(`page page0: ${INFO_CAPS.fields - kept} of ${INFO_CAPS.fields} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
+  });
+});
+
+describe('info: D45, a flag never fails info', () => {
+  it('a cut answer with CLI-007 pages exits 0 and keeps the SSR build line before the cursor line', () => {
+    const routes: Record<string, Route> = {};
+    for (let i = 0; i < 250; i++) routes[`/p${i}`] = { mode: 'browser' };
+    const root = stackApp(manyPagesBuild(250), 'fn main() {}\n', manifest(routes), MINIMAL_SCRIPTS);
+    const first = info(root);
+    expect(first.exit).toBe(0);
+    within(first);
+    expect(first.data.pages?.every((p) => p.flag === 'CLI-007')).toBe(true);
+    expect(first.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)', `forma info --cursor ${first.data.cursor}`]);
+    let cursor = first.data.cursor;
+    let last = first;
+    while (cursor !== undefined) {
+      last = info(root, cursor);
+      expect(last.exit).toBe(0);
+      cursor = last.data.cursor;
+    }
+    expect(last.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
   });
 });

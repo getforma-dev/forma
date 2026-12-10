@@ -33,7 +33,21 @@ build.ts declares (`ssr` or `browser`), the mode the last build left in
 `src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
 from the manifest, their outlets. A page declared `ssr` that the last build left
 in browser mode is flagged `CLI-007` with the SSR build as the next line. What
-cannot be read is `unknown` or `missing`, never a guess.
+cannot be read is `unknown` or `missing`, never a guess. A navigation layout
+owner (the native-router shell at `/_layout`) is never an HTTP route: it carries
+`layout_owner: true` and reads `layout (not a route)` even before the first
+build, never "route not in main.rs".
+
+A flag never fails `forma info` (decision D45): a `CLI-007` page keeps exit 0
+and adds its next line. Only a version mismatch (`CLI-001`) or a refusal
+changes the exit status.
+
+The whole answer stays within the renderer's 12,000-character cap, text and
+JSON alike, as `forma check` does: at most 200 pages from `--cursor`, at most
+32 navigation groups, 64 owners and 64 outlets per group and 64 fields per
+struct, then fewer until it fits. Any cut sets `truncated: true` and says what
+was left out in an `info` line; `pages_total` counts every page, and when more
+pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 
 Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no

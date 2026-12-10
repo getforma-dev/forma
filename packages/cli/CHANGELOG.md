@@ -11,6 +11,12 @@
   status stays 0); the dashboard's declared-browser `/` is never flagged. The
   new fields appear when the app has a `build.ts`; quoted names and paths go
   through the renderer, and the text form starts with the untrusted banner.
+  A navigation layout owner is `layout_owner: true` and reads `layout (not a
+  route)`, before a build too, never "route not in main.rs". The answer stays
+  within the 12,000-character answer cap: `pages_total`, `truncated`, `cursor`
+  and `forma info --cursor <n>` page through the pages, navigation groups and
+  outlets are capped, and every cut is named in an `info` line. A flag never
+  fails `info` (D45).
 - `src/core/rust-scan.ts`: a read-only text scan of `src/main.rs` and the files
   it declares with `mod` for `#[derive(PageProps)]` structs and their fields,
   `bind::<T>("page")` calls and `.route(` registrations, with comments and

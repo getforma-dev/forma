@@ -16,7 +16,7 @@ import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
-import { cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
+import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, type Versions } from '../core/versions.js';
 
@@ -48,6 +48,13 @@ export interface InfoPage {
   rust_route: boolean | null | 'unknown';
   /** CLI-007 when declared ssr and built browser. */
   flag: 'CLI-007' | null;
+  /**
+   * Present (true) when the page is a navigation layout owner, which is never an
+   * HTTP route (REPORT-0.2 §4): the manifest lists it as the owner of an outlet,
+   * or, when no manifest lists its group, build.ts names it a navigation owner
+   * and src/main.rs does not route it. Absent otherwise.
+   */
+  layout_owner?: true;
 }
 
 export interface InfoOutlet {
@@ -75,6 +82,12 @@ export interface InfoData {
   next: string[];
   /** The fields below are present when the app has a build.ts. */
   pages?: InfoPage[];
+  /** How many pages build.ts declares; `pages` holds at most INFO_CAPS.pages of them from `cursor`. */
+  pages_total?: number;
+  /** True when anything was left out: pages past this answer, groups, outlets, owners, fields or info lines. */
+  truncated?: boolean;
+  /** Present when more pages follow: run `forma info --cursor <cursor>`. */
+  cursor?: number;
   navigation_groups?: InfoNavigationGroup[];
   /** What could not be read (build.ts keys, the manifest, Rust files). */
   info?: string[];
@@ -91,12 +104,19 @@ export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'info[]',
 ]);
 
-/** Most pages, fields per struct and owners per group an answer carries. */
-export const INFO_CAPS = Object.freeze({ pages: 200, fields: 64, owners: 64 });
+/** Most pages, fields per struct, owners and outlets per group, groups and info lines an answer carries. */
+export const INFO_CAPS = Object.freeze({ pages: 200, fields: 64, owners: 64, outlets: 64, groups: 32, info: 16 });
 /** Largest manifest read; the IR it embeds can be large. */
 export const MANIFEST_CAP = 64 * 1024 * 1024;
 
-const input = z.object({}).strict();
+const input = z
+  .object({
+    cursor: z.number().int().min(0).optional().describe('Show pages from this position (a truncated answer names it)'),
+  })
+  .strict();
+
+/** The next line for the pages after a cut answer; built from a number only. */
+export const INFO_MORE = (cursor: number) => `forma info --cursor ${Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0}`;
 
 const LABELS: ReadonlyArray<[keyof Versions, string]> = [
   ['cli', 'cli'],
@@ -180,10 +200,13 @@ export function ssrBuildLine(project: Project): string {
   return CODES['CLI-007'].next ?? 'Run the SSR build';
 }
 
-function structFor(scan: RustScan | null, page: string, ctx: PathContext): InfoPage['rust_struct'] {
+function structFor(scan: RustScan | null, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
   if (!scan) return null;
   const found = pageStruct(scan, page);
   if (found === null || found === 'unknown') return found;
+  if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
+    cut.push(`page ${name(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${name(found.name)} were left out (at most ${INFO_CAPS.fields})`);
+  }
   return {
     name: name(found.name),
     file: found.file === null ? null : displayPath(found.file, ctx),
@@ -205,14 +228,31 @@ export function appShape(
   manifest: Manifest,
   scan: RustScan | null,
   ctx: PathContext,
-): { pages: InfoPage[]; navigation_groups: InfoNavigationGroup[] } {
+): { pages: InfoPage[]; navigation_groups: InfoNavigationGroup[]; cut: string[] } {
+  const cut: string[] = [];
   const base = path.dirname(config.file);
   const routeOf = (page: string): string | null => {
     for (const [route, pagesOfRoute] of Object.entries(config.routes)) if (pagesOfRoute.includes(page)) return route;
     return null;
   };
-  const pages: InfoPage[] = config.entryPoints.slice(0, INFO_CAPS.pages).map((e) => {
+  const listedGroups = new Set<string>();
+  const outletOwners = new Set<string>();
+  if (manifest.routes) {
+    for (const [route, r] of manifest.routes) {
+      if (!r.navigation) continue;
+      listedGroups.add(r.navigation.group);
+      if (r.navigation.outlet !== null) outletOwners.add(`${r.navigation.owner}\u0000${route}`);
+    }
+  }
+  const pages: InfoPage[] = config.entryPoints.map((e) => {
     const route = routeOf(e.page);
+    const rustRoute = !scan || route === null ? null : routeRegistered(scan, route);
+    const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
+    // A layout owner is never an HTTP route. The built manifest says so through
+    // its outlet; before a build, a navigation owner main.rs does not route is one.
+    const layout =
+      (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
+      (rustRoute === false && groups.length > 0 && groups.every((g) => !listedGroups.has(g.id)));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
     const built: BuiltMode = manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
@@ -221,24 +261,31 @@ export function appShape(
       mode_declared: declared,
       mode_built: built,
       entry: displayPath(path.resolve(base, e.entry), ctx),
-      rust_struct: structFor(scan, e.page, ctx),
-      rust_route: !scan || route === null ? null : routeRegistered(scan, route),
+      rust_struct: structFor(scan, e.page, ctx, cut),
+      rust_route: rustRoute,
       flag: declared === 'ssr' && built === 'browser' ? 'CLI-007' : null,
+      ...(layout ? { layout_owner: true as const } : {}),
     };
   });
-  const navigation_groups = config.navigationGroups.map((g) => {
+  if (config.navigationGroups.length > INFO_CAPS.groups) {
+    cut.push(`${config.navigationGroups.length - INFO_CAPS.groups} of ${config.navigationGroups.length} navigation groups were left out (at most ${INFO_CAPS.groups})`);
+  }
+  const navigation_groups = config.navigationGroups.slice(0, INFO_CAPS.groups).map((g) => {
     let outlets: InfoOutlet[] | 'unknown' = 'unknown';
     if (manifest.routes) {
       const listed = [...manifest.routes.entries()].filter(([, r]) => r.navigation?.group === g.id);
       if (listed.length > 0) {
-        outlets = listed
-          .filter(([, r]) => r.navigation?.outlet !== null)
+        const all = listed.filter(([, r]) => r.navigation?.outlet !== null);
+        if (all.length > INFO_CAPS.outlets) cut.push(`navigation group ${name(g.id)}: ${all.length - INFO_CAPS.outlets} of ${all.length} outlets were left out (at most ${INFO_CAPS.outlets})`);
+        outlets = all
+          .slice(0, INFO_CAPS.outlets)
           .map(([route, r]) => ({ owner: name(r.navigation?.owner ?? ''), outlet: name(r.navigation?.outlet ?? ''), route: value(route) }));
       }
     }
+    if (g.owners.length > INFO_CAPS.owners) cut.push(`navigation group ${name(g.id)}: ${g.owners.length - INFO_CAPS.owners} of ${g.owners.length} owners were left out (at most ${INFO_CAPS.owners})`);
     return { id: name(g.id), owners: g.owners.slice(0, INFO_CAPS.owners).map(name), outlets };
   });
-  return { pages, navigation_groups };
+  return { pages, navigation_groups, cut };
 }
 
 export const infoCommand: CommandSpec<typeof input, InfoData> = {
@@ -247,7 +294,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
   mcpTool: 'info',
   input,
   caps: { writes: false, execs: false },
-  run(_input, ctx) {
+  run(args, ctx) {
     const project = findProject(ctx.cwd);
     const report = readVersions(project, ctx.cliVersion);
     const data: InfoData = {
@@ -272,66 +319,125 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
       if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       const shape = appShape(config, manifest, scan, pathCtx);
-      data.pages = shape.pages;
-      data.navigation_groups = shape.navigation_groups;
-      data.info = info.map((line) => renderMessage(line, pathCtx));
-      data.untrusted_fields = [...INFO_UNTRUSTED_FIELDS];
-      if (shape.pages.some((p) => p.flag === 'CLI-007')) data.next.push(ssrBuildLine(project));
+      // D45: a flag never fails info; it adds the next line and the exit stays 0.
+      const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project)] : [];
+      fitInfo(data, shape, info.map((line) => renderMessage(line, pathCtx)), next, args.cursor ?? 0);
     }
     return { exit: report.match ? EXIT.ok : CODES['CLI-001'].exit, data };
   },
-  text(data) {
-    const versions = LABELS.filter(([key]) => data.versions[key] !== undefined)
-      .map(([key, label]) => `${label} ${data.versions[key]}`)
-      .join(', ');
-    const lines: string[] = [];
-    if (data.pages) lines.push(UNTRUSTED_BANNER);
-    lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${data.root}`, `versions: ${versions}`);
-    if (data.match) {
-      lines.push('match: yes');
-    } else {
-      lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${data.message}`);
-    }
-    if (data.pages) {
-      lines.push(`pages: ${data.pages.length}`);
-      for (const p of data.pages) {
-        const rust =
-          p.rust_struct === null
-            ? 'none'
-            : p.rust_struct === 'unknown'
-              ? 'unknown'
-              : `${quote(p.rust_struct.name)} ${
-                  p.rust_struct.fields === 'unknown'
-                    ? '{unknown}'
-                    : `{${p.rust_struct.fields.map((f) => `${quote(f.name)}: ${quote(f.type)}`).join(', ')}}`
-                }${p.rust_struct.file ? ` (${quote(p.rust_struct.file)}:${p.rust_struct.line})` : ''}`;
-        const route = p.route === null ? 'no route' : `route ${quote(p.route)}`;
-        const layout = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
-        const served =
-          p.rust_route === null || p.rust_route === true
-            ? ''
-            : p.rust_route === 'unknown'
-              ? ', route in main.rs unknown'
-              : layout
-                ? ', a layout owner (not an HTTP route)'
-                : ', route not in main.rs';
-        lines.push(
-          `  ${quote(p.name)}: ${route}, declared ${p.mode_declared}, built ${p.mode_built}, entry ${quote(p.entry)}, rust ${rust}${served}`,
-        );
-      }
-      for (const g of data.navigation_groups ?? []) {
-        const outlets =
-          g.outlets === 'unknown'
-            ? 'outlets unknown (no built manifest lists the group)'
-            : `outlets ${g.outlets.length ? g.outlets.map((o) => `${quote(o.owner)}:${quote(o.outlet)}`).join(', ') : 'none'}`;
-        lines.push(`navigation group ${quote(g.id)}: owners ${g.owners.map(quote).join(', ')}; ${outlets}`);
-      }
-      for (const p of data.pages.filter((page) => page.flag === 'CLI-007')) {
-        lines.push(`flag: CLI-007 (${CODES['CLI-007'].meaning}): page ${quote(p.name)} is declared ssr but the last build left it in browser mode`);
-      }
-      for (const line of data.info ?? []) lines.push(`info: ${line}`);
-    }
-    for (const line of data.next) lines.push(`next: ${line}`);
-    return lines.join('\n');
-  },
+  text: infoText,
 };
+
+function fieldsCut(p: InfoPage, keep: number): InfoPage {
+  if (p.rust_struct === null || p.rust_struct === 'unknown' || p.rust_struct.fields === 'unknown') return p;
+  return { ...p, rust_struct: { ...p.rust_struct, fields: p.rust_struct.fields.slice(0, keep) } };
+}
+
+/**
+ * Fills the shape into `data` within ANSWER_CAP for both the JSON and the text
+ * form (plan §10), like check: at most INFO_CAPS.pages pages from `cursor`, then
+ * fewer pages, then fewer navigation groups, then fewer fields of the one page
+ * left. Every cut sets `truncated` and says what was left out in an info line;
+ * more pages give `cursor` and a `forma info --cursor` next line.
+ */
+export function fitInfo(
+  data: InfoData,
+  shape: { pages: InfoPage[]; navigation_groups: InfoNavigationGroup[]; cut: string[] },
+  info: string[],
+  flagNext: string[],
+  cursor: number,
+): void {
+  const total = shape.pages.length;
+  const start = Math.min(Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0, total);
+  const baseNext = [...data.next];
+  let pages = shape.pages.slice(start, start + INFO_CAPS.pages);
+  let groups = shape.navigation_groups;
+  let fields: number | null = null;
+  const fieldTotal = (p: InfoPage | undefined) =>
+    p && p.rust_struct !== null && p.rust_struct !== 'unknown' && p.rust_struct.fields !== 'unknown' ? p.rust_struct.fields.length : 0;
+  for (;;) {
+    const shown = fields === null ? pages : pages.map((p) => fieldsCut(p, fields ?? 0));
+    const end = start + shown.length;
+    const lines = [...shape.cut];
+    const groupsLeft = shape.navigation_groups.length - groups.length;
+    if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
+    if (fields !== null) lines.push(`page ${pages[0]?.name ?? ''}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
+    if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
+    let all = [...lines, ...info];
+    const infoCut = all.length > INFO_CAPS.info;
+    if (infoCut) all = [...all.slice(0, INFO_CAPS.info - 1), `${all.length - INFO_CAPS.info + 1} more info lines were left out`];
+    data.pages = shown;
+    data.pages_total = total;
+    data.navigation_groups = groups;
+    data.info = all.map((line) => cap(line, MESSAGE_CAP));
+    data.untrusted_fields = [...INFO_UNTRUSTED_FIELDS];
+    data.truncated = shape.cut.length > 0 || groupsLeft > 0 || fields !== null || infoCut || end < total;
+    if (end < total) data.cursor = end;
+    else delete data.cursor;
+    data.next = [...baseNext, ...flagNext, ...(end < total ? [INFO_MORE(end)] : [])];
+    if (toJson(data).length <= ANSWER_CAP && infoText(data).length <= ANSWER_CAP) return;
+    if (pages.length > 1) pages = pages.slice(0, -1);
+    else if (groups.length > 0) groups = groups.slice(0, -1);
+    else if ((fields ?? fieldTotal(pages[0])) > 0) fields = (fields ?? fieldTotal(pages[0])) - 1;
+    else return;
+  }
+}
+
+/** The text form of a forma-info/1 answer; it starts with the untrusted banner when it quotes project text. */
+export function infoText(data: InfoData): string {
+  const versions = LABELS.filter(([key]) => data.versions[key] !== undefined)
+    .map(([key, label]) => `${label} ${data.versions[key]}`)
+    .join(', ');
+  const lines: string[] = [];
+  if (data.pages) lines.push(UNTRUSTED_BANNER);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${data.root}`, `versions: ${versions}`);
+  if (data.match) {
+    lines.push('match: yes');
+  } else {
+    lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${data.message}`);
+  }
+  if (data.pages) {
+    const total = data.pages_total ?? data.pages.length;
+    lines.push(`pages: ${total}${data.pages.length < total ? ` (showing ${data.pages.length})` : ''}`);
+    for (const p of data.pages) {
+      const rust =
+        p.rust_struct === null
+          ? 'none'
+          : p.rust_struct === 'unknown'
+            ? 'unknown'
+            : `${quote(p.rust_struct.name)} ${
+                p.rust_struct.fields === 'unknown'
+                  ? '{unknown}'
+                  : `{${p.rust_struct.fields.map((f) => `${quote(f.name)}: ${quote(f.type)}`).join(', ')}}`
+              }${p.rust_struct.file ? ` (${quote(p.rust_struct.file)}:${p.rust_struct.line})` : ''}`;
+      const route = p.route === null ? 'no route' : `route ${quote(p.route)}`;
+      const built = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
+      const served =
+        p.rust_route === null || p.rust_route === true
+          ? ''
+          : p.rust_route === 'unknown'
+            ? ', route in main.rs unknown'
+            : built
+              ? ', a layout owner (not an HTTP route)'
+              : p.layout_owner
+                ? ', layout (not a route): a navigation owner main.rs does not route'
+                : ', route not in main.rs';
+      lines.push(
+        `  ${quote(p.name)}: ${route}, declared ${p.mode_declared}, built ${p.mode_built}, entry ${quote(p.entry)}, rust ${rust}${served}`,
+      );
+    }
+    for (const g of data.navigation_groups ?? []) {
+      const outlets =
+        g.outlets === 'unknown'
+          ? 'outlets unknown (no built manifest lists the group)'
+          : `outlets ${g.outlets.length ? g.outlets.map((o) => `${quote(o.owner)}:${quote(o.outlet)}`).join(', ') : 'none'}`;
+      lines.push(`navigation group ${quote(g.id)}: owners ${g.owners.map(quote).join(', ')}; ${outlets}`);
+    }
+    for (const p of data.pages.filter((page) => page.flag === 'CLI-007')) {
+      lines.push(`flag: CLI-007 (${CODES['CLI-007'].meaning}): page ${quote(p.name)} is declared ssr but the last build left it in browser mode`);
+    }
+    for (const line of data.info ?? []) lines.push(`info: ${line}`);
+  }
+  for (const line of data.next) lines.push(`next: ${line}`);
+  return lines.join('\n');
+}

@@ -338,6 +338,20 @@ describe('info-templates: pages, modes, Rust structs and navigation groups (step
     });
   });
 
+  it('native-router, freshly scaffolded and unbuilt: the shell is a layout (not a route), never "route not in main.rs"', () => {
+    const r = info(apps['native-router']);
+    expect(r.exit).toBe(0);
+    expect(r.data.pages?.map((p) => [p.name, p.route, p.mode_built, p.rust_route, p.layout_owner ?? false])).toEqual([
+      ['shell', '/_layout', 'missing', false, true],
+      ['home', '/', 'missing', true, false],
+      ['about', '/about', 'missing', true, false],
+    ]);
+    expect(r.data.navigation_groups).toEqual([{ id: 'main', owners: ['shell', 'home', 'about'], outlets: 'unknown' }]);
+    expect(r.data.truncated).toBe(false);
+    expect(r.text).toContain('layout (not a route)');
+    expect(r.text).not.toContain('route not in main.rs');
+  });
+
   it('native-router after build:ssr: three owners in group main, the shell owns outlet main at /_layout', () => {
     withBuild(apps['native-router'], 'build:ssr', () => {
       const r = info(apps['native-router']);
