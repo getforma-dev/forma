@@ -529,19 +529,20 @@ describe('forma verify, the command', () => {
 });
 
 describe('verify review round 2 (FX-242)', () => {
+  // The identity lines below are POSIX-shaped, so they are judged as 'linux' on every host.
   it('fails closed: a live owner whose identity cannot be read is alive; dead only when its pid is gone or its identity differs', () => {
     // process.ppid is alive and is not this process.
     const owner = { owner: process.ppid, ownerCommand: 'node', ownerStarted: 1_700_000_000_000 };
     const unreadable = () => ({ command: null, started: null });
-    expect(ownerAlive(owner, process.pid, process.platform, unreadable)).toBe(true);
+    expect(ownerAlive(owner, process.pid, 'linux', unreadable)).toBe(true);
     // The command reads, the start time does not: still alive.
-    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: '/usr/bin/node x.js', started: null }))).toBe(true);
+    expect(ownerAlive(owner, process.pid, 'linux', () => ({ command: '/usr/bin/node x.js', started: null }))).toBe(true);
     // Read and different: dead (the pid was reused).
-    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: '/bin/zsh', started: null }))).toBe(false);
-    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: 'node', started: owner.ownerStarted - 3_600_000 }))).toBe(false);
-    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: 'node', started: owner.ownerStarted + 1_000 }))).toBe(true);
+    expect(ownerAlive(owner, process.pid, 'linux', () => ({ command: '/bin/zsh', started: null }))).toBe(false);
+    expect(ownerAlive(owner, process.pid, 'linux', () => ({ command: 'node', started: owner.ownerStarted - 3_600_000 }))).toBe(false);
+    expect(ownerAlive(owner, process.pid, 'linux', () => ({ command: 'node', started: owner.ownerStarted + 1_000 }))).toBe(true);
     // A pid that is not alive is dead whatever is read.
-    expect(ownerAlive({ ...owner, owner: 2 ** 22 + 12345 }, process.pid, process.platform, unreadable)).toBe(false);
+    expect(ownerAlive({ ...owner, owner: 2 ** 22 + 12345 }, process.pid, 'linux', unreadable)).toBe(false);
   });
 
   it('CLI-013 next line names the pid and a way out for a reused pid', () => {
@@ -785,15 +786,16 @@ describe('verify review round 3 (FX-242)', () => {
   });
 
   it("sameCommand compares argv[0]'s basename exactly (without .exe), not a substring", () => {
-    expect(sameCommand('node', '/usr/bin/node /x/cli.js')).toBe(true);
-    expect(sameCommand('/opt/n/bin/node', 'node /x/cli.js')).toBe(true);
-    expect(sameCommand('node', '/usr/bin/nodemon app.js')).toBe(false);
-    expect(sameCommand('node', '/usr/bin/python3 /srv/node')).toBe(false);
-    expect(sameCommand('node', '/opt/node-app/bin/server --port 1')).toBe(false);
-    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo-watch')).toBe(false);
-    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo build --locked')).toBe(true);
+    // POSIX command lines are judged as 'linux' on every host (on win32 the whole line is the image name).
+    expect(sameCommand('node', '/usr/bin/node /x/cli.js', 'linux')).toBe(true);
+    expect(sameCommand('/opt/n/bin/node', 'node /x/cli.js', 'linux')).toBe(true);
+    expect(sameCommand('node', '/usr/bin/nodemon app.js', 'linux')).toBe(false);
+    expect(sameCommand('node', '/usr/bin/python3 /srv/node', 'linux')).toBe(false);
+    expect(sameCommand('node', '/opt/node-app/bin/server --port 1', 'linux')).toBe(false);
+    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo-watch', 'linux')).toBe(false);
+    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo build --locked', 'linux')).toBe(true);
     // A recorded path with a space in a directory still matches the line it starts.
-    expect(sameCommand('/Users/A B/.nvm/bin/node', '/Users/A B/.nvm/bin/node /x/parent.mjs')).toBe(true);
+    expect(sameCommand('/Users/A B/.nvm/bin/node', '/Users/A B/.nvm/bin/node /x/parent.mjs', 'linux')).toBe(true);
     // Windows: tasklist's image name is argv[0]; .exe dropped, case folded.
     expect(sameCommand('C:\\Program Files\\nodejs\\node.exe', 'Node.EXE', 'win32')).toBe(true);
     expect(sameCommand('cargo', 'cargo-watch.exe', 'win32')).toBe(false);

@@ -130,6 +130,9 @@ function tempDir(): string {
   return dir;
 }
 
+/** Pids cleanup only waits for (killed with their tree), such as a parent's grandchild. */
+const waitOnly: number[] = [];
+
 afterEach(async () => {
   const waitOn: number[] = [];
   for (const pid of started.splice(0)) {
@@ -159,8 +162,17 @@ afterEach(async () => {
       }
     }
   }
+  waitOn.push(...waitOnly.splice(0));
   await waitFor(() => waitOn.every((pid) => !pidAlive(pid)), 10_000);
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  for (const dir of dirs.splice(0)) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (err) {
+      // Best-effort on Windows only: a dying process can hold the dir past the retries.
+      if (posix) throw err;
+      console.warn(`lifecycle cleanup: could not remove ${dir}: ${(err as Error).message}`);
+    }
+  }
 });
 
 async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
@@ -196,6 +208,9 @@ async function startParent(mode: 'watchdog' | 'no-watchdog' | 'signals' | 'finis
   const ids = JSON.parse(line) as { child: number; grandchild: number; watchdog: number };
   started.push(ids.child);
   if (ids.watchdog > 0) pids.push(ids.watchdog);
+  // The grandchild's cwd is the temp dir: cleanup waits for it too (Windows keeps
+  // the dir busy while taskkill /T is still tearing the tree down).
+  if (ids.grandchild > 0) waitOnly.push(ids.grandchild);
   const exited = new Promise<NodeJS.Signals | null>((resolve) => parent.on('exit', (_c, sig) => resolve(sig)));
   return { parent, pidfile, exited, lines, ...ids };
 }
