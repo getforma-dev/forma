@@ -11,7 +11,7 @@
 //   CLI-001 Version mismatch: ...`, `BUILD-610 (BUILD): ...`), and info's
 //   mismatch line (`match: no (CLI-001 ...`).
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { WORK_TOKEN } from './e2e-table.mjs';
 
@@ -91,12 +91,18 @@ function containsAll(value, parts) {
   return parts.filter((p) => !texts.some((t) => t.includes(p)));
 }
 
+/** Whether a path exists, a dangling link included. */
+function exists(file) {
+  return existsSync(file) || lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+}
+
 /**
  * Judges one run. `r` is { exit, signal, error, stdout, stderr }; `cwd` is where
  * it ran; `workDirs` are the harness's work directory as written and as real
- * path. Returns { failures, codes, findings }.
+ * path; `root` is the app's root, which `expect.files` paths are relative to
+ * (the cwd when absent). Returns { failures, codes, findings }.
  */
-export function judge(row, r, cwd, workDirs) {
+export function judge(row, r, cwd, workDirs, root = cwd) {
   const failures = [];
   const { expect } = row;
   const all = `${r.stdout}\n${r.stderr}`;
@@ -146,6 +152,19 @@ export function judge(row, r, cwd, workDirs) {
   }
   if (expect.quotedOnly && !insideQuotes(all, expect.quotedOnly)) failures.push(`${JSON.stringify(expect.quotedOnly)} appears outside a quoted string`);
   for (const rel of expect.absent ?? []) if (existsSync(path.join(cwd, rel))) failures.push(`${rel} was created: an argument ran as shell source`);
+  // Files a writing command (agents, new) must and must not leave, relative to the app root.
+  for (const rel of expect.files?.present ?? []) if (!exists(path.join(root, rel))) failures.push(`${rel} is missing`);
+  for (const rel of expect.files?.absent ?? []) if (exists(path.join(root, rel))) failures.push(`${rel} exists, and must not`);
+  for (const [rel, parts] of Object.entries(expect.files?.contains ?? {})) {
+    let text = null;
+    try {
+      text = readFileSync(path.join(root, rel), 'utf8');
+    } catch {
+      text = null;
+    }
+    if (text === null) failures.push(`${rel} cannot be read`);
+    else for (const p of parts) if (!text.includes(p)) failures.push(`${rel} lacks ${JSON.stringify(p)}`);
+  }
   if (expect.maxChars && r.stdout.trim().length > expect.maxChars) failures.push(`answer is ${r.stdout.trim().length} chars, over ${expect.maxChars}`);
   return { failures, codes, findings };
 }

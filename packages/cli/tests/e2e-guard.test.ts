@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/core/commands.js';
-import { APPS, coverageProblems, PLANTS, PRIMARY_APPS, ROWS } from '../scripts/e2e-table.mjs';
+import { APPS, COMMAND_APPS, coverageProblems, PLANTS, PRIMARY_APPS, ROWS } from '../scripts/e2e-table.mjs';
 
 type Row = {
   id: string;
@@ -64,6 +64,15 @@ describe('e2e coverage guard', () => {
   it('asks for a CLI-015 refusal row for forma mcp itself', () => {
     const copy = rows.filter((r) => !(r.command === 'mcp' && r.door !== 'mcp'));
     expect(coverageProblems(table, copy)).toEqual(['mcp: no CLI-015 refusal row (forma mcp from a bin outside <root>/admin/node_modules, exit 3)']);
+  });
+
+  it('asks for agents\' clean rows on the Stack apps only, and new\'s in the cli-host (COMMAND_APPS)', () => {
+    expect(COMMAND_APPS).toEqual({ agents: ['minimal', 'native-router', 'dashboard'], new: ['cli-host'] });
+    expect(rows.some((r) => r.command === 'agents' && r.app === 'ts-only' && r.expect.exit === 3 && r.expect.codes?.includes('CLI-003'))).toBe(true);
+    const noDashboard = rows.filter((r) => r.id !== 'dashboard/agents/clean');
+    expect(coverageProblems(table, noDashboard)).toEqual(['agents: no clean scenario on dashboard (a main-group row with exit 0)']);
+    const noNew = rows.filter((r) => r.id !== 'cli-host/new/clean');
+    expect(coverageProblems(table, noNew)).toEqual(['new: no clean scenario on cli-host (a main-group row with exit 0)']);
   });
 
   it('rejects a row with an unknown app, door, launch, plant or exit', () => {

@@ -2,6 +2,9 @@
 // where findings and refusals live, never from `next` lines or paths, so a
 // clean `forma check` cannot satisfy a row that expects BUILD-610.
 
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { extract, judge } from '../scripts/e2e-match.mjs';
 
@@ -87,5 +90,28 @@ describe('e2e matcher', () => {
     );
     expect(out.codes).toEqual(['BUILD-610', 'BUILD-601', 'CLI-001', 'CLI-003']);
     expect(out.findings).toEqual(['admin/src/a b/page.tsx:3:10 BUILD-610']);
+  });
+
+  it('checks the files a writing command leaves, relative to the app root (agents, new)', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'forma-e2e-match-'));
+    try {
+      writeFileSync(path.join(root, 'AGENTS.md'), '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->\n');
+      mkdirSync(path.join(root, 'admin'));
+      symlinkSync(path.join(root, 'nowhere'), path.join(root, 'admin', '.mcp.json'));
+      const files = {
+        present: ['AGENTS.md', 'CLAUDE.md'],
+        absent: ['.mcp.json', 'admin/.mcp.json'],
+        contains: { 'AGENTS.md': ['BEGIN:forma-agent-rules', '@AGENTS.md'], 'CLAUDE.md': ['@AGENTS.md'] },
+      };
+      const r = judge({ id: 'files', door: 'cli-text', expect: { exit: 0, files } }, run('ok', 0), path.join(root, 'admin'), ['/nowhere'], root);
+      expect(r.failures).toEqual([
+        'CLAUDE.md is missing',
+        'admin/.mcp.json exists, and must not',
+        'AGENTS.md lacks "@AGENTS.md"',
+        'CLAUDE.md cannot be read',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

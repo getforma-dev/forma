@@ -112,8 +112,16 @@ const NPX = npmCli('npx');
 /** The shared cargo target directory of this run, set once the work directory is known. */
 let cargoTargetDir = null;
 
+/** create-app makes the app's first git commit (scaffolding, forma new); CI runners have no identity. */
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: 'forma-cli-e2e',
+  GIT_AUTHOR_EMAIL: 'forma-cli-e2e@example.invalid',
+  GIT_COMMITTER_NAME: 'forma-cli-e2e',
+  GIT_COMMITTER_EMAIL: 'forma-cli-e2e@example.invalid',
+};
+
 function baseEnv() {
-  const env = { ...process.env, npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
+  const env = { ...process.env, npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false', ...GIT_IDENTITY };
   if (cargoTargetDir && !env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = cargoTargetDir;
   // A re-executed child never re-executes; the harness starts fresh.
   delete env.FORMA_CLI_REEXEC;
@@ -121,15 +129,7 @@ function baseEnv() {
 }
 
 function npm(args, cwd, extraEnv = {}) {
-  const env = {
-    ...baseEnv(),
-    // create-app makes the app's first git commit; CI runners have no identity.
-    GIT_AUTHOR_NAME: 'forma-cli-e2e',
-    GIT_AUTHOR_EMAIL: 'forma-cli-e2e@example.invalid',
-    GIT_COMMITTER_NAME: 'forma-cli-e2e',
-    GIT_COMMITTER_EMAIL: 'forma-cli-e2e@example.invalid',
-    ...extraEnv,
-  };
+  const env = { ...baseEnv(), ...extraEnv };
   const r = spawnSync(process.execPath, [NPM, ...args], { cwd, env, encoding: 'utf8', timeout: NPM_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`npm ${args.join(' ')} failed in ${cwd} (${r.error ?? `exit ${r.status}`})\n${r.stdout}\n${r.stderr}`);
   return r.stdout;
@@ -176,6 +176,7 @@ function layout(work, name) {
   const spec = APPS[name];
   const root = path.join(work, 'apps', name);
   if (spec.kind === 'stack') return { name, spec, root, npmDir: path.join(root, 'admin'), binRel: path.join('admin', BIN_REL) };
+  // A TS-only package, or the cli-host (only the tarball installed).
   return { name, spec, root, npmDir: root, binRel: BIN_REL };
 }
 
@@ -248,6 +249,19 @@ function prepareApp(work, name, tgz, log) {
     return app;
   }
   const t0 = performance.now();
+  if (app.spec.kind === 'cli-host') {
+    // An empty folder each run, then only the tarball: where forma new makes an
+    // app. Its own package.json keeps npm from installing into an enclosing
+    // folder's (npm walks up to the nearest package.json or node_modules).
+    rmSync(app.root, { recursive: true, force: true });
+    mkdirSync(app.root, { recursive: true });
+    writeFileSync(path.join(app.root, 'package.json'), `${JSON.stringify({ name: 'forma-e2e-cli-host', private: true }, null, 2)}\n`);
+    npm(['install', '--no-audit', '--no-fund', tgz], app.root);
+    app.root = realpathSync.native(app.root);
+    app.npmDir = app.root;
+    log(`  ${name}: empty folder, tarball installed (${Math.round(performance.now() - t0)} ms)`);
+    return app;
+  }
   const ready = existsSync(path.join(app.npmDir, 'node_modules', '@getforma', 'core', 'package.json'));
   if (!ready || app.spec.fakeCore) {
     if (app.spec.kind === 'stack') scaffoldStack(work, app);
@@ -309,6 +323,18 @@ function plantFixture(app, work) {
       remember(file);
       writeFileSync(file, `${JSON.stringify(edit(JSON.parse(readFileSync(file, 'utf8'))), null, 2)}\n`);
     },
+    linkFile(rel, text) {
+      const file = abs(rel);
+      const outside = path.join(work, 'outside', `${app.name}-${path.basename(file)}`);
+      mkdirSync(path.dirname(outside), { recursive: true });
+      writeFileSync(outside, text);
+      if (existsSync(file) || lstatSync(file, { throwIfNoEntry: false })) throw new Error(`plant: ${rel} exists; linkFile plants only a new link`);
+      symlinkSync(outside, file, 'file');
+      undo.push(() => {
+        if (lstatSync(file, { throwIfNoEntry: false })) unlinkSync(file);
+        rmSync(outside, { force: true });
+      });
+    },
     linkOutside(relDir, files) {
       const dir = abs(relDir);
       const outside = path.join(work, 'outside', path.basename(dir));
@@ -348,7 +374,10 @@ function plantFixture(app, work) {
 
 function launchFor(row, app, apps) {
   // The mcp door: the plan §7 node line with `mcp`, from the app root.
-  if (row.door === 'mcp') return { argv: [app.binRel, 'mcp'], cwd: app.root, line: `node ${app.binRel.split(path.sep).join('/')} mcp` };
+  if (row.door === 'mcp') {
+    const extra = row.mcpArgs ?? [];
+    return { argv: [app.binRel, 'mcp', ...extra], cwd: app.root, line: `node ${app.binRel.split(path.sep).join('/')} ${['mcp', ...extra].join(' ')}` };
+  }
   const args = [row.command, ...row.args, ...(row.door === 'cli-json' ? ['--json'] : [])];
   if (row.launch === 'npx') return { argv: [NPX, '--offline', '--no-install', '@getforma/cli', ...args], cwd: app.npmDir, line: 'npx --offline --no-install @getforma/cli' };
   if (row.launch === 'node') return { argv: [app.binRel, ...args], cwd: app.root, line: `node ${app.binRel.split(path.sep).join('/')}` };
@@ -452,12 +481,36 @@ function runMcp(row, launch, timeoutMs) {
   });
 }
 
+/** Removes a row's cleanup paths (root-relative): what agents and new write. */
+function cleanup(row, app) {
+  for (const rel of row.cleanup ?? []) rmSync(path.join(app.root, ...rel.split('/')), { recursive: true, force: true });
+}
+
+/** Runs a row's setup commands through the node line from the app root; each must exit 0. */
+function setup(row, app) {
+  for (const args of row.setup ?? []) {
+    const p = spawnSync(process.execPath, [app.binRel, ...args], { cwd: app.root, env: baseEnv(), encoding: 'utf8', timeout: CLI_TIMEOUT_MS });
+    if (p.status !== 0) throw new Error(`${row.id}: setup \`forma ${args.join(' ')}\` exited ${p.status ?? p.signal}: ${(p.stderr ?? '').slice(-400)}`);
+  }
+}
+
 async function runRow(row, app, apps, work) {
   const launch = launchFor(row, app, apps);
   const timeoutMs = row.timeoutMs ?? CLI_TIMEOUT_MS;
-  const planted = row.plant ? plantFixture(app, work) : null;
+  cleanup(row, app);
+  let planted = null;
   let r;
+  let judged;
   try {
+    try {
+      setup(row, app);
+    } catch (err) {
+      // A failed setup fails this row, not the run.
+      r = { exit: null, signal: null, error: 'setup', stdout: '', stderr: err.message, ms: 0 };
+      judged = { failures: [err.message], codes: [], findings: [] };
+    }
+    if (judged) return rowResult(row, launch, r, judged);
+    planted = row.plant ? plantFixture(app, work) : null;
     if (planted) PLANTS[row.plant](planted.fx);
     const t0 = performance.now();
     if (row.door === 'mcp') {
@@ -467,10 +520,20 @@ async function runRow(row, app, apps, work) {
       r = { exit: p.status, signal: p.signal, error: p.error?.code ?? p.error?.message, stdout: p.stdout ?? '', stderr: p.stderr ?? '' };
     }
     r.ms = Math.round(performance.now() - t0);
+    // Judged before the plant is undone and the cleanup runs: `expect.files` reads what the run left.
+    judged = judge(row, r, launch.cwd, [work, realpathSync.native(work)], app.root);
   } finally {
-    planted?.restore();
+    try {
+      planted?.restore();
+    } finally {
+      cleanup(row, app);
+    }
   }
-  const { failures, codes, findings } = judge(row, r, launch.cwd, [work, realpathSync.native(work)]);
+  return rowResult(row, launch, r, judged);
+}
+
+/** One row's report entry. */
+function rowResult(row, launch, r, { failures, codes, findings }) {
   return {
     id: row.id,
     group: row.group,
@@ -478,7 +541,10 @@ async function runRow(row, app, apps, work) {
     door: row.door,
     launch: launch.line,
     command: row.command,
-    args: row.door === 'mcp' ? [JSON.stringify({ tool: row.tool ?? row.command, arguments: row.arguments ?? {} })] : row.args.map((a) => (a.length > 120 ? `<${a.length} chars>` : a)),
+    args:
+      row.door === 'mcp'
+        ? [...(row.mcpArgs ?? []), JSON.stringify({ tool: row.tool ?? row.command, arguments: row.arguments ?? {} })]
+        : row.args.map((a) => (a.length > 120 ? `<${a.length} chars>` : a)),
     plant: row.plant ?? null,
     exit: r.exit,
     expected_exit: row.expect.exit,
