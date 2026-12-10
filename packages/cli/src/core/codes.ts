@@ -24,7 +24,8 @@ export type CliCode =
   | 'CLI-015'
   | 'CLI-016'
   | 'CLI-017'
-  | 'CLI-018';
+  | 'CLI-018'
+  | 'CLI-019';
 
 export interface CodeInfo {
   meaning: string;
@@ -65,7 +66,17 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   // CLI-017 and CLI-018 belong to forma agents and forma new (FORMA-376).
   'CLI-017': { meaning: 'Unsafe write target (symlink or hard link)', exit: 2, next: 'Check the named file: replace the link with a plain file, then re-run' },
   'CLI-018': { meaning: 'Target directory already exists', exit: 2, next: 'Pick another name' },
+  // D61 (bug bash BB-005, BB-006): EACCES, EPERM or EROFS where forma writes.
+  'CLI-019': { meaning: 'Cannot write here (permission denied)', exit: 3, next: 'Pick a folder you can write to, or fix its permissions' },
 });
+
+/** The errno codes that mean the folder or file cannot be written (D61, CLI-019). */
+export const PERMISSION_ERRNOS: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS']);
+
+/** True when `err` is a write failure CLI-019 covers. */
+export function isPermissionError(err: unknown): boolean {
+  return err instanceof Error && PERMISSION_ERRNOS.has((err as NodeJS.ErrnoException).code ?? '');
+}
 
 /**
  * A refusal: a known code, a one-line message, and the next lines to run. The

@@ -22,6 +22,11 @@
   both start ticks and boot id). A record without one, which this CLI never
   writes, is ignored, so an unrelated process group named in a hand-written
   pidfile is never signalled.
+- BB-005 (D61): new code `CLI-019`, "Cannot write here (permission denied)",
+  exit 3, next "Pick a folder you can write to, or fix its permissions".
+  `forma new` in a folder it cannot write to (EACCES, EPERM or EROFS, checked
+  before create-app runs, or reported by create-app itself) refuses `CLI-019`
+  instead of an uncoded internal error carrying a stray stderr line.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

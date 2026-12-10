@@ -10,11 +10,11 @@
 // user's next one. An existing <name> is refused with CLI-018 and not touched.
 
 import { spawn } from 'node:child_process';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
+import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
@@ -55,6 +55,12 @@ export interface NewData {
   steps: string[];
   entry: ClientEntry | null;
   next: string[];
+}
+
+/** CLI-019 for a folder forma new cannot create `name` in (D61). */
+function cannotCreate(name: string, errno: string): CliRefusal {
+  const why = errno === 'EROFS' ? 'read-only file system' : 'permission denied';
+  return new CliRefusal('CLI-019', `Cannot write here (${why}): forma new cannot create ${name}/ in this folder`);
 }
 
 /** The real path of create-app's bin, refusing anything but the pinned version. */
@@ -189,6 +195,13 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
         `Pick another name: forma new <name> --template ${template}`,
       ]);
     }
+    // D61 (BB-005): a folder forma cannot write to is the environment, CLI-019.
+    try {
+      accessSync(cwd, constants.W_OK);
+    } catch (err) {
+      if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
+      throw err;
+    }
     const ran = await runCreateApp(createAppBin(), name, template, cwd);
     if (ran.timedOut) {
       throw new CliRefusal(
@@ -198,6 +211,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       );
     }
     if (ran.status !== 0) {
+      // create-app's own permission failure (a folder made read-only after the
+      // check, a read-only mount): CLI-019, never a stray stderr line (D61).
+      const errno = /\b(EACCES|EPERM|EROFS)\b/.exec(ran.stderr)?.[1];
+      if (errno !== undefined && PERMISSION_ERRNOS.has(errno)) throw cannotCreate(name, errno);
       const last = stripUnsafe(ran.stderr.split('\n').filter((l) => l.trim() !== '').pop() ?? '');
       const how = ran.signal ? `was stopped by ${ran.signal}` : `exited with status ${String(ran.status)}`;
       throw new Error(`create-app ${how}${last ? `: ${cap(last, 200)}` : ''}`);
