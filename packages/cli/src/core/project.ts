@@ -70,6 +70,26 @@ export function currentDir(): string {
   }
 }
 
+/**
+ * Moves the process out of the folder it was launched in, into `dir` (the
+ * app's npm directory), and reports whether it did (BB-031). A long-running
+ * read-only command must not depend on the launch folder staying: esbuild
+ * captures process.cwd() when it is loaded and starts its service child, and
+ * the child of its sync worker, in that folder, so a folder deleted meanwhile
+ * makes the spawn fail (ENOENT) or the sync call wait for good. Path arguments
+ * are resolved against the launch folder's string before this, never against
+ * process.cwd(). Only a door that is the process itself calls it.
+ */
+export function leaveLaunchFolder(dir: string): boolean {
+  try {
+    process.chdir(dir);
+    return true;
+  } catch {
+    // The target is gone or this is a worker thread: the process stays where it is.
+    return false;
+  }
+}
+
 function missingCwd(next: string[], message = 'No Forma app found: the working folder no longer exists'): CliRefusal {
   return new CliRefusal('CLI-003', message, next);
 }

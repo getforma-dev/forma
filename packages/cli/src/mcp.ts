@@ -38,7 +38,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, typ
 import { z } from 'zod';
 import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, readJsonFile } from './core/project.js';
+import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
@@ -319,6 +319,12 @@ export interface ServeResult {
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
   assertOwnInstall(root, opts.cliVersion);
+  // The server serves <root> whatever folder the client started it in (D37),
+  // so it does not stay there: the client's folder may be removed while the
+  // session lives, and the app's esbuild starts its service in the folder the
+  // process is in when it is loaded (BB-031). Only the real stdio process
+  // moves; a test's own transport leaves its process alone.
+  if (opts.transport === undefined) leaveLaunchFolder(path.join(root, ...BIN_UNDER_ROOT.slice(0, 1)));
   const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
   const closed = new Promise<void>((resolve) => {
     const closeSession = server.onclose;

@@ -32,7 +32,7 @@ import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConf
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
+import { containedPath, existsNotRegular, findProject, leaveLaunchFolder, type Project } from '../core/project.js';
 import {
   checkText,
   guardBoundInfo,
@@ -43,6 +43,7 @@ import {
   type CatalogueEntry,
   skippedPageInfo,
   stalledPageInfo,
+  machinePageInfo,
   unbuiltPageInfo,
   unreadFileInfo,
   type CatalogueLookup,
@@ -171,6 +172,10 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
           stalled++;
           layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
         },
+        onMachine: (page, errno) => {
+          stalled++;
+          layer.info.push(machinePageInfo(page, errno));
+        },
       },
     );
   } finally {
@@ -242,6 +247,10 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
   caps: { writes: false, execs: false },
   async run(args, ctx) {
     const project = findProject(ctx.cwd);
+    // Before the app's esbuild is loaded: it starts its service in the folder
+    // the process is in at that moment, and the launch folder may not stay
+    // (BB-031). Every path below is resolved against ctx.cwd, the string.
+    if (ctx.ownsProcess) leaveLaunchFolder(project.npmDir);
     const report = readVersions(project, ctx.cliVersion);
     assertVersionsMatch(report);
     // The log is read first: a refused input stops the check before any layer runs.

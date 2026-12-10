@@ -319,6 +319,37 @@ function isCopyOf(d: RawDiagnostic, f: RawDiagnostic): boolean {
   return d.message.trim() !== '' && f.message.trim() === d.message.trim();
 }
 
+/** A handle the machine ran out of (EMFILE: this process; ENFILE: the system), leading an esbuild error. */
+const NO_HANDLES = /^\s*(EMFILE|ENFILE)\b/;
+
+/**
+ * Whether a rejection of esbuild.build says nothing about the page (BB-031):
+ * it carries no errors[] and no compiler code. esbuild rejects a build whose
+ * sources are wrong with errors[]; a bare Error is its service that could not
+ * start or died ('The service was stopped: spawn ... ENOENT', 'The service is
+ * no longer running: write EPIPE'). That is the environment (CLI-003), never
+ * CHECK-001, which D43 keeps for an entry that could not be compiled.
+ */
+function serviceFailure(err: unknown): boolean {
+  if (err === null || typeof err !== 'object') return true;
+  const errors = (err as { errors?: unknown }).errors;
+  if (Array.isArray(errors) && errors.length) return false;
+  const code = (err as { code?: unknown }).code;
+  return !(typeof code === 'string' && /^BUILD-\d{3}$/.test(code));
+}
+
+/** The refusal for a build service that failed; names an errno when the error has one, never a path. */
+function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
+  const text = err instanceof Error ? err.message : String(err);
+  const errno = /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+  return new CliRefusal(
+    'CLI-003',
+    `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
+    ['npm ci'],
+    { dir: npmDir },
+  );
+}
+
 /** Errors carried by a rejected esbuild.build (or by any thrown error). */
 function thrownMessages(err: unknown): EsbuildMessage[] {
   if (err !== null && typeof err === 'object') {
@@ -356,10 +387,14 @@ export const MAX_STALLED_ENTRIES = 3;
  */
 export type OnStalled = (page: string, ms: number | null) => void;
 
+/** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE; BB-031). */
+export type OnMachine = (page: string, errno: string) => void;
+
 export interface EntryBounds {
   /** This entry's deadline; ENTRY_DEADLINE_MS when absent. */
   deadlineMs?: number;
   onStalled?: OnStalled;
+  onMachine?: OnMachine;
 }
 
 export interface RunBounds {
@@ -367,6 +402,7 @@ export interface RunBounds {
   afterStallMs?: number;
   maxStalled?: number;
   onStalled?: OnStalled;
+  onMachine?: OnMachine;
 }
 
 /** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
@@ -461,6 +497,24 @@ export async function checkEntry(
     bounds.onStalled?.(entry.page, deadlineMs);
     return [];
   }
+  if (thrown !== null && serviceFailure(thrown)) {
+    // The service is dead: every later build would get the same answer, so it
+    // is given up (a session starts a new one on its next call) and the
+    // command refuses. Nothing here is a finding against the page.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    throw serviceRefusal(thrown, npmDir);
+  }
+  if (thrown !== null) {
+    // The machine's state, not the page's: the page is skipped with an info
+    // line, as the types layer does with what it cannot run.
+    const errno = thrownMessages(thrown)
+      .map((m) => NO_HANDLES.exec(String(m.text ?? ''))?.[1])
+      .find((e) => e !== undefined);
+    if (errno !== undefined) {
+      bounds.onMachine?.(entry.page, errno);
+      return [];
+    }
+  }
   for (const d of reported) add(fromCompiler(d, entry.page));
   if (thrown !== null) {
     for (const m of thrownMessages(thrown)) {
@@ -507,6 +561,7 @@ export async function checkEntries(
         stalled++;
         bounds.onStalled?.(page, ms);
       },
+      ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
     };
     for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds)) {
       const k = key(d);

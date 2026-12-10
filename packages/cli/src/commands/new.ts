@@ -215,7 +215,18 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
       throw err;
     }
-    const ran = await runCreateApp(createAppBin(), name, template, cwd);
+    let ran: CreateAppRun;
+    try {
+      ran = await runCreateApp(createAppBin(), name, template, cwd);
+    } catch (err) {
+      // create-app could not be started at all. A working folder that went
+      // after the checks above (BB-031's race) is the environment, in the
+      // same words as a folder that was already gone.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || exists(cwd)) throw err;
+      throw new CliRefusal('CLI-003', `forma new creates ${name}/ in the working folder, and the working folder no longer exists`, [
+        `cd into a folder that exists, then re-run forma new ${name} --template ${template}`,
+      ]);
+    }
     if (ran.timedOut) {
       throw new CliRefusal(
         'CLI-006',

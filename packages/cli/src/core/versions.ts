@@ -329,7 +329,17 @@ export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessE
     stdio: 'inherit',
     env: { ...env, [REEXEC_ENV]: '1' },
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    // The app's CLI could not be started: the launch folder went between this
+    // CLI's start and the spawn (BB-031's race), or node itself cannot be run.
+    // The environment (CLI-003), never an uncoded failure.
+    const errno = (result.error as NodeJS.ErrnoException).code;
+    throw new CliRefusal(
+      'CLI-003',
+      `the app's own forma CLI could not be started${typeof errno === 'string' ? ` (${errno})` : ''}; the working folder may no longer exist`,
+      ['cd into the app folder, then re-run the command'],
+    );
+  }
   if (typeof result.status === 'number') return result.status;
   return 1;
 }

@@ -178,6 +178,14 @@ export function stalledPageInfo(page: string, ms: number): string {
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
 }
 
+/**
+ * The info line for a page whose bundle stopped on the machine's state, not
+ * the page's (BB-031): no file handle was left (EMFILE, ENFILE).
+ */
+export function machinePageInfo(page: string, errno: string): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
+}
+
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
 export function unbuiltPageInfo(page: string, stalled: number): string {
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
