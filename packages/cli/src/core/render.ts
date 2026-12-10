@@ -135,25 +135,27 @@ export function displayPath(file: string, ctx: PathContext): string {
 
 /**
  * Every spelling of the root and its aliases a text may hold, longest first:
- * as given, with either slash, and each of those with its escapes and
- * invisible characters stripped (a tab or line break as a space), since
- * renderMessage strips a text before it relativizes it (BB-044). Never a
- * folded or trimmed spelling: `/t/my  app` folded is `/t/my app`, another
- * folder. The strip runs on the root with a path under it, so an escape at
- * the root's end is cut as it is in a text.
+ * as given, and with either slash. Never a folded, trimmed or stripped
+ * spelling (BB-044): `/t/my  app` folded is `/t/my app`, and
+ * `/t/my<U+200B>app` stripped is `/t/myapp`, each another folder.
  */
 function rootSpellings(ctx: PathContext): string[] {
   const all = new Set<string>();
   for (const prefix of prefixes(ctx)) {
     const trimmed = prefix.replace(/[\\/]+$/, '');
-    for (const v of [trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]) {
-      all.add(v);
-      // Never a spelling the strip emptied down to a bare separator.
-      const stripped = stripKeepSpaces(`${v}/x`).slice(0, -2);
-      if (stripped.length > 1) all.add(stripped);
-    }
+    for (const v of [trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]) all.add(v);
   }
   return [...all].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Whether cutting the terminal escapes from a text would change this spelling
+ * of the root in it. Tried with a path under it, so an escape that only
+ * starts at the root's end counts.
+ */
+function holdsEscape(spelling: string): boolean {
+  const under = `${spelling}/x`;
+  return under.replace(ANSI, '') !== under;
 }
 
 // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
@@ -246,19 +248,29 @@ function renderHead(text: string, max: number): string {
 }
 
 /**
- * A quoted message: stripped, the root relativized, folded, cut to a bounded
+ * A quoted message: the root relativized, stripped, folded, cut to a bounded
  * head, other paths named outside the root, a doubled code collapsed, capped.
  *
- * The root is taken out before the fold (BB-044). After the fold `/t/my  app`
- * and `/t/my app` are one spelling, so a sibling of the root read as inside
- * it, and a root that ends in a space had lost it at the text's end. The root
- * pass is one literal search per spelling over the stripped text, so a 1 MiB
- * log line still costs no more than its strip; the outside-root pattern, the
- * costly one, runs on the head only.
+ * The root is taken out before the strip and the fold (BB-044), while the
+ * text still holds every character of a folder's name. After the fold
+ * `/t/my  app` and `/t/my app` are one spelling, and after the strip so are
+ * `/t/my<U+200B>app` and `/t/myapp`: a sibling of the root read as inside it,
+ * and a root that ends in a space had lost it at the text's end. So the root
+ * is matched as it is written, in two passes: a root with a terminal escape
+ * in its name on the text as given; then, with the text's escapes cut (a
+ * coloured path is still the path), every other root. Each pass is one
+ * literal search per spelling, so a 1 MiB log line still costs no more than
+ * its strip; the outside-root pattern, the costly one, runs on the head only.
  */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
-  const rooted = relativizeRoots(stripKeepSpaces(text), rootSpellings(ctx));
-  const stripped = rooted.replace(/ {2,}/g, ' ').trim();
+  const spellings = rootSpellings(ctx);
+  const escaped = spellings.filter(holdsEscape);
+  const given = escaped.length > 0 ? relativizeRoots(String(text), escaped) : String(text);
+  const rooted = relativizeRoots(
+    given.replace(ANSI, ''),
+    spellings.filter((v) => !holdsEscape(v)),
+  );
+  const stripped = stripKeepSpaces(rooted).replace(/ {2,}/g, ' ').trim();
   const head = renderHead(stripped, max);
   const body = collapseDoubledCode(outsideRootText(head));
   // A cut head shows that it was cut, even when it relativized to under max.
