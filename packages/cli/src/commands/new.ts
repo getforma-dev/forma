@@ -250,7 +250,17 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
     let steps: string[] = [];
     let entry: ClientEntry | null = null;
     if (client !== null) {
-      const outcome = syncAgents(root, { client, skill: false, check: false, cliVersion: ctx.cliVersion });
+      let outcome;
+      try {
+        outcome = syncAgents(root, { client, skill: false, check: false, cliVersion: ctx.cliVersion });
+      } catch (err) {
+        // The app exists by now; a refusal of the agent files must say so, and
+        // that none of them was written (BB-035's class: name what exists).
+        if (!(err instanceof CliRefusal)) throw err;
+        throw new CliRefusal(err.code, `${name}/ was created, but its agent files were not written: ${err.message}`, [
+          `Fix what the message names, then run forma agents --client ${client} in ${name}/`,
+        ], err.detail);
+      }
       for (const f of outcome.files) if (f.written) files.push(`${name}/${f.path}`);
       steps = outcome.steps;
       entry = outcome.entry;

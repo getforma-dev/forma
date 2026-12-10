@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- `forma agents` writes its files in two phases (BB-035): every changing file
+  is first staged as a temp file beside its target, its folders made, and only
+  when all are staged is each renamed into place. A target that cannot be
+  written (`agents --client claude --skill` with a read-only `.claude/`) now
+  refuses with `CLI-019` before any file changed, where it had already written
+  `AGENTS.md` and `CLAUDE.md`; the temp files and the folders the run made are
+  removed. `forma explain CLI-019`'s "Nothing was half-written" is true of it.
+  A rename that still fails after staging names the files already written.
+  `forma new --agents`: a refusal of the agent files says the app folder was
+  created and that none of them was written.
 - `forma verify full` no longer trusts a binary that was built in another
   folder (BB-034). A `target/` copied with its app and its file times (`cp
   -a`, `rsync -a`, Finder Duplicate) or moved with it holds a binary cargo

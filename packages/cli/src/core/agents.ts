@@ -17,14 +17,16 @@
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
 //   every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004),
-//   so a refusal leaves every file as it was.
+//   and every changing file is staged as a temp file beside its target before
+//   the first rename (CLI-019: safe-write.ts writeAllSafe, BB-035), so a
+//   refusal leaves every file as it was.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { cap, quote, stripUnsafe } from './render.js';
-import { readSafe, SAFE_READ_CAP, TOO_LARGE, writeSafe } from './safe-write.js';
+import { readSafe, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 import { parseJson } from './json.js';
 import { readJsonFile } from './project.js';
@@ -387,7 +389,9 @@ export const TOO_LARGE_DETAIL = 'larger than forma reads';
 
 /**
  * Plans every file for `root` (a real Forma Stack root) and, unless `check`,
- * writes the ones that change. Every refusal happens before the first write.
+ * writes the ones that change. Every refusal happens before the first file
+ * changes: the checks first, then every new text staged beside its target,
+ * and only then the renames.
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
@@ -455,11 +459,10 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       next.push(`npx --offline --no-install @getforma/cli agents${flags ? ` ${flags}` : ''}`);
     }
   } else {
-    changes.forEach(({ rel, merge }, i) => {
-      if (merge.state === 'current') return;
-      writeSafe(root, rel, merge.text);
-      files[i].written = true;
-    });
+    // Staged, then renamed (BB-035): a target that cannot be written (a
+    // read-only folder a later file needs) refuses before any file changed.
+    const written = new Set(writeAllSafe(root, changes.filter(({ merge }) => merge.state !== 'current').map(({ rel, merge }) => ({ rel, text: merge.text }))));
+    for (const file of files) file.written = written.has(file.path);
   }
   if (client !== undefined) {
     let installed = false;

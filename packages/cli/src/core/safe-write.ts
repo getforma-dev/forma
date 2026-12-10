@@ -3,8 +3,10 @@
 // with lstat, a symlink anywhere or a target with more than one hard link is
 // refused with CLI-017, and a write is a temp file in the same directory plus
 // a rename, which replaces the directory entry and never writes through it.
+// Several files are staged first and renamed only when every one of them is
+// staged (writeAllSafe, BB-035), so a refusal leaves each as it was.
 
-import { chmodSync, constants, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, constants, lstatSync, mkdirSync, renameSync, rmdirSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { CliRefusal, isPermissionError } from './codes.js';
@@ -102,31 +104,99 @@ export function readSafe(root: string, rel: string, cap: number = SAFE_READ_CAP)
   throw cannotRead(rel);
 }
 
+/** One file of a staged write: its root-relative path and its whole new text. */
+export interface SafeFile {
+  rel: string;
+  text: string;
+}
+
+/**
+ * Writes several files under `root` so that a refusal leaves every one of
+ * them as it was (BB-035). Two phases:
+ *
+ * - Stage: for each file in order, the target is checked (CLI-017), its
+ *   missing folders are made, and its new text is written to a temp file
+ *   beside it (O_EXCL, the existing file's mode kept). Any failure here
+ *   removes every temp file and every folder this call made, and refuses
+ *   naming the target that failed (CLI-019 for a permission): nothing was
+ *   half-written.
+ * - Commit: only when every temp file exists, each is renamed over its
+ *   target, in order. A rename that still fails (the folder changed in
+ *   between) removes the temp files left, and its refusal lists the files
+ *   already written, in the message and in `files`.
+ *
+ * Returns the paths written, in order.
+ */
+export function writeAllSafe(root: string, files: readonly SafeFile[]): string[] {
+  const staged: Array<{ rel: string; abs: string; tmp: string }> = [];
+  const madeDirs: string[] = [];
+  const dropTemps = () => {
+    for (const s of staged) rmSync(s.tmp, { force: true });
+  };
+  try {
+    for (const { rel, text } of files) {
+      const abs = safeTarget(root, rel);
+      const dir = path.dirname(abs);
+      // The folders mkdir is about to make, outermost first, so a failure can take them back.
+      const missing: string[] = [];
+      for (let at = dir; at !== root && at !== path.dirname(at) && lstatOrNull(at, rel) === null; at = path.dirname(at)) missing.unshift(at);
+      try {
+        mkdirSync(dir, { recursive: true });
+      } catch (err) {
+        // mkdir may have made the first of them before it failed.
+        madeDirs.push(...missing);
+        throw cannotWrite(rel, err);
+      }
+      madeDirs.push(...missing);
+      // mkdir may have created directories; check the way again before writing.
+      safeTarget(root, rel);
+      const before = lstatOrNull(abs, rel);
+      const tmp = path.join(dir, `.${path.basename(abs)}.forma-${process.pid}-${randomBytes(6).toString('hex')}.tmp`);
+      try {
+        writeFileSync(tmp, text, { flag: 'wx' });
+        staged.push({ rel, abs, tmp });
+        if (before !== null) chmodSync(tmp, before.mode & 0o7777);
+      } catch (err) {
+        rmSync(tmp, { force: true });
+        throw cannotWrite(rel, err);
+      }
+    }
+  } catch (err) {
+    dropTemps();
+    // Innermost first; a folder that was never made, or is not empty, stays.
+    for (const dir of madeDirs.reverse()) {
+      try {
+        rmdirSync(dir);
+      } catch {
+        // Not there, or not ours alone.
+      }
+    }
+    throw err;
+  }
+  const written: string[] = [];
+  for (const s of staged) {
+    try {
+      renameSync(s.tmp, s.abs);
+      written.push(s.rel);
+    } catch (err) {
+      dropTemps();
+      const refused = cannotWrite(s.rel, err);
+      if (!(refused instanceof CliRefusal) || written.length === 0) throw refused;
+      // Past the point of "nothing was written": say exactly what was.
+      throw new CliRefusal(refused.code, `${refused.message}; already written: ${written.join(', ')}`, refused.next, { ...(refused.detail ?? {}), files: written });
+    }
+  }
+  return written;
+}
+
 /**
  * Writes `text` to `rel` under `root`: checks the target (CLI-017), creates
  * missing directories, writes a temp file beside the target with O_EXCL, keeps
- * an existing file's mode, and renames it over the target.
+ * an existing file's mode, and renames it over the target. One file of
+ * writeAllSafe.
  */
 export function writeSafe(root: string, rel: string, text: string): void {
-  const abs = safeTarget(root, rel);
-  const dir = path.dirname(abs);
-  try {
-    mkdirSync(dir, { recursive: true });
-  } catch (err) {
-    throw cannotWrite(rel, err);
-  }
-  // mkdir may have created directories; check the way again before writing.
-  safeTarget(root, rel);
-  const before = lstatOrNull(abs, rel);
-  const tmp = path.join(dir, `.${path.basename(abs)}.forma-${process.pid}-${randomBytes(6).toString('hex')}.tmp`);
-  try {
-    writeFileSync(tmp, text, { flag: 'wx' });
-    if (before !== null) chmodSync(tmp, before.mode & 0o7777);
-    renameSync(tmp, abs);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw cannotWrite(rel, err);
-  }
+  writeAllSafe(root, [{ rel, text }]);
 }
 
 /**

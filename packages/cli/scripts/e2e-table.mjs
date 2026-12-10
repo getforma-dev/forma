@@ -224,6 +224,16 @@ export const PLANTS = Object.freeze({
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
   ...(CAN_BE_DENIED ? { 'app-root-read-only': (fx) => fx.readOnly('') } : {}),
+  // BB-035: the app root can be written, .claude/ cannot: the skill folder
+  // cannot be made, after AGENTS.md and CLAUDE.md could be. Gated as above.
+  ...(CAN_BE_DENIED
+    ? {
+        'claude-folder-read-only': (fx) => {
+          fx.write('.claude/.e2e-keep', '');
+          fx.readOnly('.claude');
+        },
+      }
+    : {}),
   // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
@@ -1168,6 +1178,19 @@ const adversarial = [
             codes: ['CLI-019'],
             json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
             files: { absent: ['AGENTS.md'] },
+            forbid: [NO_ABS_PATH],
+          },
+        },
+        // BB-035: a target that cannot be written refuses before any file
+        // changed: AGENTS.md and CLAUDE.md are not left half the job.
+        {
+          id: 'permission/agents/read-only-claude-folder',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'claude', '--skill'], cleanup: AGENTS_FILES, plant: 'claude-folder-read-only',
+          expect: {
+            exit: 3,
+            codes: ['CLI-019'],
+            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write .claude/skills/forma-stack/'] } },
+            files: { absent: ['AGENTS.md', 'CLAUDE.md'] },
             forbid: [NO_ABS_PATH],
           },
         },
