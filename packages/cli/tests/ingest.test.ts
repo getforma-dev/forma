@@ -148,6 +148,12 @@ describe('ingest: every log regex runs in linear time (D60)', () => {
     expect(tracingMessage(`${TS} ERROR app: a code=AB-1234 route=/`)?.message).toBe('a code=AB-1234 route=/');
   });
 
+  it('strips a field value that starts with a quote but is no closed quoted string, as the one-regex form did', () => {
+    expect(tracingMessage(`${TS} ERROR app: m code=AB-123 a="x"y`)?.message).toBe('m');
+    expect(tracingMessage(`${TS} ERROR app: m code=AB-123 a="unclosed`)?.message).toBe('m');
+    expect(tracingMessage(`${TS} ERROR app: m code=AB-123 a="x y" b="z`)?.message).toBe('m');
+  });
+
   // Each line is 10,000 characters, shaped against one pattern; a 50-line log of it
   // is 500,000 characters. Quadratic patterns took 25-160 ms a line (seconds a log);
   // linear ones take well under 1 ms a line.
@@ -158,6 +164,10 @@ describe('ingest: every log regex runs in linear time (D60)', () => {
     ['fields: many code fields, then a bad tail', line10k(`${TS} ERROR app: x`, ' code=AB-123', ' =x')],
     // tracing fields: \s+ tried from every space of a long run
     ['fields: a long run of spaces', line10k(`${TS} ERROR app: x`, ' ', 'y')],
+    // tracing fields: values that open a quote and close it before a non-space, or never
+    ['fields: quoted values glued to a word, then a bad tail', line10k(`${TS} ERROR app: x code=AB-123`, ' a="x"y', ' =x')],
+    ['fields: unclosed quotes, then a bad tail', line10k(`${TS} ERROR app: x code=AB-123`, ' a="', ' =x')],
+    ['fields: quotes spanning fields, then a bad tail', line10k(`${TS} ERROR app: x code=AB-123`, ' a="b c=d"e', ' =x')],
     // the tracing message: \s+ against (.*)$, and a line break . does not match
     ['tracing: spaces before a U+2028', line10k(`${TS} ERROR app: `, ' ', 'x y')],
     // the coded fallback: [\s:]* against (.*)$

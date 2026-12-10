@@ -54,10 +54,12 @@ const TRACING_ANY = /^\S+\s+(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+[\w:]+:\s/;
 // exponential (both value choices match `"x"`) and, even with exclusive
 // choices, quadratic (tried again from every space and every later code field).
 // So the code field is found at the start of a whitespace run, and the tail is
-// read one field at a time: a field's value is quoted or starts with neither a
-// space nor a quote, so each step has one way to match.
+// read one field at a time. A value is a closed quoted string followed by a
+// space or the end, or else any non-space run (as the old `\S+` branch took
+// `a="x"y` and `a="unclosed`). The sticky exec takes the first alternative that
+// matches, so a position has one next position and the memo below holds.
 const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
-const FIELD = /\s+\w+=(?:"[^"]*"|[^\s"]\S*)/y;
+const FIELD = /\s+\w+=(?:"[^"]*"(?=\s|$)|\S+)/y;
 const SPACE = /\s*/y;
 
 export interface BindFinding {
