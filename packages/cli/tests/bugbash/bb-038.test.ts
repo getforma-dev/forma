@@ -3,12 +3,13 @@
 // Node's text and the app's absolute path. Two doors met it: a NUL byte in
 // the MCP check tool's `log`, and a name over NAME_MAX on the command line.
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
-import { UsageError } from '../../src/core/codes.js';
+import { CliRefusal, UsageError } from '../../src/core/codes.js';
 import { LOG_NEXT, readLog } from '../../src/core/log-input.js';
+import { containedPath } from '../../src/core/project.js';
 import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir } from '../fixtures.js';
 import { call, connect } from '../mcp-client.js';
@@ -118,5 +119,75 @@ describe('check --log: the rest of the class (BB-038)', () => {
     expect(exit).toBe(2);
     expect(err).not.toContain('internal error');
     expect(err).toContain(`next: ${LOG_NEXT}`);
+  });
+});
+
+// The review's nit (PR #259): a link loop inside the root answered CLI-002
+// "outside the app root", which it is not. The refusal says what stopped the
+// read: a link loop.
+describe.skipIf(process.platform === 'win32')('check --log: a link loop inside the root (BB-038)', () => {
+  function loops(): string {
+    const root = app();
+    symlinkSync('self.log', path.join(root, 'self.log'));
+    symlinkSync('b.log', path.join(root, 'a.log'));
+    symlinkSync('a.log', path.join(root, 'b.log'));
+    symlinkSync('loopdir', path.join(root, 'loopdir'));
+    mkdirSync(path.join(root, 'logs'));
+    symlinkSync('../logs/deep.log', path.join(root, 'logs', 'deep.log'));
+    return root;
+  }
+
+  it.each(['self.log', 'a.log', 'loopdir/x.log', 'logs/deep.log', './logs/../self.log'])('%s: CLI-002 with a link-loop reason, never "outside the app root"', async (log) => {
+    const root = loops();
+    const { exit, body } = await checkJson(root, log);
+    expect(body.code).toBe('CLI-002');
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('link loop');
+    expect(body.message).not.toContain('outside the app root');
+    expect(body.message).not.toContain(root);
+    expect(body.message).not.toMatch(/ELOOP|too many|symbolic/i);
+    // The exit of every other CLI-002 answer.
+    const outside = await checkJson(root, '../outside.log');
+    expect(outside.body.code).toBe('CLI-002');
+    expect(outside.body.message).toContain('outside the app root');
+    expect(exit).toBe(outside.exit);
+  });
+
+  it('an absolute path to the loop is named root-relative, with the same reason', async () => {
+    const root = loops();
+    const { body } = await checkJson(root, path.join(root, 'logs', 'deep.log'));
+    expect(body.code).toBe('CLI-002');
+    expect(body.message).toContain('link loop');
+    expect(body.message).toContain('logs/deep.log');
+    expect(body.message).not.toContain(root);
+  });
+
+  it('containedPath names a link loop as one, and a dangling link as one', () => {
+    const root = loops();
+    symlinkSync('gone.log', path.join(root, 'dangling.log'));
+    const refusal = (target: string) => {
+      try {
+        containedPath(root, target);
+      } catch (err) {
+        return err as CliRefusal;
+      }
+      throw new Error(`no refusal for ${target}`);
+    };
+    for (const target of ['self.log', 'a.log', 'loopdir/x.log']) {
+      expect(refusal(target), target).toBeInstanceOf(CliRefusal);
+      expect([refusal(target).code, /link loop/.test(refusal(target).message)], target).toEqual(['CLI-002', true]);
+    }
+    expect([refusal('dangling.log').code, /dangling link/.test(refusal('dangling.log').message)]).toEqual(['CLI-002', true]);
+  });
+
+  it('a link out of the root, and a dangling link, keep the answers they had', async () => {
+    const root = loops();
+    symlinkSync('/etc/hosts', path.join(root, 'out.log'));
+    symlinkSync('gone.log', path.join(root, 'dangling.log'));
+    for (const log of ['out.log', 'dangling.log']) {
+      const { body } = await checkJson(root, log);
+      expect(body.code, log).toBe('CLI-002');
+      expect(body.message, log).toContain('outside the app root');
+    }
   });
 });
