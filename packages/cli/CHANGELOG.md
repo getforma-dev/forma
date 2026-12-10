@@ -498,3 +498,10 @@
   and names no Forma code (UTF-32, a binary file) is a usage refusal, exit 2;
   one that names a code keeps its findings, with an info line about the NUL
   bytes.
+- BB-041: a relative path that climbs out of the app root is shown as
+  `<outside-root>/<basename>` wherever a finding names a file (`file`, `ts`,
+  `rust`, a chain link), in `check` and `verify`: a log's `TypeScript
+  ../../../../../etc/passwd:4:39` was shown as written. A relative path with
+  a `..` segment that stays inside is normalised (`sub/../a.tsx` is
+  `a.tsx`). A line, column or position past 2^53 - 1 is 0, not
+  `1.2345678901234568e+29`.

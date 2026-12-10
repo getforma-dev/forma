@@ -902,6 +902,21 @@ const adversarial = [
       forbid: ['no findings', NO_ABS_PATH],
     },
   },
+  // BB-041: a log's relative TypeScript path that climbs out of the root is
+  // named <outside-root>/<basename>, as its Rust path is, and a 30-digit
+  // column is no number the answer prints.
+  {
+    id: 'outside/check/log/relative-climb',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: ['--no-types', '--log', '-'],
+    stdin: `BIND-101 route / props label: msg; TypeScript ../../../../../etc/passwd:4:${'9'.repeat(30)}; Rust ../../../../../etc/shadow:20:8\n`,
+    expect: {
+      exit: 2,
+      codes: ['BIND-101'],
+      findings: ['<outside-root>/passwd:4:0 BIND-101'],
+      json: { ...CHECK_JSON, equal: { ok: false, total: 1, 'diagnostics.0.ts.file': '<outside-root>/passwd', 'diagnostics.0.ts.col': 0, 'diagnostics.0.rust.file': '<outside-root>/shadow' } },
+      forbid: ['../', 'e+29', 'e+30', NO_ABS_PATH],
+    },
+  },
   // Paths outside the root.
   {
     id: 'outside/check/linked-entry',

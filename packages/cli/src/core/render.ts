@@ -100,10 +100,25 @@ export function isInsideRel(rel: string): boolean {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !rel.startsWith('../') && !path.isAbsolute(rel);
 }
 
+/**
+ * A relative path as shown: as written when it has no `..` segment; else
+ * normalised, and `<outside-root>/<basename>` when it then climbs out of the
+ * root it is relative to (BB-041: a log's `../../etc/passwd` was shown as
+ * written). Stripped first, so no invisible character hides a `..`.
+ */
+function displayRelative(file: string): string {
+  const clean = stripUnsafe(file.replace(/\\/g, '/'));
+  if (!clean.split('/').includes('..')) return cap(clean, MESSAGE_CAP);
+  const rel = path.posix.normalize(clean);
+  if (rel !== '..' && !rel.startsWith('../')) return cap(rel, MESSAGE_CAP);
+  const base = rel.split('/').filter((segment) => segment !== '' && segment !== '..').pop() ?? '';
+  return cap(`${OUTSIDE_ROOT}/${base}`, MESSAGE_CAP);
+}
+
 /** A file path as the answer shows it: root-relative with `/`, or `<outside-root>/<basename>`. */
 export function displayPath(file: string, ctx: PathContext): string {
   if (!file) return '';
-  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return cap(stripUnsafe(file.replace(/\\/g, '/')), MESSAGE_CAP);
+  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return displayRelative(file);
   for (const prefix of prefixes(ctx)) {
     const rel = path.relative(prefix, file);
     if (rel === '') return '.';
@@ -392,8 +407,15 @@ export const CHECK_NEXT = Object.freeze({
 /** A code token: a Forma code (BUILD-610, CHECK-101) or a TypeScript code (TS2322). */
 const CODE = /^(?:[A-Z]{2,8}-\d{3}|TS\d{1,5})$/;
 
+/**
+ * A line, column or position as a number forma prints: a whole number of at
+ * most 2^53 - 1, else 0 ("no place"). A log's 30-digit line number is finite
+ * but prints as 1.2345678901234568e+29 (BB-041).
+ */
 function int(n: unknown): number {
-  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  if (typeof n !== 'number' || !(n >= 0)) return 0;
+  const whole = Math.floor(n);
+  return Number.isSafeInteger(whole) ? whole : 0;
 }
 
 /** Renders one engine finding: every quoted field through the strip, catalogue fields by code. */
