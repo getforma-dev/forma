@@ -57,3 +57,36 @@ describe('BB-021: a cursor past the end', () => {
     expect(r.data.info).toContainEqual(expect.stringMatching(/cursor 5 is past the end: 1 finding in all/));
   });
 });
+
+// Round 2 (D62a and the review's wording nits).
+describe('BB-021: the words of the cursor lines', () => {
+  for (const command of ['info', 'check']) {
+    it(`forma ${command}: a cursor too large to count is told it is too large, not "not a whole number"`, async () => {
+      const r = await usage([command, '--cursor', '99999999999999999999']);
+      expect(r.exit).toBe(2);
+      expect(r.err).toContain('invalid cursor');
+      expect(r.err).toContain('too large');
+      expect(r.err).not.toContain('not a whole number');
+      expect(r.err).toContain(`next: forma ${command} --help`);
+    });
+  }
+
+  it('info: the past-the-end line names the command that gives the first page', () => {
+    const root = makeCheckApp(tempDir());
+    const r = infoCommand.run({ cursor: 7 }, { cwd: root, cliVersion: CLI }) as { data: InfoData };
+    expect(r.data.info).toContainEqual('cursor 7 is past the end: 2 pages in all; run forma info for the first page');
+  });
+
+  it('check: the past-the-end line names the command that gives the first page', async () => {
+    const root = makeCheckApp(tempDir(), { home: "import { mount } from '@getforma/core';\n// report: BUILD-610 2 1 bad props\n" });
+    const r = await checkCommand.run({ cursor: 5, noTypes: true }, { cwd: root, cliVersion: CLI });
+    expect(r.data.info).toContainEqual('cursor 5 is past the end: 1 finding in all; run forma check for the first page');
+  });
+
+  it('docs keeps its refusal for a line past the end (D62a): a line cursor is a position in one document', async () => {
+    const r = await usage(['docs', 'routing', '--cursor', '999999']);
+    expect(r.exit).toBe(2);
+    expect(r.err).toMatch(/cursor 999999 is outside lines 1-\d+/);
+  });
+});
+
