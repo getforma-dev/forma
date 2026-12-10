@@ -27,6 +27,9 @@
   `forma new` in a folder it cannot write to (EACCES, EPERM or EROFS, checked
   before create-app runs, or reported by create-app itself) refuses `CLI-019`
   instead of an uncoded internal error carrying a stray stderr line.
+- BB-006 (D61): every safe-write (`forma agents`, and `forma new --agents`)
+  that fails with EACCES, EPERM or EROFS refuses `CLI-019` (exit 3), naming
+  the target file (`AGENTS.md`) rather than its internal temp file.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

@@ -7,7 +7,7 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { CliRefusal } from './codes.js';
+import { CliRefusal, isPermissionError } from './codes.js';
 
 function lstatOrNull(p: string): Stats | null {
   try {
@@ -75,7 +75,11 @@ export function readSafe(root: string, rel: string): string | null {
 export function writeSafe(root: string, rel: string, text: string): void {
   const abs = safeTarget(root, rel);
   const dir = path.dirname(abs);
-  mkdirSync(dir, { recursive: true });
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    throw cannotWrite(rel, err);
+  }
   // mkdir may have created directories; check the way again before writing.
   safeTarget(root, rel);
   const before = lstatOrNull(abs);
@@ -86,6 +90,17 @@ export function writeSafe(root: string, rel: string, text: string): void {
     renameSync(tmp, abs);
   } catch (err) {
     rmSync(tmp, { force: true });
-    throw err;
+    throw cannotWrite(rel, err);
   }
+}
+
+/**
+ * D61 (BB-006): a permission failure (EACCES, EPERM, EROFS) becomes CLI-019,
+ * exit 3, naming the target and never the temp file; anything else is
+ * rethrown as it was.
+ */
+function cannotWrite(rel: string, err: unknown): unknown {
+  if (!isPermissionError(err)) return err;
+  const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? 'read-only file system' : 'permission denied';
+  return new CliRefusal('CLI-019', `Cannot write here (${why}): forma cannot write ${rel} or its folder`);
 }
