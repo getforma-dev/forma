@@ -451,9 +451,20 @@ function declaredRange(root: string): string | null {
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];
     const spec = isPlainObject(deps) ? deps['@getforma/core'] : undefined;
-    if (typeof spec === 'string') return spec;
+    if (typeof spec === 'string') return aliasedRange(spec);
   }
   return null;
+}
+
+/**
+ * The range of an npm: alias of @getforma/core itself (`npm:@getforma/core@3.1.0`
+ * is `3.1.0`; with no range, any version); any other spec as written. An
+ * alias of another package says nothing about Forma's version and stays
+ * unknown to the gate.
+ */
+function aliasedRange(spec: string): string {
+  const alias = /^npm:@getforma\/core(?:@(.*))?$/.exec(spec.trim());
+  return alias ? (alias[1] ?? '') : spec;
 }
 
 /**
@@ -461,6 +472,7 @@ function declaredRange(root: string): string | null {
  * range cannot resolve to a version of this CLI's minor. `^3.1.0` can resolve
  * to 3.2.x, so it passes; `~3.1`, `3.1.x`, `>=3.1.0 <3.2.0` cannot. A spec
  * that is not a semver range (a tag, a git or file spec) is unknown and passes.
+ * An npm: alias of @getforma/core is read by its own range.
  */
 function refuseDeclared(root: string, cliMinor: string | null): void {
   const spec = declaredRange(root);
