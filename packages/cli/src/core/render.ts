@@ -151,17 +151,21 @@ export function isInsideRel(rel: string): boolean {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !rel.startsWith('../') && !path.isAbsolute(rel);
 }
 
-/** A file path as the answer shows it: root-relative with `/`, or `<outside-root>/<basename>`. */
+/**
+ * A file path as the answer shows it: root-relative with `/`, or
+ * `<outside-root>/<basename>`. Stripped, never folded or trimmed (BB-048):
+ * `src/my  page/a.tsx` folded is `src/my page/a.tsx`, another path.
+ */
 export function displayPath(file: string, ctx: PathContext): string {
   if (!file) return '';
-  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return cap(stripUnsafe(file.replace(/\\/g, '/')), MESSAGE_CAP);
+  if (!path.isAbsolute(file) && !/^[A-Za-z]:[\\/]/.test(file)) return cap(stripKeepSpaces(file.replace(/\\/g, '/')), MESSAGE_CAP);
   for (const prefix of prefixes(ctx)) {
     const rel = path.relative(prefix, file);
     if (rel === '') return '.';
-    if (isInsideRel(rel)) return cap(stripUnsafe(rel.split(path.sep).join('/')), MESSAGE_CAP);
+    if (isInsideRel(rel)) return cap(stripKeepSpaces(rel.split(path.sep).join('/')), MESSAGE_CAP);
   }
   const base = file.split(/[\\/]/).filter(Boolean).pop() ?? '';
-  return cap(stripUnsafe(`${OUTSIDE_ROOT}/${base}`), MESSAGE_CAP);
+  return cap(stripKeepSpaces(`${OUTSIDE_ROOT}/${base}`), MESSAGE_CAP);
 }
 
 /**

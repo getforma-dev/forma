@@ -38,7 +38,10 @@
   detail string is stripped but never folded or trimmed, so the `dir` of an
   app under `my  app` names the folder that exists. From the second review:
   `forma info`'s `root` is rendered the same way, in the JSON and in the
-  text line; it was folded, so that app was shown at `my app`.
+  text line; it was folded, so that app was shown at `my app`. From the
+  third review: so is every file path an answer shows (a finding's `file`,
+  `chain[].file`, `ts.file` and `rust.file`, and the files `forma info`
+  lists); a file under `src/my  page` was shown under `src/my page`.
 - Bug bash round 2, output safety (BB-047): the renderer strips the whole
   Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
   tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D
