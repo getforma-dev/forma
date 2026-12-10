@@ -251,6 +251,9 @@ export const PLANTS = Object.freeze({
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
   'agents-md-symlink': (fx) => fx.linkFile('AGENTS.md', '# AGENTS.md outside the app\n'),
+  // BB-050: CLAUDE.md as Windows PowerShell 5.1 writes it (UTF-16LE with its
+  // byte order mark). A UTF-8 line added to it would break the file.
+  'claude-md-utf16': (fx) => fx.write('CLAUDE.md', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('# My notes\r\n', 'utf16le')])),
   // forma check --log (step 2.4, D59): a captured server log in the app root.
   'server-log-bind-101': (fx) => fx.write('server.log', BIND_101_LOG),
   // forma new's folder already exists (CLI-018).
@@ -1058,6 +1061,18 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
 
+  // BB-050: forma agents refuses a UTF-16 CLAUDE.md before it writes anything.
+  {
+    id: 'encoding/agents/claude-md-utf16',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'claude-md-utf16', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-004' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8, then re-run'] } },
+      files: { absent: ['AGENTS.md'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   // BB-022: check answers on a FIFO that is not an entry, on the real compiler,
   // esbuild and TypeScript. Windows has no FIFOs.
   ...(WIN

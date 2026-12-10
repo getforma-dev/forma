@@ -472,3 +472,11 @@
   and the reason when it exists and was not read (not a regular file, larger
   than the CLI reads, could not be read), instead of an empty `info`. A
   missing manifest stays silent.
+- Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
+  as bytes, so every byte outside its marker region (or before the added
+  `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
+  (Latin-1 text kept its accents as `EF BF BD` before). A file that starts
+  with a UTF-16 or UTF-32 byte order mark, or holds NUL bytes, is refused with
+  `CLI-004` before any write (next: save it as UTF-8), also under `--check`.
+  A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
+  skill copy is compared byte for byte.

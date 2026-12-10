@@ -6,7 +6,8 @@
 // Rules (plan §7, §10 A2, D39, D53):
 // - Only the region between the BEGIN and END markers of AGENTS.md is ever
 //   replaced; every byte outside it stays. CLAUDE.md gains one @AGENTS.md line
-//   when it has none, and nothing else.
+//   when it has none, and nothing else. Both are spliced as bytes, never
+//   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-004.
 // - Only named clients get files. claude: .mcp.json at the root and in admin/
 //   (D39), merging only the forma-stack key; a differing forma-stack entry is
 //   CLI-009 and nothing is written. codex and claude-desktop keep their configs
@@ -24,7 +25,7 @@ import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { cap, quote, stripUnsafe } from './render.js';
-import { readSafe, writeSafe } from './safe-write.js';
+import { readSafeBytes, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 import { parseJson } from './json.js';
 import { readJsonFile } from './project.js';
@@ -115,21 +116,34 @@ function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }
 
+// BB-050: a file forma writes back is handled as bytes. A "view" is the file
+// with one character per byte (latin1), so every offset is a byte offset, a
+// slice is the bytes it covers, and nothing is decoded lossily. Markers and
+// the import line are ASCII, so they read the same in a view; a line's text is
+// decoded as UTF-8 only to compare it.
+
+const viewOfBytes = (bytes: Buffer): string => bytes.toString('latin1');
+const bytesOfView = (view: string): Buffer => Buffer.from(view, 'latin1');
+/** `text` as the view of its UTF-8 bytes. */
+const viewOfText = (text: string): string => Buffer.from(text, 'utf8').toString('latin1');
+
 interface Line {
   start: number;
   /** End of the content, before any \r\n or \n. */
   end: number;
+  /** The line decoded as UTF-8, for comparing only. */
   text: string;
 }
 
-function linesOf(text: string): Line[] {
+function linesOf(view: string): Line[] {
   const out: Line[] = [];
   let start = 0;
-  while (start <= text.length) {
-    const nl = text.indexOf('\n', start);
-    const stop = nl === -1 ? text.length : nl;
-    const end = stop > start && text[stop - 1] === '\r' ? stop - 1 : stop;
-    out.push({ start, end, text: text.slice(start, end) });
+  while (start <= view.length) {
+    const nl = view.indexOf('\n', start);
+    const stop = nl === -1 ? view.length : nl;
+    const end = stop > start && view[stop - 1] === '\r' ? stop - 1 : stop;
+    const raw = view.slice(start, end);
+    out.push({ start, end, text: /[\x80-\xff]/.test(raw) ? bytesOfView(raw).toString('utf8') : raw });
     if (nl === -1) break;
     start = nl + 1;
   }
@@ -138,6 +152,35 @@ function linesOf(text: string): Line[] {
 
 function eolOf(text: string): string {
   return text.includes('\r\n') ? '\r\n' : '\n';
+}
+
+/**
+ * Refuses a file forma cannot place ASCII lines in (BB-050): one that starts
+ * with a UTF-16 or UTF-32 byte order mark, or holds a NUL byte (UTF-16 and
+ * UTF-32 text without a mark, or a binary file). A UTF-8 line added to it
+ * would leave a file valid in neither encoding. CLI-004: the block has no
+ * place here, so it is placed by hand or the file is saved as UTF-8.
+ */
+function refuseUnplaceable(rel: string, bytes: Buffer): void {
+  const mark = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+  if (!mark && !bytes.includes(0)) return;
+  throw new CliRefusal(
+    'CLI-004',
+    `${rel} is not UTF-8 text (${mark ? 'it starts with a UTF-16 or UTF-32 byte order mark' : 'it holds NUL bytes'}); forma adds its lines only to a file it can edit byte for byte, and changed nothing`,
+    [`Save ${rel} as UTF-8, then re-run`],
+  );
+}
+
+/** A merge as the bytes to write. */
+export interface ByteMerge {
+  bytes: Buffer;
+  state: FileState;
+  detail?: string;
+}
+
+function asMerge(existing: string | null, merge: ByteMerge): Merge {
+  const text = existing !== null && merge.state === 'current' ? existing : merge.bytes.toString('utf8');
+  return { text, state: merge.state, ...(merge.detail ? { detail: merge.detail } : {}) };
 }
 
 export interface Merge {
@@ -153,15 +196,22 @@ export interface Merge {
  * other marker count refuses with CLI-004. Bytes outside the region never change.
  */
 export function mergeBlock(existing: string | null, block: string): Merge {
-  if (existing === null) return { text: `${block}\n`, state: 'missing' };
-  const eol = eolOf(existing);
-  const withEol = block.replace(/\n/g, eol);
-  const lines = linesOf(existing);
+  return asMerge(existing, mergeBlockBytes(existing === null ? null : Buffer.from(existing, 'utf8'), block));
+}
+
+/** mergeBlock over the file's bytes: the bytes outside the region are the same bytes after it (BB-050). */
+export function mergeBlockBytes(existing: Buffer | null, block: string): ByteMerge {
+  if (existing === null) return { bytes: Buffer.from(`${block}\n`, 'utf8'), state: 'missing' };
+  refuseUnplaceable('AGENTS.md', existing);
+  const view = viewOfBytes(existing);
+  const eol = eolOf(view);
+  const withEol = viewOfText(block.replace(/\n/g, eol));
+  const lines = linesOf(view);
   const begins = lines.filter((l) => l.text.trim().startsWith(BEGIN_PREFIX.trim()));
   const ends = lines.filter((l) => l.text.trim() === BLOCK_END);
   if (begins.length === 0 && ends.length === 0) {
-    const sep = existing === '' ? '' : existing.endsWith('\n') ? eol : `${eol}${eol}`;
-    return { text: `${existing}${sep}${withEol}${eol}`, state: 'missing' };
+    const sep = view === '' ? '' : view.endsWith('\n') ? eol : `${eol}${eol}`;
+    return { bytes: bytesOfView(`${view}${sep}${withEol}${eol}`), state: 'missing' };
   }
   if (begins.length !== 1 || ends.length !== 1 || ends[0].start < begins[0].start) {
     throw new CliRefusal(
@@ -172,21 +222,28 @@ export function mergeBlock(existing: string | null, block: string): Merge {
   }
   const from = begins[0].start;
   const to = ends[0].end;
-  const region = existing.slice(from, to).replace(/\r\n/g, '\n');
-  if (region === block) return { text: existing, state: 'current' };
+  const region = view.slice(from, to).replace(/\r\n/g, '\n');
+  if (region === viewOfText(block)) return { bytes: existing, state: 'current' };
   const oldStamp = stampOf(begins[0].text);
   const newStamp = stampOf(block.split('\n')[0]);
   const detail = oldStamp !== newStamp ? `stamped ${shownStamp(oldStamp)}, this CLI writes ${newStamp}` : 'text differs';
-  return { text: `${existing.slice(0, from)}${withEol}${existing.slice(to)}`, state: 'stale', detail };
+  return { bytes: bytesOfView(`${view.slice(0, from)}${withEol}${view.slice(to)}`), state: 'stale', detail };
 }
 
 /** CLAUDE.md with one `@AGENTS.md` line: added at the end when no line is exactly that. */
 export function mergeImport(existing: string | null): Merge {
-  if (existing === null) return { text: `${IMPORT_LINE}\n`, state: 'missing' };
-  if (linesOf(existing).some((l) => l.text.trim() === IMPORT_LINE)) return { text: existing, state: 'current' };
-  const eol = eolOf(existing);
-  const sep = existing === '' || existing.endsWith('\n') ? '' : eol;
-  return { text: `${existing}${sep}${IMPORT_LINE}${eol}`, state: 'missing' };
+  return asMerge(existing, mergeImportBytes(existing === null ? null : Buffer.from(existing, 'utf8')));
+}
+
+/** mergeImport over the file's bytes: the file's own bytes stay, the line is added after them (BB-050). */
+export function mergeImportBytes(existing: Buffer | null): ByteMerge {
+  if (existing === null) return { bytes: Buffer.from(`${IMPORT_LINE}\n`, 'utf8'), state: 'missing' };
+  refuseUnplaceable('CLAUDE.md', existing);
+  const view = viewOfBytes(existing);
+  if (linesOf(view).some((l) => l.text.trim() === IMPORT_LINE)) return { bytes: existing, state: 'current' };
+  const eol = eolOf(view);
+  const sep = view === '' || view.endsWith('\n') ? '' : eol;
+  return { bytes: bytesOfView(`${view}${sep}${IMPORT_LINE}${eol}`), state: 'missing' };
 }
 
 // ---------------------------------------------------------------------------
@@ -269,6 +326,25 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   const eol = eolOf(existing);
   const text = JSON.stringify(parsed, null, indentOf(existing)).replace(/\n/g, eol);
   return { text: `${text}${eol}`, state: 'missing' };
+}
+
+/**
+ * mergeMcpJson over the file's bytes (BB-050). The merge re-serialises the
+ * whole file, so it is only safe for a file that is valid UTF-8: anything else
+ * would come back with its other bytes replaced, and is refused CLI-009 (merge
+ * by hand) with the file as it was.
+ */
+export function mergeMcpJsonBytes(existing: Buffer | null, rel: string, entry: McpEntry): ByteMerge {
+  let text: string | null = null;
+  if (existing !== null) {
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(existing);
+    } catch {
+      throw mergeConflict(rel, 'is not valid UTF-8', entry);
+    }
+  }
+  const merge = mergeMcpJson(text, rel, entry);
+  return { bytes: existing !== null && merge.state === 'current' ? existing : Buffer.from(merge.text, 'utf8'), state: merge.state };
 }
 
 /** The bin path that fixes this app's root (D53), for user-level entries. */
@@ -379,7 +455,7 @@ function declaredMinor(root: string): string | null {
 
 interface Change {
   rel: string;
-  merge: Merge;
+  merge: ByteMerge;
 }
 
 /**
@@ -400,12 +476,12 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   }
   const block = renderBlock(opts.cliVersion);
   const changes: Change[] = [
-    { rel: 'AGENTS.md', merge: mergeBlock(readSafe(root, 'AGENTS.md'), block) },
-    { rel: 'CLAUDE.md', merge: mergeImport(readSafe(root, 'CLAUDE.md')) },
+    { rel: 'AGENTS.md', merge: mergeBlockBytes(readSafeBytes(root, 'AGENTS.md'), block) },
+    { rel: 'CLAUDE.md', merge: mergeImportBytes(readSafeBytes(root, 'CLAUDE.md')) },
   ];
   const client = opts.client;
   if (client === 'claude' && mcpDoor()) {
-    for (const { rel, entry } of claudeEntries()) changes.push({ rel, merge: mergeMcpJson(readSafe(root, rel), rel, entry) });
+    for (const { rel, entry } of claudeEntries()) changes.push({ rel, merge: mergeMcpJsonBytes(readSafeBytes(root, rel), rel, entry) });
   }
   const steps: string[] = [];
   const next: string[] = [];
@@ -415,9 +491,11 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       steps.push(`--skill: ${client} has no project skill folder, so no skill was copied.`);
     } else {
       for (const file of skillFiles(dest)) {
-        const existing = readSafe(root, file.rel);
-        if (existing === null) changes.push({ rel: file.rel, merge: { text: file.text, state: 'missing' } });
-        else if (existing === file.text) changes.push({ rel: file.rel, merge: { text: existing, state: 'current' } });
+        // Compared as bytes (BB-050): a copy is current only when it is the shipped file byte for byte.
+        const shipped = Buffer.from(file.text, 'utf8');
+        const existing = readSafeBytes(root, file.rel);
+        if (existing === null) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
+        else if (existing.equals(shipped)) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
         else {
           throw new CliRefusal(
             'CLI-009',
@@ -445,7 +523,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   } else {
     changes.forEach(({ rel, merge }, i) => {
       if (merge.state === 'current') return;
-      writeSafe(root, rel, merge.text);
+      writeSafe(root, rel, merge.bytes);
       files[i].written = true;
     });
   }

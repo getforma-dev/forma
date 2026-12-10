@@ -63,27 +63,34 @@ export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: b
 }
 
 /**
- * The text of `rel` under `root`, or null when it does not exist; checked as
+ * The bytes of `rel` under `root`, or null when it does not exist; checked as
  * safeTarget. A file that cannot be read (EACCES, EPERM) refuses CLI-019,
- * naming it (BB-024, D62c).
+ * naming it (BB-024, D62c). Bytes, never decoded text (BB-050): a file forma
+ * reads to write back is spliced by bytes, so no byte outside its own region
+ * goes through a lossy decode.
  */
-export function readSafe(root: string, rel: string): string | null {
+export function readSafeBytes(root: string, rel: string): Buffer | null {
   const abs = safeTarget(root, rel);
   if (lstatOrNull(abs) === null) return null;
   try {
-    return readFileSync(abs, 'utf8');
+    return readFileSync(abs);
   } catch (err) {
     if (!isPermissionError(err)) throw err;
     throw new CliRefusal('CLI-019', `forma cannot read ${rel}`);
   }
 }
 
+/** readSafeBytes decoded as UTF-8, for a caller that only reads. Never write this text back (BB-050). */
+export function readSafe(root: string, rel: string): string | null {
+  return readSafeBytes(root, rel)?.toString('utf8') ?? null;
+}
+
 /**
- * Writes `text` to `rel` under `root`: checks the target (CLI-017), creates
+ * Writes `text` (a string as UTF-8, or bytes as they are) to `rel` under `root`: checks the target (CLI-017), creates
  * missing directories, writes a temp file beside the target with O_EXCL, keeps
  * an existing file's mode, and renames it over the target.
  */
-export function writeSafe(root: string, rel: string, text: string): void {
+export function writeSafe(root: string, rel: string, text: string | Uint8Array): void {
   const abs = safeTarget(root, rel);
   const dir = path.dirname(abs);
   try {
