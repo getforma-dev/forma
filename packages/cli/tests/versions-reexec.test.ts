@@ -59,11 +59,13 @@ describe('re-exec', () => {
     const root = makeStack(tempDir());
     const count = path.join(root, 'runs.log');
     // The app's "3.2.0" CLI runs this package's own code, which on its own would
-    // see a different-version local CLI and re-execute it again, forever.
+    // see a different-version local CLI and re-execute it again, forever. The
+    // fixture caps its own depth: once runs.log has two lines it exits 99, so a
+    // broken guard fails fast and the same way every time.
     localCli(
       root,
       '3.2.0',
-      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(count)}, 'run\\n');\nconst { run } = await import(${JSON.stringify(DIST)});\nprocess.exitCode = await run(process.argv.slice(2));\n`,
+      `import { appendFileSync, existsSync, readFileSync } from 'node:fs';\nif (existsSync(${JSON.stringify(count)}) && readFileSync(${JSON.stringify(count)}, 'utf8').split('\\n').filter(Boolean).length >= 2) process.exit(99);\nappendFileSync(${JSON.stringify(count)}, 'run\\n');\nconst { run } = await import(${JSON.stringify(DIST)});\nprocess.exitCode = await run(process.argv.slice(2));\n`,
     );
     const result = bin(root, ['info', '--json']);
     expect(result.error).toBeUndefined();

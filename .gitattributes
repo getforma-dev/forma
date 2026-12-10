@@ -278,3 +278,11 @@ docs/design/router/evidence/*.log -text -whitespace
 # keep the bytes scripts/check-block.mjs measures.
 packages/cli/bin/forma.js text eol=lf
 packages/cli/templates/** text eol=lf
+# FORMA-374 F1: every text file under packages/cli keeps LF on Windows; a CRLF
+# shebang in scripts/check-block.mjs broke its vitest import. One line per
+# pattern, since gitattributes has no brace expansion.
+packages/cli/**/*.mjs text eol=lf
+packages/cli/**/*.js text eol=lf
+packages/cli/**/*.ts text eol=lf
+packages/cli/**/*.json text eol=lf
+packages/cli/**/*.md text eol=lf

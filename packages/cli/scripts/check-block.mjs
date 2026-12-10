@@ -9,7 +9,9 @@
 // "## 5. Docs" heading to the END marker) at most 1,500; it opens with one BEGIN
 // marker carrying the version stamp (`3.2.0 cli=<this package's version>`, or
 // `3.2.0 v0`) and closes with one END marker; every docs slug it names is in
-// templates/docs-slugs.json, and the index lists each of them once; in v0 every
+// templates/docs-slugs.json (the v0 block against `site`, the pages getforma.dev
+// serves; the CLI block against `bundle`, the docs the CLI ships), and the index
+// lists each of them once; in v0 every
 // URL is https://getforma.dev/docs/<minor>/<slug>.md (or that page's anchor)
 // with a known slug. Characters are Unicode code points, newlines LF.
 // Exit 0 when the block passes, 1 when it does not, 2 on bad arguments.
@@ -144,7 +146,7 @@ function main(argv) {
   }
   file ??= path.join(pkgDir, 'templates', v0 ? 'agents-block.v0.md' : 'agents-block.md');
   const slugsJson = JSON.parse(readFileSync(path.join(pkgDir, 'templates', 'docs-slugs.json'), 'utf8'));
-  const slugs = [...slugsJson.manifest, ...slugsJson.bundled];
+  const slugs = v0 ? slugsJson.site : slugsJson.bundle;
   const { version } = JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
   const { problems, stats } = checkBlock(readFileSync(file, 'utf8'), { v0, slugs, cliVersion: version });
   const name = path.relative(process.cwd(), file) || file;

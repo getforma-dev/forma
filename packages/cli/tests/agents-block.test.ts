@@ -10,15 +10,17 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const block = read('../templates/agents-block.md');
 const v0 = read('../templates/agents-block.v0.md');
 const slugsJson = JSON.parse(read('../templates/docs-slugs.json'));
-const slugs: string[] = [...slugsJson.manifest, ...slugsJson.bundled];
 const cliVersion: string = JSON.parse(read('../package.json')).version;
-const check = (text: string, isV0 = false) => checkBlock(text, { v0: isV0, slugs, cliVersion });
+const check = (text: string, isV0 = false) =>
+  checkBlock(text, { v0: isV0, slugs: isV0 ? slugsJson.site : slugsJson.bundle, cliVersion });
 
 describe('agents block checker', () => {
-  it('lists the 24 manifest slugs plus routing and router-readme', () => {
-    expect(slugsJson.manifest).toHaveLength(24);
-    expect(slugsJson.bundled).toEqual(['routing', 'router-readme']);
-    expect(new Set(slugs).size).toBe(26);
+  it('lists the 24 site manifest slugs plus routing for the site, and those plus router-readme for the bundle', () => {
+    expect(slugsJson.site).toHaveLength(25);
+    expect(new Set(slugsJson.site).size).toBe(25);
+    expect(slugsJson.site.at(-1)).toBe('routing');
+    expect(slugsJson.site).not.toContain('router-readme');
+    expect(slugsJson.bundle).toEqual([...slugsJson.site, 'router-readme']);
   });
 
   it('passes the 3.2.1 block at the size Appendix A measured, and the v0 block', () => {
@@ -26,6 +28,7 @@ describe('agents block checker', () => {
     const result = check(v0, true);
     expect(result.problems).toEqual([]);
     expect(result.stats.chars).toBeLessThanOrEqual(LIMITS.block);
+    expect(result.stats.listed).toBe(25);
   });
 
   it('measures the same block with CRLF line endings (a Windows checkout)', () => {
@@ -61,13 +64,20 @@ describe('agents block checker', () => {
     ]);
   });
 
+  it('checks the v0 block against the site slugs: router-readme is not a site page', () => {
+    const readme = v0.replace('https://getforma.dev/docs/3.2/routing.md', 'https://getforma.dev/docs/3.2/routing.md https://getforma.dev/docs/3.2/router-readme.md');
+    expect(readme).not.toBe(v0);
+    expect(check(readme, true).problems).toContain('unknown docs slug: router-readme');
+  });
+
   it('fails a v0 URL that is not a getforma.dev docs page with a known slug', () => {
     const bad = v0.replace('https://getforma.dev/docs/3.2/parity.md', 'https://getforma.dev/docs/3.2/parity-old.md');
     expect(check(bad, true).problems).toContain('URL names an unknown docs slug: https://getforma.dev/docs/3.2/parity-old.md');
     const off = v0.replace('https://getforma.dev/docs/3.2/ir.md', 'https://example.com/ir.md');
     expect(check(off, true).problems).toContain('v0 docs index entry is not https://getforma.dev/docs/3.2/<slug>.md: https://example.com/ir.md');
     expect(check(off, true).problems).toContain('URL outside https://getforma.dev/docs/3.2/: https://example.com/ir.md');
-    const anchor = v0.replace('diagnostics/#<code>', 'diagnosis/#<code>');
+    const anchor = v0.replace('`https://getforma.dev/docs/3.2/diagnostics.md`.', '`https://getforma.dev/docs/3.2/diagnosis/#<code>`.');
+    expect(anchor).not.toBe(v0);
     expect(check(anchor, true).problems).toContain('URL names an unknown docs slug: https://getforma.dev/docs/3.2/diagnosis/#<code>');
   });
 });
