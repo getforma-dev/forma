@@ -28,6 +28,47 @@ These codes are returned as structured Rust errors/warnings. Bind errors identif
 
 See [declared props](DECLARED-PROPS.md) for optional-field precedence, safe dates and reload behavior.
 
+### Rust refusals as JSON (FORMA-384)
+
+With the `json` cargo feature (off by default) on `forma-ir` or `forma-server`, the Rust refusal types implement `serde::Serialize` and gain `to_json(&self) -> String`, which returns one line of JSON. Tools read these fields instead of parsing the `Display` text; the text itself is the same with the feature on or off.
+
+| Type | Crate | Codes |
+|---|---|---|
+| `PropsError` | `forma-ir` (`json`) | BIND-1xx, RENDER-401..404 |
+| `RenderError` | `forma-server` (`json`, which turns on forma-ir's) | RENDER-* |
+| `IrLoadError` | `forma-server` | LOAD-101..109 |
+| `HeadLinkError` | `forma-server` | HEAD-101..104 |
+| `FrameError` | `forma-server` | FRAME-* |
+
+Every object has these keys; a value the error does not have is `null`, so a reader never tests whether a key exists:
+
+| Field | Value |
+|---|---|
+| `code` | The stable code, such as `BIND-102`. `null` only for an `IrLoadError` built by hand without a `LOAD-` code. |
+| `family` | The code before its first `-`: `BIND`, `RENDER`, `LOAD`, `HEAD`, `FRAME`. |
+| `message` | The `Display` text, exactly. |
+| `route` | The route pattern, or `null` (no route yet, or a refusal without one). |
+| `prop_path` | The declared property path, with array indices at render; `""` is the props root. `null` when the error is not about a property. |
+| `ts` | The TypeScript declaration, `{"file", "line", "col"}` (one-based, column in UTF-16 units), or `null`. |
+| `rust` | The Rust declaration, `{"file", "line", "col"}` (one-based), or `null`. A BIND error carries both `ts` and `rust` when both sides declare the field. |
+
+Some types add their own structured fields, always present on that type:
+
+| Type | Extra fields |
+|---|---|
+| `RenderError` | `component_path` (island names, outermost first; `[]` outside an island), `errors` (the nested `PropsError` objects of a RENDER-405, `[]` otherwise) |
+| `IrLoadError` | `ir_file` (the `.ir` file the manifest named) |
+| `HeadLinkError` | `rel`, `href` (the refused link) |
+
+Example (a BIND-102, wrapped here for reading; `to_json` emits one line):
+
+```json
+{"code":"BIND-102","family":"BIND","message":"BIND-102 route /typed props value: ...; TypeScript pages/typed.tsx:11:5; Rust src/pages.rs:20:9",
+ "route":"/typed","prop_path":"value","ts":{"file":"pages/typed.tsx","line":11,"col":5},"rust":{"file":"src/pages.rs","line":20,"col":9}}
+```
+
+Field names are stable: a field is added, never renamed or removed, within a major version.
+
 ### Startup completion and explicit browser rendering
 
 | Code | Boundary | Meaning |

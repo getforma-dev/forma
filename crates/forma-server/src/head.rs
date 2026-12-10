@@ -294,6 +294,18 @@ impl HeadLinkError {
     pub fn reason(&self) -> &'static str {
         self.reason
     }
+
+    /// The refused `rel`, for the `json` feature's structured fields.
+    #[cfg(feature = "json")]
+    pub(crate) fn rel(&self) -> &str {
+        &self.rel
+    }
+
+    /// The refused `href`, for the `json` feature's structured fields.
+    #[cfg(feature = "json")]
+    pub(crate) fn href(&self) -> &str {
+        &self.href
+    }
 }
 
 impl fmt::Display for HeadLinkError {
