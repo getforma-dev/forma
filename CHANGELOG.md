@@ -26,6 +26,11 @@
 - Clarify that native islands and client navigation work together, with explicit
   document boundaries between rendering profiles. Correct current publication
   pointers and the research-map link.
+- Add one diagnostics JSON (FORMA-372): `scripts/diagnostics-json.mjs` joins
+  the compiler's BUILD catalogue, the hand-authored Rust code text in
+  `docs/diagnostics-rust.json` and the `FORMA_E_*` runtime codes, at any ref,
+  with a versioned docs URL per code; a test keeps the Rust text equal to the
+  code literals the crates emit.
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged
