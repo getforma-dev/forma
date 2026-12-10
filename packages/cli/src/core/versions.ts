@@ -133,14 +133,21 @@ function compareMinor(a: string, b: string): number {
   return am !== bm ? am - bm : an - bn;
 }
 
+/** A `[[package]]` header line (spaces and a trailing comment allowed), and no other table's. */
+const PACKAGE_TABLE = /^\[\[\s*package\s*\]\]\s*(?:#.*)?$/;
+
 /**
  * Every `[[package]]` name and version in a Cargo.lock, by line: a package
- * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines follow.
+ * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines
+ * follow. Any other table (`[[patch.unused]]`, which cargo writes for an
+ * unused [patch] entry, `[metadata]`) is not a package, and its name and
+ * version keys are not read (BB-055).
  */
 export function parseCargoLock(text: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let name: string | null = null;
   let version: string | null = null;
+  let inPackage = false;
   const flush = () => {
     if (name !== null && version !== null) out.set(name, [...(out.get(name) ?? []), version]);
     name = null;
@@ -150,8 +157,10 @@ export function parseCargoLock(text: string): Map<string, string[]> {
     const line = raw.trim();
     if (line.startsWith('[')) {
       flush();
+      inPackage = PACKAGE_TABLE.test(line);
       continue;
     }
+    if (!inPackage) continue;
     const m = /^(name|version)\s*=\s*"([^"]*)"\s*$/.exec(line);
     if (m) {
       if (m[1] === 'name') name = m[2];

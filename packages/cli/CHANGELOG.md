@@ -510,3 +510,7 @@
   was "unknown code" with the next line `forma explain BUILD-101`. An unknown
   code that starts with `CLI-`, `CHECK-` or `VERIFY-` is now sent to the
   nearest code of that family.
+- Bug bash round 2 (BB-055): the `Cargo.lock` reader takes names and versions
+  only from `[[package]]` tables. A `[[patch.unused]]` table (cargo writes one
+  for an unused `[patch]` entry) or a `[metadata]` table naming forma-server
+  or forma-ir at another minor no longer gives a false `CLI-001`.

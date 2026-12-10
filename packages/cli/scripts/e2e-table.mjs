@@ -244,6 +244,10 @@ export const PLANTS = Object.freeze({
       for (const field of ['dependencies', 'devDependencies']) if (pkg[field]?.['@getforma/core']) pkg[field]['@getforma/core'] = '^3.1.0';
       return pkg;
     }),
+  // BB-055: the table cargo writes for a [patch] entry no crate uses; it is
+  // not a package of the build, whatever version it names.
+  'cargo-lock-patch-unused': (fx) =>
+    fx.replace('Cargo.lock', /$/, '\n[[patch.unused]]\nname = "forma-server"\nversion = "3.1.0"\nsource = "git+https://example.invalid/forma#0000000"\n'),
   // BB-019: no Cargo.lock at all; verify builds with --locked.
   'cargo-lock-missing': (fx) => fx.remove('Cargo.lock'),
   // BB-020: home's SSR entry names a file that does not exist.
@@ -1095,6 +1099,12 @@ const adversarial = [
       json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-017' }, contains: { message: ['target/forma-cli is a symlink; forma writes no file through a link'] } },
       forbid: [NO_ABS_PATH],
     },
+  },
+  // BB-055: a [[patch.unused]] forma-server 3.1.0 beside the build's 3.2.0 is no CLI-001.
+  {
+    id: 'hand-edited/info/cargo-lock-patch-unused',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'cargo-lock-patch-unused',
+    expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, 'versions.forma_server': '3.2.0' } } },
   },
   // BB-002: an oversized build.ts is named, not read.
   {
