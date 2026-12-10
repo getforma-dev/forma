@@ -60,3 +60,31 @@ describe.runIf(POSIX)('BB-044: a root the strip changes is still the root', () =
     expect(JSON.stringify(r.data)).not.toContain('<outside-root>');
   });
 });
+
+// The review of #260 (FX-R2-B2): two leftovers of matching the root's folded
+// spelling. The root is taken out of the text before the fold instead.
+describe.runIf(POSIX)('BB-044 (review): the root is matched before the fold', () => {
+  it('a root that ends in a space, named last in a text, is still relativized', () => {
+    const root = '/t/app ';
+    expect(renderMessage('cwd is /t/app ', { root })).toBe('cwd is .');
+    expect(renderMessage('cwd is /t/app \n', { root })).toBe('cwd is .');
+    expect(renderMessage('read /t/app /admin/a.tsx:1:2', { root })).toBe('read admin/a.tsx:1:2');
+    // Another folder whose name only starts like the root is not the root.
+    expect(renderMessage('read /t/app then/x.ts', { root })).not.toContain('. then');
+  });
+
+  it('a sibling folder under a root with double spaces is never taken as inside the root', () => {
+    const root = '/t/my  app';
+    expect(renderMessage('read /t/my app/secret/x.ts', { root })).toBe('read <outside-root>/x.ts');
+    expect(renderMessage('read /t/my app/secret/x.ts and /t/my  app/admin/src/a.tsx:1:2', { root })).toBe('read <outside-root>/x.ts and admin/src/a.tsx:1:2');
+    expect(renderMessage('read /t/my   app/secret/x.ts', { root })).toBe('read <outside-root>/x.ts');
+    // The other way round: a root with one space, a sibling with two.
+    expect(renderMessage('read /t/my  app/secret/x.ts and /t/my app/admin/a.tsx', { root: '/t/my app' })).toBe('read <outside-root>/x.ts and admin/a.tsx');
+  });
+
+  it('a root with a run of spaces and a zero-width character, and a file URL under it', () => {
+    const root = '/t/my  ​app';
+    expect(renderMessage(`BUILD-610 ${root}/admin/src/home/app.tsx:3:38: x`, { root })).toBe('BUILD-610 admin/src/home/app.tsx:3:38: x');
+    expect(renderMessage('in file:///t/my  app/admin/x.tsx:2', { root: '/t/my  app' })).toBe('in admin/x.tsx:2');
+  });
+});
