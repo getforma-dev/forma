@@ -218,12 +218,16 @@ describe('BB-029: the containment check says which refusal it is', () => {
   });
 
   // A name longer than the system takes (ENAMETOOLONG on POSIX): neither
-  // missing nor a permission, so the check's "could not be resolved".
-  it.skipIf(!POSIX)('any other errno: the path could not be resolved', () => {
+  // missing nor a permission, so the check's "could not be resolved". Its
+  // target is echoed as in every other containment message: exact, quoted
+  // when it is not plain, and capped at 200 code points (PATH_ECHO_CAP), the
+  // ellipsis included. The errno names the reason; the whole path is the
+  // caller's own argument.
+  it.skipIf(!POSIX)('any other errno: the path could not be resolved, and its echo is capped like the others', () => {
     const root = stackApp();
     const r = refusal(() => containedPath(root, `${'n'.repeat(300)}/x.ts`));
     expect([r.code, r.why]).toEqual(['CLI-002', 'unresolved']);
-    expect(r.message).toMatch(/^Path could not be resolved \(ENAMETOOLONG\): n+\/x\.ts$/);
+    expect(r.message).toBe(`Path could not be resolved (ENAMETOOLONG): "${'n'.repeat(199)}…"`);
   });
 });
 
