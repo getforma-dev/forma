@@ -94,7 +94,7 @@ describe('the refusal headline', () => {
     const { build } = await import('../src/build');
     const file = write('app.tsx', [
       "import { h, mount, createSignal } from 'formajs';",
-      'const [count] = createSignal(0);',
+      'const [count, setCount] = createSignal(0);',
       "mount(() => <p>{count()}</p>, '#app');",
     ]);
     await expect(build(browserConfig(file))).rejects.toThrow(/^@getforma\/build: 1 browser-mode diagnostic is an error in an ssr: false entry/);
@@ -123,7 +123,7 @@ describe('an analysis that throws', () => {
     const { build } = await import('../src/build');
     const file = write('app.tsx', [
       "import { h, mount, createSignal } from 'formajs';",
-      'const [count] = createSignal(0);',
+      'const [count, setCount] = createSignal(0);',
       "mount(() => <p>{count()}</p>, '#app');",
     ]);
     const result = await build(browserConfig(file));
@@ -138,7 +138,7 @@ describe('a module an SSR page and an ssr:false entry share', () => {
     const { build } = await import('../src/build');
     const shared = write('shared.tsx', [
       "import { h, createSignal } from 'formajs';",
-      'const [count] = createSignal(0);',
+      'const [count, setCount] = createSignal(0);',
       'export const view = <p>{count()}</p>;',
     ]);
     const home = write('home.tsx', [

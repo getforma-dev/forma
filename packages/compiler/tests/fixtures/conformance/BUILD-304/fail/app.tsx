@@ -1,6 +1,6 @@
 import { h, mount, createSignal } from '@getforma/core';
-const [count] = createSignal(3);
-const [tone] = createSignal('calm');
+const [count, setCount] = createSignal(3);
+const [tone, setTone] = createSignal('calm');
 
 mount(() => (
   <main>

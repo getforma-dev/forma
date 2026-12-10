@@ -20,12 +20,18 @@
  * No false positives is the contract, so every condition below is a proof,
  * and anything not proved is left alone:
  *
- * 1. The call has no arguments and its callee is an identifier bound, in this
- *    file, by `const [x] = createSignal(…)` or `const x = createMemo(…)` /
- *    `createComputed(…)`, the creator imported from `@getforma/core` or
- *    `formajs` (the same authentication the rest of the compiler uses), and
- *    the binding is never reassigned. A call of any other function, a getter
- *    imported from another module, or a shadowed name is not judged.
+ * 1. The call has no arguments and its callee is a provably mutable getter
+ *    (D44) this file binds, the creator imported from `@getforma/core` or
+ *    `formajs` (the same authentication the rest of the compiler uses), the
+ *    binding `const` and never reassigned:
+ *    (a) `const [x, setX] = createSignal(…)`, the setter bound in the same
+ *        destructuring; or
+ *    (b) `const x = createMemo(…)` / `createComputed(…)` whose callback body
+ *        directly calls a getter of kind (a).
+ *    A signal with no bound setter can never change, so reading it once is
+ *    exact. A call of any other function, a getter imported from another
+ *    module, a shadowed name, or a memo over props or other memos is not
+ *    judged.
  * 2. The call is itself the JSX child expression (`{count()}`) or the value of
  *    a non-event attribute of an intrinsic element (`class={cls()}`), or the
  *    same as `h('tag', { class: cls() }, count())` with core's `h`. Attributes
@@ -100,19 +106,70 @@ function unwrap(node: t.Node): t.Node {
   return current;
 }
 
-/** `'signal'` or `'memo'` when the binding is provably a core getter, else undefined. */
-function getterKind(binding: Binding | undefined): 'signal' | 'memo' | undefined {
+/** The creator call a `const` binding is declared by, with its core export name, when the binding is never reassigned. */
+function creatorOf(binding: Binding | undefined): { declarator: NodePath<t.VariableDeclarator>; creator: string } | undefined {
   if (!binding || !binding.constant || binding.constantViolations.length > 0) return undefined;
-  const declarator = binding.path.node;
-  if (!t.isVariableDeclarator(declarator) || !declarator.init) return undefined;
-  const owner = binding.path.parentPath?.node;
+  const declarator = binding.path;
+  if (!declarator.isVariableDeclarator() || !declarator.node.init) return undefined;
+  const owner = declarator.parentPath?.node;
   if (!t.isVariableDeclaration(owner) || owner.kind !== 'const') return undefined;
-  const init = unwrap(declarator.init);
+  const init = unwrap(declarator.node.init);
   if (!t.isCallExpression(init)) return undefined;
-  const creator = coreImport(init.callee, binding.path.scope);
-  if (creator === 'createSignal' && t.isArrayPattern(declarator.id) && declarator.id.elements[0] === binding.identifier) return 'signal';
-  if (creator && MEMO_CREATORS.has(creator) && declarator.id === binding.identifier) return 'memo';
-  return undefined;
+  const creator = coreImport(init.callee, declarator.scope);
+  return creator ? { declarator, creator } : undefined;
+}
+
+/**
+ * A provably mutable signal getter (D44): `const [count, setCount] = createSignal(…)`,
+ * the setter bound to a name in the same destructuring. Without a bound setter
+ * (`const [count] = …`, `const [count, ] = …`) nothing can ever change the
+ * value, so a one-time read is exact and is not judged.
+ */
+function isMutableSignal(binding: Binding | undefined): boolean {
+  const found = creatorOf(binding);
+  if (!found || found.creator !== 'createSignal') return false;
+  const id = found.declarator.node.id;
+  return t.isArrayPattern(id) && id.elements[0] === binding!.identifier && t.isIdentifier(id.elements[1]);
+}
+
+/**
+ * The callback of a memo or computed calls a mutable signal getter directly:
+ * in its own body, not in a function nested inside it, the callee resolving
+ * to a binding {@link isMutableSignal} proves.
+ */
+function memoReadsMutableSignal(declarator: NodePath<t.VariableDeclarator>): boolean {
+  let init: NodePath = declarator.get('init') as NodePath;
+  while (init.isTSAsExpression() || init.isTSSatisfiesExpression() || init.isTSNonNullExpression() || init.isParenthesizedExpression()) {
+    init = init.get('expression') as NodePath;
+  }
+  if (!init.isCallExpression()) return false;
+  const callback = init.get('arguments')[0];
+  if (!callback || (!callback.isArrowFunctionExpression() && !callback.isFunctionExpression())) return false;
+  let found = false;
+  const check = (call: NodePath<t.CallExpression>) => {
+    const callee = call.node.callee;
+    if (t.isIdentifier(callee) && isMutableSignal(call.scope.getBinding(callee.name))) found = true;
+  };
+  const body = callback.get('body') as NodePath;
+  if (body.isCallExpression()) check(body);
+  body.traverse({
+    Function(inner) { inner.skip(); },
+    CallExpression(call) { if (!found) check(call); },
+  });
+  return found;
+}
+
+/**
+ * `'signal'` or `'memo'` when the binding is provably a mutable core getter
+ * (D44), else undefined: a signal whose setter is bound, or a memo/computed
+ * whose callback directly calls such a signal. Any other getter cannot be
+ * proved to change, so it is not judged.
+ */
+function getterKind(binding: Binding | undefined): 'signal' | 'memo' | undefined {
+  if (isMutableSignal(binding)) return 'signal';
+  const found = creatorOf(binding);
+  if (!found || !MEMO_CREATORS.has(found.creator) || found.declarator.node.id !== binding!.identifier) return undefined;
+  return memoReadsMutableSignal(found.declarator) ? 'memo' : undefined;
 }
 
 function isIntrinsicJsxName(name: t.JSXOpeningElement['name']): boolean {

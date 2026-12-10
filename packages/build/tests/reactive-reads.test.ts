@@ -40,7 +40,7 @@ function entry(child: string): string {
   const file = join(root, 'src', 'app.tsx');
   writeFileSync(file, [
     "import { h, mount, createSignal } from 'formajs';",
-    'const [count] = createSignal(0);',
+    'const [count, setCount] = createSignal(0);',
     `mount(() => <p>{${child}}</p>, '#app');`,
     '',
   ].join('\n'));
