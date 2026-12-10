@@ -409,7 +409,11 @@ describe('exec helpers', () => {
   });
 
   it('CLI-013 refuses a second verify in the same app with exit 3', () => {
-    expect(CODES['CLI-013']).toEqual({ meaning: 'Another forma verify is running in this app', exit: 3, next: 'Wait for the other forma verify to finish, then re-run' });
+    expect(CODES['CLI-013']).toEqual({
+      meaning: 'Another forma verify is running in this app',
+      exit: 3,
+      next: 'Wait for its pid; if none runs, delete target/forma-cli/verify.pid (or .lock)',
+    });
   });
 
   it('reads FORMA_CLI_NO_EXEC', () => {

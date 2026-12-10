@@ -148,10 +148,27 @@ function buildAndPack(work) {
   return path.join(packDir, out[0].filename);
 }
 
+/** Each refusal code's exit status in the build (codes.ts), for the mcp door. */
+let codeExits = {};
+
 async function builtCommands() {
   const mod = await import(pathToFileURL(path.join(CLI_DIR, 'dist', 'cli.js')).href);
   if (!Array.isArray(mod.COMMANDS)) throw new Error('dist/cli.js does not export COMMANDS');
+  if (!mod.CODES || typeof mod.CODES !== 'object') throw new Error('dist/cli.js does not export CODES');
+  codeExits = Object.fromEntries(Object.entries(mod.CODES).map(([code, info]) => [code, info.exit]));
   return mod.COMMANDS.map((c) => ({ name: c.name, mcpTool: c.mcpTool }));
+}
+
+/** The exit status the CLI door gives an MCP refusal: its code's (codes.ts), 2 for a usage refusal, 1 for a failure. */
+function refusalExit(sc) {
+  if (sc?.kind === 'failure') return 1;
+  if (typeof sc?.code === 'string') return codeExits[sc.code] ?? 1;
+  return 2;
+}
+
+/** The npm name of a TypeScript-only e2e package. */
+function tsOnlyPackageName(app) {
+  return `forma-e2e-${app.name.replace(/[^a-z0-9-]/g, '-')}`;
 }
 
 /** Where an app lives and where its npm packages are. */
@@ -198,7 +215,7 @@ function scaffoldTsOnly(app) {
   rmSync(app.root, { recursive: true, force: true });
   mkdirSync(path.join(app.root, 'src'), { recursive: true });
   const pkg = {
-    name: `forma-e2e-${app.name.replace(/[^a-z0-9-]/g, '-')}`,
+    name: tsOnlyPackageName(app),
     private: true,
     type: 'module',
     scripts: { build: 'node --experimental-strip-types build.ts' },
@@ -237,7 +254,7 @@ function prepareApp(work, name, tgz, log) {
     else scaffoldTsOnly(app);
   } else if (app.spec.kind === 'ts-only') {
     // A reused TS-only package gets the current build.ts (verify full runs it).
-    writeFileSync(path.join(app.root, 'build.ts'), tsOnlyBuild(`forma-e2e-${app.name.replace(/[^a-z0-9-]/g, '-')}`));
+    writeFileSync(path.join(app.root, 'build.ts'), tsOnlyBuild(tsOnlyPackageName(app)));
   }
   // The tarball goes in as a user would put it in. This install deliberately
   // runs without --ignore-scripts, unlike every other install here: it mirrors
@@ -346,8 +363,10 @@ function launchFor(row, app, apps) {
  * One tools/call through the MCP server over stdio, as a client would make it.
  * Returns the run in the CLI doors' shape: stdout is the call's
  * structuredContent as JSON, stderr its text content and the server's stderr,
- * and exit is 0 for an answer, 2 for ok:false or an isError refusal, and 1 for
- * an internal failure or a protocol fault.
+ * and exit is 0 for an answer, 2 for ok:false, an isError refusal's code's
+ * exit status from codes.ts (3 for CLI-001, CLI-003 and the like; 2 for a
+ * usage refusal), and 1 for an internal failure or a protocol fault. A spawn
+ * error settles at once: no exit event follows it.
  */
 function runMcp(row, launch, timeoutMs) {
   return new Promise((resolve) => {
@@ -358,11 +377,15 @@ function runMcp(row, launch, timeoutMs) {
     let buf = '';
     let stderr = '';
     let settled = false;
-    const finish = (r) => {
+    const finish = (r, spawnFailed = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       for (const { reject } of pending.values()) reject(new Error('the server closed'));
+      if (spawnFailed) {
+        resolve({ ...r, stderr: `${r.stderr ?? ''}\n${stderr}` });
+        return;
+      }
       child.stdin.end();
       // The server ends when its stdin closes; a hang past 5 s is killed.
       const kill = setTimeout(() => child.kill('SIGKILL'), 5_000);
@@ -373,7 +396,7 @@ function runMcp(row, launch, timeoutMs) {
       if (child.exitCode !== null || child.signalCode !== null) child.emit('exit');
     };
     const timer = setTimeout(() => finish({ exit: null, error: 'ETIMEDOUT', stdout: '', stderr: '' }), timeoutMs);
-    child.on('error', (err) => finish({ exit: null, error: err.code ?? err.message, stdout: '', stderr: '' }));
+    child.on('error', (err) => finish({ exit: null, error: err.code ?? err.message, stdout: '', stderr: '' }, child.pid === undefined));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (d) => (stderr += d));
     child.stdout.setEncoding('utf8');
@@ -423,7 +446,7 @@ function runMcp(row, launch, timeoutMs) {
       const result = await send('tools/call', { name: tool, arguments: row.arguments ?? {} });
       const sc = result?.structuredContent ?? null;
       const text = (result?.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-      const exit = result?.isError ? (sc?.kind === 'failure' ? 1 : 2) : sc?.ok === false ? 2 : 0;
+      const exit = result?.isError ? refusalExit(sc) : sc?.ok === false ? 2 : 0;
       finish({ exit, stdout: JSON.stringify(sc), stderr: text });
     })().catch((err) => finish({ exit: 1, stdout: '', stderr: `mcp door: ${err.message}` }));
   });

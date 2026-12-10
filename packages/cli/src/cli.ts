@@ -4,7 +4,7 @@
 // Exit statuses: 0 clean; 1 tool failure (an unexpected exception); 2
 // diagnostics or refusal (including an unknown command or flag); 3 environment.
 
-import { CliRefusal, EXIT, UsageError } from './core/codes.js';
+import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
@@ -12,8 +12,9 @@ import { toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
 // The built command table, for scripts/e2e.mjs's coverage guard: every command
-// in this build needs a scenario there.
-export { COMMANDS };
+// in this build needs a scenario there. The code table, so its MCP client gives
+// a refusal its code's exit status, as the CLI door does.
+export { CODES, COMMANDS };
 
 export interface Writer {
   write(chunk: string): unknown;
