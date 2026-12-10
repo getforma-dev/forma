@@ -105,13 +105,20 @@ export function isInsideRel(rel: string): boolean {
  * normalised, and `<outside-root>/<basename>` when it then climbs out of the
  * root it is relative to (BB-041: a log's `../../etc/passwd` was shown as
  * written). Stripped first, so no invisible character hides a `..`.
+ * The basename is the normalised path's last segment, so a path that is only
+ * `..` segments is `<outside-root>/..`, never an empty name. A drive-relative
+ * path (`C:..\\..\\z.tsx`) is relative to that drive's working folder, not to
+ * the root: with a `..` segment it is always named outside, never shown as
+ * the bare name its segments normalise to.
  */
 function displayRelative(file: string): string {
   const clean = stripUnsafe(file.replace(/\\/g, '/'));
-  if (!clean.split('/').includes('..')) return cap(clean, MESSAGE_CAP);
-  const rel = path.posix.normalize(clean);
-  if (rel !== '..' && !rel.startsWith('../')) return cap(rel, MESSAGE_CAP);
-  const base = rel.split('/').filter((segment) => segment !== '' && segment !== '..').pop() ?? '';
+  const drive = /^[A-Za-z]:/.test(clean);
+  const rest = drive ? clean.slice(2) : clean;
+  if (!rest.split('/').includes('..')) return cap(clean, MESSAGE_CAP);
+  const rel = path.posix.normalize(rest);
+  if (!drive && rel !== '..' && !rel.startsWith('../')) return cap(rel, MESSAGE_CAP);
+  const base = rel.split('/').filter((segment) => segment !== '' && segment !== '.').pop() ?? '.';
   return cap(`${OUTSIDE_ROOT}/${base}`, MESSAGE_CAP);
 }
 
