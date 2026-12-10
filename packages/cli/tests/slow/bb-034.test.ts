@@ -90,6 +90,8 @@ describe.skipIf(!POSIX)('verify full proves the binary was built in this folder 
   }, 1_800_000);
 
   it('the built app folder renamed, nothing edited: done after the rebuild, not VERIFY-003', async () => {
+    // The dep-info of a bin that is gone (removed before the move): cargo never rewrites it (review of #262, D65a).
+    writeFileSync(path.join(app, 'target', 'debug', 'oldbin.d'), `${path.join(app, 'target', 'debug', 'oldbin')}: ${path.join(app, 'src', 'bin', 'oldbin.rs')}\n`);
     const moved = path.join(path.dirname(app), 'moved');
     renameSync(app, moved);
     expect(existsSync(app)).toBe(false);
@@ -97,5 +99,12 @@ describe.skipIf(!POSIX)('verify full proves the binary was built in this folder 
     expect(codes(r.data)).toEqual([]);
     expect(r.data.done).toBe(true);
     expect(r.exit).toBe(0);
+    expect(r.data.info.filter((l) => l.includes('built in another folder'))).toHaveLength(1);
+
+    // After the rebuild here the check finds nothing: the next run does not clean again.
+    const again = await verifyFull(moved);
+    expect(again.data.info.filter((l) => l.includes('built in another folder'))).toEqual([]);
+    expect(again.data.done).toBe(true);
+    expect(again.exit).toBe(0);
   }, 1_800_000);
 });
