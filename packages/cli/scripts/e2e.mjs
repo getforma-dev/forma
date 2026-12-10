@@ -357,6 +357,13 @@ function plantFixture(app, work) {
       const made = spawnSync('mkfifo', [file], { encoding: 'utf8' });
       if (made.status !== 0) throw new Error(`plant: mkfifo ${rel} failed: ${made.stderr ?? made.error}`);
     },
+    // Takes every permission from the file `rel` for the row (POSIX, not root).
+    unreadable(rel) {
+      const file = abs(rel);
+      const mode = statSync(file).mode & 0o7777;
+      chmodSync(file, 0o000);
+      undo.push(() => chmodSync(file, mode));
+    },
     // Takes write permission from the directory `rel` ('' is the app root) for the row.
     readOnly(rel) {
       const dir = rel === '' ? app.root : abs(rel);

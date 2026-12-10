@@ -44,7 +44,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, type Project } from './project.js';
+import { notReadInfo, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
@@ -299,14 +299,36 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const sessionKey = `${loaded.file}|${configPath}`;
   // Kept from the session's earlier calls while each file is still odd.
   const unread: Unread = new Map([...(sessions.get(sessionKey)?.unread ?? [])].filter(([file, why]) => oddFile(file, TYPES_FILE_CAP) === why));
-  // The config parser reads what the tsconfig extends through this.
+  // The config parser reads what the tsconfig extends through this. What it
+  // was not given is kept apart from the source files: see below.
+  const configUnread: Unread = new Map();
   const configSys: TS.System = {
     ...ts.sys,
-    readFile: (file, encoding) => (readable(file, unread) ? ts.sys.readFile(file, encoding) : undefined),
-    fileExists: (file) => readable(file, unread) && ts.sys.fileExists(file),
+    readFile: (file, encoding) => (readable(file, configUnread) ? ts.sys.readFile(file, encoding) : undefined),
+    fileExists: (file) => readable(file, configUnread) && ts.sys.fileExists(file),
   };
+  // BB-052: a tsconfig.json that could not be read (EACCES) has no config at
+  // all. tsc prints TS5083 and stops; TypeScript's API hands back an empty
+  // config, and going on with default options would report errors the app
+  // does not have. One that does not parse still has a config and goes on, as
+  // tsc does.
+  const own = readRegular(configPath, TYPES_FILE_CAP);
+  if (!own.ok) {
+    layer.info.push(own.why === 'missing' ? `types layer n/a: no tsconfig.json in ${where}` : `types layer n/a: ${notReadInfo('tsconfig.json', own.why)}`);
+    return layer;
+  }
   const read = ts.readConfigFile(configPath, configSys.readFile);
   const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir, undefined, configPath);
+  // The same when the CLI itself withheld a config in the `extends` chain (a
+  // FIFO, a file over the cap): TypeScript saw it as missing and went on with
+  // part of the options, which are then not the app's.
+  if (configUnread.size > 0) {
+    layer.info.push("types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's");
+    for (const [file, why] of [...configUnread].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      layer.info.push(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+    }
+    return layer;
+  }
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
   for (const key of EMIT_ONLY) delete options[key];
   const optionsKey = JSON.stringify(options);

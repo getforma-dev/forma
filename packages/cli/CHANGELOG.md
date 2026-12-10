@@ -490,3 +490,11 @@
   the spread still wins. A method named like an option makes that option
   unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
   object, a dropped member or a value that is not a literal names its key.
+- Bug bash round 2 (BB-052): a `tsconfig.json` the types layer could not read
+  (permission denied) makes the layer n/a with one info line ("tsconfig.json
+  was not read: it could not be read"), as `tsc` stops there, instead of a
+  run on TypeScript's default options that reported about 22 errors on
+  healthy files. The same when the CLI itself withheld a config in the
+  `extends` chain (not a regular file, or over the cap): the layer is n/a and
+  names the file. A `tsconfig.json` that does not parse, and an extended
+  config TypeScript itself cannot read, still report what `tsc` reports.

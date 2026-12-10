@@ -76,7 +76,7 @@ describe('BB-052: a tsconfig.json the types layer did not read makes the layer n
     expect(l.state).toBe('n/a');
     expect(l.info).toEqual([
       "types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's",
-      'types layer skipped "tsconfig.base.json": it is not a regular file',
+      'types layer skipped tsconfig.base.json: it is not a regular file',
     ]);
   });
 
@@ -86,7 +86,7 @@ describe('BB-052: a tsconfig.json the types layer did not read makes the layer n
     const l = layer();
     expect(codes(l)).toEqual([]);
     expect(l.state).toBe('n/a');
-    expect(l.info.join('\n')).toContain('types layer skipped "tsconfig.base.json": it is larger than the CLI reads');
+    expect(l.info.join('\n')).toContain('types layer skipped tsconfig.base.json: it is larger than the CLI reads');
   });
 
   it('by design, as tsc reports them: a tsconfig.json that does not parse still runs and is the first finding', () => {

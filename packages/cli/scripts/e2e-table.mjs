@@ -75,7 +75,7 @@ export const COMMAND_APPS = Object.freeze({
 // Plants: faults written into an app for one row and undone after it. Each
 // gets `fx`: write(rel, text), replace(rel, from, to), remove(rel), editJson(rel, fn),
 // linkOutside(relDir, files) (the directory becomes a link to a directory
-// outside the app holding `files`). Paths are relative to the app root.
+// outside the app holding `files`), unreadable(rel) (mode 000 for the row). Paths are relative to the app root.
 // ---------------------------------------------------------------------------
 
 // The slow suite's seeds (tests/slow/check-templates.test.ts).
@@ -217,7 +217,13 @@ export const PLANTS = Object.freeze({
       }),
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
-  ...(CAN_BE_DENIED ? { 'app-root-read-only': (fx) => fx.readOnly('') } : {}),
+  ...(CAN_BE_DENIED
+    ? {
+        'app-root-read-only': (fx) => fx.readOnly(''),
+        // BB-052: admin/tsconfig.json without read permission; tsc stops at TS5083.
+        'tsconfig-unreadable': (fx) => fx.unreadable('admin/tsconfig.json'),
+      }
+    : {}),
   // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
@@ -1137,6 +1143,17 @@ const adversarial = [
             json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
             files: { absent: ['AGENTS.md'] },
             forbid: [NO_ABS_PATH],
+          },
+        },
+        // BB-052: a tsconfig.json check cannot read makes the types layer n/a,
+        // never a run on default options with false errors on healthy pages.
+        {
+          id: 'permission/check/tsconfig-unreadable',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'tsconfig-unreadable',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: { ...CHECK_JSON, equal: { 'layers.types': 'n/a' }, contains: { info: ['types layer n/a: tsconfig.json was not read: it could not be read'] } },
           },
         },
       ]
