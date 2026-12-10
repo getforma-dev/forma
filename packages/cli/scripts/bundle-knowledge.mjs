@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+// The version-matched knowledge bundle (plan §6, step 1.6, decision D41).
+//
+//   node scripts/bundle-knowledge.mjs --tag v3.2.0            writes knowledge/3.2.0/
+//   node scripts/bundle-knowledge.mjs --tag v3.2.0 --check    regenerates into a temp
+//                                                             folder; exit 1 on any
+//                                                             byte difference
+//   node scripts/bundle-knowledge.mjs --tag v3.2.0 --dir <d>  another bundle folder
+//
+// Everything comes from the tag, never from the working tree:
+//
+//   diagnostics.json   scripts/diagnostics-json.mjs --ref <tag> (validated with
+//                      its own --check);
+//   pairs/<CODE>/{fail,pass}/
+//                      every BUILD-* pair directory of
+//                      packages/compiler/tests/fixtures/conformance at the tag,
+//                      copied whole, blob by blob, with `git cat-file`;
+//   manifest.json      {forma_version, source_ref, source_sha, files[{path, sha256}]}.
+//
+// The one exception is diagnostics-json.mjs's own input docs/diagnostics-rust.json,
+// which did not exist at v3.2.0; that script reads it from the working tree and
+// keeps only the codes whose literal exists in crates/*/src at the tag.
+//
+// The generated folder is committed (D41); CI fetches the tag and runs --check.
+// Exit 0 clean, 1 on a difference or a failure, 2 on bad arguments.
+//
+// Verified by: tests/knowledge-bundle.test.ts
+
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** The @getforma/cli package directory. */
+export const PACKAGE_DIR = path.resolve(HERE, '..');
+/** The monorepo root. */
+export const REPO_ROOT = path.resolve(PACKAGE_DIR, '..', '..');
+export const CONFORMANCE = 'packages/compiler/tests/fixtures/conformance';
+export const FETCH_LINE = (tag) => `git fetch --no-tags --depth=1 origin +refs/tags/${tag}:refs/tags/${tag}`;
+
+const PAIR_FILE = new RegExp(`^${CONFORMANCE}/(BUILD-\\d{3})/(fail|pass)/(.+)$`);
+
+function git(root, args, encoding = 'utf8') {
+  return execFileSync('git', args, { cwd: root, encoding, maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/** `v3.2.0` → `3.2.0`; anything else throws. */
+export function versionOfTag(tag) {
+  const m = /^v(\d+\.\d+\.\d+)$/.exec(tag ?? '');
+  if (!m) throw new Error(`--tag must look like v3.2.0, got ${JSON.stringify(tag)}`);
+  return m[1];
+}
+
+/** The full commit SHA a tag names; throws with the fetch line when it is missing. */
+export function tagSha(root, tag) {
+  try {
+    return git(root, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`]).trim();
+  } catch {
+    throw new Error(`tag ${tag} is not in this clone; fetch it first: ${FETCH_LINE(tag)}`);
+  }
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** Every file under `dir`, as sorted `/`-separated relative paths. */
+export function listFiles(dir) {
+  const out = [];
+  const walk = (rel) => {
+    for (const name of readdirSync(path.join(dir, rel))) {
+      const child = rel ? `${rel}/${name}` : name;
+      if (statSync(path.join(dir, child)).isDirectory()) walk(child);
+      else out.push(child);
+    }
+  };
+  walk('');
+  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+function writeFile(dir, rel, bytes) {
+  const file = path.join(dir, ...rel.split('/'));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, bytes);
+}
+
+/**
+ * Writes the bundle for `tag` into `outDir` (which must not exist or be empty).
+ * Returns what it wrote and the diagnostics codes that have no pair.
+ */
+export function generateBundle({ root = REPO_ROOT, tag, outDir }) {
+  const version = versionOfTag(tag);
+  const sha = tagSha(root, tag);
+  mkdirSync(outDir, { recursive: true });
+  if (readdirSync(outDir).length > 0) throw new Error(`${outDir} is not empty`);
+
+  // diagnostics.json: the K.2 script at the tag, validated by its own --check.
+  const diagnosticsFile = path.join(outDir, 'diagnostics.json');
+  try {
+    execFileSync(process.execPath, [path.join(root, 'scripts', 'diagnostics-json.mjs'), '--ref', tag, '--out', diagnosticsFile, '--check'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    throw new Error(`scripts/diagnostics-json.mjs --ref ${tag} failed:\n${error.stderr || error.message}`);
+  }
+  const diagnostics = JSON.parse(readFileSync(diagnosticsFile, 'utf8'));
+  if (diagnostics.forma_version !== version) {
+    throw new Error(`diagnostics at ${tag} say Forma ${diagnostics.forma_version}, not ${version}`);
+  }
+  if (diagnostics.source_sha !== sha) throw new Error(`diagnostics source_sha ${diagnostics.source_sha} is not ${tag} (${sha})`);
+  const known = new Set(diagnostics.codes.map((entry) => entry.code));
+
+  // pairs/: every blob under the conformance pair directories, byte for byte.
+  const sides = new Map();
+  const listing = git(root, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', CONFORMANCE]).split('\0').filter(Boolean);
+  for (const line of listing) {
+    const tab = line.indexOf('\t');
+    const [mode, type, oid] = line.slice(0, tab).split(' ');
+    const file = line.slice(tab + 1);
+    const m = PAIR_FILE.exec(file);
+    if (!m) continue;
+    if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) throw new Error(`${file}: mode ${mode} ${type} is not a plain file`);
+    const [, code, side, rest] = m;
+    if (!known.has(code)) throw new Error(`${file}: ${code} is not in the ${tag} diagnostics`);
+    writeFile(outDir, `pairs/${code}/${side}/${rest}`, git(root, ['cat-file', 'blob', oid], 'buffer'));
+    sides.set(code, new Set([...(sides.get(code) ?? []), side]));
+  }
+  for (const [code, seen] of sides) {
+    if (!seen.has('fail') || !seen.has('pass')) throw new Error(`${CONFORMANCE}/${code} at ${tag} lacks a fail or pass directory`);
+  }
+  const pairs = [...sides.keys()].sort();
+  const withoutPair = diagnostics.codes.map((entry) => entry.code).filter((code) => !sides.has(code));
+
+  // manifest.json: every other file with its SHA-256.
+  const files = listFiles(outDir).map((rel) => ({ path: rel, sha256: sha256(readFileSync(path.join(outDir, ...rel.split('/')))) }));
+  const manifest = { forma_version: version, source_ref: tag, source_sha: sha, files };
+  writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, files: files.length + 1 };
+}
+
+/** Every difference between two bundle folders; empty when byte-identical. */
+export function compareTrees(expectedDir, actualDir) {
+  const problems = [];
+  const expected = listFiles(expectedDir);
+  const actual = new Set(listFiles(actualDir));
+  for (const rel of expected) {
+    if (!actual.has(rel)) {
+      problems.push(`${rel}: missing`);
+      continue;
+    }
+    actual.delete(rel);
+    const a = readFileSync(path.join(expectedDir, ...rel.split('/')));
+    const b = readFileSync(path.join(actualDir, ...rel.split('/')));
+    if (!a.equals(b)) problems.push(`${rel}: differs from the regeneration`);
+  }
+  for (const rel of actual) problems.push(`${rel}: not produced by the regeneration`);
+  return problems;
+}
+
+/** Regenerates `tag` into a temp folder and compares it with `dir`. */
+export function checkBundle({ root = REPO_ROOT, tag, dir }) {
+  const temp = mkdtempSync(path.join(tmpdir(), 'forma-knowledge-'));
+  try {
+    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle') });
+    let problems;
+    try {
+      statSync(dir);
+      problems = compareTrees(path.join(temp, 'bundle'), dir);
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      problems = [`${dir}: missing; run without --check to write it`];
+    }
+    return { ...result, problems };
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** Writes the bundle to `dir`, replacing what was there only once it is complete. */
+export function writeBundle({ root = REPO_ROOT, tag, dir }) {
+  const staging = `${dir}.tmp-${process.pid}`;
+  rmSync(staging, { recursive: true, force: true });
+  try {
+    const result = generateBundle({ root, tag, outDir: staging });
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(staging, dir);
+    return result;
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function parseArgs(argv) {
+  const options = { check: false };
+  for (let k = 0; k < argv.length; k++) {
+    const arg = argv[k];
+    if (arg === '--check') options.check = true;
+    else if (arg === '--tag' || arg === '--dir') {
+      if (!argv[k + 1] || argv[k + 1].startsWith('--')) throw new Error(`${arg} needs a value`);
+      options[arg.slice(2)] = argv[++k];
+    } else throw new Error(`unknown argument ${arg}`);
+  }
+  if (!options.tag) throw new Error('--tag is required');
+  versionOfTag(options.tag);
+  return options;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`bundle-knowledge: ${error.message}`);
+    console.error('usage: bundle-knowledge.mjs --tag vX.Y.Z [--check] [--dir <bundle folder>]');
+    process.exit(2);
+  }
+  const dir = path.resolve(options.dir ?? path.join(PACKAGE_DIR, 'knowledge', versionOfTag(options.tag)));
+  try {
+    const result = options.check ? checkBundle({ tag: options.tag, dir }) : writeBundle({ tag: options.tag, dir });
+    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.files} files at ${options.tag} (${result.sha})`;
+    console.log(`bundle-knowledge: ${result.withoutPair.length} codes without a pair: ${result.withoutPair.join(' ')}`);
+    if (options.check && result.problems.length) {
+      for (const problem of result.problems) console.error(`bundle-knowledge: ${problem}`);
+      console.error(`bundle-knowledge: ${path.relative(process.cwd(), dir) || dir} differs from the regeneration of ${options.tag} (${result.problems.length} problem(s)); run without --check to rewrite it`);
+      process.exit(1);
+    }
+    console.log(`bundle-knowledge: ${options.check ? 'matches' : 'wrote'} ${path.relative(process.cwd(), dir) || dir}: ${summary}`);
+  } catch (error) {
+    console.error(`bundle-knowledge: ${error.message}`);
+    process.exit(1);
+  }
+}

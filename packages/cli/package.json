@@ -11,6 +11,7 @@
   "files": [
     "bin",
     "dist",
+    "knowledge",
     "templates",
     "README.md",
     "CHANGELOG.md",
@@ -25,7 +26,8 @@
   "scripts": {
     "build": "tsc --noEmit && tsup",
     "test": "npm run build && vitest run",
-    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0"
+    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
+    "bundle-knowledge": "node scripts/bundle-knowledge.mjs"
   },
   "engines": {
     "node": ">=22"

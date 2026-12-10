@@ -1,0 +1,1379 @@
+{
+  "schema": "forma-diagnostics/1",
+  "forma_version": "3.2.0",
+  "source_ref": "v3.2.0",
+  "source_sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+  "codes": [
+    {
+      "code": "BUILD-101",
+      "family": "BUILD",
+      "title": "Unrecognised call in the tree",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Write the subtree as h() calls, a component in a relative file, createShow or createList, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-101"
+    },
+    {
+      "code": "BUILD-102",
+      "family": "BUILD",
+      "title": "Unrecognised child expression",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Wrap a reactive child in a function (`() => …`), use createShow for a conditional and createList for rows, or fold the value into a module-level const.",
+      "strict": true,
+      "anchor": "build-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-102"
+    },
+    {
+      "code": "BUILD-103",
+      "family": "BUILD",
+      "title": "Dynamic tag",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Use a literal tag name, or a component the compiler can follow.",
+      "strict": true,
+      "anchor": "build-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-103"
+    },
+    {
+      "code": "BUILD-104",
+      "family": "BUILD",
+      "title": "Spread child that does not unroll",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Unroll a module-level const array of object literals, or render runtime rows with createList(source, keyFn, (row) => h(…)).",
+      "strict": true,
+      "anchor": "build-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-104"
+    },
+    {
+      "code": "BUILD-105",
+      "family": "BUILD",
+      "title": "Spread over a table that is not static",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Declare the table as a literal `const` of object literals in the module it is imported from, with no nested declaration of the same name, or use createList.",
+      "strict": true,
+      "anchor": "build-105",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-105"
+    },
+    {
+      "code": "BUILD-106",
+      "family": "BUILD",
+      "title": "createShow branch the compiler cannot follow",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Write the branch inline as `() => h(…)`.",
+      "strict": true,
+      "anchor": "build-106",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-106"
+    },
+    {
+      "code": "BUILD-107",
+      "family": "BUILD",
+      "title": "createList the compiler cannot walk",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Write `createList(source, keyFn, (row) => h(…))` with the map function inline and the row parameter named, reading `row.field`.",
+      "strict": true,
+      "anchor": "build-107",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-107"
+    },
+    {
+      "code": "BUILD-201",
+      "family": "BUILD",
+      "title": "Props passed as something other than an object literal",
+      "why": "The attributes have no explicit native representation, so the build refuses publication.",
+      "fix": "Pass the attributes as an object literal on the h('tag', { … }) call.",
+      "strict": true,
+      "anchor": "build-201",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-201"
+    },
+    {
+      "code": "BUILD-202",
+      "family": "BUILD",
+      "title": "Spread props",
+      "why": "Spread attributes have no proved native representation, so the build refuses publication.",
+      "fix": "List the attributes explicitly on the h() call.",
+      "strict": true,
+      "anchor": "build-202",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-202"
+    },
+    {
+      "code": "BUILD-203",
+      "family": "BUILD",
+      "title": "Prop key the compiler cannot name",
+      "why": "The native attribute key is not proved, so publication is refused instead of dropping it.",
+      "fix": "Use a plain identifier or string key.",
+      "strict": true,
+      "anchor": "build-203",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-203"
+    },
+    {
+      "code": "BUILD-204",
+      "family": "BUILD",
+      "title": "Method-valued prop",
+      "why": "An object method (`{ title() { … } }`) has no native binding form, so publication is refused.",
+      "fix": "Write it as an arrow property (`title: () => …`) for a reactive binding.",
+      "strict": true,
+      "anchor": "build-204",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-204"
+    },
+    {
+      "code": "BUILD-205",
+      "family": "BUILD",
+      "title": "dangerouslySetInnerHTML",
+      "why": "Raw markup has no admitted native tree contract, so publication is refused.",
+      "fix": "Render the content as h() children, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-205",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-205"
+    },
+    {
+      "code": "BUILD-206",
+      "family": "BUILD",
+      "title": "Reactive attribute the compiler cannot evaluate",
+      "why": "The reactive attribute has no supported native value, so the build refuses the page instead of publishing HTML with an omitted attribute.",
+      "fix": "Pass the computed value as its own declared prop, initialize the signals it reads with literal defaults, or fold the value into a module-level const, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-206",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-206"
+    },
+    {
+      "code": "BUILD-207",
+      "family": "BUILD",
+      "title": "Attribute value the compiler cannot evaluate",
+      "why": "The attribute has no supported native value, so the build refuses the page instead of publishing HTML with an omitted attribute.",
+      "fix": "Pass the computed value as its own declared prop, inline a literal or module-level const, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-207",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-207"
+    },
+    {
+      "code": "BUILD-301",
+      "family": "BUILD",
+      "title": "Text the compiler cannot evaluate",
+      "why": "This unresolved dynamic text expression has no closed native value and ends the build with BUILD-610.",
+      "fix": "Initialize the signals it reads with literal defaults so the server can render them.",
+      "strict": true,
+      "anchor": "build-301",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-301"
+    },
+    {
+      "code": "BUILD-302",
+      "family": "BUILD",
+      "title": "Conditional the compiler cannot evaluate",
+      "why": "The conditional has no proved native value. Publishing its default ELSE branch could differ from the browser, so publication is refused.",
+      "fix": "Initialize the signals the condition reads with literal defaults.",
+      "strict": true,
+      "anchor": "build-302",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-302"
+    },
+    {
+      "code": "BUILD-401",
+      "family": "BUILD",
+      "title": "Component imported from a package",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Compile the component's source in the application (a relative import), or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-401",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-401"
+    },
+    {
+      "code": "BUILD-402",
+      "family": "BUILD",
+      "title": "Component the compiler cannot find",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Import the component from a relative path, or declare it in the calling file.",
+      "strict": true,
+      "anchor": "build-402",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-402"
+    },
+    {
+      "code": "BUILD-403",
+      "family": "BUILD",
+      "title": "Composition past the inlining limit of 3",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Flatten the chain so the component sits at depth 3 or less, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-403",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-403"
+    },
+    {
+      "code": "BUILD-404",
+      "family": "BUILD",
+      "title": "Recursive component",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Render the recursion with createList over data, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-404",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-404"
+    },
+    {
+      "code": "BUILD-405",
+      "family": "BUILD",
+      "title": "Component passed a prop the compiler cannot evaluate",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Pass literal values (strings, numbers, booleans, null) as props.",
+      "strict": true,
+      "anchor": "build-405",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-405"
+    },
+    {
+      "code": "BUILD-406",
+      "family": "BUILD",
+      "title": "Component the compiler cannot follow",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Return the h() tree directly from the component (an expression body or a top-level `return h(…)`).",
+      "strict": true,
+      "anchor": "build-406",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-406"
+    },
+    {
+      "code": "BUILD-407",
+      "family": "BUILD",
+      "title": "Children passed to a component",
+      "why": "The compiler cannot place a component's children in the native tree, so publication is refused.",
+      "fix": "Pass the content as props, or render it inside the component.",
+      "strict": true,
+      "anchor": "build-407",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-407"
+    },
+    {
+      "code": "BUILD-501",
+      "family": "BUILD",
+      "title": "Signal default the compiler cannot evaluate",
+      "why": "The signal has no closed native default, so publication is refused instead of inventing an empty binding.",
+      "fix": "Initialize it with a string, number, boolean or null literal, or a module-level string const.",
+      "strict": true,
+      "anchor": "build-501",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-501"
+    },
+    {
+      "code": "BUILD-502",
+      "family": "BUILD",
+      "title": "Signal declared twice in one scope",
+      "why": "Duplicate declarations cannot establish one unambiguous native default, so publication is refused.",
+      "fix": "Declare the signal once.",
+      "strict": true,
+      "anchor": "build-502",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-502"
+    },
+    {
+      "code": "BUILD-503",
+      "family": "BUILD",
+      "title": "Signal name taken by another scope",
+      "why": "The signal name conflicts across scopes and cannot establish one native binding, so publication is refused.",
+      "fix": "Give the scopes distinct signal names, or declare the signal once and import it.",
+      "strict": true,
+      "anchor": "build-503",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-503"
+    },
+    {
+      "code": "BUILD-601",
+      "family": "BUILD",
+      "title": "No mount() call in the entry",
+      "why": "The compiler cannot find the page, so no native product is emitted and the build refuses publication.",
+      "fix": "Call mount(() => …, '#app') or activateIslands({ … }) at the top level of the SSR entry, or declare the route `ssr: false`.",
+      "strict": true,
+      "anchor": "build-601",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-601"
+    },
+    {
+      "code": "BUILD-602",
+      "family": "BUILD",
+      "title": "Page component the compiler cannot resolve",
+      "why": "The page component named in mount() cannot be found or read, so no native product is emitted and the build refuses publication.",
+      "fix": "Import the page component from a relative path that exports it as a function.",
+      "strict": true,
+      "anchor": "build-602",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-602"
+    },
+    {
+      "code": "BUILD-603",
+      "family": "BUILD",
+      "title": "Page root that is not an h() call",
+      "why": "The page returns no native tree the compiler can follow, so no native product is emitted and the build refuses publication.",
+      "fix": "Return the page tree as h() calls (or JSX).",
+      "strict": true,
+      "anchor": "build-603",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-603"
+    },
+    {
+      "code": "BUILD-604",
+      "family": "BUILD",
+      "title": "Literal past 65,535 bytes",
+      "why": "FMIR's string table and slot defaults hold at most 65,535 bytes per entry, so this page cannot be encoded and the build refuses publication.",
+      "fix": "Load content that long at run time (a handler-filled slot or a fetch), or split it into smaller literals.",
+      "strict": true,
+      "anchor": "build-604",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-604"
+    },
+    {
+      "code": "BUILD-605",
+      "family": "BUILD",
+      "title": "Module const past 65,535 bytes",
+      "why": "A module-level const that folds to more than 65,535 bytes is not folded, so every use of it is reported where it is read.",
+      "fix": "Keep folded constants under 65,535 bytes, or load the content at run time.",
+      "strict": true,
+      "anchor": "build-605",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-605"
+    },
+    {
+      "code": "BUILD-606",
+      "family": "BUILD",
+      "title": "Module emission failed",
+      "why": "The compiler failed while emitting the page and cannot produce a native module. Publication is refused; no placeholder module is substituted.",
+      "fix": "Report it with the message; until it is fixed, declare the route `ssr: false`.",
+      "strict": true,
+      "anchor": "build-606",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-606"
+    },
+    {
+      "code": "BUILD-610",
+      "family": "BUILD",
+      "title": "Invalid declared page props",
+      "why": "The declared data or expression cannot be represented by the closed native contract; publication is refused.",
+      "fix": "Declare supported typed props and pass computed values as their own props from the handler, use a closed literal-default signal, or move the component behind a registered browserOnly() boundary.",
+      "strict": true,
+      "anchor": "build-610",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-610"
+    },
+    {
+      "code": "BUILD-611",
+      "family": "BUILD",
+      "title": "Unsupported islands-only entry or static route",
+      "why": "The selected native entry cannot be rewritten without discarding used results or effects, or its static route mapping requests executable assets; the build fails even without strict mode.",
+      "fix": "Use one standalone imported core mount selecting the native page, keep activation outside it, and use an activation-only browser entry when the browser root differs. Static routes must have no extra script entry or module preload.",
+      "strict": true,
+      "anchor": "build-611",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-611"
+    },
+    {
+      "code": "BUILD-612",
+      "family": "BUILD",
+      "title": "List key that is not a property path of its row",
+      "why": "The list has no provable key path (a computed value, an index, a call, the row itself, a foreign or reassigned binding, or no original core createList site), so the module cannot carry its rows' identity in the key-path section; the build fails even without strict mode.",
+      "fix": "Key the list with a property path of its own row parameter, `(row) => row.id` or `(row) => row.user.id` (the string-literal member `row['id']` is admitted), with the key callback inline.",
+      "strict": true,
+      "anchor": "build-612",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-612"
+    },
+    {
+      "code": "BUILD-613",
+      "family": "BUILD",
+      "title": "List row without one stable owned root",
+      "why": "The row callback does not return exactly one stable Element (text, nothing, several roots, a conditional or control-flow root, or an authored `data-forma-key`), so the row identity has no root to live on; the build fails even without strict mode.",
+      "fix": "Return one Element per row, `(row) => h('li', …)` or `<li>…</li>` (a Fragment around exactly one Element, or a registered child rendering one, is admitted); put conditionals inside that root and leave `data-forma-key` to the compiler.",
+      "strict": true,
+      "anchor": "build-613",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-613"
+    },
+    {
+      "code": "BUILD-614",
+      "family": "BUILD",
+      "title": "Boolean in text",
+      "why": "A boolean-typed value is read into a text position (a declared boolean prop, a signal whose default is a boolean, a closed boolean, or an expression that can only be a boolean): the browser writes nothing for a boolean child whatever its value while the server would write \"true\" or \"false\" (value rule 6, docs/parity-rules.md); the build fails even without strict mode.",
+      "fix": "Write `String(flag)` for the word (a non-optional declared boolean or a boolean signal), or render content with createShow or a ternary; `cond && 'text'`, whose boolean result stands for nothing, stays valid.",
+      "strict": true,
+      "anchor": "build-614",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-614"
+    },
+    {
+      "code": "BUILD-615",
+      "family": "BUILD",
+      "title": "Condition that is not boolean-typed",
+      "why": "A createShow condition or a ternary test reads a value the compiler can prove is not a boolean (a number, a string, null, an object, or a declared, closed or signal value of such a type): the server would pick the branch by ECMAScript truthiness, which a page reading `count` or `name` only imitates (value rule 7, docs/parity-rules.md); the build fails even without strict mode.",
+      "fix": "Compare explicitly so the condition is a boolean: `() => count() > 0`, `() => name() !== ''`, `() => item() !== null`, or `!!x` when truthiness is what is meant.",
+      "strict": true,
+      "anchor": "build-615",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-615"
+    },
+    {
+      "code": "BUILD-616",
+      "family": "BUILD",
+      "title": "List source that is not a function",
+      "why": "Core calls a list's source to read its rows, and this one is provably not a function (a literal, a binding to one, a provably immutable data-valued getter result, or a field its parameter type declares as data), so the page would fail in the browser with `items is not a function`; the build fails even without strict mode.",
+      "fix": "Pass the getter itself or a function returning the rows: `createList(rows, …)` with `const [rows] = createSignal([...])`, `createList(() => p.rows, …)`; callable sources also need a declared array prop or a closed literal-default signal for native rows (BUILD-610).",
+      "strict": true,
+      "anchor": "build-616",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-616"
+    },
+    {
+      "code": "BUILD-617",
+      "family": "BUILD",
+      "title": "Registered option island outside its select value owner",
+      "why": "The native select value overrides option defaults across an independently registered SSR island, but that child receives no authenticated parent selection value; its own declared inputs cannot prove the selected state.",
+      "fix": "Keep the option or optgroup helper unregistered inside the owning select island, or move the island boundary to the owning select or an outer element. A whole route may explicitly use ssr:false.",
+      "strict": true,
+      "anchor": "build-617",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-617"
+    },
+    {
+      "code": "BUILD-618",
+      "family": "BUILD",
+      "title": "HTML nesting outside the finite native subset",
+      "why": "The authored tree contains a listed parser-repaired nesting or interactive-content conflict, so parsed native HTML cannot preserve the authored ownership.",
+      "fix": "Use explicit sibling elements, keep phrasing content inside p, place options inside select, and give interactive content and each labelled control their own valid host.",
+      "strict": true,
+      "anchor": "build-618",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-618"
+    },
+    {
+      "code": "BUILD-619",
+      "family": "BUILD",
+      "title": "Document title inside a component",
+      "why": "An HTML title emitted inside the component does not own the page document title.",
+      "fix": "Pass the page title to the server render call; an SVG title remains component content.",
+      "strict": true,
+      "anchor": "build-619",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-619"
+    },
+    {
+      "code": "BUILD-620",
+      "family": "BUILD",
+      "title": "Dynamic child in executable text content",
+      "why": "A dynamic or reactive style child enters a CSS context that ordinary HTML escaping cannot make safe.",
+      "fix": "Keep authored literal style text static; pass changing data through ordinary text, declared attributes, or the dedicated style APIs.",
+      "strict": true,
+      "anchor": "build-620",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-620"
+    },
+    {
+      "code": "BUILD-621",
+      "family": "BUILD",
+      "title": "SSR island without one stable owned Element",
+      "why": "The registered SSR component has text, empty, multiple, conditional/control-flow, async/generator, unresolved, or separately registered roots, so it cannot claim one stable Element containing its own ranges.",
+      "fix": "Return one authored Element, directly or through an ordinary synchronous resolved helper or a transparent one-Element Fragment; put conditionals, lists and child islands inside that host.",
+      "strict": true,
+      "anchor": "build-621",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-621"
+    },
+    {
+      "code": "BUILD-622",
+      "family": "BUILD",
+      "title": "Indexed rows without matching eager native validation",
+      "why": "An indexed factory validates its initial keys eagerly, but a deferred, conditional, unused or unproved LIST cannot perform the same native validation. Optional or derived initial arrays, effectful key callbacks, eager handle or initial-data mutations and unknown escapes also lack a matching native contract.",
+      "fix": "Use an original core createKeyedRows(requiredArray, row => row.id) with a required declared array or closed literal array, and an unconditional createList(rows, item => h(…)) in the same component return. Read item fields through item(); keep key callbacks as pure own-row property paths. Keep declared initial arrays and their ancestors unmodified and unescaped during construction. Mutate or expose them or the handle only in proved deferred intrinsic event callbacks, including immutable local handler aliases.",
+      "strict": true,
+      "anchor": "build-622",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-622"
+    },
+    {
+      "code": "BUILD-623",
+      "family": "BUILD",
+      "title": "Script element outside the bundle contract",
+      "why": "Core h() refuses script elements in every namespace and spelling; emitting one natively would bypass that bundle-only contract.",
+      "fix": "Load executable code through the page bundle. Native component script elements, including literal, external and inert-type forms, are not supported.",
+      "strict": true,
+      "anchor": "build-623",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-623"
+    },
+    {
+      "code": "BUILD-624",
+      "family": "BUILD",
+      "title": "Raw srcdoc outside the native data contract",
+      "why": "Native props and FMIR string attributes cannot prove the reviewed trustedHtml brand required by core srcdoc; escaping a string does not establish that trust.",
+      "fix": "Use a safe iframe src or an explicit Browser-mode trustedHtml sink. Literal null and false remain omitted attributes; other supported absence forms retain their existing behavior.",
+      "strict": true,
+      "anchor": "build-624",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-624"
+    },
+    {
+      "code": "BUILD-701",
+      "family": "BUILD",
+      "title": "Plain array child (`.map()` without createList)",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Render rows with createList(source, keyFn, (row) => h(…)), unroll a module-level const with ...CONST.map(…), or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-701",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-701"
+    },
+    {
+      "code": "BUILD-702",
+      "family": "BUILD",
+      "title": "createErrorBoundary in a server-rendered component",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Move the boundary out of the server-rendered tree, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-702",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-702"
+    },
+    {
+      "code": "BUILD-703",
+      "family": "BUILD",
+      "title": "createSwitch in a server-rendered component",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Use createShow for each case, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-703",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-703"
+    },
+    {
+      "code": "BUILD-704",
+      "family": "BUILD",
+      "title": "createPortal in a server-rendered component",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Create the portal from an effect after activation, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-704",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-704"
+    },
+    {
+      "code": "BUILD-705",
+      "family": "BUILD",
+      "title": "createSuspense in a server-rendered component",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Render the loaded state from server data, or declare the component with browserOnly() (`const X = browserOnly(Impl)` from @getforma/core) and register it in activateIslands, so it renders in the browser alone.",
+      "strict": true,
+      "anchor": "build-705",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-705"
+    },
+    {
+      "code": "BUILD-707",
+      "family": "BUILD",
+      "title": "browserOnly() called inside the tree",
+      "why": "This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.",
+      "fix": "Declare `const X = browserOnly(Impl)` at the top level of a module, render `<X …/>`, and register X in activateIslands.",
+      "strict": true,
+      "anchor": "build-707",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-707"
+    },
+    {
+      "code": "BUILD-801",
+      "family": "BUILD",
+      "title": "SSR build without @getforma/compiler",
+      "why": "The build was asked for server-rendered modules but cannot load @getforma/compiler, so it stops before writing output.",
+      "fix": "Install @getforma/compiler (a peer dependency of @getforma/build), or turn `ssr` off.",
+      "strict": true,
+      "anchor": "build-801",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-801"
+    },
+    {
+      "code": "BUILD-805",
+      "family": "BUILD",
+      "title": "Preview frame runtime missing from @getforma/core",
+      "why": "`previewFrame` is on, and the @getforma/core the bundles import has no dist/formajs-frame.global.js (it ships from core 2.1.0), or no core is found: there is no runtime to copy, and forma-server would refuse to start the frame (FRAME-101).",
+      "fix": "Install @getforma/core 2.1.0 or later where the bundles import it from, or turn `previewFrame` off.",
+      "strict": true,
+      "anchor": "build-805",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-805"
+    },
+    {
+      "code": "BUILD-806",
+      "family": "BUILD",
+      "title": "Preview frame runtime that cannot be inlined",
+      "why": "Core's dist/formajs-frame.global.js is empty, not UTF-8, or contains `</script`, `<!--`, a carriage return or a NUL: it is inlined as it is into the frame's `<script>` and allowed by its hash, so it would end early or not match its hash, and forma-server would refuse it (FRAME-103).",
+      "fix": "Reinstall @getforma/core and leave the file as published: no editor, formatter, patch or CRLF checkout may rewrite it.",
+      "strict": true,
+      "anchor": "build-806",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-806"
+    },
+    {
+      "code": "BUILD-807",
+      "family": "BUILD",
+      "title": "Bundles that import more than one @getforma/core",
+      "why": "`previewFrame` is on, and the bundles import more than one @getforma/core, whose frame runtimes differ (entries from packages with their own cores, or a library bundling its own): the frame runs one runtime, so the build would have to pick the core it renders previews with, and the page could mount the module with another.",
+      "fix": "Make every entry import one @getforma/core (one version in the workspace, `npm dedupe`, a library taking core as a peer dependency), or turn `previewFrame` off.",
+      "strict": true,
+      "anchor": "build-807",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-807"
+    },
+    {
+      "code": "BUILD-808",
+      "family": "BUILD",
+      "title": "Server functions were removed",
+      "why": "Forma builds browser code; a server function body must never ship as a browser implementation.",
+      "fix": "Move server-side work to an authenticated Rust route and call that route from the browser.",
+      "strict": true,
+      "anchor": "build-808",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-808"
+    },
+    {
+      "code": "BUILD-809",
+      "family": "BUILD",
+      "title": "Package or renderer compatibility cannot be satisfied",
+      "why": "The installed compiler or resolved forma-server does not accept this writer, or the nearest Cargo.lock cannot establish one unambiguous renderer version.",
+      "fix": "Use one compatible package set, upgrade the renderer first within its major, and fix the nearest Cargo.lock before rebuilding.",
+      "strict": true,
+      "anchor": "build-809",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-809"
+    },
+    {
+      "code": "BUILD-810",
+      "family": "BUILD",
+      "title": "Raw entry not on the allowlist (forma-raw-lint)",
+      "why": "The source uses one of INV1's and INV2's exits (raw HTML, a typed raw home or a Trusted Types relaxation), and the allowlist names no owner and end date for it (SR8).",
+      "fix": "Write it without the exit (render through a component, or the typed form the message names), or add an entry to forma-raw-allowlist.json with its path, line or symbol, exit, owner, until and reason.",
+      "strict": true,
+      "anchor": "build-810",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-810"
+    },
+    {
+      "code": "BUILD-811",
+      "family": "BUILD",
+      "title": "Allowlist entry past its end date (forma-raw-lint)",
+      "why": "The entry's until date has passed: the raw entry it lists was due to go, and its owner has neither removed nor renewed it.",
+      "fix": "Remove the raw entry and its allowlist entry, or, with its owner, set a new until and say why in reason.",
+      "strict": true,
+      "anchor": "build-811",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-811"
+    },
+    {
+      "code": "BUILD-812",
+      "family": "BUILD",
+      "title": "Allowlist file the lint cannot use (forma-raw-lint)",
+      "why": "The allowlist cannot be read, is not version 1, or has an entry without a path, a known exit, one of line or symbol, an owner, a real until date at most a year after the run, or a reason; the lint does not guess what it meant.",
+      "fix": "Correct the file: the message names the entry and the field.",
+      "strict": true,
+      "anchor": "build-812",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-812"
+    },
+    {
+      "code": "BUILD-813",
+      "family": "BUILD",
+      "title": "Allowlist entry that lists fewer uses than it says (forma-raw-lint; note)",
+      "why": "It matches fewer raw entries than its count, or none, so the inventory overstates and leaves room for unreviewed uses: one was removed, or moved to another line or symbol. A note: the run does not fail on it.",
+      "fix": "Lower its count to the uses it lists, remove it if it lists none, or point its line or symbol at where the raw entry now is.",
+      "strict": false,
+      "anchor": "build-813",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-813"
+    },
+    {
+      "code": "BUILD-814",
+      "family": "BUILD",
+      "title": "Source file the lint cannot read (forma-raw-lint)",
+      "why": "The file could not be read or parsed, so the raw entries in it cannot be counted; the lint fails rather than pass a file it did not see.",
+      "fix": "Fix the syntax error the message names, or leave the file out with --exclude if it is not source.",
+      "strict": true,
+      "anchor": "build-814",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-814"
+    },
+    {
+      "code": "BUILD-815",
+      "family": "BUILD",
+      "title": "Application identity is missing or invalid",
+      "why": "Manifest 2 requires a named application. No explicit valid app or already-valid nearest Cargo package name was supplied.",
+      "fix": "Set app to the same 1–63 character lowercase letter/digit/hyphen name passed to ServiceWorker::for_app.",
+      "strict": true,
+      "anchor": "build-815",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-815"
+    },
+    {
+      "code": "BUILD-816",
+      "family": "BUILD",
+      "title": "The build contains multiple physical copies of core",
+      "why": "Each physical copy has independent reactive state and Trusted Types initialization, even when the versions and runtime bytes match.",
+      "fix": "Deduplicate core, declare it as a library peer, and make every entry resolve one physical package.",
+      "strict": false,
+      "anchor": "build-816",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-816"
+    },
+    {
+      "code": "BUILD-817",
+      "family": "BUILD",
+      "title": "Manifest references an asset the build did not emit",
+      "why": "A declared SSR route has no compiled module, or a manifest reference has no corresponding output asset.",
+      "fix": "Fix the compilation or route configuration before serving this build; a browser route must be explicitly declared.",
+      "strict": true,
+      "anchor": "build-817",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-817"
+    },
+    {
+      "code": "BUILD-818",
+      "family": "BUILD",
+      "title": "Worker metadata cannot authenticate an asset",
+      "why": "A protected immutable JS/CSS/WASM filename or its full canonical SHA-384 digest is invalid.",
+      "fix": "Generate the worker from the completed manifest after final asset bytes are written; do not substitute a filename hash or abbreviated digest.",
+      "strict": true,
+      "anchor": "build-818",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-818"
+    },
+    {
+      "code": "BUILD-819",
+      "family": "BUILD",
+      "title": "A route is over its size ceiling",
+      "why": "What the route loads cold is over the ceiling of its class (decision brief L-64, DR-35; gzip -9, 1 KB = 1,000 B, 1 KiB = 1,024 B): @getforma/core and alien-signals as bundled carry more than 28,100 B on a route with any JavaScript, all of the route's JavaScript (its scripts and the service worker it registers) is over 75 KiB, or over 365 KiB for a route declared `canvas: true`, or a route with no interactive region lists any script. Or a file the manifest names for the route was written by no bundling pass, so its Forma code cannot be attributed. The build fails before writing its output.",
+      "fix": "Trim what the route imports from @getforma/core or ships of its own, split the route, or declare a page that hosts many modules a canvas; the ceilings are policy, not an option. The report above the failure shows each route's class, Forma code and JavaScript beside the ceilings.",
+      "strict": true,
+      "anchor": "build-819",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-819"
+    },
+    {
+      "code": "BUILD-820",
+      "family": "BUILD",
+      "title": "The previous release for retention is not usable",
+      "why": "previousDist names something that is not the previous release's dist/: a path that does not exist or is not a directory, one with no readable manifest.json, another application's dist, a watch build's, one whose asset names are not flat file names, or a directory that is, holds or sits inside outputDir (which the build replaces whole).",
+      "fix": "Pass the directory of the release that is live, kept apart from outputDir, or leave previousDist out for a first deploy. A dist built by an earlier schema retains nothing and says so; that is not this error.",
+      "strict": true,
+      "anchor": "build-820",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-820"
+    },
+    {
+      "code": "BUILD-821",
+      "family": "BUILD",
+      "title": "A retained asset cannot be vouched for",
+      "why": "A file the previous manifest lists is missing from the previous dist, is not a regular file, or its bytes no longer match the SHA-384 the manifest recorded; or this build emitted a file of the same name with other bytes. The build will not copy bytes it cannot vouch for into a release browsers execute, and it fails before writing any output.",
+      "fix": "Keep the whole release artifact unaltered, as the build wrote it, and pass that directory. If the previous dist was damaged, restore it from the artifact store, or build this release as a security release (security: true) to retain nothing.",
+      "strict": true,
+      "anchor": "build-821",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-821"
+    },
+    {
+      "code": "BUILD-822",
+      "family": "BUILD",
+      "title": "FORMA_SECURITY_RELEASE is not a value the build understands",
+      "why": "The environment variable that marks a release as a security release (nothing is retained from the previous release) holds a value other than 1, true, 0, false or empty. Reading an unknown value as unmarked would retain a revoked build's assets in the release that exists to remove them, so the build refuses it.",
+      "fix": "Set FORMA_SECURITY_RELEASE=1 (or true) for a release that fixes a vulnerability, or unset it.",
+      "strict": true,
+      "anchor": "build-822",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-822"
+    },
+    {
+      "code": "BUILD-823",
+      "family": "BUILD",
+      "title": "Preview frame runtime that cannot be minified",
+      "why": "`previewFrame` is on, and esbuild cannot minify dist/formajs-frame.global.js of the @getforma/core the bundles import: a production build writes the frame's runtime minified (its bytes are on every preview document), so the file must be JavaScript esbuild can parse for ES2022.",
+      "fix": "Reinstall @getforma/core and leave the file as published: no editor, formatter or patch may rewrite it.",
+      "strict": true,
+      "anchor": "build-823",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-823"
+    },
+    {
+      "code": "BUILD-824",
+      "family": "BUILD",
+      "title": "outputDir is a symbolic link",
+      "why": "outputDir itself (not a directory above it) is a symbolic link, or a junction on Windows, to a directory or to nothing. The build replaces outputDir whole: a production build renames a real staging directory over it and watch mode empties it first, so either would turn the link into a directory and leave the previous build in the link's old target, where whatever serves the link keeps reading it. The build refuses before it writes or deletes anything, and names the link and where it points.",
+      "fix": "Set outputDir to the directory the link points at, or build into a real directory and copy it where the link points. A symbolic link above outputDir (a symlinked parent directory) is followed and is not this error. Remove a link that points at nothing.",
+      "strict": true,
+      "anchor": "build-824",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-824"
+    },
+    {
+      "code": "BUILD-827",
+      "family": "BUILD",
+      "title": "Navigation group is not a closed native product",
+      "why": "The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.",
+      "fix": "Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.",
+      "strict": true,
+      "anchor": "build-827",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#build-827"
+    },
+    {
+      "code": "BIND-101",
+      "family": "BIND",
+      "title": "TypeScript field missing from Rust",
+      "why": "A field the page declares in TypeScript, optional or not, has no field in the Rust props type, so the handler could never supply it. The bind fails and no listener opens.",
+      "fix": "Add the field to the Rust props struct with the same name and a compatible type (use the derive's rename when the Rust name differs in casing), or remove it from the TypeScript props.",
+      "anchor": "bind-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-101"
+    },
+    {
+      "code": "BIND-102",
+      "family": "BIND",
+      "title": "Rust and TypeScript field kinds differ",
+      "why": "The Rust field and the TypeScript field at the same path have different kinds (for example a string against a number, or an object against an array), so values could not be encoded as the page expects.",
+      "fix": "Change the Rust type or the TypeScript declaration so both sides name the same kind; the message names both declarations with file:line.",
+      "anchor": "bind-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-102"
+    },
+    {
+      "code": "BIND-103",
+      "family": "BIND",
+      "title": "Optional Rust field for a required TypeScript field",
+      "why": "The Rust field is an Option, but the TypeScript field is required, so the handler could send no value where the page needs one.",
+      "fix": "Make the Rust field non-optional, or mark the TypeScript field optional (`?`) and handle its absence in the page.",
+      "anchor": "bind-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-103"
+    },
+    {
+      "code": "BIND-104",
+      "family": "BIND",
+      "title": "String enum literal sets differ",
+      "why": "A string-literal union in TypeScript and the Rust enum it binds to do not list the same values.",
+      "fix": "Make the Rust enum's serialized names and the TypeScript literal union list exactly the same strings.",
+      "anchor": "bind-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-104"
+    },
+    {
+      "code": "BIND-105",
+      "family": "BIND",
+      "title": "Rust props metadata is malformed",
+      "why": "The metadata the Rust derive produced is malformed, recursive or outside the closed props schema (a type the schema cannot describe), so it cannot be compared with the page.",
+      "fix": "Use the props derive on plain structs and enums built from supported field types; remove recursion and types outside the documented props schema.",
+      "anchor": "bind-105",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-105"
+    },
+    {
+      "code": "BIND-106",
+      "family": "BIND",
+      "title": "Declared SERVER roots do not match",
+      "why": "The page's declared server roots are missing, duplicated, undeclared, defaulted or mistyped against the module's SERVER slots, so props cannot be bound to slots one to one.",
+      "fix": "Declare each server root once in the page, without a default, with the type the handler supplies, and rebuild the module so its SERVER slots match.",
+      "anchor": "bind-106",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-106"
+    },
+    {
+      "code": "BIND-107",
+      "family": "BIND",
+      "title": "Unknown page or route",
+      "why": "The page named at bind is neither a route pattern in the manifest nor a logical .ir alias it declares.",
+      "fix": "Bind with a route pattern from the manifest or the module's logical alias, and check the build produced that route.",
+      "anchor": "bind-107",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-107"
+    },
+    {
+      "code": "BIND-108",
+      "family": "BIND",
+      "title": "Route has no SSR contract",
+      "why": "The route is browser-only, or no longer has a current SSR module, so there is no server props contract to bind a handler to.",
+      "fix": "Do not bind a server handler to a browser route; if the route should render on the server, declare it SSR and rebuild so it has a module.",
+      "anchor": "bind-108",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-108"
+    },
+    {
+      "code": "BIND-109",
+      "family": "BIND",
+      "title": "Logical page alias is ambiguous",
+      "why": "The logical page alias used at bind matches more than one route, so the bind cannot tell which route is meant.",
+      "fix": "Bind with the exact route pattern instead of the shared alias.",
+      "anchor": "bind-109",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-109"
+    },
+    {
+      "code": "BIND-110",
+      "family": "BIND",
+      "title": "SSR route has no verified handler",
+      "why": "Finalization found a declared SSR route whose module no handler was bound to. Startup stays open for repair; no listener should open.",
+      "fix": "Bind a handler for every declared SSR route before finalizing the registry, or declare the route as browser-rendered.",
+      "anchor": "bind-110",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-110"
+    },
+    {
+      "code": "BIND-111",
+      "family": "BIND",
+      "title": "Page registry is already finalized",
+      "why": "A bind was attempted after the registry was finalized; a finalized registry accepts no more binds.",
+      "fix": "Bind every page before finalizing, or create a fresh registry.",
+      "anchor": "bind-111",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-111"
+    },
+    {
+      "code": "BIND-112",
+      "family": "BIND",
+      "title": "Route topology changed",
+      "why": "Route names or modes changed since startup (for example after a development reload), so the bound handlers no longer describe the application.",
+      "fix": "Restart the server and bind the new topology.",
+      "anchor": "bind-112",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-112"
+    },
+    {
+      "code": "BIND-201",
+      "family": "BIND",
+      "title": "Extra Rust field (warning)",
+      "why": "The Rust props type has a field the page does not declare. This is a warning: the field is omitted from the encoded data and never reaches the browser.",
+      "fix": "Remove the field from the Rust type, or declare it in the page's TypeScript props if the page should receive it.",
+      "anchor": "bind-201",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#bind-201"
+    },
+    {
+      "code": "LOAD-101",
+      "family": "LOAD",
+      "title": "Declared module is not embedded",
+      "why": "The manifest declares an .ir module for a route, but no embedded file has that name, so the route cannot be served with SSR.",
+      "fix": "Rebuild and embed the build output and the manifest together, so every module the manifest names is embedded.",
+      "anchor": "load-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-101"
+    },
+    {
+      "code": "LOAD-102",
+      "family": "LOAD",
+      "title": "Bad signature or legacy FMIR module",
+      "why": "The module does not start with the FMIR v3 signature; a file starting with FMIR is a legacy module from an older writer.",
+      "fix": "Rebuild the module with the current compiler; do not copy .ir files between releases.",
+      "anchor": "load-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-102"
+    },
+    {
+      "code": "LOAD-103",
+      "family": "LOAD",
+      "title": "Corrupt or truncated module",
+      "why": "The module's sections, tables, opcodes, names or reserved bits are malformed or truncated, so the reader refuses it rather than guess.",
+      "fix": "Rebuild the module with the compiler of this release and embed the fresh output; a hand-edited or partly copied .ir file is refused.",
+      "anchor": "load-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-103"
+    },
+    {
+      "code": "LOAD-104",
+      "family": "LOAD",
+      "title": "Module length or checksum mismatch",
+      "why": "The declared body length or the CRC-32 in the module header does not match the bytes, so the file was cut short or changed after it was written.",
+      "fix": "Rebuild the module and embed the output byte for byte; check nothing rewrites .ir files (line-ending conversion, compression or a partial copy).",
+      "anchor": "load-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-104"
+    },
+    {
+      "code": "LOAD-105",
+      "family": "LOAD",
+      "title": "Required section missing",
+      "why": "A section the module needs (for example the one that islands or COALESCE require) is absent.",
+      "fix": "Rebuild the module with the current compiler so it carries every required section.",
+      "anchor": "load-105",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-105"
+    },
+    {
+      "code": "LOAD-106",
+      "family": "LOAD",
+      "title": "Unknown required section",
+      "why": "The module marks a section the reader does not know as required, so it was written by a newer writer than this reader supports.",
+      "fix": "Upgrade forma-ir and forma-server to the release of the compiler that wrote the module, or rebuild with the matching compiler.",
+      "anchor": "load-106",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-106"
+    },
+    {
+      "code": "LOAD-107",
+      "family": "LOAD",
+      "title": "Module limit exceeded",
+      "why": "The module exceeds a reader limit (module size, section count, table counts or recorded LIST and opcode counts) before anything is allocated for it.",
+      "fix": "Split the page into smaller modules or reduce what it declares; the limits are fixed by the format, not options.",
+      "anchor": "load-107",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-107"
+    },
+    {
+      "code": "LOAD-108",
+      "family": "LOAD",
+      "title": "Incompatible writer version",
+      "why": "The module's writer version is outside what this reader accepts: a different major, or a newer minor than the reader.",
+      "fix": "Use forma-ir and forma-server from the same release line as the compiler that built the module, upgrading the reader within the major to at least the writer's minor.",
+      "anchor": "load-108",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-108"
+    },
+    {
+      "code": "LOAD-109",
+      "family": "LOAD",
+      "title": "Islands without a JavaScript entry",
+      "why": "A parsed module declares islands, but its SSR route lists no JavaScript, so the islands could never be activated. Startup refuses; a debug reload keeps the previous valid module and manifest.",
+      "fix": "Rebuild the static route and its module together, so a route with islands has a JavaScript entry, or remove the islands from the static page.",
+      "anchor": "load-109",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#load-109"
+    },
+    {
+      "code": "MANIFEST-101",
+      "family": "MANIFEST",
+      "title": "Unsupported manifest schema",
+      "why": "The asset manifest is not schema 2, or has no app and so is a legacy schema-1 manifest; startup refuses it.",
+      "fix": "Rebuild with the current @getforma/build so it writes a schema 2 manifest with the application name.",
+      "anchor": "manifest-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#manifest-101"
+    },
+    {
+      "code": "MANIFEST-102",
+      "family": "MANIFEST",
+      "title": "Manifest writer version is invalid or incompatible",
+      "why": "The manifest's writer version is not a numeric X.Y.Z, exceeds the u16 range, or is newer than this server reads (another major, or a higher minor).",
+      "fix": "Use forma-server from the same release line as the build that wrote the manifest, upgrading the reader within the major to at least the writer's minor.",
+      "anchor": "manifest-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#manifest-102"
+    },
+    {
+      "code": "MANIFEST-103",
+      "family": "MANIFEST",
+      "title": "Manifest content is invalid",
+      "why": "Manifest validation failed: an empty build id, an invalid asset filename, a missing or malformed SHA-384 integrity, a mutable retained asset, an alias to an unlisted asset, a route not starting with /, an SSR route without an .ir module (or a browser route with one), static preloads without a JavaScript entry, an invalid native navigation declaration, or a route referencing a file the build did not list.",
+      "fix": "Rebuild so the manifest is written from the final assets in one pass; do not edit manifest.json by hand. The message names the asset or route.",
+      "anchor": "manifest-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#manifest-103"
+    },
+    {
+      "code": "MANIFEST-104",
+      "family": "MANIFEST",
+      "title": "Service worker application mismatch",
+      "why": "The manifest's application name differs from the name the service worker was created for with ServiceWorker::for_app.",
+      "fix": "Pass the same application name to ServiceWorker::for_app as the build's app setting.",
+      "anchor": "manifest-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#manifest-104"
+    },
+    {
+      "code": "RENDER-101",
+      "family": "RENDER",
+      "title": "SSR route has no module",
+      "why": "The route renders on the server, but its configuration carries no module or no slots for it, so there is nothing to render.",
+      "fix": "Rebuild so the route has its .ir module and embed it; a browser-rendered route is served with render_browser_shell instead.",
+      "anchor": "render-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-101"
+    },
+    {
+      "code": "RENDER-102",
+      "family": "RENDER",
+      "title": "The walk refused the module or its data",
+      "why": "Rendering the module failed: the walker refused the module or the values it was given. No partial page is returned.",
+      "fix": "Rebuild the module with the compiler of this release and check the handler's values match the page's declared props; the message names the walker's error.",
+      "anchor": "render-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-102"
+    },
+    {
+      "code": "RENDER-103",
+      "family": "RENDER",
+      "title": "Route is not a browser route",
+      "why": "A browser shell was requested for a route that is absent or is not explicitly declared as Browser.",
+      "fix": "Declare the route as browser-rendered in the build, or render it with SSR instead of a browser shell.",
+      "anchor": "render-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-103"
+    },
+    {
+      "code": "RENDER-104",
+      "family": "RENDER",
+      "title": "Manifest or resource integrity is invalid",
+      "why": "The manifest, or the integrity of a resource it references, is invalid, so no unchecked tag is emitted and no response is produced.",
+      "fix": "Rebuild so the manifest and assets are written together with full SHA-384 integrity, and serve the embedded build unchanged.",
+      "anchor": "render-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-104"
+    },
+    {
+      "code": "RENDER-105",
+      "family": "RENDER",
+      "title": "Static SSR route needs a JavaScript entry",
+      "why": "A static SSR route (no JavaScript) has declared islands, executable request configuration or module preloads, which all need a JavaScript entry. No response is produced.",
+      "fix": "Give the route a JavaScript entry, or remove the islands, executable configuration and preloads from the static route.",
+      "anchor": "render-105",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-105"
+    },
+    {
+      "code": "RENDER-201",
+      "family": "RENDER",
+      "title": "Policy extension refused",
+      "why": "A Content-Security-Policy extension for the page was refused, and there is no page to send without its policy.",
+      "fix": "Correct the PolicyExtensions value the message names (for example a bare wildcard or an invalid source); the strict policy itself is never relaxed.",
+      "anchor": "render-201",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-201"
+    },
+    {
+      "code": "RENDER-202",
+      "family": "RENDER",
+      "title": "No nonce could be drawn",
+      "why": "The random nonce for the page's policy could not be drawn, so no policy could allow its scripts and no page is sent.",
+      "fix": "Check the operating system's random source is available to the process; retry the request once it is.",
+      "anchor": "render-202",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-202"
+    },
+    {
+      "code": "RENDER-301",
+      "family": "RENDER",
+      "title": "Response over its output limit",
+      "why": "The complete response, including state script and document metadata, exceeded its output-byte limit (8 MiB by default). No partial page is returned.",
+      "fix": "Render less on the page (paginate long lists), or raise the limit for the request with RenderCtx::with_limits after review.",
+      "anchor": "render-301",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-301"
+    },
+    {
+      "code": "RENDER-302",
+      "family": "RENDER",
+      "title": "List iteration budget exceeded",
+      "why": "The walk's total LIST iterations exceeded the per-render budget (50,000 by default); a list longer than the remaining budget fails before its first row.",
+      "fix": "Paginate or window the data the handler returns, or raise the list budget for the request with RenderCtx::with_limits after review.",
+      "anchor": "render-302",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-302"
+    },
+    {
+      "code": "RENDER-303",
+      "family": "RENDER",
+      "title": "Walk depth budget exceeded",
+      "why": "The walk reached its nesting budget (nested conditionals, lists or switches too deep), so it stopped instead of recursing further.",
+      "fix": "Flatten the page's nesting of conditionals and lists, for example by moving deep structure into data the page lists.",
+      "anchor": "render-303",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-303"
+    },
+    {
+      "code": "RENDER-399",
+      "family": "RENDER",
+      "title": "Render panicked",
+      "why": "The render panicked and the panic was caught; the process and other requests carry on when the application unwinds on panic. Under panic = \"abort\" the process ends instead.",
+      "fix": "Fix the panic the message names (often a custom props conversion); keep panic = \"unwind\" if one request's fault must not end the process.",
+      "anchor": "render-399",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-399"
+    },
+    {
+      "code": "RENDER-401",
+      "family": "RENDER",
+      "title": "Integer outside JavaScript's safe range",
+      "why": "A handler value is an integer outside JavaScript's exact safe range, so the browser could not read it exactly.",
+      "fix": "Send the value as a string, or keep it within plus or minus 2^53 - 1.",
+      "anchor": "render-401",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-401"
+    },
+    {
+      "code": "RENDER-402",
+      "family": "RENDER",
+      "title": "Non-finite floating point value",
+      "why": "A handler value is NaN or an infinity, which JSON and the declared number type cannot carry.",
+      "fix": "Replace the value with a finite number, or make the field optional and send no value.",
+      "anchor": "render-402",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-402"
+    },
+    {
+      "code": "RENDER-403",
+      "family": "RENDER",
+      "title": "Date outside JavaScript's range",
+      "why": "A date value is outside the epoch-millisecond range JavaScript's Date supports.",
+      "fix": "Clamp or validate the date in the handler before rendering, or send it as a string.",
+      "anchor": "render-403",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-403"
+    },
+    {
+      "code": "RENDER-404",
+      "family": "RENDER",
+      "title": "Value does not match the bound schema",
+      "why": "A projected handler value does not match the closed schema the route was bound with; the message names the property path, with array indices.",
+      "fix": "Return values of the declared shape from the handler, or change the declared props and rebuild.",
+      "anchor": "render-404",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-404"
+    },
+    {
+      "code": "RENDER-405",
+      "family": "RENDER",
+      "title": "Changed module no longer binds",
+      "why": "A development reload changed the module so it can no longer bind to the existing handler; the error includes the BIND causes. No partial HTML is returned.",
+      "fix": "Fix the BIND causes listed (align the Rust props and the page), or restart the server so the new module binds from scratch.",
+      "anchor": "render-405",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-405"
+    },
+    {
+      "code": "RENDER-406",
+      "family": "RENDER",
+      "title": "Registry not finalized",
+      "why": "A typed render was attempted before every SSR handler bound and the registry finalized successfully. No response is produced.",
+      "fix": "Bind every SSR route and finalize the registry before serving requests.",
+      "anchor": "render-406",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-406"
+    },
+    {
+      "code": "RENDER-501",
+      "family": "RENDER",
+      "title": "Island state input is invalid",
+      "why": "An island's declared ordered input mapping, or a projected value for it, is invalid; the error names the route, component and field path. No partial page is returned.",
+      "fix": "Make the island's declared inputs and the handler's values agree on names, order and types, and rebuild.",
+      "anchor": "render-501",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-501"
+    },
+    {
+      "code": "RENDER-502",
+      "family": "RENDER",
+      "title": "Island state over 1 MiB",
+      "why": "The complete escaped UTF-8 island state envelope exceeds 1,048,576 bytes (exactly the limit is accepted).",
+      "fix": "Send less state to islands: keep large data on the server and pass islands only what they need, or load it after activation.",
+      "anchor": "render-502",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-502"
+    },
+    {
+      "code": "RENDER-503",
+      "family": "RENDER",
+      "title": "Keyed list row cannot carry its key",
+      "why": "A keyed LIST row has a missing, repeated or ill-typed key (not a string or safe integer), shares its key with another row of the same list execution, does not render exactly one root element to carry data-forma-key, or authors data-forma-key itself. The whole page is refused.",
+      "fix": "Give every row a unique string or safe-integer key at the key path, render one root element per row, and do not write data-forma-key yourself.",
+      "anchor": "render-503",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-503"
+    },
+    {
+      "code": "RENDER-601",
+      "family": "RENDER",
+      "title": "Native navigation response refused",
+      "why": "A native navigation response is unsupported or malformed for the route (for example, no explicit NavigationConfig on the request). No partial response is emitted.",
+      "fix": "Configure the route's native navigation explicitly (NavigationConfig on the render context) and serve the navigation request only for routes the build declares navigable.",
+      "anchor": "render-601",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#render-601"
+    },
+    {
+      "code": "HEAD-101",
+      "family": "HEAD",
+      "title": "Head link loads style or script",
+      "why": "The head link's rel names a link type that loads style or script; a page's stylesheets and module preloads come from the build's manifest only.",
+      "fix": "Remove the link and let the build's manifest emit the stylesheet or preload.",
+      "anchor": "head-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#head-101"
+    },
+    {
+      "code": "HEAD-102",
+      "family": "HEAD",
+      "title": "Head link type not allowed",
+      "why": "rel names no link type, or one outside the list a head link carries.",
+      "fix": "Use one of icon, apple-touch-icon, mask-icon, manifest, canonical, alternate, author, license, preconnect or dns-prefetch.",
+      "anchor": "head-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#head-102"
+    },
+    {
+      "code": "HEAD-103",
+      "family": "HEAD",
+      "title": "Head link href is a script URL",
+      "why": "href is a javascript: or vbscript: URL, in any case and with any tab, newline or leading control character a browser strips.",
+      "fix": "Use an http(s) or relative URL for the link.",
+      "anchor": "head-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#head-103"
+    },
+    {
+      "code": "HEAD-104",
+      "family": "HEAD",
+      "title": "Head link href is empty",
+      "why": "The head link's href is empty or only whitespace.",
+      "fix": "Give the link a non-empty URL, or leave the link out.",
+      "anchor": "head-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#head-104"
+    },
+    {
+      "code": "FRAME-101",
+      "family": "FRAME",
+      "title": "Preview frame has no valid runtime asset",
+      "why": "The manifest is invalid, or its assets name no forma-runtime.js, so the preview frame cannot be made. The server refuses to start the frame.",
+      "fix": "Build with the frame runtime so the manifest lists forma-runtime.js, or serve no preview frame.",
+      "anchor": "frame-101",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-101"
+    },
+    {
+      "code": "FRAME-102",
+      "family": "FRAME",
+      "title": "Frame runtime is not embedded",
+      "why": "The manifest names forma-runtime.js as a file that is not embedded in the server.",
+      "fix": "Embed the build output and the manifest from the same build.",
+      "anchor": "frame-102",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-102"
+    },
+    {
+      "code": "FRAME-103",
+      "family": "FRAME",
+      "title": "Frame runtime cannot be inlined",
+      "why": "The runtime file is not UTF-8, is empty, contains </script or <!-- (which would end or confuse its inline script), or contains a carriage return or NUL that the HTML parser rewrites, so its hash would not match.",
+      "fix": "Use the frame runtime the build emits, unmodified, with LF line endings.",
+      "anchor": "frame-103",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-103"
+    },
+    {
+      "code": "FRAME-104",
+      "family": "FRAME",
+      "title": "Application origin is invalid",
+      "why": "The app_origin given for the frame's frame-ancestors is not a valid origin.",
+      "fix": "Pass the application's exact origin, scheme and host (and port if not the default), with no path, for example https://app.example.",
+      "anchor": "frame-104",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-104"
+    },
+    {
+      "code": "FRAME-201",
+      "family": "FRAME",
+      "title": "No nonce for the frame",
+      "why": "The nonce for the frame's policy could not be drawn, so no frame is sent.",
+      "fix": "Check the operating system's random source is available to the process; retry once it is.",
+      "anchor": "frame-201",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-201"
+    },
+    {
+      "code": "FRAME-202",
+      "family": "FRAME",
+      "title": "Frame policy is not a valid header",
+      "why": "The frame's Content-Security-Policy could not be written as a valid header value, so no frame is sent.",
+      "fix": "Check the app origin and runtime hash the frame was loaded with contain no characters invalid in a header.",
+      "anchor": "frame-202",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#frame-202"
+    },
+    {
+      "code": "FORMA_E_MOUNT_SSR",
+      "family": "FORMA_E",
+      "title": "Whole-page SSR mount is retired",
+      "why": "The DOM `mount()` target carries `data-forma-ssr`. The call throws before component/root/effect/listener creation and does not change the target or its contents, including an empty server-marked root.",
+      "fix": "Use declared `activateIslands({ Counter })` for SSR interaction. Browser routes and explicit `browserOnly` islands remain supported. Public direct `hydrateIsland()` remains a separate caller-owned API; it does not regain compiled registration authority. This boundary is implemented in 3.0; see the island guide and template rendering modes.",
+      "anchor": "forma_e_mount_ssr",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_mount_ssr"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_NODE",
+      "family": "FORMA_E",
+      "title": "Island adoption: node matching",
+      "why": "The expected node kind, tag or namespace does not match the served node.",
+      "fix": "Keep the server and client component structure consistent; adoption does not replace the node.",
+      "anchor": "forma_e_hydrate_node",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_node"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_LIST_COUNT",
+      "family": "FORMA_E",
+      "title": "Island adoption: list matching",
+      "why": "Server and client row counts of an unkeyed list differ.",
+      "fix": "Supply the same initial rows; adoption does not trim or append rows to repair the mismatch.",
+      "anchor": "forma_e_hydrate_list_count",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_list_count"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_KEY",
+      "family": "FORMA_E",
+      "title": "Island adoption: keyed list matching",
+      "why": "A served keyed row and the client's items do not pair by canonical key: a key on one side only, a served key twice, a served row without `data-forma-key` beside keyed rows, two client keys with the same canonical text (1 and `\"1\"`), or a client key outside the domain (not a string or a safe integer, or a string with an unpaired surrogate). Refused before any row runs, writing nothing.",
+      "fix": "Give the client the server's rows (in any order) with their own keys.",
+      "anchor": "forma_e_hydrate_key",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_key"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_MARKER",
+      "family": "FORMA_E",
+      "title": "Island adoption: marker validation",
+      "why": "A required marker is missing, malformed, duplicated, out of range or incorrectly nested.",
+      "fix": "Preserve the compiler/native marker grammar and paired output.",
+      "anchor": "forma_e_hydrate_marker",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_marker"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_STRUCTURE",
+      "family": "FORMA_E",
+      "title": "Island adoption: structural validation",
+      "why": "A claimed node/range, topology or ownership relationship is invalid or changed during preparation, or the private walker cannot validate the context.",
+      "fix": "Do not move or replace the prepared structure before commit. The private raw noscript limitation also uses this code.",
+      "anchor": "forma_e_hydrate_structure",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_structure"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_VALUE",
+      "family": "FORMA_E",
+      "title": "Island adoption: initial value/default validation",
+      "why": "Initial text, attributes, branch/list values or normalized control defaults disagree with the served content/state, or a prepared observation was invalidated.",
+      "fix": "Fix the initial server/client disagreement; do not rely on an early user edit to hide it.",
+      "anchor": "forma_e_hydrate_value",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_value"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_INPUT_TARGET",
+      "family": "FORMA_E",
+      "title": "Island adoption: early edit transfer",
+      "why": "An edited control has no authenticated component-local reversible binding, or its edited value cannot be converted by that binding's explicit codec.",
+      "fix": "Use an eligible local binding; an untouched read-only binding is allowed. Static initialization preserves edits without seeding.",
+      "anchor": "forma_e_hydrate_input_target",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_input_target"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_INPUT_CONFLICT",
+      "family": "FORMA_E",
+      "title": "Island adoption: early edit transfer",
+      "why": "Multiple edited controls propose incompatible values for the same actual local signal.",
+      "fix": "Resolve the conflicting edits before retrying; traversal order cannot choose a winner.",
+      "anchor": "forma_e_hydrate_input_conflict",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_input_conflict"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_EFFECT",
+      "family": "FORMA_E",
+      "title": "Island adoption: live callback failure",
+      "why": "An owned effect, live binding or event callback fails after commit.",
+      "fix": "Correct the throwing application callback; its adopted owner is disposed, while unrelated owners remain live.",
+      "anchor": "forma_e_hydrate_effect",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_effect"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_REF",
+      "family": "FORMA_E",
+      "title": "Island adoption: deferred ref failure",
+      "why": "A deferred ref callback fails after commit.",
+      "fix": "Correct the ref; its adopted owner is disposed.",
+      "anchor": "forma_e_hydrate_ref",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_ref"
+    },
+    {
+      "code": "FORMA_E_HYDRATE_COMPONENT",
+      "family": "FORMA_E",
+      "title": "Island adoption: component construction",
+      "why": "Component construction throws before commit.",
+      "fix": "Correct the component; prepared subscriptions/listeners are disposed and served content is retained.",
+      "anchor": "forma_e_hydrate_component",
+      "docs_url": "https://getforma.dev/docs/3.2/diagnostics/#forma_e_hydrate_component"
+    }
+  ]
+}

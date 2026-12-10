@@ -32,6 +32,11 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   summary: string;
   /** The MCP tool that serves this command, if any (step 5.1). */
   mcpTool?: string;
+  /**
+   * The input key that the command's one positional argument fills
+   * (`forma explain CODE`); that key gets no flag.
+   */
+  positional?: string;
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;

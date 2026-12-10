@@ -61,7 +61,7 @@ function unwrap(schema: ZodLike): ZodLike {
 /** The flags a command accepts, generated from its zod input object. */
 export function flagsFor(spec: AnyCommandSpec): FlagSpec[] {
   const shape = spec.input.shape as Record<string, ZodLike>;
-  return Object.entries(shape).map(([key, field]) => {
+  return Object.entries(shape).filter(([key]) => key !== spec.positional).map(([key, field]) => {
     const inner = unwrap(field);
     const t = inner.def.type;
     const kind: FlagKind = t === 'boolean' ? 'boolean' : t === 'number' ? 'number' : t === 'enum' ? 'enum' : 'string';
@@ -110,7 +110,8 @@ export function parseArgv(argv: string[]): Parsed {
 /**
  * Parses one command's flags, generated from its zod input: `--flag value`,
  * `--flag=value`, booleans as bare `--flag`; `--json` and `--help` anywhere.
- * Throws UsageError (exit 2) on an unknown, repeated or valueless flag, or a
+ * A spec with `positional` takes one bare argument for that key. Throws
+ * UsageError (exit 2) on an unknown, repeated or valueless flag, or a
  * stray argument.
  */
 export function parseCommandFlags(
@@ -130,7 +131,14 @@ export function parseCommandFlags(
       parsed.help = true;
       continue;
     }
-    if (!arg.startsWith('-')) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+    if (!arg.startsWith('-')) {
+      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+      if (Object.hasOwn(parsed.raw, spec.positional)) {
+        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${arg}`, [`forma ${name} --help`]);
+      }
+      parsed.raw[spec.positional] = arg;
+      continue;
+    }
     const eq = arg.indexOf('=');
     const flagName = eq === -1 ? arg : arg.slice(0, eq);
     const flag = flags.get(flagName);
@@ -170,7 +178,8 @@ function helpText(spec?: AnyCommandSpec): string {
     ].join('\n');
   }
   const flags = flagsFor(spec);
-  const lines = [`Usage: forma ${spec.name}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
+  const operand = spec.positional ? ` <${spec.positional}>` : '';
+  const lines = [`Usage: forma ${spec.name}${operand}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
   if (flags.length) {
     lines.push('', 'Flags:');
     for (const f of flags) {

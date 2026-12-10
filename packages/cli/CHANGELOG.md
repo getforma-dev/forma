@@ -10,3 +10,13 @@
   to an app's own installed CLI of another version, and `forma info`.
 - The managed `AGENTS.md` block for 3.2.1 and its v0 variant, with
   `scripts/check-block.mjs` for their size, markers, docs slugs and URLs.
+- The version-matched knowledge bundle `knowledge/3.2.0/` (plan step 1.6,
+  D41): the diagnostics JSON of tag v3.2.0, the compiler's 52 BUILD-* fail/pass
+  conformance pairs copied whole from the tag, and a manifest with each file's
+  SHA-256. `npm run bundle-knowledge -- --tag v3.2.0 [--check]` writes it, or
+  regenerates it and fails on any byte difference (CI runs the check).
+- `forma explain CODE` (MCP tool `explain`, read-only): title, why, fix, the
+  fail/pass excerpts and related codes for every BUILD, Rust and `FORMA_E_*`
+  code, at most 1,500 characters, from the bundle of the app's installed core
+  version; an unknown code refuses with the nearest known code as the next
+  line. The CLI door takes one positional argument for such commands.
