@@ -66,5 +66,7 @@ describe('forma new where it cannot write (BB-005)', () => {
     expect(r.err).toContain('CLI-019');
     expect(r.err).not.toContain('internal error');
     expect(r.err).toContain("next: Fix the file's permissions, or pick a folder you can write to");
+    // The line says "permission denied" once: in the code's meaning, not again in the message.
+    expect(r.err.match(/permission denied/gi)).toHaveLength(1);
   });
 });

@@ -57,10 +57,14 @@ export interface NewData {
   next: string[];
 }
 
-/** CLI-019 for a folder forma new cannot create `name` in (D61). */
+/**
+ * CLI-019 for a folder forma new cannot create `name` in (D61). The code's
+ * meaning already says "Permission denied", so only a read-only file system
+ * is named in the message.
+ */
 function cannotCreate(name: string, errno: string): CliRefusal {
-  const why = errno === 'EROFS' ? 'read-only file system' : 'permission denied';
-  return new CliRefusal('CLI-019', `forma new cannot create ${name}/ in this folder (${why})`);
+  const why = errno === 'EROFS' ? ' (read-only file system)' : '';
+  return new CliRefusal('CLI-019', `forma new cannot create ${name}/ in this folder${why}`);
 }
 
 /** The real path of create-app's bin, refusing anything but the pinned version. */

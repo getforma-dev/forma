@@ -42,6 +42,8 @@ describe('writes forma cannot make (BB-006)', () => {
       expect(body.message).toContain('AGENTS.md');
       expect(body.message).not.toContain('.forma-');
       expect(body.next.length).toBeGreaterThan(0);
+      // "Permission denied" is the code's meaning; the message does not repeat it.
+      expect(body.message).not.toMatch(/permission denied/i);
     } finally {
       chmodSync(root, 0o755);
     }
