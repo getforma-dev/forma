@@ -5,7 +5,7 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { parseJson } from './json.js';
@@ -138,24 +138,30 @@ function realpathAllowMissing(base: string, target: string): string {
     current = base;
     rest = target;
   }
-  for (const segment of rest.split(/[\\/]+/)) {
+  const segments = rest.split(/[\\/]+/);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
       current = path.dirname(current);
       continue;
     }
     const next = path.join(current, segment);
-    if (!entryExists(next, target)) {
-      current = next;
-      continue;
-    }
+    let exists = false;
     try {
-      current = realpathSync.native(next);
+      exists = entryExists(next);
+      if (exists) current = realpathSync.native(next);
     } catch (err) {
-      // `next` exists and its real path does not: a link on the way. Where a
-      // read or a write would land is not provable, and the errno says why.
-      throw unresolvedRefusal(target, (err as NodeJS.ErrnoException).code);
+      // No entry could be looked for at `next` (a folder forma may not enter,
+      // a name too long), or `next` exists and its real path does not (a link
+      // on the way). Where a read or a write would land is not provable, and
+      // the errno says why.
+      const code = (err as NodeJS.ErrnoException).code;
+      throw isDenial(code) && deniedOutside(base, current, segments.slice(i), exists)
+        ? outsideRefusal(target)
+        : unresolvedRefusal(target, code);
     }
+    if (!exists) current = next;
   }
   return current;
 }
@@ -197,13 +203,83 @@ const LINK_REASON: Record<'dangling-link' | 'link-loop', string> = {
 /** A path a permission stopped the system from resolving; one sentence for every caller. */
 export const PATH_DENIED_REASON = 'permission was denied on its path';
 
+const isDenial = (code: string | undefined): boolean => code === 'EACCES' || code === 'EPERM';
+
+function outsideRefusal(target: string): ContainmentRefusal {
+  return new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${target}`);
+}
+
 function unresolvedRefusal(target: string, code: string | undefined): ContainmentRefusal {
   if (code === 'ENOENT' || code === 'ENOTDIR') return new ContainmentRefusal('CLI-002', 'dangling-link', `Path ${LINK_REASON['dangling-link']}: ${target}`);
   if (code === 'ELOOP') return new ContainmentRefusal('CLI-002', 'link-loop', `Path ${LINK_REASON['link-loop']}: ${target}`);
   // D62(c): a read that fails on a permission is the environment, CLI-019.
-  if (code === 'EACCES' || code === 'EPERM') return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${target}: ${PATH_DENIED_REASON}`);
+  if (isDenial(code)) return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${target}: ${PATH_DENIED_REASON}`);
   const errno = typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
   return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${target}`);
+}
+
+/** True when the real path `real` is not `realRoot` and not below it. */
+function outsideRoot(realRoot: string, real: string): boolean {
+  const rel = path.relative(realRoot, real);
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+}
+
+/**
+ * Whether a permission denied the path when it had already left the root
+ * (BB-029): outside wins once it is known, so such a path is "outside"
+ * (CLI-002) and never "denied" (CLI-019, whose next line says to fix a
+ * permission; the run after that fix would refuse the path as outside).
+ * `from` is the real folder the walk stood in, and `rest` the segments not
+ * resolved yet; the denial came at `rest[0]`. The path has left the root:
+ * - as resolved so far: `from` is outside the root, or `rest[0]` is a link
+ *   (`viaLink`) and, followed by hand, it is denied in a folder outside;
+ * - as written: `rest`, joined to `from` as it stands, ends outside.
+ */
+function deniedOutside(realRoot: string, from: string, rest: string[], viaLink: boolean): boolean {
+  if (outsideRoot(realRoot, from) || outsideRoot(realRoot, path.join(from, ...rest))) return true;
+  const at = viaLink ? denialPoint(from, rest[0]) : null;
+  return at !== null && outsideRoot(realRoot, at);
+}
+
+/** More links than any system follows in one path (Linux 40, macOS 32). */
+const MAX_LINK_HOPS = 64;
+
+/**
+ * The folder in which the system denies the entry `name` of the real folder
+ * `from`, found by following its links by hand; null when no denial is met
+ * that way. realpath gives the errno and not the place.
+ */
+function denialPoint(from: string, name: string): string | null {
+  let current = from;
+  const pending = [name];
+  let hops = 0;
+  while (pending.length > 0) {
+    const segment = pending.shift()!;
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      current = path.dirname(current);
+      continue;
+    }
+    const next = path.join(current, segment);
+    try {
+      if (!lstatSync(next).isSymbolicLink()) {
+        // Its real name, so a link written in another case compares with the root.
+        current = realpathSync.native(next);
+        continue;
+      }
+      if (++hops > MAX_LINK_HOPS) return null;
+      let to = readlinkSync(next);
+      if (path.isAbsolute(to)) {
+        const { root } = path.parse(to);
+        current = root;
+        to = to.slice(root.length);
+      }
+      pending.unshift(...to.split(/[\\/]+/));
+    } catch (err) {
+      return isDenial((err as NodeJS.ErrnoException).code) ? current : null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -218,22 +294,22 @@ export function containmentReason(why: ContainmentWhy): string {
 }
 
 /**
- * True when there is an entry at `p`, a segment of `target`. Only ENOENT and
- * ENOTDIR say there is none. Any other errno is not "missing" (BB-029): a
- * folder forma may not enter (EACCES, EPERM) hides what is below it, links
+ * True when there is an entry at `p`. Only ENOENT and ENOTDIR say there is
+ * none. Any other errno is thrown, and is not "missing" (BB-029): a folder
+ * forma may not enter (EACCES, EPERM) hides what is below it, links
  * included, so the path is refused as denied (CLI-019), and the rest (a name
  * too long, an I/O error) as unresolved, as realpath's own errnos are. Read
  * as "missing", such a path was joined as written and passed the check, and
  * the caller's read then failed with a raw errno or with no reason at all.
  */
-function entryExists(p: string, target: string): boolean {
+function entryExists(p: string): boolean {
   try {
     lstatSync(p);
     return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return false;
-    throw unresolvedRefusal(target, code);
+    throw err;
   }
 }
 
@@ -243,15 +319,14 @@ function entryExists(p: string, target: string): boolean {
  * that carries the reason. Both sides go through realpathSync.native, so a
  * symlink or junction that points out of the root is refused (CLI-002), and
  * so is a link that does not resolve (CLI-002). A path a permission stops
- * the system from resolving, through a link or not, is refused CLI-019.
+ * the system from resolving, through a link or not, is refused CLI-019 when
+ * the denial is met inside the root, and CLI-002 as outside when the path
+ * had already left it (deniedOutside).
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);
   const real = realpathAllowMissing(realRoot, target);
-  const rel = path.relative(realRoot, real);
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${target}`);
-  }
+  if (outsideRoot(realRoot, real)) throw outsideRefusal(target);
   return real;
 }
 
