@@ -1,0 +1,13 @@
+[
+  [
+    {
+      "name": "count",
+      "file": "app.tsx",
+      "line": 3,
+      "column": 21,
+      "type": {
+        "kind": "number"
+      }
+    }
+  ]
+]
