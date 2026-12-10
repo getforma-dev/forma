@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
-import { cap, quote, stripUnsafe } from './render.js';
+import { cap, showInvisible, toJson } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -38,19 +38,30 @@ export const VERSION_CAP = 40;
 /** The CLI-001 and forma-info/1 fields that quote project text. */
 export const VERSION_UNTRUSTED_FIELDS: readonly string[] = Object.freeze(['versions.*', 'message']);
 
-/** A version read from the project as the doors show it: strict semver as is, anything else stripped and capped. */
+/**
+ * A version read from the project as the doors show it: strict semver as is.
+ * Anything else is shown as it is, capped: its spaces kept and each invisible
+ * character named (showInvisible), never stripped down to a token that reads
+ * as a plain version (' 3.2.0' stays ' 3.2.0', BB-043).
+ */
 export function shownVersion(version: string): string {
-  return STRICT_SEMVER.test(version) ? version : cap(stripUnsafe(version), VERSION_CAP);
+  return STRICT_SEMVER.test(version) ? version : cap(showInvisible(version), VERSION_CAP);
 }
+
+/** What a sentence says after a version that is not strict semver. */
+export const UNREADABLE_VERSION_NOTE = '(not a version forma can read)';
 
 /**
  * A version read from the project as a sentence shows it (BB-043): the one
  * helper for every message, info line and refusal that names an installed
- * version. shownVersion, then quoted: a strict semver stays bare, anything
- * else is one JSON string, so it cannot end the line or pose as a next line.
+ * version. A strict semver stays bare. Anything else is unreadable, and the
+ * sentence says so: always one JSON string (so it cannot end the line or pose
+ * as a next line, and 'v3.2.0' is never a bare token) followed by the note.
+ * ' 3.2.0' and 'v3.2.0' are not Forma 3.2; shown plain, the refusal read "has
+ * @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules".
  */
 export function versionInText(version: string): string {
-  return quote(shownVersion(version));
+  return STRICT_SEMVER.test(version) ? version : `${toJson(shownVersion(version))} ${UNREADABLE_VERSION_NOTE}`;
 }
 
 /** The major.minor of a version read from the project; null unless it is strict semver. */
@@ -228,9 +239,13 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const mismatched: Mismatch[] = [];
   // The minor of the first mismatch picks the next lines; only a strict semver has one.
   let firstMinor: string | null = null;
+  // Each mismatch as the message names it, from the version as it was read:
+  // an unreadable one is quoted and called unreadable (versionInText).
+  const named: string[] = [];
   const mismatch = (name: string, version: string) => {
     if (mismatched.length === 0) firstMinor = projectMinor(version);
     mismatched.push({ name, version: shownVersion(version) });
+    named.push(`${name} ${versionInText(version)}`);
   };
   const cliMinor = majorMinor(cliVersion);
   for (const name of [...REQUIRED, ...OPTIONAL]) {
@@ -261,9 +276,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const full = versions as Versions;
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
-  // A shown version that is not strict semver is quoted: it cannot end the
-  // message's line or pose as a next line.
-  const list = mismatched.map((m) => `${m.name} ${versionInText(m.version)}`).join(', ');
+  const list = named.join(', ');
   return {
     versions: full,
     match: false,

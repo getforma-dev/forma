@@ -61,6 +61,12 @@
   environment text bare now quote it: a missing ESM entry (`CLI-003`), a
   working folder that does not exist (`CLI-003`), and a path outside the root
   or through a dangling link (`CLI-002`).
+  From the review: a version that is not strict semver is unreadable, and the
+  sentence says so. It is always one JSON string, shown as it is (its spaces
+  kept, an invisible character named), followed by `(not a version forma can
+  read)`, so ` 3.2.0` and `v3.2.0` no longer read `has @getforma/core 3.2.0;
+  this CLI writes the Forma 3.2.x rules`. The `versions` fields keep such a
+  version's spaces too.
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the
