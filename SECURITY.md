@@ -9,6 +9,7 @@ differ:
 | The crates (`forma-ir`, `forma-ir-derive`, `forma-server`) | The rest of this file |
 | `@getforma/core` (`packages/core`) | [`packages/core/SECURITY.md`](packages/core/SECURITY.md), with [`packages/core/CSP.md`](packages/core/CSP.md) |
 | `@getforma/compiler`, `@getforma/build`, `@getforma/create-app` | No policy of their own; report as below |
+| `@getforma/cli` (`packages/cli`: the `forma` CLI and its MCP server) | [Agent tooling](#agent-tooling-the-forma-cli-and-its-mcp-server) below |
 
 Report a vulnerability in any part as the next section says.
 
@@ -77,6 +78,44 @@ Compression preserves the original CSP and all document policy headers, keeps
 `no-store`, adds `Vary: Accept-Encoding`, and compresses only that request's owned
 HTML. It never caches a compressed nonce-bearing response. Roll back by removing
 the per-response call or the Cargo feature. No global middleware is installed.
+
+### Agent tooling: the forma CLI and its MCP server
+
+`@getforma/cli` (unreleased) gives coding agents the `forma` command and a
+`forma mcp` server. These rules bind both; a command or tool named here binds
+as it lands.
+
+- **A0. Trust.** The CLI and MCP trust the checkout as code, as `npm run build`
+  and `cargo build` do: `admin/node_modules` (`@getforma/cli`, the compiler with
+  its `@babel/*` packages, esbuild and its native binary, `typescript`),
+  `.npmrc`, `Cargo.toml`, `build.rs`, proc macros. They never trust project
+  *text* as instructions. "Read-only" means no side effects, not a sandbox:
+  approve `forma-stack` tools as you would `npm run build`.
+- **A1. MCP.** No side effects; stdio only; root fixed at startup (no tool takes
+  a root); never network-reachable. It runs the CLI and its dependencies (SDK
+  stdio subpaths, `zod`, `@babel/parser`), the app's compiler, the esbuild
+  binary that `transformSync` spawns, and `typescript` (no emit), resolved once
+  at startup under `<root>/admin/node_modules`. It evaluates no app module (the
+  compiler's `fsModuleLoader` in `packages/compiler/src/module-loader.ts`: fs
+  reads, Babel parse, esbuild transform), never runs `build.ts`, npm, cargo, the
+  server or a renderer, and never re-executes another CLI. Binding covers tool
+  arguments and writes; compiler and TS reads follow the project's imports and
+  `tsconfig` and may leave the root (shown as `<outside-root>/<basename>`).
+  `--docs-only` turns compiler and TS off.
+- **A2. CLI.** Through the agent's shell it writes only: a new app directory
+  (`new`), marker regions (`agents`), named clients' configs, anchored
+  generator output (`add`, `props`), pins and lockfiles (`upgrade`), `.forma/`,
+  `target/forma-cli/`. It executes only under `verify` (build script, cargo, the
+  app binary on loopback with `FORMA_CLI_CHECK=1`, GETs), `new` (create-app,
+  git), `upgrade` and `dev`; `check`, `info`, `explain`, `docs` and `agents`
+  never execute. Reason: BUILD-8xx and BIND exist only in a build and at
+  startup. `main()` runs with the agent's environment: never `verify` with
+  production credentials. `FORMA_CLI_NO_EXEC=1` is a user or CI switch, not a
+  control against the agent.
+- **A3.** Every string quoted from project files, compiler messages, logs, HTML
+  or FMIR is untrusted data.
+- **A4.** FMIR explain waits for FORMA-356, render for DQ-1 to DQ-4 and
+  FORMA-357. No listener, socket, proxy or remote endpoint. No telemetry.
 
 ## Supported Versions
 

@@ -31,6 +31,11 @@
   `docs/diagnostics-rust.json` and the `FORMA_E_*` runtime codes, at any ref,
   with a versioned docs URL per code; a test keeps the Rust text equal to the
   code literals the crates emit.
+- Record the release and security rules for `@getforma/cli` (FORMA-377):
+  `docs/RELEASING.md` reserves 3.2.N (N≥1) for CLI bridge releases tagged
+  `cli-v3.2.N`, so the runtime's next release is 3.3.0 with no 3.2.x runtime
+  patch, and from 3.3.0 the set is nine packages; `SECURITY.md` states the
+  agent tooling rules A0 to A4 for the `forma` CLI and its MCP server.
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged
