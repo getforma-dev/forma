@@ -308,6 +308,7 @@ jobs:
   # published packages' Node 22 floor beside Node 24. The suite runs bin/forma.js
   # itself, so the LF launcher and the realpath containment are exercised on
   # Windows too; both agents-block texts are checked against their budgets.
+  # Locally the knowledge check takes about 2s.
   cli:
     permissions:
       contents: read
@@ -333,7 +334,15 @@ jobs:
           cache-dependency-path: packages/cli/npm-shrinkwrap.json
       - run: npm ci --ignore-scripts
       - run: npm run build
+      # Step 1.6 (plan D41): knowledge/3.2.0 is committed and must be the
+      # byte-identical regeneration of tag v3.2.0, which the suite reads too.
+      # The checkout is shallow and tagless, so fetch that one tag first.
+      - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
+      - run: npm run bundle-knowledge -- --tag v3.2.0 --check
       - run: npm test
+      # forma check on the published 3.2.0 templates, scaffolded and installed
+      # in a temp directory (registry access; locally about 6 s with a warm cache).
+      - run: npm run test:slow
       - run: node scripts/check-block.mjs
       - run: node scripts/check-block.mjs --v0
 
@@ -443,6 +452,9 @@ jobs:
           # AND version stops the legs evicting each other's cache.
           key: msrv-${{ matrix.crate }}-${{ matrix.rust }}
       - run: cargo check -p ${{ matrix.crate }} --all-targets --locked
+      - name: Check forma-ir's json feature at the declared MSRV
+        if: matrix.crate == 'forma-ir'
+        run: cargo check -p forma-ir --all-targets --features json --locked
       - name: Check all optional server features at the declared MSRV
         if: matrix.crate == 'forma-server'
         run: cargo check -p forma-server --all-targets --all-features --locked

@@ -1,6 +1,8 @@
 //! Declared page props: derived Rust metadata compared with FMIR's actual schema,
 //! followed by projection and checked encoding of only the declared fields.
 mod compare;
+#[cfg(feature = "json")]
+pub(crate) mod json;
 mod value;
 use crate::schema::{PropField, PropType, PropsSchema};
 pub use compare::compare_schema;

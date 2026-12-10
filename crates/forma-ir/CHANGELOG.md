@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 - FORMA-386: add `tests/generated_props.rs`, which compiles `@getforma/compiler` `pagePropsRust` goldens with the real `PageProps` derive and binds them to their TypeScript schemas. Test only; no library change.
+- FORMA-384: optional `json` feature (off by default). `PropsError` implements
+  `serde::Serialize` and gains `to_json()`, one line with stable fields: `code`,
+  `family`, `message` (the `Display` text), `route`, `prop_path`, `ts` and `rust`
+  (`{"file", "line", "col"}` or `null`). `serde`'s derive becomes an optional
+  dependency enabled only by `json`. The `Display` text is unchanged.
 
 Current source prepares **3.2.0-rc.3**, which is not yet published. Stable
 3.1.0 remains available; the coordinated [3.2.0-rc.2 prerelease](https://github.com/getforma-dev/forma/releases/tag/v3.2.0-rc.2)

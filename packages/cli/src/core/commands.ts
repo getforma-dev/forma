@@ -7,6 +7,8 @@
 import type { z } from 'zod';
 import type { ExitCode } from './codes.js';
 import { infoCommand } from '../commands/info.js';
+import { explainCommand } from '../commands/explain.js';
+import { checkCommand } from '../commands/check.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -32,6 +34,11 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   summary: string;
   /** The MCP tool that serves this command, if any (step 5.1). */
   mcpTool?: string;
+  /**
+   * The input key that the command's one positional argument fills
+   * (`forma explain CODE`); that key gets no flag.
+   */
+  positional?: string;
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;
@@ -48,7 +55,7 @@ export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
 
-export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand];
+export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand];
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {

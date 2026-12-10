@@ -268,6 +268,11 @@ docs/release-evidence/forma-199/** -text
 # Historical release-policy fixture is authenticated byte-for-byte on every OS.
 scripts/fixtures/release-contracts-3.0.0.json -text
 
+# FORMA-388: tests/conformance-coverage.test.ts imports this script. Vite's SSR
+# transform hoists imports below a hashbang only when that line ends in LF, so a
+# CRLF checkout put the import above `#!`: a SyntaxError on Windows (FORMA-374 F1).
+scripts/diagnostics-json.mjs text eol=lf
+
 # FORMA-301 frozen source/license snapshots and raw receipts retain their exact
 # original bytes, including upstream license whitespace and test-log endings.
 docs/design/router/research/** -text -whitespace
@@ -288,3 +293,10 @@ packages/cli/**/*.js text eol=lf
 packages/cli/**/*.ts text eol=lf
 packages/cli/**/*.json text eol=lf
 packages/cli/**/*.md text eol=lf
+# FORMA-388: tests/conformance-coverage.test.ts parses subset.md's Example blocks;
+# keep LF on Windows checkouts (the test also normalizes CRLF).
+packages/compiler/docs/subset.md text eol=lf
+# FORMA-374 step 1.6: the knowledge bundle is the byte-exact regeneration of a
+# tag (fixtures in .tsx included) and manifest.json hashes every file, so
+# checkout must never rewrite its line endings.
+packages/cli/knowledge/** -text

@@ -7,6 +7,7 @@
 import { CODES, CliRefusal, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
+import { cap, MESSAGE_CAP, stripUnsafe, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
 export interface Writer {
@@ -61,7 +62,7 @@ function unwrap(schema: ZodLike): ZodLike {
 /** The flags a command accepts, generated from its zod input object. */
 export function flagsFor(spec: AnyCommandSpec): FlagSpec[] {
   const shape = spec.input.shape as Record<string, ZodLike>;
-  return Object.entries(shape).map(([key, field]) => {
+  return Object.entries(shape).filter(([key]) => key !== spec.positional).map(([key, field]) => {
     const inner = unwrap(field);
     const t = inner.def.type;
     const kind: FlagKind = t === 'boolean' ? 'boolean' : t === 'number' ? 'number' : t === 'enum' ? 'enum' : 'string';
@@ -110,7 +111,8 @@ export function parseArgv(argv: string[]): Parsed {
 /**
  * Parses one command's flags, generated from its zod input: `--flag value`,
  * `--flag=value`, booleans as bare `--flag`; `--json` and `--help` anywhere.
- * Throws UsageError (exit 2) on an unknown, repeated or valueless flag, or a
+ * A spec with `positional` takes one bare argument for that key. Throws
+ * UsageError (exit 2) on an unknown, repeated or valueless flag, or a
  * stray argument.
  */
 export function parseCommandFlags(
@@ -130,7 +132,14 @@ export function parseCommandFlags(
       parsed.help = true;
       continue;
     }
-    if (!arg.startsWith('-')) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+    if (!arg.startsWith('-')) {
+      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+      if (Object.hasOwn(parsed.raw, spec.positional)) {
+        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${arg}`, [`forma ${name} --help`]);
+      }
+      parsed.raw[spec.positional] = arg;
+      continue;
+    }
     const eq = arg.indexOf('=');
     const flagName = eq === -1 ? arg : arg.slice(0, eq);
     const flag = flags.get(flagName);
@@ -170,7 +179,8 @@ function helpText(spec?: AnyCommandSpec): string {
     ].join('\n');
   }
   const flags = flagsFor(spec);
-  const lines = [`Usage: forma ${spec.name}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
+  const operand = spec.positional ? ` <${spec.positional}>` : '';
+  const lines = [`Usage: forma ${spec.name}${operand}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
   if (flags.length) {
     lines.push('', 'Flags:');
     for (const f of flags) {
@@ -240,20 +250,24 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     const checked = spec.input.safeParse(parsed.raw);
     if (!checked.success) {
       const issue = checked.error.issues[0];
+      if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
+        throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
+      }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
     const result = await spec.run(checked.data, { cwd, cliVersion });
-    stdout.write(parsed.json ? `${JSON.stringify(result.data)}\n` : `${spec.text(result.data)}\n`);
+    stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
     return result.exit;
   } catch (err) {
     if (err instanceof CliRefusal || err instanceof UsageError) {
-      if (wantsJson) stdout.write(`${JSON.stringify(refusalJson(err))}\n`);
+      if (wantsJson) stdout.write(`${toJson(refusalJson(err))}\n`);
       else stderr.write(`${refusalText(err)}\n`);
       return err.exit;
     }
-    const message = err instanceof Error ? err.message : String(err);
+    // An unexpected exception may quote tool or project text: stripped and capped.
+    const message = cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
     if (wantsJson) {
-      stdout.write(`${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
+      stdout.write(`${toJson({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
     } else stderr.write(`forma: internal error: ${message}\n`);
     return EXIT.failure;
   }

@@ -378,7 +378,7 @@ pub struct FrameError {
 }
 
 impl FrameError {
-    fn new(code: &'static str, detail: String) -> Self {
+    pub(crate) fn new(code: &'static str, detail: String) -> Self {
         FrameError { code, detail }
     }
 
