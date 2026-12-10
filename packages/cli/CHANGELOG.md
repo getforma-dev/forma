@@ -57,6 +57,6 @@
   another CLI.
 - `@modelcontextprotocol/sdk` 1.32.2 is an exact-pinned devDependency; tsup
   bundles its stdio server into a chunk that only `forma mcp` loads (D38), and
-  `dist/THIRD-PARTY-NOTICES.txt` carries the bundled packages' licences. dist
+  `dist/THIRD-PARTY-NOTICES.txt` carries the bundled packages' licences. dist's JavaScript
   grows from 58,038 to about 471,000 bytes; the files every other command loads
   grow by about 3 KB.
