@@ -324,3 +324,5 @@
 - BB-020: `CHECK-001` for an SSR entry esbuild cannot read (missing,
   unreadable) is located at the entry, page-level, instead of inside
   admin/node_modules/esbuild; a real place in the app's sources is kept.
+  Outside Windows a backslash in a message path stays as written, so
+  `src\home\app.tsx` is no longer shown as the existing `src/home/app.tsx`.

@@ -126,7 +126,9 @@ export function relativizeText(text: string, ctx: PathContext): string {
     const variants = new Set([trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]);
     for (const v of variants) {
       const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
-      out = out.replace(re, (_m, tail: string | undefined) => (tail ? tail.replace(/\\/g, '/') : '.'));
+      // A backslash is a separator only on Windows; elsewhere it is part of the
+      // name the user wrote (src\home\app.tsx is one file name, BB-020).
+      out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
     }
   }
   // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
