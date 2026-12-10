@@ -7,7 +7,7 @@
 // - Only the region between the BEGIN and END markers of AGENTS.md is ever
 //   replaced; every byte outside it stays. CLAUDE.md gains one @AGENTS.md line
 //   when it has none, and nothing else. Both are spliced as bytes, never
-//   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-004.
+//   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-020 (D65b).
 // - Only named clients get files. claude: .mcp.json at the root and in admin/
 //   (D39), merging only the forma-stack key; a differing forma-stack entry is
 //   CLI-009 and nothing is written. codex and claude-desktop keep their configs
@@ -17,7 +17,8 @@
 // - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
 //   every client is told that MCP arrives in 3.2.2.
-// - Every target is checked before the first write (CLI-017, CLI-009, CLI-004),
+// - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
+//   CLI-020),
 //   so a refusal leaves every file as it was.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -159,16 +160,16 @@ function eolOf(text: string): string {
  * Refuses a file forma cannot place ASCII lines in (BB-050): one that starts
  * with a UTF-16 or UTF-32 byte order mark, or holds a NUL byte (UTF-16 and
  * UTF-32 text without a mark, or a binary file). A UTF-8 line added to it
- * would leave a file valid in neither encoding. CLI-004: the block has no
- * place here, so it is placed by hand or the file is saved as UTF-8.
+ * would leave a file valid in neither encoding. CLI-020 (D65b, in place of
+ * CLI-004): the file is saved as UTF-8 text, then the command is re-run.
  */
 function refuseUnplaceable(rel: string, bytes: Buffer): void {
   const mark = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
   if (!mark && !bytes.includes(0)) return;
   throw new CliRefusal(
-    'CLI-004',
+    'CLI-020',
     `${rel} is not UTF-8 text (${mark ? 'it starts with a UTF-16 or UTF-32 byte order mark' : 'it holds NUL bytes'}); forma adds its lines only to a file it can edit byte for byte, and changed nothing`,
-    [`Save ${rel} as UTF-8, then re-run`],
+    [`Save ${rel} as UTF-8 text under 4 MiB, then re-run`],
   );
 }
 

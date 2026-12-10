@@ -490,6 +490,12 @@
   the spread still wins. A method named like an option makes that option
   unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
   object, a dropped member or a value that is not a literal names its key.
+- New code `CLI-020` (D65b): "Cannot edit this file safely (not UTF-8 text,
+  or larger than forma reads)", exit 2, next "Save <file> as UTF-8 text under
+  4 MiB, then re-run". `forma agents` refuses an `AGENTS.md` or `CLAUDE.md`
+  that is UTF-16 or UTF-32 text, or holds NUL bytes, with it (BB-050), in
+  place of `CLI-004`, whose meaning is "Anchor not unique". `forma explain
+  CLI-020` answers, and the README table lists it.
 - Bug bash round 2 (BB-052): a `tsconfig.json` the types layer could not read
   (permission denied) makes the layer n/a with one info line ("tsconfig.json
   was not read: it could not be read"), as `tsc` stops there, instead of a

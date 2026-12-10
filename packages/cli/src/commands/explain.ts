@@ -14,7 +14,7 @@
 // code's own entry in diagnostics.json (step 3.1).
 //
 // The CLI's own codes are explained from the tables that ship with it, not
-// from the tag-sourced bundle (D50): CLI-001 to CLI-019 from codes.ts (meaning,
+// from the tag-sourced bundle (D50): CLI-001 to CLI-020 from codes.ts (meaning,
 // exit status, next line), CHECK-101 to CHECK-103 from the lint catalogue,
 // VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
@@ -111,6 +111,9 @@ const CLI_WHY: Partial<Record<CliCode, string>> = {
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission. Nothing was half-written; the refusal names the file or folder.',
+  // D65(b).
+  'CLI-020':
+    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file.',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);

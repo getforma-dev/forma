@@ -1156,14 +1156,14 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
 
-  // BB-050: forma agents refuses a UTF-16 CLAUDE.md before it writes anything.
+  // BB-050, D65(b): forma agents refuses a UTF-16 CLAUDE.md with CLI-020 before it writes anything.
   {
     id: 'encoding/agents/claude-md-utf16',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'claude-md-utf16', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      codes: ['CLI-004'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-004' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8, then re-run'] } },
+      codes: ['CLI-020'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-020' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8 text under 4 MiB, then re-run'] } },
       files: { absent: ['AGENTS.md'] },
       forbid: [NO_ABS_PATH],
     },

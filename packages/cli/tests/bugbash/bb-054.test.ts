@@ -63,7 +63,7 @@ describe('BB-054: forma explain answers CHECK-001', () => {
     for (const [wanted, next] of [
       ['CHECK-002', 'forma explain CHECK-001'],
       ['CHECK-199', 'forma explain CHECK-103'],
-      ['CLI-099', 'forma explain CLI-019'],
+      ['CLI-099', 'forma explain CLI-020'],
       ['VERIFY-009', 'forma explain VERIFY-005'],
     ]) {
       const r = await door(['explain', wanted, '--json']);
