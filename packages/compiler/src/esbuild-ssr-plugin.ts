@@ -47,6 +47,7 @@ import type {SourceEdit} from './source-edits';
 import {joinSsrCompilation,registerSsrPlugin} from './ssr-compilation';
 import {recordSsrEntryProduct} from './ssr-product';
 import { EntryPolicyError, inspectEntryMounts } from './entry-policy';
+import { REACTIVE_READ_CODE, reactiveReadsFrom } from './reactive-reads';
 
 export interface SsrPluginOptions {
   /** Page name (e.g., 'platform-login') -- used for the output .ir filename */
@@ -267,6 +268,14 @@ function emitRealIr(entryPointPath: string, registry?: IslandRegistry, navigatio
   // (not JSXElement): the IR walker only understands h() call trees.
   const originalSource = readSourceFile(entryPointPath);
   inspectEntryMounts(originalSource, entryPointPath);
+  // A signal read once in a reactive position (BUILD-304), over the page's
+  // modules: a parse-only analysis of the authored source (reactive-reads.ts).
+  for (const { file, findings } of reactiveReadsFrom(entryPointPath)) {
+    for (const finding of findings) {
+      reportDiagnostic({ code: REACTIVE_READ_CODE, file, original: true,
+        position: { line: finding.line, column: finding.column - 1 }, text: finding.text });
+    }
+  }
   const entrySource = transformJsxSource(originalSource, entryPointPath);
   const entryDir = dirname(entryPointPath);
 

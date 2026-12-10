@@ -122,6 +122,9 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
   entry('BUILD-302', 'Conditional the compiler cannot evaluate',
     'The conditional has no proved native value. Publishing its default ELSE branch could differ from the browser, so publication is refused.',
     'Initialize the signals the condition reads with literal defaults.'),
+  entry('BUILD-304', 'Signal read once in a reactive position',
+    'A component runs once, so a signal or memo called directly as a JSX child or a non-event attribute value is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes.',
+    'Wrap the read so core re-runs it: `{() => count()}` for a child, `class={() => cls()}` for a non-event attribute; for an intentional one-time read, assign it to a local first (`const initial = count()`).'),
 
   // ── 4xx: components ──────────────────────────────────────────────────────
   entry('BUILD-401', 'Component imported from a package',

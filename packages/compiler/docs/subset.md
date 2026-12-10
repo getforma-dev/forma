@@ -364,6 +364,18 @@ their real lifecycle tests.
 
 [Refusal fixture](../tests/fixtures/conformance/BUILD-302/fail/) · [Admitted near miss](../tests/fixtures/conformance/BUILD-302/pass/).
 
+### BUILD-304 — Signal read once in a reactive position
+
+**Why.** A component runs once, so a signal or memo called directly as a JSX child or a non-event attribute value is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes.
+
+**Fix.** Wrap the read so core re-runs it: `{() => count()}` for a child, `class={() => cls()}` for a non-event attribute; for an intentional one-time read, assign it to a local first (`const initial = count()`).
+
+**Build result.** Error: publication is refused.
+
+Reported on server-rendered pages by the SSR walk, over the entry and every module it reaches through relative imports, by a parse-only analysis of the authored source (`src/reactive-reads.ts`). Browser-mode (`ssr: false`) entries are not checked yet. It flags only what it proves: an argument-less call of a `const` getter this file creates with core's `createSignal`, `createMemo` or `createComputed`, written as the child of an intrinsic element or fragment, or as the value of one of its attributes that is not `on*`, `ref`, `key` or `children` (`h('p', { class: cls() }, count())` too), where every enclosing function runs once: a component (a capitalized function declaration or `const` function, or an anonymous default export), core's `mount` callback, or module scope. A call of any other function, a getter imported from another module, and a read inside a reactive child (`{() => <p>{count()}</p>}`), a lowercase helper, a `createShow` branch or a list row are not judged.
+
+[Refusal fixture](../tests/fixtures/conformance/BUILD-304/fail/) · [Admitted near miss](../tests/fixtures/conformance/BUILD-304/pass/).
+
 ### BUILD-401 — Component imported from a package
 
 **Why.** This unsupported native construct is reported at its source and ends the build with BUILD-610; no fallback island body is emitted.
