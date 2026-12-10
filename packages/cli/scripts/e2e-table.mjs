@@ -158,6 +158,10 @@ export const PLANTS = Object.freeze({
   'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
   // A hand-edited build.ts that no longer parses.
   'hand-edited-build-ts': (fx) => fx.write('admin/build.ts', "import { build } from '@getforma/build';\nawait build({ entryPoints: [ { entry: \n"),
+  // BB-015: build:ssr exits 0 without writing admin/dist, so the dist there
+  // (if any) is an earlier build's.
+  'build-script-writes-nothing': (fx) =>
+    fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -750,6 +754,20 @@ const adversarial = [
       json: { ...CHECK_JSON, equal: { total: 0, 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
       text: ['does not parse', 'skipped'],
     },
+  },
+
+  {
+    // BB-015: verify proves this run wrote admin/dist; a script that writes
+    // nothing is CLI-007, and cargo never embeds the older dist.
+    id: 'hand-edited/verify/build-script-writes-nothing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'build-script-writes-nothing',
+    expect: {
+      exit: 2,
+      codes: ['CLI-007'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.build': 'ok', 'steps.dist': 'failed' } },
+      text: ['did not write admin/dist/manifest.json in this run'],
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS,
   },
 
   // Version mismatch: CLI-001, exit 3, with the exact next line.

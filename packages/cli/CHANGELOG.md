@@ -300,3 +300,7 @@
   mcp-door row and a `CLI-015` refusal row, which the coverage guard now asks
   for. The Stack apps share one `CARGO_TARGET_DIR` under the work directory,
   and the summary records the `verify full` time per app.
+- BB-015: `forma verify` proves that this run's build wrote admin/dist. A
+  build script that exits 0 without writing `dist/manifest.json` in this run
+  is `CLI-007` (layer build, steps.dist failed), so verify full no longer says
+  done on an earlier build's dist.

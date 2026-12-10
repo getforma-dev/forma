@@ -113,8 +113,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-007': {
     title: CODES['CLI-007'].meaning,
-    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script.',
-    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts), then run forma verify full again.',
+    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing admin/dist/manifest.json in this run, so the dist is an earlier build\'s and the binary would embed it.',
+    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts and writes admin/dist), then run forma verify full again.',
   },
   'CLI-008': {
     title: CODES['CLI-008'].meaning,
@@ -235,7 +235,19 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
-async function buildLevel(project: Project, config: BuildConfig | null, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+/**
+ * Whether `file` was written at or after `since` (with the same second of
+ * slack as the diagnostics JSON: some file systems keep whole seconds).
+ */
+export function writtenSince(file: string, since: number): boolean {
+  try {
+    return statSync(file).mtimeMs + 1000 >= since;
+  } catch {
+    return false;
+  }
+}
+
+async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const script = buildScript(readJson(path.join(project.npmDir, 'package.json')));
   if (!script) {
     st.steps.build = 'failed';
@@ -273,6 +285,15 @@ async function buildLevel(project: Project, config: BuildConfig | null, session:
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
   st.steps.build = failed ? 'failed' : 'ok';
   if (failed) st.info.push('a failed build leaves the previous admin/dist in place; nothing after the build ran');
+  if (!failed && !writtenSince(manifestPath, started)) {
+    // The script passed but wrote no manifest in this run: what admin/dist
+    // holds is an earlier build's (BB-015), and the binary would embed it.
+    const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
+    st.steps.dist = 'failed';
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; the dist there is from an earlier build`));
+    st.next.push(VERIFY_NEXT.ssrBuild);
+    return false;
+  }
   return !failed;
 }
 
@@ -433,7 +454,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, {
         build: async () => {
-          const built = await buildLevel(project, config, session, env, st);
+          const built = await buildLevel(project, config, manifestPath, session, env, st);
           manifest = readManifest(manifestPath);
           return built;
         },
