@@ -222,18 +222,29 @@ export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 
+/** How many quietly() calls are running, and the console they found. */
+let quietDepth = 0;
+let quietSaved: Array<(typeof console)[(typeof CONSOLE_METHODS)[number]]> = [];
+
 /**
  * Runs `fn` with the console silenced: the compiler prints `IR:` lines and
- * progress through it, and no tool output reaches the doors raw. The same
- * findings arrive through onDiagnostics.
+ * progress through it, and no tool output reaches the doors raw (in an MCP
+ * session stdout is the JSON-RPC channel). The same findings arrive through
+ * onDiagnostics. Reference-counted: calls may overlap (two check calls in one
+ * MCP session), so the first saves the console and the last gives it back.
  */
-async function quietly<T>(fn: () => Promise<T>): Promise<T> {
-  const saved = CONSOLE_METHODS.map((m) => console[m]);
-  for (const m of CONSOLE_METHODS) console[m] = () => {};
+export async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+  if (quietDepth++ === 0) {
+    quietSaved = CONSOLE_METHODS.map((m) => console[m]);
+    for (const m of CONSOLE_METHODS) console[m] = () => {};
+  }
   try {
     return await fn();
   } finally {
-    CONSOLE_METHODS.forEach((m, i) => (console[m] = saved[i]));
+    if (--quietDepth === 0) {
+      CONSOLE_METHODS.forEach((m, i) => (console[m] = quietSaved[i]));
+      quietSaved = [];
+    }
   }
 }
 

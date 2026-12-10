@@ -28,6 +28,7 @@
 // bundles them into dist, so the SDK is a devDependency (D38). Nothing here
 // opens a socket or a listener: stdin and stdout are the only channel.
 
+import { Console } from 'node:console';
 import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -284,6 +285,24 @@ export interface ServeOptions {
   transport?: Transport;
 }
 
+/**
+ * Sends console.log, info and debug to stderr (warn and error go there
+ * already) and returns the function that gives them back. In an MCP session
+ * stdout is the JSON-RPC channel: a stray console line there would corrupt it.
+ */
+export function routeConsoleToStderr(): () => void {
+  const toStderr = new Console({ stdout: process.stderr, stderr: process.stderr });
+  const saved = { log: console.log, info: console.info, debug: console.debug };
+  console.log = toStderr.log.bind(toStderr);
+  console.info = toStderr.info.bind(toStderr);
+  console.debug = toStderr.debug.bind(toStderr);
+  return () => {
+    console.log = saved.log;
+    console.info = saved.info;
+    console.debug = saved.debug;
+  };
+}
+
 /** Serves forma-stack on stdin and stdout until the client goes away. */
 export async function serveStdio(opts: ServeOptions): Promise<void> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
@@ -296,11 +315,18 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
       resolve();
     };
   });
-  await server.connect(opts.transport ?? new StdioServerTransport());
+  // Only the real stdio path owns stdout; a test's own transport leaves the console alone.
+  const stdio = opts.transport === undefined;
+  const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
   const end = () => void server.close();
-  process.stdin.once('end', end);
-  process.stdin.once('close', end);
-  await closed;
-  process.stdin.off('end', end);
-  process.stdin.off('close', end);
+  try {
+    await server.connect(opts.transport ?? new StdioServerTransport());
+    process.stdin.once('end', end);
+    process.stdin.once('close', end);
+    await closed;
+  } finally {
+    process.stdin.off('end', end);
+    process.stdin.off('close', end);
+    restoreConsole();
+  }
 }
