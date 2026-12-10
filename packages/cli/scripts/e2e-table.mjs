@@ -705,7 +705,8 @@ export const LAUNCHES = Object.freeze(['npx', 'node', 'node-abs']);
  * row (exit 0, no plant), and a row that asserts a code on a non-zero exit; a
  * check row that expects codes on exit 2 names its exact findings; every
  * primary app both launch lines and both CLI doors; and, once the build has
- * `mcp`, every MCP tool a row through the mcp door, and `forma mcp` itself a
+ * `mcp`, every MCP tool a clean row through the mcp door (exit 0, no plant;
+ * D58.3: a faulty row does not count), and `forma mcp` itself a
  * CLI-015 refusal row (exit 3) from a bin outside <root>/admin/node_modules.
  * Rows for commands absent from the build are not errors: the runner skips them.
  */
@@ -741,8 +742,12 @@ export function coverageProblems(commands, rows = ROWS) {
     if (!mine.some((r) => r.expect.exit !== 0 && (r.expect.codes?.length || r.expect.json?.schema === 'forma-refusal/1' || r.expect.text?.length))) {
       problems.push(`${command.name}: no fault scenario (a row asserting a code or refusal on a non-zero exit)`);
     }
-    if (built.has('mcp') && command.mcpTool && !rows.some((r) => r.door === 'mcp' && r.command === command.name)) {
-      problems.push(`${command.name}: MCP tool ${command.mcpTool} has no mcp-door scenario`);
+    if (
+      built.has('mcp') &&
+      command.mcpTool &&
+      !rows.some((r) => r.door === 'mcp' && r.command === command.name && r.expect.exit === 0 && r.plant === undefined)
+    ) {
+      problems.push(`${command.name}: MCP tool ${command.mcpTool} has no clean mcp-door scenario (exit 0, no plant)`);
     }
   }
   for (const app of PRIMARY_APPS) {

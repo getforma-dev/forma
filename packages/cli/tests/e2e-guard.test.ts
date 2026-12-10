@@ -50,7 +50,15 @@ describe('e2e coverage guard', () => {
     const problems: string[] = coverageProblems(table, rows.filter((r) => r.door !== 'mcp'));
     expect(table.map((c) => c.name)).toContain('mcp');
     expect(problems).toContain('mcp: the build has the MCP door but no row goes through it');
-    for (const c of table.filter((c) => c.mcpTool)) expect(problems).toContain(`${c.name}: MCP tool ${c.mcpTool} has no mcp-door scenario`);
+    for (const c of table.filter((c) => c.mcpTool)) expect(problems).toContain(`${c.name}: MCP tool ${c.mcpTool} has no clean mcp-door scenario (exit 0, no plant)`);
+  });
+
+  it('asks for a clean mcp-door row per tool: a faulty row does not count (D58.3)', () => {
+    // minimal/mcp/check/BUILD-610 stays, but it plants a fault and exits 2.
+    expect(rows.some((r) => r.door === 'mcp' && r.command === 'check' && r.id !== 'native-router/mcp/check')).toBe(true);
+    const copy = rows.filter((r) => r.id !== 'native-router/mcp/check');
+    expect(copy.length).toBe(rows.length - 1);
+    expect(coverageProblems(table, copy)).toEqual(['check: MCP tool check has no clean mcp-door scenario (exit 0, no plant)']);
   });
 
   it('asks for a CLI-015 refusal row for forma mcp itself', () => {
