@@ -72,12 +72,7 @@
   message before its spaces are folded, so a root that ends in a space is
   still relativized at the end of a text, and a sibling folder that differs
   from the root only in its runs of spaces (`my app` beside `my  app`) is
-  never shown as inside it. From the later reviews: the root is matched as
-  it is written, before the strip, so neither is a sibling whose name is the
-  root's without a zero-width character (`myapp` beside `my<U+200B>app`) or
-  the root's with a terminal escape in it. Only a colour sequence is cut
-  from a text before the root is looked for, so a coloured path still
-  matches.
+  never shown as inside it.
 - Bug bash round 2, output safety (BB-043): every installed version a message
   shows goes through one helper (`versionInText`: stripped, capped at 40 and
   quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
