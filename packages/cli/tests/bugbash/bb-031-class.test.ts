@@ -88,6 +88,16 @@ describe("B. the machine's state is not a finding against the page (BB-031)", ()
     });
   }
 
+  it('ENAMETOOLONG from esbuild (a path longer than the machine allows): the page is skipped with its own info line, the other page is checked, nothing is a finding', async () => {
+    const long = `/app/admin/src/home/${'a'.repeat(300)}.tsx`;
+    const esbuild = rejecting((page) => (page === 'home' ? `ENAMETOOLONG: name too long, open '${long}'` : null));
+    const machine: Array<[string, string]> = [];
+    const found = await checkEntries(COMPILER, esbuild, [entry('home'), entry('about')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+    expect(found).toEqual([]);
+    expect(machine).toEqual([['home', 'ENAMETOOLONG']]);
+    expect(machinePageInfo('home', 'ENAMETOOLONG')).toBe('page home skipped: a path its bundle reads is longer than this machine allows (ENAMETOOLONG); shorten the path, then run forma check again');
+  });
+
   it("control: a file of the page that is missing (ENOENT) stays the page's CHECK-001 (BB-020)", async () => {
     const esbuild = rejecting(() => "ENOENT: no such file or directory, open '/app/admin/src/home/app.tsx'");
     const found = await checkEntries(COMPILER, esbuild, [entry('home')], '/app/admin');
