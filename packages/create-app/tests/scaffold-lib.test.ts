@@ -201,7 +201,7 @@ describe('NEVER_COPY', () => {
 
   // Drives the real cpSync through the same filter the scaffolder uses, rather
   // than asserting the set's contents, so this fails if either the set or the
-  // wiring in src/index.ts regresses.
+  // wiring in src/create-app.ts regresses.
   it("copies a template's lockfiles, never its installed dependencies or build output", () => {
     const src = path.join(dir, 'template');
     const dest = path.join(dir, 'app');
