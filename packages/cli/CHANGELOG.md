@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, output safety (BB-046): no door prints another library's
+  text bare. An MCP argument the schema refuses is told in the CLI's own words
+  (`unknown argument "<key>"`, `it must be a whole number`, `it must be 0 or
+  more`, `it must not be empty`), with the caller's key quoted; the schema
+  library's message is never forwarded. `CLI-015` quotes the path of the bin
+  and puts it last, so the sentence that says what to do is never cut. An
+  internal error's message, and the SDK error `forma mcp` writes to stderr,
+  are one quoted string each, with `$` and the backtick escaped.
 - Bug bash round 2 (BB-045): when an MCP session ends on the SDK's read
   buffer, `forma mcp`'s stderr line no longer says "one message may be at most
   10485760 bytes". It says what the limit is: the server holds at most

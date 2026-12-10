@@ -6,7 +6,7 @@
 // next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, type UsageError } from './codes.js';
-import { cap, MESSAGE_CAP, stripUnsafe } from './render.js';
+import { cap, MESSAGE_CAP, quote, stripUnsafe } from './render.js';
 
 export function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
@@ -50,6 +50,15 @@ export function refusalText(err: CliRefusal | UsageError): string {
 /** An unexpected exception may quote tool or project text: stripped and capped. */
 export function failureMessage(err: unknown): string {
   return cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
+}
+
+/**
+ * The text form of an unexpected exception, for both doors. The message is
+ * another library's (Node, the compiler, the SDK) and may hold a path or
+ * project text: one quoted string, `$` and the backtick escaped (BB-046).
+ */
+export function failureText(message: string): string {
+  return `forma: internal error: ${quote(message)}`;
 }
 
 export function failureJson(message: string): Record<string, unknown> {

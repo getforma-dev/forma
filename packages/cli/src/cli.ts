@@ -8,7 +8,7 @@ import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { parseNumberFlag } from './core/number-flag.js';
 import { currentDir, findProject } from './core/project.js';
-import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
+import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
@@ -268,7 +268,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     }
     const message = failureMessage(err);
     if (wantsJson) stdout.write(`${toJson(failureJson(message))}\n`);
-    else stderr.write(`forma: internal error: ${message}\n`);
+    else stderr.write(`${failureText(message)}\n`);
     return EXIT.failure;
   }
 }

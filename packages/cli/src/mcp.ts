@@ -39,8 +39,9 @@ import { z } from 'zod';
 import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject, readJsonFile } from './core/project.js';
-import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
-import { cap, quoteArg, stripUnsafe } from './core/render.js';
+import { issueReason, issueWhere } from './core/input-issue.js';
+import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
+import { quote, quoteArg } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -51,6 +52,12 @@ export const BIN_UNDER_ROOT = ['admin', 'node_modules', '@getforma', 'cli', 'bin
 
 /** The shell form of the done command, for the instructions (plan §7: a shell in admin/). */
 export const VERIFY_SHELL_LINE = 'npx --offline --no-install @getforma/cli verify full';
+
+/**
+ * Cap on the bin path CLI-015 echoes. The path is quoted (BB-046) and comes
+ * last in the message, so the sentence that says what to do is never cut.
+ */
+const BIN_ECHO_CAP = 100;
 
 /** Tool names are unprefixed: the platform MCP owns forma_* (plan §5). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
@@ -64,14 +71,14 @@ export function mcpRootFromBin(bin: string): string {
   try {
     real = realpathSync.native(bin);
   } catch {
-    throw new CliRefusal('CLI-015', `cannot resolve this CLI's bin (${cap(stripUnsafe(bin), 200)})`);
+    throw new CliRefusal('CLI-015', `cannot resolve this CLI's bin (${quoteArg(bin, BIN_ECHO_CAP)})`);
   }
   let dir = real;
   for (const name of [...BIN_UNDER_ROOT].reverse()) {
     if (path.basename(dir) !== name) {
       throw new CliRefusal(
         'CLI-015',
-        `this CLI's bin is at ${cap(stripUnsafe(real), 200)}, not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root (the bin is at ${quoteArg(real, BIN_ECHO_CAP)})`,
       );
     }
     dir = path.dirname(dir);
@@ -193,7 +200,7 @@ function failureResult(err: unknown): CallToolResult {
   const message = failureMessage(err);
   return {
     isError: true,
-    content: [{ type: 'text', text: `forma: internal error: ${message}` }],
+    content: [{ type: 'text', text: failureText(message) }],
     structuredContent: doneNextFirst(failureJson(message)),
   };
 }
@@ -254,9 +261,9 @@ export function createMcpServer(opts: McpServerOptions): Server {
       }
       const checked = spec.input.safeParse(args);
       if (!checked.success) {
+        // The CLI's own words, never the schema library's message (BB-046).
         const issue = checked.error.issues[0];
-        const where = issue.path.join('.') || 'arguments';
-        throw new UsageError(cap(stripUnsafe(`invalid ${where} for ${spec.mcpTool}: ${issue.message}`), 300), [
+        throw new UsageError(`invalid ${issueWhere(issue, 'arguments')} for ${spec.mcpTool}: ${issueReason(issue, args)}`, [
           `call ${spec.mcpTool} with the arguments its inputSchema in tools/list names`,
         ]);
       }
@@ -349,7 +356,8 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     // The SDK's ReadBuffer throws this when the bytes it holds plus the read
     // that just arrived pass maxBufferSize, complete messages included.
     bufferFull = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
-    if (stdio) process.stderr.write(`forma mcp: error: ${error}\n`);
+    // The SDK's text may quote the client's input: one quoted string (BB-046).
+    if (stdio) process.stderr.write(`forma mcp: error: ${quote(error)}\n`);
   };
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
   const end = () => {

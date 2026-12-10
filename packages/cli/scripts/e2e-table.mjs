@@ -1175,6 +1175,12 @@ const adversarial = [
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], plant: 'installed-core-version-shell-source',
     expect: { exit: 3, codes: ['CLI-001'], text: ['@getforma/core "3.1.0 \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'] },
   },
+  {
+    // BB-046: an unknown MCP argument key is echoed as one quoted string, in the CLI's own words.
+    id: 'injected/check/mcp-argument-key',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: { 'x $(touch e2e-pwned) `id`': 1 },
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown argument "x \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'], forbid: ['Unrecognized'] },
+  },
 
   // Bad input.
   {
