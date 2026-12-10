@@ -1,25 +1,12 @@
-// One cursor rule for the paged commands (BB-021): info, check and docs.
-// - On the command line a number flag is a plain decimal (`/^\d+$/`). Blank,
-//   hex (0x10), an exponent (1e1), a sign or padding is a usage refusal, never
-//   a number Number() happens to read.
-// - A cursor past the end answers an empty page, with an info line that says
-//   so and names the total (pastTheEnd), never a reversed range.
-//   forma docs keeps its refusal for a line outside the document or section
-//   (tests/docs-bundle.test.ts pins it).
-
-import { UsageError } from './codes.js';
-import { cap, quote, stripUnsafe } from './render.js';
-
-const DECIMAL = /^\d+$/;
-
-/** A number flag's value from the command line, or a usage refusal naming the flag. */
-export function parseNumberFlag(command: string, key: string, value: string): number {
-  const n = DECIMAL.test(value) ? Number(value) : Number.NaN;
-  if (!Number.isSafeInteger(n)) {
-    throw new UsageError(`invalid ${key}: ${quote(cap(stripUnsafe(value), 40))} is not a whole number (0, 1, 2 ...)`, [`forma ${command} --help`]);
-  }
-  return n;
-}
+// One cursor rule for the paged commands (BB-021, D62a): info, check and docs.
+// - On the command line a number flag is a plain decimal; anything else is a
+//   usage refusal (src/core/number-flag.ts).
+// - info and check page over lists: a cursor past the end answers an empty
+//   page, with an info line that says so and names the total (pastTheEnd),
+//   never a reversed range.
+// - docs' cursor is a line position in one document, so a line outside the
+//   document or section keeps its refusal (tests/docs-bundle.test.ts pins it).
+// This module imports nothing: render.ts uses it.
 
 /**
  * The info line for a cursor at or past the end of `total` items (`unit`,

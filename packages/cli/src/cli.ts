@@ -6,7 +6,7 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
-import { parseNumberFlag } from './core/cursor.js';
+import { parseNumberFlag } from './core/number-flag.js';
 import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { toJson } from './core/render.js';

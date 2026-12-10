@@ -326,7 +326,7 @@
   admin/node_modules/esbuild; a real place in the app's sources is kept.
   Outside Windows a backslash in a message path stays as written, so
   `src\home\app.tsx` is no longer shown as the existing `src/home/app.tsx`.
-- BB-021: one cursor rule (`src/core/cursor.ts`). A number flag on the
+- BB-021: one cursor rule (`src/core/cursor.ts`, `src/core/number-flag.ts`). A number flag on the
   command line must be a plain decimal: a blank, hex, exponent, signed or
   padded `--cursor` (or `--timeout`) is a usage refusal, exit 2. In `info`
   and `check`, a cursor past the end gives an empty page with an info line
