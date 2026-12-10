@@ -342,8 +342,14 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     layer.info.push(own.why === 'missing' ? `types layer n/a: no tsconfig.json in ${where}` : `types layer n/a: ${notReadInfo('tsconfig.json', own.why)}`);
     return layer;
   }
-  const read = ts.readConfigFile(configPath, configSys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir, undefined, configPath);
+  // TypeScript is given the path with `/` separators, as tsc gives it: its
+  // JSON parser names the source file as written and the parse diagnostics by
+  // the normalized name, then asserts that the two are equal, so a backslash
+  // path (Windows) and a syntax error in tsconfig.json threw a Debug Failure
+  // and the layer was n/a where macOS reports the TS1xxx (BB-052, round 2).
+  const tsConfigPath = configPath.split(path.sep).join('/');
+  const read = ts.readConfigFile(tsConfigPath, configSys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir.split(path.sep).join('/'), undefined, tsConfigPath);
   // The same when the CLI itself withheld a config in the `extends` chain (a
   // FIFO, a file over the cap): TypeScript saw it as missing and went on with
   // part of the options, which are then not the app's.

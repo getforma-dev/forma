@@ -498,6 +498,10 @@
   `extends` chain (not a regular file, or over the cap): the layer is n/a and
   names the file. A `tsconfig.json` that does not parse, and an extended
   config TypeScript itself cannot read, still report what `tsc` reports.
+  On Windows too: there a `tsconfig.json` with a syntax error made the types
+  layer n/a ("the app's typescript threw an error"), because TypeScript was
+  given the path with backslashes; it now gets `/` separators and the syntax
+  error is the first finding, as on macOS and Linux.
 - Bug bash round 2 (BB-053): `forma new` refuses a name create-app refuses (a
   Rust keyword such as `fn` or `self`, `test`, one of cargo's build directory
   names, a Windows device name) as a usage refusal, exit 2, that names the
