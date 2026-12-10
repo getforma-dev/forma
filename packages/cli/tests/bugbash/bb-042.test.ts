@@ -185,3 +185,102 @@ describe('capture prefixes, every family: the rest of the class (BB-042)', () =>
     expect(performance.now() - t0).toBeLessThan(500);
   });
 });
+
+// The review's regression (PR #259): the cut ran before the tracing patterns
+// and knew a tracing line only by an RFC 3339 time. tracing-subscriber's other
+// timers (uptime(), a time-of-day format, set in the app's own src/main.rs)
+// print no date, so a bare tracing line of theirs was cut at the props or load
+// form inside its message and lost its level: verify full dropped the finding
+// main gave, and check --log made a BIND-201 warning an error. A line that
+// already is a tracing line is never cut.
+describe('a bare tracing line whose timer is not RFC 3339 parses as it does without the cut (BB-042)', () => {
+  const RFC = '2026-12-10T04:00:00.000000Z';
+  /** tracing-subscriber timers that print no RFC 3339 time, as the line starts (trimmed by the parser). */
+  const TIMERS: Array<[string, string]> = [
+    ['uptime()', '   0.123456s'],
+    ['a time of day', '04:00:00.123'],
+    ['a short uptime', '0.5s'],
+    ['a local time with a zone', '04:00:00.123+01:00'],
+  ];
+  const RENDER = 'ERROR minimal: RENDER-404 route /x props a.b: missing; TypeScript app.tsx:4:39; Rust src/main.rs:20:8 code="RENDER-404" route=/x';
+  const BIND_WARN = ' WARN forma_server: BIND-201 route / props extra: extra Rust field is ignored and never encoded; Rust src/main.rs:22:5 code="BIND-201" route=/ path=extra';
+  const LOAD = 'ERROR forma_server::ir: route /about: IR file about.87b21233.ir: LOAD-102 bad signature';
+  const CODED = 'ERROR app: HEAD-102 title is not text';
+  const QUIET = [
+    ' INFO forma_server: startup replay: BIND-101 route / props label: msg; TypeScript app.tsx:4:39; Rust src/main.rs:20:8',
+    'DEBUG app: RENDER-404 route / props count: retried',
+    'TRACE forma_server::ir: route /about: IR file about.87b21233.ir: LOAD-102 seen before',
+  ];
+
+  it.each(TIMERS)('%s: verify\'s server parser reads a tracing ERROR and a tracing WARN line on stdout', (_name, timer) => {
+    const ctx = context();
+    const render = parseServerOutput(`${timer} ${RENDER}\n`, '', ctx);
+    expect(render).toHaveLength(1);
+    expect(render[0]).toMatchObject({ layer: 'serve', code: 'RENDER-404', severity: 'error', route: '/x', prop_path: 'a.b', message: 'missing', line: 4, column: 39 });
+    expect(render[0].rust).toMatchObject({ line: 20, col: 8 });
+    const warn = parseServerOutput(`${timer} ${BIND_WARN}\n`, '', ctx);
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatchObject({ layer: 'bind', code: 'BIND-201', severity: 'warning', route: '/', prop_path: 'extra' });
+    expect(warn[0].rust).toMatchObject({ line: 22, col: 5 });
+    // The same findings as the line with tracing's default timer gives.
+    expect(render).toEqual(parseServerOutput(`${RFC} ${RENDER}\n`, '', ctx));
+    expect(warn).toEqual(parseServerOutput(`${RFC} ${BIND_WARN}\n`, '', ctx));
+  });
+
+  it.each(TIMERS)('%s: a tracing line on stderr is the stdout pass\'s, never a stderr refusal', (_name, timer) => {
+    const ctx = context();
+    for (const rest of [RENDER, BIND_WARN, LOAD, CODED, ...QUIET]) expect(parseServerOutput('', `${timer} ${rest}\n`, ctx), rest).toEqual([]);
+  });
+
+  it.each(TIMERS)('%s: check --log\'s parser gives the findings the default timer\'s line gives', (_name, timer) => {
+    const ctx = context();
+    for (const rest of [RENDER, BIND_WARN, LOAD, CODED]) {
+      const found = parseServerLog(`${timer} ${rest}\n`, ctx);
+      expect(found, rest).toHaveLength(1);
+      expect(found, rest).toEqual(parseServerLog(`${RFC} ${rest}\n`, ctx));
+      expect(found, rest).toEqual(parseServerOutput(`${timer} ${rest}\n`, '', ctx));
+    }
+    expect(parseServerLog(`${timer} ${BIND_WARN}\n`, ctx)[0].severity).toBe('warning');
+    // A load form inside a tracing message is a coded line of the stdout pass, with no route of its own.
+    expect(parseServerLog(`${timer} ${LOAD}\n`, ctx)[0]).toMatchObject({ code: 'LOAD-102', severity: 'error', message: 'bad signature' });
+  });
+
+  it.each(TIMERS)('%s: a tracing INFO, DEBUG or TRACE line that quotes a props or load form is no finding, at either door', (_name, timer) => {
+    const ctx = context();
+    for (const rest of QUIET) {
+      expect(parseServerLog(`${timer} ${rest}\n`, ctx), rest).toEqual([]);
+      expect(parseServerOutput(`${timer} ${rest}\n`, `${timer} ${rest}\n`, ctx), rest).toEqual([]);
+    }
+  });
+
+  it('the cut leaves every bare tracing line as it is, whatever its timer', () => {
+    for (const [, timer] of TIMERS) {
+      for (const rest of [RENDER, BIND_WARN, LOAD, CODED, ...QUIET]) {
+        const line = `${timer} ${rest}`.trim();
+        expect(cutCapturePrefix(line), line).toBe(line);
+      }
+    }
+  });
+
+  it('forma check --log: a bare uptime() WARN line with BIND-201 is a note, exit 0; the ERROR line is an error, exit 2; the INFO line is nothing', async () => {
+    const run = async (log: string) => {
+      const root = makeCheckApp(tempDir());
+      writeFileSync(path.join(root, 'server.log'), log);
+      const result = await checkCommand.run({ log: 'server.log', noTypes: true }, { cwd: root, cliVersion: ownVersion() });
+      return [result.exit, result.data.ok, result.data.diagnostics.map((d) => `${d.severity} ${d.code}`)];
+    };
+    expect(await run(`   0.123456s ${BIND_WARN}\n`)).toEqual([0, true, ['note BIND-201']]);
+    expect(await run(`   0.123456s ${RENDER}\n`)).toEqual([2, false, ['error RENDER-404']]);
+    expect(await run(`0.5s ${QUIET[0]}\n`)).toEqual([0, true, []]);
+  });
+
+  it('a 10,000-character line that starts as a tracing line parses in linear time', () => {
+    const ctx = context();
+    for (const head of ['0.1s ERROR a: ', '0.1s  INFO a: ']) {
+      const line = (head + 'BIND-101 route '.repeat(700)).slice(0, 10_000);
+      const t0 = performance.now();
+      parseServerLog(`${line}\n`.repeat(50), ctx);
+      expect(performance.now() - t0, head).toBeLessThan(500);
+    }
+  });
+});
