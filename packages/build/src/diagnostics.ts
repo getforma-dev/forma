@@ -338,10 +338,10 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
     // New file, or a link to nothing (replaced, not created through).
   }
 
-  // `docs` stays out of the report for now: the report's per-diagnostic keys
-  // are pinned (packages/build/tests/strict.test.ts:142), and adding it waits
-  // on that pin (FORMA-383).
-  const entries = diagnostics.map(({ docs: _docs, ...entry }) => entry);
+  // Each diagnostic carries `docs`, its versioned getforma.dev anchor (F3,
+  // FORMA-383); the report keeps schema version 1, since a field may be added
+  // without a version change (strict.test.ts pins the key list).
+  const entries = diagnostics;
   const json = JSON.stringify({ version: DIAGNOSTICS_JSON_VERSION, strict, diagnostics: entries }, null, 2) + '\n';
 
   // A destination that exists and is not a regular file (a FIFO, a character
