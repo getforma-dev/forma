@@ -1,0 +1,215 @@
+[
+  [
+    {
+      "name": "title",
+      "file": "coverage.tsx",
+      "line": 10,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    },
+    {
+      "name": "enabled",
+      "file": "coverage.tsx",
+      "line": 11,
+      "column": 3,
+      "type": {
+        "kind": "boolean"
+      }
+    },
+    {
+      "name": "ratio",
+      "file": "coverage.tsx",
+      "line": 12,
+      "column": 3,
+      "type": {
+        "kind": "number"
+      }
+    },
+    {
+      "name": "seats",
+      "file": "coverage.tsx",
+      "line": 13,
+      "column": 3,
+      "type": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "object": 1
+        }
+      }
+    },
+    {
+      "name": "owner",
+      "file": "coverage.tsx",
+      "line": 14,
+      "column": 3,
+      "type": {
+        "kind": "object",
+        "object": 2
+      }
+    },
+    {
+      "name": "backup",
+      "file": "coverage.tsx",
+      "line": 15,
+      "column": 3,
+      "type": {
+        "kind": "optional",
+        "inner": {
+          "kind": "object",
+          "object": 2
+        }
+      }
+    },
+    {
+      "name": "tags",
+      "file": "coverage.tsx",
+      "line": 16,
+      "column": 3,
+      "type": {
+        "kind": "optional",
+        "inner": {
+          "kind": "array",
+          "element": {
+            "kind": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "scores",
+      "file": "coverage.tsx",
+      "line": 17,
+      "column": 3,
+      "type": {
+        "kind": "array",
+        "element": {
+          "kind": "optional",
+          "inner": {
+            "kind": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "type",
+      "file": "coverage.tsx",
+      "line": 18,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    },
+    {
+      "name": "self",
+      "file": "coverage.tsx",
+      "line": 19,
+      "column": 3,
+      "type": {
+        "kind": "boolean"
+      }
+    },
+    {
+      "name": "async",
+      "file": "coverage.tsx",
+      "line": 20,
+      "column": 3,
+      "type": {
+        "kind": "number"
+      }
+    },
+    {
+      "name": "tenant-name",
+      "file": "coverage.tsx",
+      "line": 21,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    },
+    {
+      "name": "isOK",
+      "file": "coverage.tsx",
+      "line": 22,
+      "column": 3,
+      "type": {
+        "kind": "boolean"
+      }
+    },
+    {
+      "name": "latency_ms",
+      "file": "coverage.tsx",
+      "line": 23,
+      "column": 3,
+      "type": {
+        "kind": "number"
+      }
+    },
+    {
+      "name": "_private",
+      "file": "coverage.tsx",
+      "line": 24,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    }
+  ],
+  [
+    {
+      "name": "row",
+      "file": "seat.ts",
+      "line": 2,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    },
+    {
+      "name": "count",
+      "file": "seat.ts",
+      "line": 3,
+      "column": 3,
+      "type": {
+        "kind": "number"
+      }
+    },
+    {
+      "name": "holds",
+      "file": "seat.ts",
+      "line": 4,
+      "column": 3,
+      "type": {
+        "kind": "optional",
+        "inner": {
+          "kind": "array",
+          "element": {
+            "kind": "number"
+          }
+        }
+      }
+    }
+  ],
+  [
+    {
+      "name": "displayName",
+      "file": "coverage.tsx",
+      "line": 5,
+      "column": 3,
+      "type": {
+        "kind": "string"
+      }
+    },
+    {
+      "name": "id",
+      "file": "coverage.tsx",
+      "line": 6,
+      "column": 3,
+      "type": {
+        "kind": "number"
+      }
+    }
+  ]
+]

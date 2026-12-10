@@ -272,3 +272,6 @@ scripts/fixtures/release-contracts-3.0.0.json -text
 # original bytes, including upstream license whitespace and test-log endings.
 docs/design/router/research/** -text -whitespace
 docs/design/router/evidence/*.log -text -whitespace
+
+# pagePropsRust goldens (FORMA-386) are compared byte for byte by the compiler suite.
+crates/forma-ir/tests/fixtures/generated-props/* text eol=lf
