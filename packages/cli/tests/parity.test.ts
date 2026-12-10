@@ -17,6 +17,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   info: [],
   check: ['cursor'],
   explain: ['code'],
+  docs: ['target', 'search', 'cursor'],
 });
 
 /** Commands that are never MCP tools (extend-only): they write or execute, or are the door itself. */

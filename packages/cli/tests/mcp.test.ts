@@ -124,7 +124,7 @@ describe('mcp: refusals carry their code and next line', () => {
     expect(expectRefusal(await call(client, 'check', { cursor: -1 }), null).message).toMatch(/cursor/);
     expect(expectRefusal(await call(client, 'check', { root: '/' }), null).next.length).toBe(1);
     expect(expectRefusal(await call(client, 'explain', {}), null).message).toMatch(/code/);
-    expect(expectRefusal(await call(client, 'verify'), null).next).toEqual(['call one of: info, check, explain']);
+    expect(expectRefusal(await call(client, 'verify'), null).next).toEqual(['call one of: info, check, explain, docs']);
   });
 
   it('an unexpected failure is isError with its message, and the server keeps serving', async () => {

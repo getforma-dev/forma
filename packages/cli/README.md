@@ -20,7 +20,7 @@ forma --version
 ```
 
 `forma mcp` serves the read-only tools of the command table (today `info`,
-`check` and `explain`) to an MCP client over stdio, as the server
+`check`, `explain` and `docs`) to an MCP client over stdio, as the server
 `forma-stack`. It serves the app it is installed in and nothing else, so a
 client launches it from the app root with
 `node admin/node_modules/@getforma/cli/bin/forma.js mcp`; run from anywhere
