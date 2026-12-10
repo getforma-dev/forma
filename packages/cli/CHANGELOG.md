@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- `forma verify full` no longer trusts a binary that was built in another
+  folder (BB-034). A `target/` copied with its app and its file times (`cp
+  -a`, `rsync -a`, Finder Duplicate) or moved with it holds a binary cargo
+  calls fresh and that reads the ORIGINAL folder's dist. Before the cargo
+  step verify reads the dep-info files in `target/debug`; when they name
+  another folder it runs `cargo clean -p <crate>` (the app crate's own
+  artifacts, under `target/` only), says so in an info line, and the cargo
+  step rebuilds the binary here. A copy with a real `BIND-101` now reports
+  it; a renamed app is done after the rebuild instead of `VERIFY-003`.
 - `forma verify full` ties the folder the build wrote to the folder the
   binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
   of the frontend than the `#[folder = "..."]` in the Rust sources, the dist

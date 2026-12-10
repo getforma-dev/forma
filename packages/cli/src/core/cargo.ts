@@ -17,8 +17,10 @@
 // - the app binary is the `executable` of the root package's bin artifact, so a
 //   custom target dir and Windows' `.exe` need no guessing.
 
+import { readdirSync, realpathSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
+import { readRegular } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
 import { stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
@@ -86,6 +88,59 @@ function sameFile(a: string | undefined, b: string): boolean {
   if (!a) return false;
   const norm = (p: string) => path.resolve(p).replace(/\\/g, '/').replace(/^\/private(?=\/)/, '');
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+/** The most of one dep-info file read, and the most of them looked at in one target folder. */
+const DEP_INFO_CAP = 16 * 1024 * 1024;
+const DEP_INFO_FILES = 64;
+
+/**
+ * The artifact a cargo dep-info file (target/debug/<name>.d) is for: the path
+ * before the first ": " of its first line, a space in it written "\ ". Null
+ * when the text is not of that form.
+ */
+export function depInfoTarget(text: string): string | null {
+  const line = text.split(/\r?\n/, 1)[0];
+  const end = /:(?: |$)/.exec(line);
+  if (!end || end.index === 0) return null;
+  return line.slice(0, end.index).replace(/\\ /g, ' ');
+}
+
+/**
+ * The folder the artifacts in `debugDir` (a target/debug) were built in, when
+ * that is another folder than `debugDir` itself; else null (BB-034). cargo
+ * writes each artifact's absolute path into its dep-info file when it builds
+ * it, and a target/ that was copied or moved with its app still names the
+ * folder it came from: cargo calls such a binary fresh, and a debug build of
+ * rust-embed reads the dist of the folder compiled into it. Read BEFORE cargo
+ * runs: a build rewrites the dep-info of a binary it left alone. Null too
+ * when nothing can be told (no target yet, relative paths from
+ * build.dep-info-basedir).
+ */
+export function builtElsewhere(debugDir: string): string | null {
+  let names: string[];
+  let here: string;
+  try {
+    names = readdirSync(debugDir);
+    here = realpathSync.native(debugDir);
+  } catch {
+    return null;
+  }
+  for (const name of names.filter((n) => n.endsWith('.d')).slice(0, DEP_INFO_FILES)) {
+    const read = readRegular(path.join(debugDir, name), DEP_INFO_CAP);
+    if (!read.ok) continue;
+    const target = depInfoTarget(read.text);
+    if (target === null || !path.isAbsolute(target)) continue;
+    const dir = path.dirname(target);
+    let real = dir;
+    try {
+      real = realpathSync.native(dir);
+    } catch {
+      // The folder it was built in is gone (the app was moved): its own spelling stands.
+    }
+    if (!sameFile(real, here)) return dir;
+  }
+  return null;
 }
 
 /** Parses cargo's JSON stdout and its stderr into the verify outcome. */
