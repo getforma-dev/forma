@@ -481,7 +481,10 @@ export function writePidfile(
 ): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data)}\n`);
+  // A temp left by a crashed run of this pid is ours to replace; 'wx' then
+  // never follows a link planted at the temp name (BB-003).
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, `${JSON.stringify(data)}\n`, { flag: 'wx' });
   for (let attempt = 0; ; attempt++) {
     try {
       rename(tmp, file);
@@ -504,7 +507,7 @@ export function writePidfile(
 function createExclusive(file: string, text: string): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.claim`;
-  writeFileSync(tmp, text);
+  writeFileSync(tmp, text, { flag: 'wx' });
   try {
     linkSync(tmp, file);
     return true;

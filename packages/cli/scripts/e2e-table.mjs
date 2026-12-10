@@ -161,6 +161,13 @@ export const PLANTS = Object.freeze({
   // BB-002: a build.ts over the CLI's read cap (1 MiB) is not read; info and
   // check name it, and nothing hangs or fills memory.
   'build-ts-oversized': (fx) => fx.write('admin/build.ts', `// ${'x'.repeat(78)}\n`.repeat(14_000)),
+  // BB-003: target/forma-cli is a link to a directory outside the app; verify
+  // refuses CLI-017 before writing its pidfile or lock there. The write makes
+  // the directory first when no earlier run left one.
+  'verify-dir-linked': (fx) => {
+    fx.write('target/forma-cli/.e2e-keep', '');
+    fx.linkOutside('target/forma-cli', {});
+  },
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -755,6 +762,17 @@ const adversarial = [
     },
   },
 
+  // BB-003: verify writes nothing through a linked target/forma-cli.
+  {
+    id: 'outside/verify/linked-pid-dir',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: ['build'], plant: 'verify-dir-linked',
+    expect: {
+      exit: 2,
+      codes: ['CLI-017'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-017' }, contains: { message: ['target/forma-cli is a symlink; forma writes no file through a link'] } },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   // BB-002: an oversized build.ts is named, not read.
   {
     id: 'hand-edited/info/build-ts-oversized',

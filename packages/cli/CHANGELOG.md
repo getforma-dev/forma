@@ -12,6 +12,11 @@
   that is not a regular file (a FIFO or device) with an info line. A link out
   of the root, `/dev/zero` or a FIFO no longer leaks foreign data, exhausts
   memory or hangs the command.
+- BB-003: `forma verify` checks `target/` and `target/forma-cli/` with the
+  safe-write controls before it claims its lock: a symlink on the way refuses
+  `CLI-017` (exit 2) and nothing is written through it. The pidfile and claim
+  temp files are created exclusively, so a link planted at a temp name is not
+  followed.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

@@ -37,9 +37,10 @@ function segments(rel: string): string[] {
  * The absolute path of `rel` (root-relative, `/`-separated) under the real
  * directory `root`, after checking that no existing directory on the way is a
  * symlink, that the target is not a symlink, a directory or a file with more
- * than one hard link. Refuses with CLI-017.
+ * than one hard link (unless `allowHardLinks`: verify's lock is briefly
+ * hard-linked to its claim file while a claim is made). Refuses with CLI-017.
  */
-export function safeTarget(root: string, rel: string): string {
+export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: boolean } = {}): string {
   const parts = segments(rel);
   let dir = root;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -55,7 +56,7 @@ export function safeTarget(root: string, rel: string): string {
   if (st !== null) {
     if (st.isSymbolicLink()) throw unsafe(rel, 'is a symlink');
     if (!st.isFile()) throw unsafe(rel, 'is not a regular file');
-    if (st.nlink > 1) throw unsafe(rel, `has ${st.nlink} hard links`);
+    if (st.nlink > 1 && !opts.allowHardLinks) throw unsafe(rel, `has ${st.nlink} hard links`);
   }
   return abs;
 }

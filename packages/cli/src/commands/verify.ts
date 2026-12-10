@@ -70,6 +70,7 @@ import {
 } from '../core/render.js';
 import { serveAndProbe, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/serve-probe.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 
 const input = z
@@ -415,6 +416,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
+    // verify's own files go under the safe-write controls (plan §10, BB-003):
+    // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
+    // The lock is only ever created by link() and the pidfile by rename(), so
+    // neither leaf is written through; the lock may be hard-linked mid-claim.
+    safeTarget(project.root, PIDFILE_REL);
+    safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
     let manifest: Manifest | null = null;
     let complete = false;
@@ -524,7 +531,10 @@ export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode 
   return EXIT.ok;
 }
 
+/** The pidfile of verify's process groups, relative to the app root. */
+const PIDFILE_REL = 'target/forma-cli/verify.pid';
+
 /** The pidfile of verify's process groups in an app. */
 export function pidfileFor(root: string): string {
-  return path.join(root, 'target', 'forma-cli', 'verify.pid');
+  return path.join(root, ...PIDFILE_REL.split('/'));
 }
