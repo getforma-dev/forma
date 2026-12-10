@@ -31,6 +31,13 @@
   `docs/diagnostics-rust.json` and the `FORMA_E_*` runtime codes, at any ref,
   with a versioned docs URL per code; a test keeps the Rust text equal to the
   code literals the crates emit.
+- Document every `FORMA_E_*` runtime code (FORMA-388, step 8.8 part 2):
+  `docs/DIAGNOSTICS.md` gains a title, why, fix and documented example for the
+  36 codes it lacked (expression, tiered mount, raw markup, island state,
+  `data-fetch` and service worker), and examples for the 12 it had. A coverage
+  rule (`runtimeCoverageProblems()` in `scripts/diagnostics-json.mjs`, run by
+  the compiler and CLI suites) fails when a code named in `packages/*/src` has
+  no entry, example or diagnostics JSON row with an anchor and explain text.
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged

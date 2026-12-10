@@ -8,7 +8,10 @@
 //              docs/diagnostics-rust.json, hand-authored and committed; at an
 //              older ref only the codes whose literal exists in crates/*/src at
 //              that ref are kept;
-//   FORMA_E_*  the runtime tables in docs/DIAGNOSTICS.md at the requested ref.
+//   FORMA_E_*  docs/DIAGNOSTICS.md (its `### FORMA_E_X` sections and FORMA_E_*
+//              table rows), read from the working tree; at any ref only the
+//              codes named in packages/*/src at that ref are kept (FORMA-388,
+//              decision D49: presence from the ref, text from today's docs).
 //
 // Usage: node scripts/diagnostics-json.mjs [--ref <git ref>] [--out <file>] [--check]
 //
@@ -33,6 +36,11 @@ export const RUNTIME_DOC_PATH = 'docs/DIAGNOSTICS.md';
 export const RUST_JSON_PATH = 'docs/diagnostics-rust.json';
 const VERSION_PATH = 'packages/compiler/package.json';
 const RUST_SOURCE = /^crates\/[^/]+\/src\/.+\.rs$/;
+// Runtime sources: script files under packages/<package>/src, except tests.
+const RUNTIME_SOURCE = /^packages\/[^/]+\/src\/.+\.(?:[cm]?[jt]sx?)$/;
+const RUNTIME_TEST = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+// A whole code: never a prefix such as `FORMA_E_GRANT_*` or `FORMA_E_RAW_${…}`.
+const RUNTIME_LITERAL = /\bFORMA_E_[A-Z0-9]+(?:_[A-Z0-9]+)*\b/g;
 const RUST_CODE = /^([A-Z]+)-(\d{3})(?= |$)/;
 const RUNTIME_CODE = /^FORMA_E_[A-Z0-9_]+$/;
 const KEYS = ['code', 'family', 'title', 'why', 'fix', 'strict', 'anchor', 'docs_url'];
@@ -64,6 +72,14 @@ export function openSource(root = ROOT, ref) {
         })
         .filter((path) => RUST_SOURCE.test(path))
         .sort(),
+      runtimeFiles: () => readdirSync(join(root, 'packages'))
+        .filter((name) => statSync(join(root, 'packages', name)).isDirectory())
+        .flatMap((name) => {
+          try { statSync(join(root, 'packages', name, 'src')); } catch { return []; }
+          return walk(`packages/${name}/src`);
+        })
+        .filter((path) => RUNTIME_SOURCE.test(path) && !RUNTIME_TEST.test(path))
+        .sort(),
     };
   }
   let sha;
@@ -78,6 +94,8 @@ export function openSource(root = ROOT, ref) {
     read: (path) => git(root, ['show', `${sha}:${path}`]),
     rustFiles: () => git(root, ['ls-tree', '-r', '--name-only', sha, '--', 'crates'])
       .split('\n').filter((path) => RUST_SOURCE.test(path)).sort(),
+    runtimeFiles: () => git(root, ['ls-tree', '-r', '--name-only', sha, '--', 'packages'])
+      .split('\n').filter((path) => RUNTIME_SOURCE.test(path) && !RUNTIME_TEST.test(path)).sort(),
   };
 }
 
@@ -337,7 +355,7 @@ export function rustCodes(source) {
 
 // The sentence that starts the corrective action in a "meaning and corrective
 // action" cell begins with one of these imperatives.
-const IMPERATIVE = /^(?:Keep|Supply|Give|Preserve|Do not|Don't|Fix|Use|Resolve|Correct|Remove|Rebuild|Set|Declare|Move|Pass|Call|Run|Add|Bind|Check|Restart|Replace|Avoid|Make|Return|Register|Wrap|Write|Name|Serve|Build|Mount|Render)\b/;
+const IMPERATIVE = /^(?:Rewrite|Split|Rename|Read|Assign|Reduce|Grant|Load|Deploy|Keep|Supply|Give|Preserve|Do not|Don't|Fix|Use|Resolve|Correct|Remove|Rebuild|Set|Declare|Move|Pass|Call|Run|Add|Bind|Check|Restart|Replace|Avoid|Make|Return|Register|Wrap|Write|Name|Serve|Build|Mount|Render)\b/;
 
 function plainMarkdown(text) {
   return text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
@@ -366,7 +384,7 @@ function capitalise(text) {
  */
 export function parseRuntimeDoc(text) {
   const rows = [];
-  const lines = text.split('\n');
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
   let section = '';
   for (let k = 0; k < lines.length; k++) {
     const chapter = /^##\s+(?!#)(.+)$/.exec(lines[k]);
@@ -409,6 +427,32 @@ function row(version, { code, family, title, why, fix, strict }) {
   return Object.assign(out, { anchor, docs_url: docsUrl(version, anchor) });
 }
 
+/**
+ * The runtime codes the packages name in their src folders, with the files
+ * that carry each.
+ *
+ * Matching rule: a whole `FORMA_E_<WORD>[_<WORD>…]` token (capitals and
+ * digits) anywhere in a script file under `packages/<package>/src`, test
+ * files (`__tests__/`, `*.test.*`, `*.spec.*`) excluded. A prefix such as
+ * `FORMA_E_GRANT_*` in a comment, or one a test builds a code from, is no code.
+ * Comments count: a code a source file names is one a user can meet.
+ */
+export function runtimeCodes(source) {
+  const codes = new Map();
+  for (const path of source.runtimeFiles()) {
+    for (const [code] of source.read(path).matchAll(RUNTIME_LITERAL)) {
+      if (!codes.has(code)) codes.set(code, new Set());
+      codes.get(code).add(path);
+    }
+  }
+  return codes;
+}
+
+/** The runtime rows of the working tree's docs/DIAGNOSTICS.md, CRLF read as LF. */
+export function readRuntimeDoc(root = ROOT) {
+  return parseRuntimeDoc(readFileSync(join(root, RUNTIME_DOC_PATH), 'utf8'));
+}
+
 export function readRustJson(root = ROOT) {
   const doc = JSON.parse(readFileSync(join(root, RUST_JSON_PATH), 'utf8'));
   if (doc.schema !== RUST_SCHEMA || !Array.isArray(doc.codes)) throw new Error(`${RUST_JSON_PATH}: expected schema ${RUST_SCHEMA} with a codes array`);
@@ -427,7 +471,12 @@ export function buildDiagnostics({ root = ROOT, ref } = {}) {
     .map(({ code, family, title, why, fix }) => ({ code, family, title, why, fix }));
   const known = new Set(authored.map((entry) => entry.code));
   const unknownRust = [...present.keys()].filter((code) => !known.has(code)).sort();
-  const runtime = parseRuntimeDoc(source.read(RUNTIME_DOC_PATH)).map((entry) => ({ ...entry, family: 'FORMA_E' }));
+  // FORMA_E_*: the codes the ref's sources name, with the ref's docs text.
+  const named = runtimeCodes(source);
+  const documented = ref === undefined ? readRuntimeDoc(root) : parseRuntimeDoc(source.read(RUNTIME_DOC_PATH));
+  const runtime = documented.filter((entry) => named.has(entry.code)).map((entry) => ({ ...entry, family: 'FORMA_E' }));
+  const documentedCodes = new Set(documented.map((entry) => entry.code));
+  const undocumentedRuntime = ref === undefined ? [...named.keys()].filter((code) => !documentedCodes.has(code)).sort() : [];
   const doc = {
     schema: SCHEMA,
     forma_version: version,
@@ -435,7 +484,7 @@ export function buildDiagnostics({ root = ROOT, ref } = {}) {
     source_sha: source.sha,
     codes: [...build, ...rust, ...runtime].map((entry) => row(version, entry)),
   };
-  return { doc, unknownRust };
+  return { doc, unknownRust, undocumentedRuntime };
 }
 
 /** Every problem with a diagnostics document; empty when it is valid. */
@@ -474,6 +523,58 @@ export function validateDiagnostics(doc) {
   return errors;
 }
 
+// The documented example of a `### FORMA_E_X` section, in the format
+// packages/compiler/docs/subset.md uses for BUILD codes.
+const EXAMPLE = /\n#### Example\n\n\*\*Input\.\*\* [^\n]+\n\n```[a-z]*\n[\s\S]+?\n```\n\n\*\*Message\.\*\*\n\n```text\n([\s\S]+?)\n```\n/;
+
+/**
+ * Every problem with the runtime codes' coverage (FORMA-388, framework change
+ * F11: CI refuses a code without an example, an anchor and explain text);
+ * empty when covered.
+ *
+ *   named    runtimeCodes() of the sources: the codes a user can meet;
+ *   docText  docs/DIAGNOSTICS.md;
+ *   doc      the diagnostics JSON built from them.
+ *
+ * Each named code needs exactly one entry in the docs (a `### FORMA_E_X Title`
+ * section, or a FORMA_E_* table row), a documented example (the section's
+ * `#### Example` with **Input.** and **Message.** blocks, whose message names
+ * the code; for a table row, a `- \`FORMA_E_X\`: …` line under an Examples
+ * heading), and a JSON row with the code's anchor and a non-empty title, why
+ * and fix. A docs entry for a code no source names is stale and refused too.
+ */
+export function runtimeCoverageProblems({ named, docText, doc }) {
+  const problems = [];
+  const text = docText.replace(/\r\n/g, '\n');
+  const entries = parseRuntimeDoc(text);
+  const count = new Map();
+  for (const entry of entries) count.set(entry.code, (count.get(entry.code) ?? 0) + 1);
+  const rows = new Map(doc.codes.filter((entry) => entry.family === 'FORMA_E').map((entry) => [entry.code, entry]));
+  for (const code of [...named.keys()].sort()) {
+    const n = count.get(code) ?? 0;
+    if (n === 0) { problems.push(`${code}: named in ${[...named.get(code)].join(', ')} but ${RUNTIME_DOC_PATH} has no entry for it`); continue; }
+    if (n > 1) problems.push(`${code}: ${RUNTIME_DOC_PATH} has ${n} entries for it`);
+    const start = text.search(new RegExp(`\\n#{2,4} ${code} `));
+    if (start >= 0) {
+      const rest = text.slice(start + 1);
+      const next = rest.search(/\n#{2,3} /);
+      const example = EXAMPLE.exec(`\n${next < 0 ? rest : rest.slice(0, next + 1)}`);
+      if (!example) problems.push(`${code}: its ${RUNTIME_DOC_PATH} section has no "#### Example" with **Input.** and **Message.** blocks`);
+      else if (!example[1].includes(code)) problems.push(`${code}: its documented example's message does not name the code`);
+    } else if (!new RegExp(`^- \`${code}\`: \\S`, 'm').test(text)) {
+      problems.push(`${code}: ${RUNTIME_DOC_PATH} has no example line "- \`${code}\`: …" for its table row`);
+    }
+    const row = rows.get(code);
+    if (!row) { problems.push(`${code}: not in the diagnostics JSON`); continue; }
+    if (row.anchor !== code.toLowerCase()) problems.push(`${code}: anchor must be ${code.toLowerCase()}`);
+    for (const key of ['title', 'why', 'fix']) if (typeof row[key] !== 'string' || !row[key].trim()) problems.push(`${code}: empty ${key} in the diagnostics JSON`);
+  }
+  for (const code of [...count.keys()].sort()) {
+    if (!named.has(code)) problems.push(`${code}: ${RUNTIME_DOC_PATH} documents it but no packages/*/src file names it; retire its entry with the code`);
+  }
+  return problems;
+}
+
 export function familyCounts(doc) {
   const counts = {};
   for (const entry of doc.codes) counts[entry.family] = (counts[entry.family] ?? 0) + 1;
@@ -496,12 +597,13 @@ function parseArgs(argv) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    const { doc, unknownRust } = buildDiagnostics({ ref: options.ref });
+    const { doc, unknownRust, undocumentedRuntime } = buildDiagnostics({ ref: options.ref });
     const json = `${JSON.stringify(doc, null, 2)}\n`;
     if (options.out) writeFileSync(options.out, json);
     if (options.check) {
       const errors = validateDiagnostics(doc);
       for (const code of unknownRust) errors.push(`${code}: emitted by crates/*/src at ${doc.source_ref} but ${RUST_JSON_PATH} has no row for it`);
+      for (const code of undocumentedRuntime) errors.push(`${code}: named in packages/*/src at ${doc.source_ref} but ${RUNTIME_DOC_PATH} has no entry for it`);
       const counts = Object.entries(familyCounts(doc)).map(([family, n]) => `${family} ${n}`).join(', ');
       if (errors.length) {
         for (const error of errors) console.error(`diagnostics-json: ${error}`);
