@@ -151,12 +151,69 @@ function realpathAllowMissing(base: string, target: string): string {
     }
     try {
       current = realpathSync.native(next);
-    } catch {
-      // A link whose target is missing: where a write would land is not provable.
-      throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${target}`, []);
+    } catch (err) {
+      // `next` exists and its real path does not: a link on the way. Where a
+      // read or a write would land is not provable, and the errno says why.
+      throw unresolvedRefusal(target, (err as NodeJS.ErrnoException).code);
     }
   }
   return current;
+}
+
+/**
+ * Why the containment check refused a path (BB-029). Only 'outside' is a path
+ * that resolved; the others are a link on the way whose real path the system
+ * would not give:
+ * - 'dangling-link': the link's target is missing (ENOENT, ENOTDIR);
+ * - 'link-loop': a link loop, or more links in a row than the system follows
+ *   (both are ELOOP, and the system does not say which);
+ * - 'denied': a folder on the link's way may not be entered (EACCES, EPERM);
+ * - 'unresolved': any other errno.
+ */
+export type ContainmentWhy = 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'unresolved';
+
+/**
+ * containedPath's refusal, with the reason it was thrown for. A caller that
+ * turns the refusal into a line of its own reads `why` and never guesses the
+ * reason again from the path (BB-029: a second resolve of the whole path
+ * called a missing file below an outside folder "a dangling link").
+ */
+export class ContainmentRefusal extends CliRefusal {
+  readonly why: ContainmentWhy;
+
+  constructor(code: 'CLI-002' | 'CLI-019', why: ContainmentWhy, message: string) {
+    super(code, message, code === 'CLI-002' ? [] : undefined);
+    this.why = why;
+  }
+}
+
+/** A path that goes through a link, as the end of a sentence about it: `goes through a dangling link`. */
+const LINK_REASON: Record<'dangling-link' | 'link-loop', string> = {
+  'dangling-link': 'goes through a dangling link',
+  'link-loop': 'goes through a link loop, or too many links in a row',
+};
+
+/** A path a permission stopped the system from resolving; one sentence for every caller. */
+export const PATH_DENIED_REASON = 'permission was denied on its path';
+
+function unresolvedRefusal(target: string, code: string | undefined): ContainmentRefusal {
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new ContainmentRefusal('CLI-002', 'dangling-link', `Path ${LINK_REASON['dangling-link']}: ${target}`);
+  if (code === 'ELOOP') return new ContainmentRefusal('CLI-002', 'link-loop', `Path ${LINK_REASON['link-loop']}: ${target}`);
+  // D62(c): a read that fails on a permission is the environment, CLI-019.
+  if (code === 'EACCES' || code === 'EPERM') return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${target}: ${PATH_DENIED_REASON}`);
+  const errno = typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
+  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${target}`);
+}
+
+/**
+ * What a containment refusal says of the path, after its name: `is outside
+ * the app root`, `goes through a dangling link`. For a caller's own line
+ * about a path it did not read (a page's entry, a log).
+ */
+export function containmentReason(why: ContainmentWhy): string {
+  if (why === 'outside') return 'is outside the app root';
+  if (why === 'denied') return `was not resolved: ${PATH_DENIED_REASON}`;
+  return why === 'unresolved' ? 'could not be resolved' : LINK_REASON[why];
 }
 
 function entryExists(p: string): boolean {
@@ -170,22 +227,28 @@ function entryExists(p: string): boolean {
 
 /**
  * Resolves `target` (relative to `root` unless absolute) and returns its real
- * path if it lies inside `root`; otherwise refuses with CLI-002. Both sides go
- * through realpathSync.native, so a symlink or junction that points out of the
- * root is refused.
+ * path if it lies inside `root`; otherwise refuses with a ContainmentRefusal
+ * that carries the reason. Both sides go through realpathSync.native, so a
+ * symlink or junction that points out of the root is refused (CLI-002), and
+ * so is a link that does not resolve (CLI-002; CLI-019 when a permission
+ * stopped it).
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);
   const real = realpathAllowMissing(realRoot, target);
   const rel = path.relative(realRoot, real);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new CliRefusal('CLI-002', `Path is outside the app root: ${target}`, []);
+    throw new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${target}`);
   }
   return real;
 }
 
-/** Why a bounded read returned no text (BB-002). */
-export type NotRead = 'missing' | 'outside' | 'not-file' | 'too-large' | 'unreadable';
+/**
+ * Why a bounded read returned no text (BB-002). 'dangling-link', 'link-loop'
+ * and 'denied' are the containment check's (BB-029): readRegular never gives
+ * them.
+ */
+export type NotRead = 'missing' | 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'not-file' | 'too-large' | 'unreadable';
 
 export type BoundedRead = { ok: true; text: string } | { ok: false; why: NotRead };
 
@@ -240,14 +303,16 @@ export function readRegular(file: string, cap: number): BoundedRead {
 
 /**
  * readRegular for a file the CLI reads on its own account (build.ts,
- * Cargo.lock): its real path must lie inside `root` (plan §4), else 'outside'.
+ * Cargo.lock): its real path must lie inside `root` (plan §4). A path the
+ * containment check refuses is not read, and `why` is the check's own reason
+ * (BB-029): 'outside' only for a path that resolved to a place outside.
  */
 export function readContained(root: string, file: string, cap: number): BoundedRead {
   let real: string;
   try {
     real = containedPath(root, file);
   } catch (err) {
-    if (err instanceof CliRefusal) return { ok: false, why: 'outside' };
+    if (err instanceof ContainmentRefusal) return { ok: false, why: err.why === 'unresolved' ? 'unreadable' : err.why };
     throw err;
   }
   return readRegular(real, cap);
@@ -280,6 +345,9 @@ export function readJsonFile(file: string, cap: number = CONFIG_FILE_CAP): JsonR
 
 const NOT_READ_REASON: Record<Exclude<NotRead, 'missing'>, string> = {
   outside: 'its real path is outside the app root',
+  'dangling-link': `its path ${LINK_REASON['dangling-link']}`,
+  'link-loop': `its path ${LINK_REASON['link-loop']}`,
+  denied: PATH_DENIED_REASON,
   'not-file': 'it is not a regular file',
   'too-large': 'it is larger than the CLI reads',
   unreadable: 'it could not be read',

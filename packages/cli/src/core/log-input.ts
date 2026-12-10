@@ -15,7 +15,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, UsageError } from './codes.js';
-import { containedPath } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, PATH_DENIED_REASON } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
@@ -114,8 +114,9 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
 
 /**
  * The text of a log, cut and decoded by the input rules. Throws CLI-002 for a
- * path outside the root, and a usage refusal for a missing or unreadable file
- * or for '-' without stdin.
+ * path outside the root or through a link that does not resolve (CLI-019 when
+ * a permission stopped it), and a usage refusal for a missing or unreadable
+ * file or for '-' without stdin.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];
@@ -140,8 +141,11 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
     try {
       real = containedPath(src.root, path.resolve(src.cwd, src.log));
     } catch (err) {
-      if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
-      throw err;
+      if (!(err instanceof ContainmentRefusal)) throw err;
+      // The refusal names the log as the caller gave it, with the check's own
+      // reason (BB-029): only a log that resolves outside is "outside".
+      if (err.why === 'denied') throw new CliRefusal('CLI-019', `forma cannot read the log file ${shown(named)}: ${PATH_DENIED_REASON}`);
+      throw new CliRefusal('CLI-002', `the log file ${shown(named)} ${containmentReason(err.why)}`);
     }
     const r = readFileCapped(real, named, max);
     cut = r.bytes.length > max;

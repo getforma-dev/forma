@@ -22,7 +22,7 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, EXIT } from '../core/codes.js';
+import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
@@ -32,7 +32,7 @@ import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConf
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
+import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, findProject, type Project } from '../core/project.js';
 import {
   checkText,
   guardBoundInfo,
@@ -108,12 +108,19 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   const entries: SsrEntry[] = [];
   const declared = ssrEntries(config);
   for (const entry of declared) {
-    try {
-      containedPath(project.root, entry.entry);
-      containedPath(project.root, entry.client);
-    } catch (err) {
-      if (!(err instanceof CliRefusal)) throw err;
-      layer.info.push(skippedEntryInfo(entry.page, entry.entry, ctx));
+    // The file that is refused is the one named, with the check's own reason (BB-029).
+    let refused: string | null = null;
+    for (const file of entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client]) {
+      try {
+        containedPath(project.root, file);
+      } catch (err) {
+        if (!(err instanceof ContainmentRefusal)) throw err;
+        refused = skippedEntryInfo(entry.page, file, ctx, containmentReason(err.why));
+        break;
+      }
+    }
+    if (refused !== null) {
+      layer.info.push(refused);
       continue;
     }
     // A FIFO or device at an entry would hang the compiler's read (BB-002).

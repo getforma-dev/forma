@@ -473,8 +473,16 @@
   than the CLI reads, could not be read), instead of an empty `info`. A
   missing manifest stays silent. A link there that leads nowhere, or back to
   itself, is named as that ("its path goes through a dangling link", "its
-  path goes through a link loop"), no longer as "is outside the app root",
-  which is kept for a link that does resolve to a place outside the root.
+  path goes through a link loop, or too many links in a row"), no longer as
+  "is outside the app root", which is kept for a path that does resolve to a
+  place outside the root (also `admin/dist` as a link to a folder outside
+  that holds no manifest). The same holds wherever forma checks that a path
+  is inside the app root before it reads it: `admin/build.ts`, `Cargo.lock`,
+  a page's entry in `forma check` (the file that is refused is the one
+  named) and `forma check --log`. A link through a folder forma may not
+  enter is "permission was denied on its path"; `forma check --log` refuses
+  it with `CLI-019` (exit 3), and a dangling or looping link at the log keeps
+  `CLI-002` with its own reason.
 - Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
   as bytes, so every byte outside its marker region (or before the added
   `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
