@@ -1,17 +1,22 @@
 // `forma new` (step 3.3): the pinned create-app through process.execPath with
 // an argv array and no shell, then the agent files for the named client;
-// next[] in the order of loop (a) (plan §8); CLI-018 for an existing folder.
+// next[] in the order of loop (a) (plan §8), ending with verify full (D57);
+// CLI-018 for an existing folder. MCP-writing cases run with the MCP door on;
+// 'MCP door off' covers 3.2.1 (D56).
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.js';
-import { createAppBin, newCommand, newSeams, type NewData } from '../src/commands/new.js';
+import { createAppBin, newCommand, newNextLines, newSeams, VERIFY_FULL_LINE, type NewData } from '../src/commands/new.js';
 import { renderBlock } from '../src/core/agents.js';
 import { CliRefusal, UsageError } from '../src/core/codes.js';
 import { ownVersion } from '../src/core/versions.js';
 import { tempDir } from './fixtures.js';
+
+const door = vi.hoisted(() => ({ on: true }));
+vi.mock('../src/core/release.js', () => ({ MCP_DOOR: true, mcpDoor: () => door.on }));
 
 const CLI = ownVersion();
 const GIT_ENV: Record<string, string> = {
@@ -36,6 +41,7 @@ afterEach(() => {
     else process.env[k] = v;
   }
   newSeams.timeoutMs = realTimeout;
+  door.on = true;
   vi.restoreAllMocks();
 });
 
@@ -64,7 +70,7 @@ describe('forma new', () => {
       'Read AGENTS.md now: the Forma rules for this app',
       'MCP tools arrive in the next session started in shop/ (approve forma-stack when asked)',
       `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`,
-      'npx --offline --no-install @getforma/cli check',
+      'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)',
     ]);
     const root = path.join(cwd, 'shop');
     expect(existsSync(path.join(root, 'Cargo.toml'))).toBe(true);
@@ -100,7 +106,7 @@ describe('forma new', () => {
     expect((options.stdio as string[])[0]).toBe('ignore');
     // Without --agents: no agent files, and no agent lines in next.
     expect(data.files).toEqual([]);
-    expect(data.next).toEqual(['cd plain', `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`, 'npx --offline --no-install @getforma/cli check']);
+    expect(data.next).toEqual(['cd plain', `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`, VERIFY_FULL_LINE]);
     expect(existsSync(path.join(cwd, 'plain', 'AGENTS.md'))).toBe(false);
   });
 
@@ -143,5 +149,53 @@ describe('forma new', () => {
     }
     expect(spy).not.toHaveBeenCalled();
     expect(readdirSync(cwd)).toEqual([]);
+  });
+});
+
+describe('forma new: next[] (D57)', () => {
+  it('ends with section 8 loop (a)\'s verify full line and its timing note, for every client', () => {
+    expect(VERIFY_FULL_LINE).toBe(
+      'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)',
+    );
+    for (const on of [true, false]) {
+      door.on = on;
+      for (const client of [null, 'claude', 'codex', 'claude-desktop'] as const) {
+        const next = newNextLines('shop', client, CLI);
+        expect(next.at(-1)).toBe(VERIFY_FULL_LINE);
+        expect(next).not.toContain('npx --offline --no-install @getforma/cli check');
+      }
+    }
+  });
+});
+
+describe('forma new: MCP door off (3.2.1, D56)', () => {
+  beforeEach(() => {
+    door.on = false;
+  });
+
+  it('next[] has no MCP lines for any client', () => {
+    for (const client of ['claude', 'codex', 'claude-desktop'] as const) {
+      expect(newNextLines('shop', client, CLI)).toEqual([
+        'cd shop',
+        'Read AGENTS.md now: the Forma rules for this app',
+        `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`,
+        VERIFY_FULL_LINE,
+      ]);
+    }
+  });
+
+  it('minimal --agents claude: the block and @AGENTS.md, no .mcp.json, no MCP line', async () => {
+    const cwd = tempDir();
+    let out = '';
+    const io = { stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (out += s) } };
+    const exit = await run(['new', 'shop', '--template', 'minimal', '--agents', 'claude', '--json'], { cwd, env: {}, reexec: false, ...io });
+    expect(exit).toBe(0);
+    const data = JSON.parse(out) as NewData;
+    expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md']);
+    expect(data.entry).toBeNull();
+    expect(data.next.some((l) => /MCP/.test(l))).toBe(false);
+    expect(data.steps.join('\n')).toMatch(/arrives in 3\.2\.2/);
+    const root = path.join(cwd, 'shop');
+    for (const rel of ['.mcp.json', 'admin/.mcp.json']) expect(existsSync(path.join(root, rel)), rel).toBe(false);
   });
 });

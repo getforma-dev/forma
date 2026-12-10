@@ -9,13 +9,21 @@
 import { z } from 'zod';
 import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { CLIENTS, syncAgents, type AgentsFile, type AgentsOutcome } from '../core/agents.js';
+import { CLIENTS, MCP_RELEASE, syncAgents, type AgentsFile, type AgentsOutcome } from '../core/agents.js';
 import { findProject } from '../core/project.js';
+import { mcpDoor } from '../core/release.js';
 import { stripUnsafe } from '../core/render.js';
 
 const input = z
   .object({
-    client: z.enum(CLIENTS).optional().describe('Also set up this client: claude writes .mcp.json; codex and claude-desktop print an entry'),
+    client: z
+      .enum(CLIENTS)
+      .optional()
+      .describe(
+        mcpDoor()
+          ? 'Also set up this client: claude writes .mcp.json; codex and claude-desktop print an entry'
+          : `Also set up this client (with --skill, its skill); its MCP config arrives in ${MCP_RELEASE}`,
+      ),
     skill: z.boolean().optional().describe("Copy the forma-stack skill into the client's project skill folder (needs --client)"),
     check: z.boolean().optional().describe('Write nothing; exit 2 when a file is missing or stale'),
   })

@@ -19,7 +19,13 @@
   `process.execPath`, no shell, no prompts, 60 s for it and its git commit
   (`CLI-006`, process group killed); an existing folder is refused with the
   new `CLI-018` and left untouched; with `--agents` the agent files follow,
-  uncommitted. The answer is `{dir, files[], next[]}` in loop (a)'s order.
+  uncommitted. The answer is `{dir, files[], next[]}` in loop (a)'s order,
+  ending with the `verify full` line and its timing note (D57).
+- The MCP door is off in 3.2.1 (`MCP_DOOR = false` in `src/core/release.ts`,
+  D56): `agents` and `new` write no `.mcp.json` and print no MCP opt-in entry
+  (each client is told MCP arrives in 3.2.2), and `agents --check` does not
+  require `.mcp.json`. `forma mcp` still runs when launched by hand. 3.2.2
+  sets it to true.
 
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from

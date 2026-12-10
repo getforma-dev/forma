@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
+import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
 
@@ -131,19 +132,25 @@ function exists(p: string): boolean {
   }
 }
 
-/** The ordered next lines of loop (a) (plan §8). */
+/** The done command, last in next[] (plan §8 loop (a), D57). */
+export const VERIFY_FULL_LINE =
+  'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
+
+/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
 export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
   const next = [`cd ${name}`];
   if (client !== null) {
     next.push('Read AGENTS.md now: the Forma rules for this app');
-    next.push(
-      client === 'claude'
-        ? `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`
-        : `MCP tools (opt-in): add the printed forma-stack entry to your ${client === 'codex' ? 'Codex' : 'Claude Desktop'} config, then start a new session in ${name}/`,
-    );
+    if (mcpDoor()) {
+      next.push(
+        client === 'claude'
+          ? `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`
+          : `MCP tools (opt-in): add the printed forma-stack entry to your ${client === 'codex' ? 'Codex' : 'Claude Desktop'} config, then start a new session in ${name}/`,
+      );
+    }
   }
   next.push(`cd admin && npm ci && npm i -D -E @getforma/cli@${cliVersion}`);
-  next.push('npx --offline --no-install @getforma/cli check');
+  next.push(VERIFY_FULL_LINE);
   return next;
 }
 

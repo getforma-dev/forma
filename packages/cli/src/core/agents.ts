@@ -13,12 +13,16 @@
 //   at user level, so forma prints their entry (with the absolute bin path that
 //   fixes the root, D53) and writes nothing for them.
 // - No approval, trust or autostart setting is ever written.
+// - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
+//   gets an MCP file or entry: claude gets the block, the import and the skill;
+//   every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004),
 //   so a refusal leaves every file as it was.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
+import { mcpDoor } from './release.js';
 import { cap, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir } from './versions.js';
@@ -277,7 +281,20 @@ function userEntry(client: Client, root: string): ClientEntry | null {
   return null;
 }
 
+/** The release whose MCP door turns on (D56). */
+export const MCP_RELEASE = '3.2.2';
+
 function clientSteps(client: Client, entry: ClientEntry | null): string[] {
+  if (!mcpDoor()) {
+    const name = client === 'claude' ? 'Claude Code' : client === 'codex' ? 'Codex' : 'Claude Desktop';
+    const how =
+      client === 'claude'
+        ? 'CLAUDE.md imports AGENTS.md, so a new session started in the app root loads the Forma rules'
+        : client === 'codex'
+          ? 'Codex reads AGENTS.md, so a new session started in the app root loads the Forma rules'
+          : 'Claude Desktop reads no project file, so point it at AGENTS.md yourself';
+    return [`${name}: ${how}. The forma-stack MCP server arrives in ${MCP_RELEASE}; until then use the forma CLI.`];
+  }
   if (client === 'claude') {
     return [
       `Claude Code: start a new session in the app root (restart an open one); when it asks to approve the project MCP server ${SERVER_KEY} from .mcp.json, approve it. forma writes no approval, trust or autostart setting.`,
@@ -362,7 +379,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     { rel: 'CLAUDE.md', merge: mergeImport(readSafe(root, 'CLAUDE.md')) },
   ];
   const client = opts.client;
-  if (client === 'claude') {
+  if (client === 'claude' && mcpDoor()) {
     for (const { rel, entry } of claudeEntries()) changes.push({ rel, merge: mergeMcpJson(readSafe(root, rel), rel, entry) });
   }
   const steps: string[] = [];
@@ -386,7 +403,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       }
     }
   }
-  const entry = client === undefined ? null : userEntry(client, root);
+  const entry = client === undefined || !mcpDoor() ? null : userEntry(client, root);
   if (client !== undefined) steps.unshift(...clientSteps(client, entry));
 
   const files: AgentsFile[] = changes.map(({ rel, merge }) => ({

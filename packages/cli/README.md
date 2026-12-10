@@ -45,8 +45,11 @@ and in `admin/` (`node node_modules/@getforma/cli/bin/forma.js mcp`), keeping
 every other server, and prints the approve-and-restart step; `codex` and
 `claude-desktop` keep their MCP config at user level, so forma prints an
 opt-in entry with the absolute path of this app's bin and writes none. No
-approval, trust or autostart setting is ever written. `--skill` copies the
-bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+approval, trust or autostart setting is ever written. In 3.2.1 the MCP door
+is off (`MCP_DOOR` in `src/core/release.ts`, D56): no client gets an MCP file
+or entry (MCP from 3.2.2), `--client claude` writes the block, the import and,
+with `--skill`, the skill, and every client is told that MCP arrives in 3.2.2.
+`--skill` copies the bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
 `--check` writes nothing and exits 2 when a file is missing or stale. It runs
 nothing.
 
@@ -55,7 +58,9 @@ nothing.
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and makes the app's first git commit within 60 s
 (`CLI-006`). With `--agents` it then writes that client's agent files, left
-for your next commit. The answer is `{dir, files[], next[]}`.
+for your next commit. The answer is `{dir, files[], next[]}`; `next[]` ends
+with `npx --offline --no-install @getforma/cli verify full`, whose first run
+compiles Rust (allow 10 minutes or run it in the background).
 
 | Code | Exit | Meaning | Next |
 |---|---|---|---|

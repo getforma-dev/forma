@@ -2,19 +2,24 @@
 // pinned @getforma/create-app this package depends on (no network): the block
 // between its markers and nothing else, @AGENTS.md once, .mcp.json for a named
 // client only, CLI-009 on a differing entry, CLI-017 on links, --check.
+// Every MCP-writing case runs with the MCP door on (3.2.2 and later); the
+// 'MCP door off' cases cover 3.2.1 (D56).
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.js';
 import { agentsCommand, type AgentsData } from '../src/commands/agents.js';
 import { createAppBin, TEMPLATES } from '../src/commands/new.js';
-import { absoluteBin, mergeBlock, renderBlock } from '../src/core/agents.js';
+import { absoluteBin, BLOCK_END, mergeBlock, renderBlock } from '../src/core/agents.js';
 import { CliRefusal } from '../src/core/codes.js';
 import { ownPackageDir, ownVersion } from '../src/core/versions.js';
 import { LIMITS, checkBlock } from '../scripts/check-block.mjs';
+
+const door = vi.hoisted(() => ({ on: true }));
+vi.mock('../src/core/release.js', () => ({ MCP_DOOR: true, mcpDoor: () => door.on }));
 
 const CLI = ownVersion();
 const BLOCK = renderBlock(CLI);
@@ -320,5 +325,95 @@ describe('forma agents: --check and the door', () => {
     writeFileSync(pkgFile, readFileSync(pkgFile, 'utf8').replace(/"@getforma\/core": "[^"]+"/, '"@getforma/core": "3.3.0"'));
     expect(refusal(() => agents(root)).code).toBe('CLI-001');
     expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(false);
+  });
+});
+
+describe('forma agents: a v0 region (Appendix A)', () => {
+  it('reports a v0 block as stale, then replaces it in place with the 3.2.1 block, keeping the bytes outside', () => {
+    const v0 = readFileSync(path.join(ownPackageDir(), 'templates', 'agents-block.v0.md'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+    expect(v0.split('\n')[0]).toBe('<!-- BEGIN:forma-agent-rules 3.2.0 v0 -->');
+    expect(v0.endsWith(BLOCK_END)).toBe(true);
+    const root = scaffold();
+    const head = '# Shop\n\nOur own notes come first.\n\n';
+    const tail = '\n\n## Team rules\nKeep PRs small.\n';
+    writeFileSync(path.join(root, 'AGENTS.md'), `${head}${v0}${tail}`);
+
+    const check = agents(root, { check: true });
+    expect(check.exit).toBe(2);
+    expect(check.data.files[0]).toMatchObject({ path: 'AGENTS.md', state: 'stale', written: false });
+    expect(check.data.files[0].detail).toBe(`stamped 3.2.0 v0, this CLI writes 3.2.0 cli=${CLI}`);
+    expect(read(root, 'AGENTS.md')).toBe(`${head}${v0}${tail}`);
+
+    const { exit, data } = agents(root);
+    expect(exit).toBe(0);
+    expect(data.files[0]).toMatchObject({ path: 'AGENTS.md', state: 'stale', written: true });
+    const after = read(root, 'AGENTS.md');
+    expect(after).toBe(`${head}${BLOCK}${tail}`);
+    expect(after.startsWith(head)).toBe(true);
+    expect(after.endsWith(tail)).toBe(true);
+    expect(after).not.toContain(' v0 -->');
+    expect(agents(root, { check: true }).exit).toBe(0);
+  });
+});
+
+describe('forma agents: MCP door off (3.2.1, D56)', () => {
+  beforeEach(() => {
+    door.on = false;
+  });
+  afterEach(() => {
+    door.on = true;
+  });
+
+  it('ships with MCP_DOOR false', async () => {
+    const actual = await vi.importActual<typeof import('../src/core/release.js')>('../src/core/release.js');
+    expect(actual.MCP_DOOR).toBe(false);
+    expect(actual.mcpDoor()).toBe(false);
+  });
+
+  it('--client claude --skill writes the block, the import and the skill, and no .mcp.json', () => {
+    const root = scaffold();
+    const { exit, data } = agents(root, { client: 'claude', skill: true });
+    expect(exit).toBe(0);
+    const paths = data.files.map((f) => f.path);
+    expect(paths.slice(0, 2)).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    expect(paths.slice(2).every((p) => p.startsWith('.claude/skills/forma-stack/'))).toBe(true);
+    expect(paths).toContain('.claude/skills/forma-stack/SKILL.md');
+    expect(data.files.every((f) => f.written)).toBe(true);
+    expect(read(root, 'AGENTS.md')).toBe(`${BLOCK}\n`);
+    expect(read(root, 'CLAUDE.md')).toBe('@AGENTS.md\n');
+    for (const rel of ['.mcp.json', 'admin/.mcp.json']) expect(existsSync(path.join(root, rel)), rel).toBe(false);
+    expect(data.entry).toBeNull();
+    expect(data.steps).toHaveLength(1);
+    expect(data.steps[0]).toMatch(/MCP server arrives in 3\.2\.2/);
+    expect(data.steps[0]).not.toMatch(/approve|\.mcp\.json/);
+  });
+
+  it('--check with --client claude does not require .mcp.json', () => {
+    const root = scaffold();
+    agents(root, { client: 'claude' });
+    const check = agents(root, { client: 'claude', check: true });
+    expect(check.exit).toBe(0);
+    expect(states(check.data)).toEqual(['AGENTS.md:current:-', 'CLAUDE.md:current:-']);
+    expect(check.data.next.some((l) => l.includes('@getforma/cli agents'))).toBe(false);
+    expect(existsSync(path.join(root, '.mcp.json'))).toBe(false);
+  });
+
+  it('codex and claude-desktop: no opt-in entry, and a step saying MCP arrives in 3.2.2', async () => {
+    const root = scaffold();
+    for (const client of ['codex', 'claude-desktop'] as const) {
+      const { exit, data } = agents(root, { client });
+      expect(exit).toBe(0);
+      expect(data.files.map((f) => f.path)).toEqual(['AGENTS.md', 'CLAUDE.md']);
+      expect(data.entry).toBeNull();
+      expect(data.steps).toHaveLength(1);
+      expect(data.steps[0]).toMatch(/MCP server arrives in 3\.2\.2/);
+      expect(data.steps[0]).not.toMatch(/opt-in|mcp_servers|mcpServers/);
+    }
+    let out = '';
+    const io = { stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (out += s) } };
+    expect(await run(['agents', '--client', 'codex'], { cwd: root, env: {}, reexec: false, ...io })).toBe(0);
+    expect(out).toContain('3.2.2');
+    expect(out).not.toMatch(/mcp_servers|forma\.js", "mcp"|opt-in/);
+    for (const rel of ['.mcp.json', 'admin/.mcp.json', '.codex']) expect(existsSync(path.join(root, rel)), rel).toBe(false);
   });
 });
