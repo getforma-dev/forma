@@ -314,3 +314,7 @@
   package.json saved with a BOM no longer gives a false `CLI-003` in verify,
   discovery, the version gate or agents. A package.json that does not parse
   is named as such instead of "has no build:ssr or build script".
+- BB-018: `forma agents` gates on the `@getforma/core` installed in
+  admin/node_modules, as every other command does; the declared pin decides
+  only before `npm ci`. A `^3.1.0` range with 3.2.0 installed is no longer
+  refused with `CLI-001`.

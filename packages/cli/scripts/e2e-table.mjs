@@ -164,6 +164,12 @@ export const PLANTS = Object.freeze({
     fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
   // BB-017: admin/package.json saved with a UTF-8 byte order mark, as npm accepts.
   'admin-package-json-bom': (fx) => fx.replace('admin/package.json', /^(?!\uFEFF)/, '\uFEFF'),
+  // BB-018: admin/package.json declares a range whose floor is 3.1; 3.2.0 is installed.
+  'core-range-3.1': (fx) =>
+    fx.editJson('admin/package.json', (pkg) => {
+      for (const field of ['dependencies', 'devDependencies']) if (pkg[field]?.['@getforma/core']) pkg[field]['@getforma/core'] = '^3.1.0';
+      return pkg;
+    }),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -501,6 +507,12 @@ main.push(
       json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'npx --offline --no-install @getforma/cli agents' } },
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
+  },
+  {
+    // BB-018: the installed core (3.2.0) decides, not the declared range's floor.
+    id: 'minimal/agents/core-range-3.1',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'core-range-3.1', cleanup: AGENTS_FILES,
+    expect: { exit: 0, json: { ...AGENTS_JSON, equal: { ok: true } }, forbid: ['CLI-001'], files: { present: ['AGENTS.md'] } },
   },
   {
     id: 'native-router/agents/CLI-009',
