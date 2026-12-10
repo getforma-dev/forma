@@ -80,7 +80,10 @@
   character named; quoted unless it is a plain token), followed by `(not a
   version forma can read)`, so ` 3.2.0` and `v3.2.0` no longer read `has
   @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules`. The
-  `versions` fields keep such a version's spaces too.
+  `versions` fields keep such a version's spaces too. From the second
+  review: the `versions` fields name an invisible character as the message
+  does, so an installed core of `3.2.0<U+200B>` is no longer a plain `3.2.0`
+  beside `match: no`.
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
-import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
+import { cap, quote, showInvisibleLine } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -40,11 +40,14 @@ export const VERSION_UNTRUSTED_FIELDS: readonly string[] = Object.freeze(['versi
 
 /**
  * A version read from the project as the `versions` fields show it: strict
- * semver as is, anything else stripped and capped. Its spaces are kept, so
- * ' 3.2.0' is not folded into a token that reads as a plain version (BB-043).
+ * semver as is, anything else capped, with its spaces kept and each invisible
+ * character named in its place, as versionInText shows it. ' 3.2.0' is not
+ * folded into a token that reads as a plain version, and 3.2.0 with a
+ * zero-width space after it is `3.2.0<U+200B>`, not a plain 3.2.0 beside
+ * `match: no` (BB-043).
  */
 export function shownVersion(version: string): string {
-  return STRICT_SEMVER.test(version) ? version : cap(stripKeepSpaces(version), VERSION_CAP);
+  return STRICT_SEMVER.test(version) ? version : cap(showInvisibleLine(version), VERSION_CAP);
 }
 
 /** What a sentence says after a version that is not strict semver. */
