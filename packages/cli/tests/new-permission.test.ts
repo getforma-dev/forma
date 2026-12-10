@@ -1,6 +1,7 @@
 // BB-005 (bug bash T2.7): forma new in a folder it cannot write to refuses
-// with CLI-019 (D61: 'Cannot write here (permission denied)', exit 3) and a
-// next line, never an uncoded internal error built from a stray stderr line.
+// with CLI-019 (D61, reworded by D62c: 'Permission denied (cannot read or
+// write here)', exit 3) and a next line, never an uncoded internal error built
+// from a stray stderr line.
 
 import { spawn } from 'node:child_process';
 import { chmodSync } from 'node:fs';
@@ -49,7 +50,7 @@ describe('forma new where it cannot write (BB-005)', () => {
       expect(body.code).toBe('CLI-019');
       expect(body.message).toContain('good');
       expect(body.message).not.toMatch(/: \}$/);
-      expect(body.next).toEqual(['Pick a folder you can write to, or fix its permissions']);
+      expect(body.next).toEqual(["Fix the file's permissions, or pick a folder you can write to"]);
     } finally {
       chmodSync(cwd, 0o755);
     }
@@ -64,6 +65,6 @@ describe('forma new where it cannot write (BB-005)', () => {
     expect(r.exit).toBe(3);
     expect(r.err).toContain('CLI-019');
     expect(r.err).not.toContain('internal error');
-    expect(r.err).toContain('next: Pick a folder you can write to, or fix its permissions');
+    expect(r.err).toContain("next: Fix the file's permissions, or pick a folder you can write to");
   });
 });

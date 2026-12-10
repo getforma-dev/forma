@@ -62,10 +62,20 @@ export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: b
   return abs;
 }
 
-/** The text of `rel` under `root`, or null when it does not exist; checked as safeTarget. */
+/**
+ * The text of `rel` under `root`, or null when it does not exist; checked as
+ * safeTarget. A file that cannot be read (EACCES, EPERM) refuses CLI-019,
+ * naming it (BB-024, D62c).
+ */
 export function readSafe(root: string, rel: string): string | null {
   const abs = safeTarget(root, rel);
-  return lstatOrNull(abs) === null ? null : readFileSync(abs, 'utf8');
+  if (lstatOrNull(abs) === null) return null;
+  try {
+    return readFileSync(abs, 'utf8');
+  } catch (err) {
+    if (!isPermissionError(err)) throw err;
+    throw new CliRefusal('CLI-019', `forma cannot read ${rel}`);
+  }
 }
 
 /**
