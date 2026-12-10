@@ -326,6 +326,23 @@ function isCopyOf(d: RawDiagnostic, f: RawDiagnostic): boolean {
  * than it allows (ENAMETOOLONG: the same app in a shorter folder builds).
  */
 const MACHINE_STATE = /^\s*(EMFILE|ENFILE|ENAMETOOLONG)\b/;
+/**
+ * The same handles in esbuild's own words. It reads most files in its Go
+ * process, whose errors carry Go's text for the errno and no code:
+ * `Cannot read file "src/home/list.ts": too many open files` (EMFILE), or
+ * `... too many open files in system` (ENFILE). Only at the end of esbuild's
+ * own message about a file or folder, after the quoted path: a file that is
+ * NAMED so is not read as this.
+ */
+const MACHINE_STATE_GO = /^\s*Cannot read (?:file|directory) "(?:[^"\\]|\\.)*": too many open files( in system)?\s*$/;
+
+/** The errno of the machine's state an esbuild message reports (EMFILE, ENFILE, ENAMETOOLONG), or undefined. */
+function machineState(text: string): string | undefined {
+  const node = MACHINE_STATE.exec(text)?.[1];
+  if (node !== undefined) return node;
+  const go = MACHINE_STATE_GO.exec(text);
+  return go ? (go[1] ? 'ENFILE' : 'EMFILE') : undefined;
+}
 
 /**
  * Whether a rejection of esbuild.build says nothing about the page (BB-031):
@@ -513,7 +530,7 @@ export async function checkEntry(
     // The machine's state, not the page's: the page is skipped with an info
     // line, as the types layer does with what it cannot run.
     const errno = thrownMessages(thrown)
-      .map((m) => MACHINE_STATE.exec(String(m.text ?? ''))?.[1])
+      .map((m) => machineState(String(m.text ?? '')))
       .find((e) => e !== undefined);
     if (errno !== undefined) {
       bounds.onMachine?.(entry.page, errno);

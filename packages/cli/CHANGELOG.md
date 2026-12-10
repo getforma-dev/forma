@@ -57,8 +57,11 @@
   `CHECK-001` on every page) or its sync call wait for good. A build service
   that still fails is the environment, not a finding: `CLI-003`, exit 3, next
   `npm ci`, and an MCP session starts a new service on its next call. A bundle
-  that runs out of file handles (`EMFILE`, `ENFILE`), or meets a path longer
-  than the machine allows (`ENAMETOOLONG`), skips its page with an info line.
+  that runs out of file handles (`EMFILE`, `ENFILE`, also in esbuild's own
+  words: `Cannot read file "...": too many open files`, `... in system`), or
+  meets a path longer than Node allows (`ENAMETOOLONG`), skips its page with
+  an info line. An import too long for the machine that esbuild itself
+  refuses stays the page's `CHECK-001`: the app's build fails the same way.
   `CLI-003` also answers the app's own CLI, or create-app under
   `forma new`, that cannot be started because the working folder went.
 - `forma check` answers when a file esbuild reads on its own account is a FIFO
