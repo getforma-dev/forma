@@ -1,7 +1,8 @@
 // The input of `forma check --log <file|->` (step 2.4, D59): a server log the
 // agent's shell captured. A log is untrusted data (plan §10 A3), so:
 // - a file must be a regular file whose real path is inside the app root
-//   (CLI-002 otherwise), opened without following a last-moment link;
+//   (CLI-002 otherwise), opened without following a last-moment link and
+//   without blocking on a last-moment FIFO;
 // - '-' reads stdin, and only the shell door has one (the MCP tool takes a path);
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
 //   within them (its last whole UTF-8 character when no line ends there), and
@@ -84,7 +85,9 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
     // link between containedPath's realpath and this open is followed. That
     // needs another process of the same user racing the check; the risk is
     // accepted (a log is only read, never written or run).
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    // O_NONBLOCK: a FIFO swapped in after the stat does not block the open;
+    // fstat below refuses it, as it refuses any non-regular file.
+    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') throw new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
