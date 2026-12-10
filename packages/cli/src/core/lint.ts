@@ -30,7 +30,6 @@
 // @getforma/build 3.2 falls back to the entry file itself for a page without
 // a key, so the page still compiles; the table the template keeps is what is
 // out of step.
-
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it

@@ -1,8 +1,8 @@
 // A number flag on the command line (BB-021): a plain decimal (`/^\d+$/`).
 // Blank, hex (0x10), an exponent (1e1), a sign or padding is a usage refusal,
 // never a number Number() happens to read; digits past 2^53 - 1 are refused
-// as too large. It lives apart from cursor.ts,
-// which render.ts imports, because the refusal quotes through render.ts.
+// as too large. It lives apart from cursor.ts, which render.ts imports,
+// because the refusal quotes through render.ts.
 
 import { UsageError } from './codes.js';
 import { cap, quote, stripUnsafe } from './render.js';
