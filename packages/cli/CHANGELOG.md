@@ -58,8 +58,9 @@
   characters), a document or one section paged at 12,000 characters with a line
   cursor, or at most 10 search hits in 1,500 characters; bundle text goes
   through the renderer's strip and JSON escaping. An unknown slug or anchor
-  refuses with the new `CLI-013` (exit 2, next `forma docs`).
+  refuses with the new `CLI-016` (exit 2, next `forma docs`).
 - Doc pointers: `forma explain` and `forma check` findings now carry `doc`, the
-  bundled section whose heading names the code when it spans at most 60 lines,
-  else the code's own `diagnostics.json` entry (`{path, lines}`; explain adds
+  shortest bundled section of at most 60 lines whose heading names the code,
+  else the shortest such section whose body mentions it, else the code's own
+  `diagnostics.json` entry (`{path, lines}`; explain adds
   `see`, the command that reads the same lines).

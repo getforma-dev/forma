@@ -8,7 +8,7 @@
 //   forma docs --search <q>     ≤10 hits, `slug#anchor` and a one-line snippet,
 //                               case-insensitive over headings and text, ≤1,500 chars
 //
-// An unknown slug or anchor refuses with CLI-013. Bundle text is quoted data:
+// An unknown slug or anchor refuses with CLI-016. Bundle text is quoted data:
 // every line goes through the renderer's strip and the JSON escaping.
 
 import { z } from 'zod';
@@ -110,19 +110,19 @@ export function docsIndexAnswer(bundle: Bundle): DocsIndexData {
 // A document or a section, paged
 // ---------------------------------------------------------------------------
 
-/** Splits `slug#anchor`; refuses with CLI-013 when either is not in the bundle. */
+/** Splits `slug#anchor`; refuses with CLI-016 when either is not in the bundle. */
 export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; heading: DocHeading | null } {
   const index = requireIndex(bundle);
   const m = TARGET.exec(target.trim());
   const doc = m ? index.documents.find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    throw new CliRefusal('CLI-013', `no document ${shown(target.split('#')[0])} in the Forma ${bundle.version} docs`, ['forma docs']);
+    throw new CliRefusal('CLI-016', `no document ${shown(target.split('#')[0])} in the Forma ${bundle.version} docs`, ['forma docs']);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };
   const heading = doc.headings.find((h) => h.anchor === anchor.toLowerCase());
   if (!heading) {
-    throw new CliRefusal('CLI-013', `no section ${shown(`#${anchor}`)} in ${doc.slug}`, [`forma docs ${doc.slug}`]);
+    throw new CliRefusal('CLI-016', `no section ${shown(`#${anchor}`)} in ${doc.slug}`, [`forma docs ${doc.slug}`]);
   }
   return { doc, heading };
 }

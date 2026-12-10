@@ -1,13 +1,15 @@
 // `forma docs` and the 3.2.0 docs bundle (plan step 3.1, D48): the index fits
 // 1,500 characters, sections and documents page at the renderer's cap with a
 // cursor, search returns at most 10 hits in 1,500 characters, unknown slugs and
-// anchors refuse with CLI-013, no intra-bundle link is dead, SOURCES.json holds
+// anchors refuse with CLI-016, no intra-bundle link is dead, SOURCES.json holds
 // the hash of every bundled file, --check catches a one-byte edit of a vendored
-// guide, and every diagnostic code's doc pointer spans at most 60 lines.
+// guide, and every diagnostic code's doc pointer spans at most 60 lines: a
+// section whose heading names the code, else the shortest section whose body
+// mentions it, else the code's explain entry.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/cli.js';
@@ -127,7 +129,7 @@ describe('forma docs', () => {
     expect([docsCommand.name, docsCommand.mcpTool, docsCommand.positional]).toEqual(['docs', 'docs', 'target']);
     expect(docsCommand.caps).toEqual({ writes: false, execs: false });
     expect(commandTableProblems([docsCommand])).toEqual([]);
-    expect(CODES['CLI-013']).toEqual({ meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' });
+    expect(CODES['CLI-016']).toEqual({ meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' });
   });
 
   it('lists every slug with its title within 1,500 characters', () => {
@@ -199,7 +201,7 @@ describe('forma docs', () => {
     expect([none.total, none.hits, none.next]).toEqual([0, [], ['forma docs']]);
   });
 
-  it('refuses an unknown slug or anchor with CLI-013, whose next line names forma docs', async () => {
+  it('refuses an unknown slug or anchor with CLI-016, whose next line names forma docs', async () => {
     for (const [target, next] of [
       ['nope', 'forma docs'],
       ['islands#nope', 'forma docs islands'],
@@ -212,14 +214,14 @@ describe('forma docs', () => {
         refusal = err;
       }
       expect(refusal, target).toBeInstanceOf(CliRefusal);
-      expect((refusal as CliRefusal).code).toBe('CLI-013');
+      expect((refusal as CliRefusal).code).toBe('CLI-016');
       expect((refusal as CliRefusal).next).toEqual([next]);
     }
     const io = capture();
     const exit = await run(['docs', 'nope\u001b[31m', '--json'], { cwd: tempDir(), reexec: false, stdout: io.stdout, stderr: io.stderr });
     expect(exit).toBe(2);
     const out = JSON.parse(io.out());
-    expect([out.code, out.next]).toEqual(['CLI-013', ['forma docs']]);
+    expect([out.code, out.next]).toEqual(['CLI-016', ['forma docs']]);
     expect(io.out()).not.toContain('\u001b');
   });
 
@@ -249,31 +251,100 @@ describe('forma docs', () => {
 });
 
 describe('doc pointers', () => {
-  it(`point every catalogue code at at most ${DOC_POINTER_MAX_LINES} bundled lines: its section, else its explain entry`, () => {
+  const names = (code: string) => new RegExp(`(?:^|[^A-Za-z0-9_-])${code}(?:$|[^A-Za-z0-9_-])`);
+  const short = (h: { line: number; end: number }) => h.end - h.line + 1 <= DOC_POINTER_MAX_LINES;
+
+  it(`point every catalogue code at at most ${DOC_POINTER_MAX_LINES} bundled lines: a heading, else a body mention, else its explain entry`, () => {
     const diagnostics = readFileSync(path.join(BUNDLE_DIR, 'diagnostics.json'), 'utf8').split('\n');
-    let sections = 0;
+    const texts = new Map(index.documents.map((d) => [d.slug, readFileSync(path.join(DOCS, `${d.slug}.md`), 'utf8').split('\n')]));
+    const counts = { heading: 0, body: 0, explain: 0 };
     for (const row of bundle.diagnostics.codes) {
       const p = docPointer(bundle, row.code)!;
       expect(p, row.code).not.toBeNull();
       const [first, last] = p.lines;
       expect(last - first + 1, row.code).toBeLessThanOrEqual(DOC_POINTER_MAX_LINES);
       expect(first, row.code).toBeGreaterThanOrEqual(1);
+      const re = names(row.code);
+      const headed = index.documents.flatMap((d) => d.headings.filter((h) => short(h) && re.test(h.text)));
+      const mentioned = index.documents.flatMap((d) =>
+        d.headings.filter((h) => short(h) && texts.get(d.slug)!.slice(h.line, h.end).some((l) => re.test(l))),
+      );
       if (p.see.startsWith('forma docs ')) {
-        sections++;
         const ref = p.see.slice('forma docs '.length);
         const target = resolveTarget(bundle, ref);
+        const span = target.heading!.end - target.heading!.line + 1;
         expect(p.path).toBe(`knowledge/3.2.0/docs/${target.doc.slug}.md`);
         expect([target.heading!.line, target.heading!.end]).toEqual(p.lines);
-        expect(target.heading!.text, row.code).toContain(row.code);
+        if (headed.length) {
+          counts.heading++;
+          expect(target.heading!.text, row.code).toMatch(re);
+          for (const h of headed) expect(span, row.code).toBeLessThanOrEqual(h.end - h.line + 1);
+        } else {
+          counts.body++;
+          expect(texts.get(target.doc.slug)!.slice(first, last).some((l) => re.test(l)), row.code).toBe(true);
+          for (const h of mentioned) expect(span, row.code).toBeLessThanOrEqual(h.end - h.line + 1);
+        }
       } else {
+        counts.explain++;
+        expect([headed, mentioned], row.code).toEqual([[], []]);
         expect(p.see).toBe(`forma explain ${row.code}`);
         expect(p.path).toBe('knowledge/3.2.0/diagnostics.json');
         expect(diagnostics.slice(first - 1, last).join('\n'), row.code).toContain(`"code": "${row.code}"`);
       }
     }
-    // The 75 BUILD codes and FORMA_E_MOUNT_SSR have a section; at this writing 76.
-    expect(sections).toBeGreaterThanOrEqual(76);
+    // At this writing, of 144 codes: the 75 BUILD codes and FORMA_E_MOUNT_SSR
+    // have a section by heading, 52 more by a body mention (BIND-101..109 in
+    // diagnostics#declared-handler-diagnostics-forma-102 among them), 16 fall
+    // back to their explain entry.
+    expect(counts).toEqual({ heading: 76, body: 52, explain: 16 });
+    expect(docPointer(bundle, 'BIND-101')!.see).toBe('forma docs diagnostics#declared-handler-diagnostics-forma-102');
     expect(docPointer(bundle, 'NOPE-999')).toBeNull();
+  });
+
+  function syntheticBundle(sections: string[]) {
+    const root = path.join(tempDir(), 'knowledge');
+    const dir = path.join(root, '3.2.0');
+    cpSync(BUNDLE_DIR, dir, { recursive: true });
+    const text = `# Synthetic\n\n${sections.join('\n')}\n`;
+    mkdirSync(path.join(dir, 'docs'), { recursive: true });
+    writeFileSync(path.join(dir, 'docs', 'synthetic.md'), text);
+    const synthetic = { slug: 'synthetic', title: 'Synthetic', source: 'test', lines: text.split('\n').length, headings: outline(text) };
+    writeFileSync(path.join(dir, 'docs', 'index.json'), JSON.stringify({ ...index, documents: [synthetic] }));
+    return loadBundle('3.2.0', root);
+  }
+  const section = (heading: string, lines: number, mention = '') =>
+    [heading, ...Array.from({ length: lines - 1 }, (_, i) => (i === 1 ? `text ${mention}` : 'text'))].join('\n');
+
+  it('falls back to the explain entry when the only section for a code is 61 lines or more', () => {
+    const byHeading = syntheticBundle([section('## BIND-101 long', 61)]);
+    expect(docPointer(byHeading, 'BIND-101')!.see).toBe('forma explain BIND-101');
+    const byBody = syntheticBundle([section('## Long', 61, 'BIND-101')]);
+    expect(docPointer(byBody, 'BIND-101')!.see).toBe('forma explain BIND-101');
+    const huge = syntheticBundle([section('## BIND-101 huge', 200, 'BIND-101')]);
+    expect(docPointer(huge, 'BIND-101')!.see).toBe('forma explain BIND-101');
+  });
+
+  it('takes a 60-line section, a heading before a shorter body mention, and the shortest body mention', () => {
+    const exact = syntheticBundle([section('## BIND-101 exact', 60)]);
+    expect(docPointer(exact, 'BIND-101')).toMatchObject({ see: 'forma docs synthetic#bind-101-exact', lines: [3, 62] });
+    const order = syntheticBundle([section('## Short', 3, 'BIND-101'), section('## BIND-101 named', 40)]);
+    expect(docPointer(order, 'BIND-101')!.see).toBe('forma docs synthetic#bind-101-named');
+    const shortest = syntheticBundle([section('## Longer', 30, 'BIND-101'), section('## Shorter', 5, 'BIND-101'), section('## None', 3)]);
+    expect(docPointer(shortest, 'BIND-101')!.see).toBe('forma docs synthetic#shorter');
+    // BIND-1010 and XBIND-101 do not mention BIND-101.
+    const near = syntheticBundle([section('## Near', 5, 'BIND-1010 XBIND-101')]);
+    expect(docPointer(near, 'BIND-101')!.see).toBe('forma explain BIND-101');
+  });
+});
+
+describe("the plan's literal limits", () => {
+  // Plan §6 and step 3.1: the literals, not the modules' own constants, so a
+  // bumped constant fails here.
+  it('caps the docs index and search at 1500 characters, search at 10 hits, pages at 12000, pointers at 60 lines', () => {
+    expect(DOCS_SMALL_CAP).toBe(1500);
+    expect(SEARCH_MAX_HITS).toBe(10);
+    expect(ANSWER_CAP).toBe(12000);
+    expect(DOC_POINTER_MAX_LINES).toBe(60);
   });
 });
 

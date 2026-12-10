@@ -19,7 +19,7 @@ export type CliCode =
   | 'CLI-010'
   | 'CLI-011'
   | 'CLI-012'
-  | 'CLI-013';
+  | 'CLI-016';
 
 export interface CodeInfo {
   meaning: string;
@@ -41,7 +41,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-010': { meaning: 'cargo or npm network or permission failure', exit: 3, next: 'cargo fetch --locked (with network approval)' },
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
-  'CLI-013': { meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' },
+  'CLI-016': { meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' },
 });
 
 /**

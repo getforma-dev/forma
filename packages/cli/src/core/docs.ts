@@ -3,10 +3,11 @@
 // scripts/bundle-knowledge.mjs (scripts/docs-bundle.mjs). Nothing here reads
 // anything but the bundle.
 //
-// Doc pointers: a diagnostic code's `doc` is the bundled section whose heading
-// names the code, when that section is at most DOC_POINTER_MAX_LINES lines;
-// otherwise the code's own entry in diagnostics.json (what `forma explain`
-// reads), so every pointer is short.
+// Doc pointers: a diagnostic code's `doc` is, in this order, the shortest
+// bundled section whose heading names the code; else the shortest bundled
+// section whose body mentions it; else the code's own entry in
+// diagnostics.json (what `forma explain` reads). A section counts only when it
+// spans at most DOC_POINTER_MAX_LINES lines, so every pointer is short.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -94,25 +95,42 @@ function diagnosticsLines(bundle: Bundle, code: string): [number, number] | null
 
 const pointerCache = new Map<string, DocPointer | null>();
 
+type Candidate = { doc: DocEntry; heading: DocHeading; span: number };
+
+function shorter(best: Candidate | null, next: Candidate): Candidate {
+  return best === null || next.span < best.span ? next : best;
+}
+
 /**
- * The doc pointer for a diagnostic code: the shortest bundled section whose
- * heading names the code, when it spans at most DOC_POINTER_MAX_LINES lines;
- * else the code's diagnostics.json entry; null for a code the bundle does not
- * know at all.
+ * The doc pointer for a diagnostic code, in this order: the shortest bundled
+ * section whose heading names the code; else the shortest bundled section
+ * whose body (the lines under its heading, subsections included) mentions the
+ * code; else the code's diagnostics.json entry; null for a code the bundle
+ * does not know at all. A section counts only when it spans at most
+ * DOC_POINTER_MAX_LINES lines. Ties go to the earlier document and heading.
  */
 export function docPointer(bundle: Bundle, code: string): DocPointer | null {
   const key = `${bundle.dir}\0${code}`;
   if (pointerCache.has(key)) return pointerCache.get(key) ?? null;
   let pointer: DocPointer | null = null;
   const names = new RegExp(`(?:^|[^A-Za-z0-9_-])${escapeRegExp(code)}(?:$|[^A-Za-z0-9_-])`);
-  let best: { doc: DocEntry; heading: DocHeading; span: number } | null = null;
+  let byHeading: Candidate | null = null;
+  let byBody: Candidate | null = null;
   for (const doc of docsIndex(bundle)?.documents ?? []) {
+    let lines: string[] | null = null;
     for (const heading of doc.headings) {
-      if (!names.test(heading.text)) continue;
       const span = heading.end - heading.line + 1;
-      if (span <= DOC_POINTER_MAX_LINES && (best === null || span < best.span)) best = { doc, heading, span };
+      if (span > DOC_POINTER_MAX_LINES) continue;
+      if (names.test(heading.text)) {
+        byHeading = shorter(byHeading, { doc, heading, span });
+        continue;
+      }
+      if (byHeading) continue;
+      lines ??= docText(bundle, doc.slug).split('\n');
+      if (lines.slice(heading.line, heading.end).some((line) => names.test(line))) byBody = shorter(byBody, { doc, heading, span });
     }
   }
+  const best = byHeading ?? byBody;
   if (best) {
     pointer = {
       see: `forma docs ${best.doc.slug}#${best.heading.anchor}`,

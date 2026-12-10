@@ -28,7 +28,9 @@ in a follow-up change.
 
 Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
-install `CLI-003`). Every refusal names its code and the next line to run.
+install `CLI-003`). `forma docs` refuses an unknown slug or anchor with
+`CLI-016` (exit 2, next `forma docs`). Every refusal names its code and the
+next line to run.
 
 ## Development
 
