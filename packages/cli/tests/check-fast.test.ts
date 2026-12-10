@@ -99,6 +99,7 @@ describe('check-fast: the compiler layer', () => {
 
   it('keeps the earlier diagnostics when the walk throws BUILD-610 (catch-inside), each once', async () => {
     const home = [
+      '// note: BUILD-205 2 1 earlier note, carried only by onDiagnostics',
       '// report: BUILD-501 3 29 earlier module finding',
       '// throw: BUILD-610 8 11 helpers.extra(...) cannot be represented',
       '// report: BUILD-501 9 1 never reached after the throw',
@@ -106,12 +107,26 @@ describe('check-fast: the compiler layer', () => {
     const root = makeCheckApp(tempDir(), { home });
     const r = await check(root);
     expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}`)).toEqual([
+      'BUILD-205 admin/src/home/app.tsx:2',
       'BUILD-501 admin/src/home/app.tsx:3',
       'BUILD-610 admin/src/home/app.tsx:8',
     ]);
     // The thrown message embeds the absolute path and esbuild repeats the code: both cleaned.
-    expect(r.data.diagnostics[1].message).toBe('BUILD-610 admin/src/home/app.tsx:8:11: helpers.extra(...) cannot be represented');
+    expect(r.data.diagnostics[2].message).toBe('BUILD-610 admin/src/home/app.tsx:8:11: helpers.extra(...) cannot be represented');
     expect(r.json).not.toContain(root);
+  });
+
+  it('keeps a page-level BUILD-610 (sources changed) beside a BUILD-610 at a line, and drops only the located copy', async () => {
+    const home = [
+      '// report: BUILD-610 8 11 props cannot be represented',
+      '// pageerror: BUILD-610 sources changed while compiling home; retry to publish a coherent browser/IR pair',
+    ].join('\n');
+    const root = makeCheckApp(tempDir(), { home });
+    const r = await check(root);
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line} ${d.message}`)).toEqual([
+      'BUILD-610 admin/src/home/app.tsx:8 props cannot be represented',
+      'BUILD-610 :0 sources changed while compiling home; retry to publish a coherent browser/IR pair',
+    ]);
   });
 
   it('runs navigation owners with navigationOwner:true and other pages without it', async () => {
@@ -225,7 +240,7 @@ describe('check-fast: the layer is n/a (D15)', () => {
     const buildTs = BUILD_TS.replace("'src/about/app.tsx'", JSON.stringify(path.join(elsewhere, 'evil.tsx')));
     const root = makeCheckApp(tempDir(), {}, buildTs);
     const r = await check(root);
-    expect(r.data.info).toEqual(['page about skipped: its entry <outside-root>/evil.tsx is outside the app root']);
+    expect(r.data.info).toEqual(['page about skipped: its entry "<outside-root>/evil.tsx" is outside the app root']);
     expect(g.__formaFakeCalls?.map((c) => c.page)).toEqual(['home']);
     expect(r.json).not.toContain(elsewhere);
   });

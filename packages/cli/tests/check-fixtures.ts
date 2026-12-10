@@ -9,6 +9,7 @@
 //   // report: CODE LINE COL message   a diagnostic
 //   // note: CODE LINE COL message     a non-strict diagnostic
 //   // throw: CODE LINE COL message    a thrown refusal: reported, then the walk stops
+//   // pageerror: text                  a page-level onEnd error with no location
 //   // esbuild: LINE COL message       an uncoded esbuild error at that place
 
 import path from 'node:path';
@@ -45,6 +46,7 @@ export function formaSsrPlugin(options) {
       build.onEnd((result) => {
         if (result.errors.length) return;
         const errors = diagnostics.filter((d) => d.strict).map((d) => ({ id: d.code, text: d.code + ' ' + d.message, location: { file: d.file, line: d.line, column: d.column - 1 } }));
+        for (const m of readFileSync(options.entryPoint, 'utf8').matchAll(/\\/\\/ pageerror: (.*)/g)) errors.push({ text: m[1] });
         return errors.length ? { errors } : undefined;
       });
     },

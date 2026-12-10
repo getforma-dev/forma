@@ -43,7 +43,9 @@ const SPACES = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
 // Control (Cc: C0, DEL, C1) and format (Cf: bidi controls, zero-width
 // characters, tag characters, soft hyphen, BOM) characters, variation
 // selectors, the combining grapheme joiner and the invisible Hangul fillers.
-const INVISIBLE = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+// The whole tag block U+E0000-E007F is named: \p{Cf} skips its unassigned
+// code points (U+E0000, U+E0002-E001F).
+const INVISIBLE = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
 const CODE_TOKEN = /\b([A-Z]{2,8}-\d{3})\b(?:[\s:]+\1\b)+/g;
 const SAFE_BARE = /^[A-Za-z0-9._/@+-]+$/;
 
@@ -80,6 +82,14 @@ function prefixes(ctx: PathContext): string[] {
   return [...all].sort((a, b) => b.length - a.length);
 }
 
+/**
+ * Whether `rel`, a path.relative() result, stays inside its base: not `..`,
+ * not under `../`, not absolute (another drive). A name such as `..foo` is inside.
+ */
+export function isInsideRel(rel: string): boolean {
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !rel.startsWith('../') && !path.isAbsolute(rel);
+}
+
 /** A file path as the answer shows it: root-relative with `/`, or `<outside-root>/<basename>`. */
 export function displayPath(file: string, ctx: PathContext): string {
   if (!file) return '';
@@ -87,7 +97,7 @@ export function displayPath(file: string, ctx: PathContext): string {
   for (const prefix of prefixes(ctx)) {
     const rel = path.relative(prefix, file);
     if (rel === '') return '.';
-    if (!rel.startsWith('..') && !path.isAbsolute(rel)) return cap(stripUnsafe(rel.split(path.sep).join('/')), MESSAGE_CAP);
+    if (isInsideRel(rel)) return cap(stripUnsafe(rel.split(path.sep).join('/')), MESSAGE_CAP);
   }
   const base = file.split(/[\\/]/).filter(Boolean).pop() ?? '';
   return cap(stripUnsafe(`${OUTSIDE_ROOT}/${base}`), MESSAGE_CAP);
@@ -99,7 +109,8 @@ export function displayPath(file: string, ctx: PathContext): string {
  * segments, a file extension) becomes `<outside-root>/<basename>`.
  */
 export function relativizeText(text: string, ctx: PathContext): string {
-  let out = text;
+  // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
+  let out = text.replace(/file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi, '');
   const flags = process.platform === 'win32' ? 'gi' : 'g';
   for (const prefix of prefixes(ctx)) {
     const trimmed = prefix.replace(/[\\/]+$/, '');
@@ -109,11 +120,20 @@ export function relativizeText(text: string, ctx: PathContext): string {
       out = out.replace(re, (_m, tail: string | undefined) => (tail ? tail.replace(/\\/g, '/') : '.'));
     }
   }
+  // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
+  // basename is the shortest run ending in an extension. A colon may lead a
+  // path (`at:/home/u/x.ts`) but not a URL's `//`.
+  const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,])((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:[^\s'"\x60:;,()<>\[\]{}|\\/]+[\\/])+([^\s'"\x60:;,()<>\[\]{}|\\/]+\.[A-Za-z0-9]{1,8}))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/])+(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return out.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
+}
+
+/** The info line for a page whose entry is outside the app root: page and path quoted. */
+export function skippedEntryInfo(page: string, entry: string, ctx: PathContext): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is outside the app root`;
 }
 
 /** A quoted message: stripped, paths relativized, a doubled code collapsed, capped. */

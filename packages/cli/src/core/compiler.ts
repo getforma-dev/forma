@@ -253,6 +253,13 @@ function fromEsbuild(m: EsbuildMessage, page: string, npmDir: string): RawDiagno
   };
 }
 
+/** Whether esbuild error `d` repeats the reported finding `f`. */
+function isCopyOf(d: RawDiagnostic, f: RawDiagnostic): boolean {
+  if (f.code !== d.code) return false;
+  if (d.line !== 0) return f.line === d.line;
+  return d.message.trim() !== '' && f.message.trim() === d.message.trim();
+}
+
 /** Errors carried by a rejected esbuild.build (or by any thrown error). */
 function thrownMessages(err: unknown): EsbuildMessage[] {
   if (err !== null && typeof err === 'object') {
@@ -323,8 +330,10 @@ export async function checkEntry(
     for (const m of thrownMessages(thrown)) {
       const d = fromEsbuild(m, entry.page, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's
-      // copy of it (the same code at the same line) adds nothing.
-      if (d.code !== BUNDLE_FAILURE && found.some((f) => f.code === d.code && (d.line === 0 || f.line === d.line))) continue;
+      // copy of it adds nothing: the same code at the same line, or, for a copy
+      // with no location, the same code and message. A page-level error the
+      // plugin never reported (BUILD-610 sources changed while compiling) stays.
+      if (d.code !== BUNDLE_FAILURE && found.some((f) => isCopyOf(d, f))) continue;
       add(d);
     }
   }

@@ -17,8 +17,9 @@ import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
 import { containedPath, findProject, type Project } from '../core/project.js';
 import {
   checkText,
-  displayPath,
+  isInsideRel,
   renderCheck,
+  skippedEntryInfo,
   type CatalogueLookup,
   type CheckData,
   type LayerState,
@@ -40,7 +41,7 @@ export function rootAliases(cwd: string, root: string): string[] {
     const resolved = path.resolve(cwd);
     const rel = path.relative(root, realpathSync.native(cwd));
     if (rel === '') out.add(resolved);
-    else if (!rel.startsWith('..') && resolved.endsWith(`${path.sep}${rel}`)) out.add(resolved.slice(0, resolved.length - rel.length - 1));
+    else if (isInsideRel(rel) && resolved.endsWith(`${path.sep}${rel}`)) out.add(resolved.slice(0, resolved.length - rel.length - 1));
   } catch {
     // cwd vanished: the real root is enough.
   }
@@ -79,7 +80,7 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
       entries.push(entry);
     } catch (err) {
       if (!(err instanceof CliRefusal)) throw err;
-      layer.info.push(`page ${entry.page} skipped: its entry ${displayPath(entry.entry, ctx)} is outside the app root`);
+      layer.info.push(skippedEntryInfo(entry.page, entry.entry, ctx));
     }
   }
   if (entries.length === 0) {
