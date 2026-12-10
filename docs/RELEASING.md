@@ -20,6 +20,25 @@ and required an authenticated published RC. Never reuse a tag or version.
 Read `scripts/release-contracts.json` for actual milestone readiness; a version
 string or a pending checklist does not authorize publication.
 
+## The 3.2.N CLI bridge line
+
+3.2.N (N≥1) belongs to `@getforma/cli` bridge releases; from 3.3.0 the set is
+nine packages.
+
+- **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
+  `knowledge/3.2.0` bundle for apps built on 3.2.0. Each is tagged `cli-v3.2.N`
+  on an exact main commit and published through `release.yml` with npm
+  provenance. The eight runtime packages are not versioned, packed or published
+  by a bridge release.
+- **Workflow.** The `release.yml` wiring for `cli-v*` tags is not on main yet;
+  it lands as its own change. Until it does, do not push a `cli-v*` tag.
+- **Consequence: no 3.2.x runtime patch.** The runtime's next release is 3.3.0.
+  Main already carries unreleased runtime features, and this process tags only
+  exact main commits, so a runtime fix for 3.2 users ships in 3.3.x and apps
+  migrate to it. Never run `release-set.mjs version` with a 3.2.N version.
+- **3.3.0.** From 3.3.0 the coordinated set is nine packages: the eight above
+  plus `@getforma/cli`.
+
 ## Public documentation baseline
 
 Forma 3.2.0 is the public launch baseline. Public entry points explain how to
