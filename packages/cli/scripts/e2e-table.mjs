@@ -209,6 +209,11 @@ export const PLANTS = Object.freeze({
         },
         // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
         'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
+        // BB-029: a FIFO at admin/dist/manifest.json; info names it instead of staying silent.
+        'fifo-manifest': (fx) => {
+          fx.write('admin/dist/.e2e-keep', '');
+          fx.fifo('admin/dist/manifest.json');
+        },
       }),
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
@@ -1079,6 +1084,12 @@ const adversarial = [
               contains: { info: ['page home skipped: admin/tsconfig.json, which its build reads, is not a regular file', 'types layer n/a: tsconfig.json was not read: it is not a regular file'] },
             },
           },
+        },
+        // BB-029: info says why it did not read the built manifest.
+        {
+          id: 'fifo/info/manifest',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'fifo-manifest',
+          expect: { exit: 0, json: { ...INFO_JSON, contains: { info: ['admin/dist/manifest.json was not read: it is not a regular file; built modes were not read'] } } },
         },
       ]),
   // D61, D62(c): CLI-019 where forma cannot write. A folder without write

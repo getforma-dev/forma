@@ -468,3 +468,7 @@
   `forma docs` keeps refusing a line outside the document or section (D62a:
   its cursor is a line in one document, not a place in a list). Digits past
   2^53 - 1 are refused as "too large", not as "not a whole number".
+- Bug bash round 2 (BB-029): `forma info` names `admin/dist/manifest.json`
+  and the reason when it exists and was not read (not a regular file, larger
+  than the CLI reads, could not be read), instead of an empty `info`. A
+  missing manifest stays silent.
