@@ -131,10 +131,13 @@ export function relativizeText(text: string, ctx: PathContext): string {
   }
   // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
   // basename is the shortest run ending in an extension. A colon may lead a
-  // path (`at:/home/u/x.ts`) but not a URL's `//`.
+  // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
+  // both leads a path and may sit in a segment, so a path that ends in no file
+  // name was tried again from each `=/` in it, to its end (quadratic on a log
+  // line, D60); bounded, each try reads at most 65 segments.
   const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/])+(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return out.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);

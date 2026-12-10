@@ -51,13 +51,14 @@ import {
   VERIFY_BUILD_FAILED,
   type Manifest,
 } from '../core/build-report.js';
-import { parseServerOutput } from '../core/bind-parse.js';
+import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { findProject, type Project } from '../core/project.js';
 import {
   CHECK_NEXT,
+  renderCatalogue,
   renderVerify,
   verifyText,
   type CatalogueEntry,
@@ -68,7 +69,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { serveAndProbe } from '../core/serve-probe.js';
+import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { rootAliases } from './check.js';
@@ -89,6 +90,12 @@ export const VERIFY_NEXT = Object.freeze({
   fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
+  /** A MANIFEST code stopped the server at start: the manifest is the frontend build's. */
+  manifest:
+    'Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so admin/dist/manifest.json matches the server, then run forma verify full again',
+  /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
+  frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
+  frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
   ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
   stale: 'Inputs changed while verify ran: run forma verify full again',
@@ -165,7 +172,7 @@ export function inputsChanged(before: Map<string, number>, after: Map<string, nu
 // The run
 // ---------------------------------------------------------------------------
 
-interface RunState {
+export interface RunState {
   diagnostics: RawVerifyDiagnostic[];
   info: string[];
   steps: Partial<Record<VerifyStep, StepState>>;
@@ -301,15 +308,39 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   return outcome.executable;
 }
 
-async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<void> {
+/**
+ * The next lines for a server that stopped at start, one per kind of bind
+ * error: a BIND or LOAD error shows one page a run; a MANIFEST code asks for
+ * a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
+ */
+export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup): string[] {
+  const next: string[] = [];
+  for (const d of bindErrors) {
+    let line: string = VERIFY_NEXT.onePage;
+    if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest;
+    else if (d.code.startsWith('FRAME-')) {
+      const fix = renderCatalogue(catalogue(d.code)?.fix);
+      line = fix ? VERIFY_NEXT.frame(fix) : VERIFY_NEXT.frameUnknown;
+    }
+    if (!next.includes(line)) next.push(line);
+  }
+  return next;
+}
+
+async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
   const r = await serveAndProbe(session, executable, project.root, env, manifest);
-  const fromOutput = parseServerOutput(r.stdout, r.stderr, { manifest, config, root: project.root });
+  serveOutcome(r, { manifest, config, root: project.root }, catalogue, st);
+}
+
+/** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
+export function serveOutcome(r: ServeResult, ctx: ResolveContext, catalogue: CatalogueLookup, st: RunState): void {
+  const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
   if (r.exitedEarly) {
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
-    if (bindErrors.length) st.next.push(VERIFY_NEXT.onePage);
+    if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue));
     else {
       const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
       st.diagnostics.push({
@@ -359,6 +390,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
@@ -390,7 +422,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         },
         cargo: () => cargoLevel(project, session, env, st),
         serve: async (exe) => {
-          await serveLevel(project, config, manifest, exe, session, env, st);
+          await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
       });
@@ -428,7 +460,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       info: st.info,
       diagnostics: st.diagnostics,
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
-      catalogue: catalogueFor(report.versions.core),
+      catalogue,
     });
     return { exit: exitFor(data, st.diagnostics), data };
   },

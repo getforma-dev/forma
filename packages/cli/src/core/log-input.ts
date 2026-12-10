@@ -4,7 +4,8 @@
 //   (CLI-002 otherwise), opened without following a last-moment link;
 // - '-' reads stdin, and only the shell door has one (the MCP tool takes a path);
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
-//   within them, and an info line says so;
+//   within them (its last whole UTF-8 character when no line ends there), and
+//   an info line says so;
 // - invalid UTF-8 becomes U+FFFD, and an info line says so;
 // - nothing in it is executed or echoed: only coded lines become findings, and
 //   every quoted part of them goes through the renderer.
@@ -58,6 +59,20 @@ export async function readStream(stream: NodeJS.ReadableStream, max: number): Pr
   return { bytes: Buffer.concat(chunks), more: false };
 }
 
+/** The length of `bytes` without a UTF-8 character cut short at its end (a lead byte and fewer continuation bytes than it needs). */
+export function wholeUtf8(bytes: Uint8Array): number {
+  let i = bytes.length;
+  let tail = 0;
+  while (i > 0 && tail < 3 && (bytes[i - 1] & 0xc0) === 0x80) {
+    i--;
+    tail++;
+  }
+  if (i === 0) return bytes.length;
+  const lead = bytes[i - 1];
+  const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return need > tail + 1 ? i - 1 : bytes.length;
+}
+
 function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
   // A FIFO or a device would block the open itself: only a regular file is opened.
   const pre = statSync(real, { throwIfNoEntry: false });
@@ -65,6 +80,10 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
   let fd: number;
   try {
     // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.
+    // It guards the last path component only: a parent folder swapped for a
+    // link between containedPath's realpath and this open is followed. That
+    // needs another process of the same user racing the check; the risk is
+    // accepted (a log is only read, never written or run).
     fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
@@ -122,9 +141,12 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
   }
   if (cut) {
     // The rest is not read; a line cut in two would parse as a shorter finding.
+    // With no newline in the part read, the cut ends on a whole UTF-8
+    // character, so a valid log is never reported as invalid UTF-8 (D60).
     const nl = bytes.lastIndexOf(0x0a);
-    if (nl >= 0) bytes = bytes.subarray(0, nl + 1);
-    info.push(`log cut at 1 MiB: read the first ${bytes.length} of ${total} bytes, to the last whole line; the rest was not read`);
+    bytes = bytes.subarray(0, nl >= 0 ? nl + 1 : wholeUtf8(bytes));
+    const to = nl >= 0 ? 'line' : 'character';
+    info.push(`log cut at 1 MiB: read the first ${bytes.length} of ${total} bytes, to the last whole ${to}; the rest was not read`);
   }
   let text: string;
   try {
