@@ -36,7 +36,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { CliRefusal, UsageError } from './core/codes.js';
+import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject, readJsonFile } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
@@ -209,7 +209,10 @@ function assertBound(root: string): void {
     throw err;
   }
   if (found.root !== root) {
-    throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`);
+    // Its own next line (BB-057): `npm ci`, the code's default, cannot make this folder an app root.
+    throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`, [
+      `Start the server from the Forma Stack app root: ${CODES['CLI-015'].next ?? 'node admin/node_modules/@getforma/cli/bin/forma.js mcp'}`,
+    ]);
   }
 }
 

@@ -683,6 +683,17 @@ main.push(
     expect: { exit: 3, codes: ['CLI-003'], files: { absent: ['AGENTS.md', 'CLAUDE.md'] } },
   },
   {
+    // BB-057: the refusal's next line fits it; `npm ci` cannot make a TS-only package a Stack app.
+    id: 'ts-only/agents/CLI-003/next',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], cleanup: AGENTS_FILES,
+    expect: {
+      exit: 3,
+      codes: ['CLI-003'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': 'cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: npx -y @getforma/create-app@3.2.0 <name> --template minimal' } },
+      forbid: ['npm ci'],
+    },
+  },
+  {
     // --check after a run: current, exit 0, nothing written.
     id: 'minimal/agents/check/current',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], cleanup: AGENTS_FILES,

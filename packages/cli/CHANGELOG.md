@@ -522,3 +522,9 @@
   `^3.1.0`, which npm may resolve to 3.2.x, now passes (it refused). A spec
   that is not a semver range (a tag, a git or file spec) passes as before, and
   an installed core still decides first.
+- Bug bash round 2 (BB-057): `forma agents` in a TypeScript-only package still
+  refuses with `CLI-003`, and its next line now fits: cd to a Forma Stack app
+  root, or create one with the create-app line (it was `npm ci`, the code's
+  default, which cannot clear it). The same for `forma mcp` started in a
+  folder that is not the app root, and `forma verify` without npm gets a next
+  line where it had none.

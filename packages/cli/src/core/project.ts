@@ -23,6 +23,12 @@ export interface Project {
 /** The line that starts a new app; step 3.3 switches it to `forma new`. */
 export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
 
+/**
+ * The next line for a command that needs a Forma Stack app and found a
+ * TS-only package (BB-057): `npm ci`, CLI-003's default, cannot clear that.
+ */
+export const STACK_APP_LINE = `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${CREATE_APP_LINE}`;
+
 function isFile(p: string): boolean {
   try {
     return statSync(p).isFile();

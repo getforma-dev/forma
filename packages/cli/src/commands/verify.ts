@@ -251,7 +251,11 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     return false;
   }
   const npm = npmCliPath(env);
-  if (!npm) throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', []);
+  if (!npm) {
+    throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', [
+      'Install npm beside this node (it ships with Node.js), or run forma verify through npm (npx --offline --no-install @getforma/cli verify full)',
+    ]);
+  }
   // Taken before the script runs: what it leaves is compared with this.
   const manifestBefore = fileStamp(manifestPath);
   const started = Date.now();
