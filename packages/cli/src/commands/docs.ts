@@ -19,13 +19,15 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
-import { ANSWER_CAP, cap, quoteExact, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+import { ANSWER_CAP, cap, quoteExact, showInvisible, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
 /** The most characters the index and a search answer take, as JSON and as text. */
 export const DOCS_SMALL_CAP = 1500;
 /** The most hits a search returns. */
 export const SEARCH_MAX_HITS = 10;
 const SNIPPET_MAX = 100;
+/** The most characters of a search query an answer echoes. */
+const SEARCH_ECHO_CAP = 100;
 const TARGET = /^([a-z0-9][a-z0-9/-]*?)(?:\.md)?(?:#(.*))?$/;
 
 const input = z
@@ -237,8 +239,12 @@ const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searc
 /** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const documents = allDocuments(bundle);
-  const q = cap(stripUnsafe(query), 100);
-  const needle = q.toLowerCase();
+  // The query as it was given, for the echo (BB-049): its spaces kept and each
+  // look-alike or invisible character named, as a --log path is echoed. The
+  // search itself reads the stripped query, so `the<U+00A0>app` finds no
+  // section and the answer never says that "the app" found none.
+  const q = cap(showInvisible(query), SEARCH_ECHO_CAP);
+  const needle = stripUnsafe(query).toLowerCase();
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
   const seen = new Set<string>();

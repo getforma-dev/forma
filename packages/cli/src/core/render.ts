@@ -78,16 +78,47 @@ export function stripKeepSpaces(text: string): string {
   return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '');
 }
 
-/** Caps `text` at `max` code points, ending a cut text with an ellipsis. */
-export function cap(text: string, max: number): string {
-  const points = Array.from(text);
-  return points.length <= max ? text : `${points.slice(0, max - 1).join('')}…`;
+// A code point's name as showInvisible writes it, `<U+200B>`: at most 10 characters.
+const NAME_AT = /^<U\+[0-9A-F]{4,6}>/;
+const NAME_MAX = 10;
+
+/**
+ * Where the name that holds the cut at `at` starts and ends, when the cut
+ * falls inside one (BB-049): a cut name, `<U+…`, reads as text the caller
+ * wrote. Null when the cut is between two characters of plain text.
+ */
+function nameAcross(points: string[], at: number): [number, number] | null {
+  for (let i = at - 1; i >= 0 && i > at - NAME_MAX; i--) {
+    if (points[i] !== '<') continue;
+    const m = NAME_AT.exec(points.slice(i, i + NAME_MAX).join(''));
+    return m && i + m[0].length > at ? [i, i + m[0].length] : null;
+  }
+  return null;
 }
 
-/** Caps `text` at `max` code points keeping its end: a cut text starts with an ellipsis. */
+/**
+ * Caps `text` at `max` code points, ending a cut text with an ellipsis. A cut
+ * never falls inside a `<U+XXXX>` name: the text is cut before the name.
+ */
+export function cap(text: string, max: number): string {
+  const points = Array.from(text);
+  if (points.length <= max) return text;
+  const at = Math.max(0, max - 1);
+  const name = nameAcross(points, at);
+  return `${points.slice(0, name ? name[0] : at).join('')}…`;
+}
+
+/**
+ * Caps `text` at `max` code points keeping its end: a cut text starts with an
+ * ellipsis. A cut never falls inside a `<U+XXXX>` name: the text starts after
+ * the name.
+ */
 export function capKeepEnd(text: string, max: number): string {
   const points = Array.from(text);
-  return points.length <= max ? text : `…${points.slice(points.length - (max - 1)).join('')}`;
+  if (points.length <= max) return text;
+  const at = points.length - Math.max(0, max - 1);
+  const name = nameAcross(points, at);
+  return `…${points.slice(name ? name[1] : at).join('')}`;
 }
 
 /** Collapses a code repeated back to back (`BUILD-610 BUILD-610` → `BUILD-610`). */
