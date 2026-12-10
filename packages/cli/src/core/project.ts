@@ -257,8 +257,7 @@ function unresolvedRefusal(target: string, code: string | undefined): Containmen
   // D62(c): a read that fails on a permission is the environment, CLI-019.
   if (isDenial(code)) return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${shown}: ${PATH_DENIED_REASON}`);
   const errno = typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
-  // Quoted, not capped: the errno is often about the path's own length (ENAMETOOLONG), and the path is the answer.
-  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${quoteArg(target, Number.MAX_SAFE_INTEGER)}`, errno);
+  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${shown}`, errno);
 }
 
 /** True when the real path `real` is not `realRoot` and not below it. */
