@@ -218,3 +218,18 @@
   their temp dirs (with retries), the deadline test injects the identity
   reader (no PowerShell reads), and the rename-retry test counts attempts
   instead of timing them.
+- The bug bash harness (`scripts/e2e.mjs`, FORMA-395, D35): every command, on
+  the packed tarball installed with `npm install --save-dev` into fresh apps
+  from the published 3.2.0 packages (create-app's minimal, native-router and
+  dashboard, and a TypeScript-only package), through both launch lines of plan
+  section 7 and both CLI doors, from a data table (`scripts/e2e-table.mjs`) of
+  clean runs, planted faults and an adversarial group (paths outside the root,
+  hand-edited apps, version mismatch, injected text, bad input). It writes
+  `e2e-report.json` and a markdown summary, and a coverage guard fails on a
+  command without a scenario or a primary app without a clean run of it.
+  Codes and findings come only from where findings and refusals live
+  (`scripts/e2e-match.mjs`, D55): the JSON `code` and `diagnostics[].code`,
+  and on the text door only finding and refusal lines, never `next` lines or
+  paths; planted faults assert their exact `<file>:L:C CODE`. The `cli-e2e`
+  workflow runs it on Ubuntu, Windows and macOS. `dist/cli.js` now also
+  exports `COMMANDS` for the guard.

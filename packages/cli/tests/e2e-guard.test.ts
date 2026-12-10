@@ -1,0 +1,75 @@
+// The bug bash harness's coverage guard (FORMA-395): every command in the
+// command table needs a scenario in scripts/e2e-table.mjs, so a new command
+// cannot ship without one. The e2e itself (scripts/e2e.mjs) needs the npm
+// registry and runs in the cli-e2e workflow.
+
+import { describe, expect, it } from 'vitest';
+import { COMMANDS } from '../src/core/commands.js';
+import { APPS, coverageProblems, PLANTS, PRIMARY_APPS, ROWS } from '../scripts/e2e-table.mjs';
+
+type Row = {
+  id: string;
+  app: string;
+  command: string;
+  door: string;
+  launch: string;
+  plant?: string;
+  group: string;
+  expect: { exit: number; codes?: string[]; findings?: string[] };
+};
+const rows = ROWS as unknown as Row[];
+const table = COMMANDS.map((c) => ({ name: c.name, mcpTool: c.mcpTool }));
+
+describe('e2e coverage guard', () => {
+  it('passes on the commands in this build', () => {
+    expect(coverageProblems(table)).toEqual([]);
+  });
+
+  it('fails on a command that has no scenario', () => {
+    const problems: string[] = coverageProblems([...table, { name: 'fake' }]);
+    for (const app of PRIMARY_APPS as string[]) expect(problems).toContain(`fake: no clean scenario on ${app} (a main-group row with exit 0)`);
+    expect(problems).toContain('fake: no fault scenario (a row asserting a code or refusal on a non-zero exit)');
+  });
+
+  it('fails when a command loses its only fault rows', () => {
+    const copy = rows.filter((r) => !(r.command === 'explain' && r.expect.exit !== 0));
+    expect(coverageProblems(table, copy)).toEqual(['explain: no fault scenario (a row asserting a code or refusal on a non-zero exit)']);
+  });
+
+  it('fails when one primary app loses its clean row for a command', () => {
+    const copy = rows.filter((r) => !(r.app === 'dashboard' && r.command === 'check' && r.group === 'main' && r.expect.exit === 0 && !r.plant));
+    expect(coverageProblems(table, copy)).toEqual(['check: no clean scenario on dashboard (a main-group row with exit 0)']);
+  });
+
+  it('fails on a check row that expects codes but names no findings', () => {
+    const copy = rows.map((r) => (r.id === 'minimal/check/BUILD-610/json' ? { ...r, expect: { ...r.expect, findings: undefined } } : r));
+    expect(coverageProblems(table, copy)).toEqual(['minimal/check/BUILD-610/json: a check row that expects codes names its findings (<file>:L:C CODE)']);
+  });
+
+  it('asks for an mcp-door row per MCP tool once the build has the mcp command', () => {
+    const problems: string[] = coverageProblems([...table, { name: 'mcp' }]);
+    expect(problems).toContain('mcp: the build has the MCP door but no row goes through it');
+    for (const c of table.filter((c) => c.mcpTool)) expect(problems).toContain(`${c.name}: MCP tool ${c.mcpTool} has no mcp-door scenario`);
+  });
+
+  it('rejects a row with an unknown app, door, launch, plant or exit', () => {
+    const bad = { ...rows[0], id: 'bad', app: 'nope', door: 'carrier-pigeon', launch: 'telnet', plant: 'nothing', expect: { exit: 1 } };
+    expect(coverageProblems(table, [...rows, bad])).toEqual([
+      'bad: unknown app nope',
+      'bad: unknown door carrier-pigeon',
+      'bad: unknown launch telnet',
+      'bad: unknown plant nothing',
+      'bad: expect.exit must be 0, 2 or 3',
+    ]);
+  });
+
+  it('runs every primary app through both launch lines and both CLI doors, and every plant is used', () => {
+    for (const app of PRIMARY_APPS as string[]) {
+      const mine = rows.filter((r) => r.app === app);
+      expect(new Set(mine.map((r) => r.launch))).toEqual(new Set(['npx', 'node']));
+      expect(new Set(mine.map((r) => r.door))).toEqual(new Set(['cli-json', 'cli-text']));
+    }
+    expect(new Set(rows.flatMap((r) => (r.plant ? [r.plant] : [])))).toEqual(new Set(Object.keys(PLANTS)));
+    expect(new Set(rows.map((r) => r.app))).toEqual(new Set(Object.keys(APPS)));
+  });
+});
