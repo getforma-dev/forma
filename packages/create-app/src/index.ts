@@ -1,19 +1,9 @@
 #!/usr/bin/env node
 import prompts from 'prompts';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { execSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import {
-  NEVER_COPY,
-  applicationName,
-  TEMPLATE_INFO,
-  TEMPLATES,
-  placeCargoLockRoot,
-  replacePlaceholders,
-  restoreGitignores,
-  validateProjectName,
-} from './scaffold';
+import { isatty } from 'node:tty';
+import { TEMPLATE_INFO, TEMPLATES, validateProjectName } from './scaffold';
+import { CreateAppError, createApp, detectPackageManager } from './create-app';
 
 // ── Colored output helpers ─────────────────────────────────────────────
 
@@ -21,16 +11,6 @@ const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
 const cyan = (s: string) => `\x1b[36m${s}\x1b[0m`;
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
-
-// ── Detect package manager ─────────────────────────────────────────────
-
-function detectPackageManager(): string {
-  const ua = process.env.npm_config_user_agent ?? '';
-  if (ua.startsWith('pnpm')) return 'pnpm';
-  if (ua.startsWith('yarn')) return 'yarn';
-  if (ua.startsWith('bun')) return 'bun';
-  return 'npm';
-}
 
 // ── Main ───────────────────────────────────────────────────────────────
 
@@ -50,6 +30,8 @@ ${bold('Options:')}
   --help, -h         Show this help message
   --version, -v      Show version
   --dry-run          Preview without creating files
+  --json             Print one JSON result to stdout (forma-create-app/1);
+                     human-readable text goes to stderr
 
 ${bold('Templates:')}
 ${TEMPLATES.map((t) => `  ${cyan(t.padEnd(9))}  ${TEMPLATE_INFO[t]!.description}`).join('\n')}
@@ -70,6 +52,12 @@ ${bold('Examples:')}
   }
 
   const isDryRun = args.includes('--dry-run');
+  // --json: stdout carries exactly one JSON result; everything a person would
+  // read, prompts included, goes to stderr.
+  // Verified by: tests/agent.test.ts > "--json prints one forma-create-app/1 result on stdout and the human text on stderr"
+  const json = args.includes('--json');
+  const say = json ? console.error : console.log;
+  const promptOut = json ? { stdout: process.stderr } : {};
 
   // Parse --template flag. The value is consumed by index so that a project
   // name equal to the template name (`create-app minimal --template minimal`)
@@ -91,17 +79,34 @@ ${bold('Examples:')}
 
   // ── Project name ──
 
-  console.log();
-  console.log(bold('  Forma') + dim(' — Create a new full-stack application'));
-  console.log();
+  say();
+  say(bold('  Forma') + dim(' — Create a new full-stack application'));
+  say();
 
   const templateValueIdx = templateArgIdx === -1 ? -1 : templateArgIdx + 1;
   const positional = args.filter(
     (a, i) => !a.startsWith('--') && i !== templateValueIdx,
   );
+
+  // Without a terminal nobody can answer a prompt, and an agent's open stdin
+  // would leave it waiting forever. Name every missing input and exit 2.
+  // Verified by: tests/agent.test.ts > "exits 2 naming the missing flags when stdin is not a TTY, instead of prompting"
+  if (!isatty(0)) {
+    const missing: string[] = [];
+    if (!positional[0]) missing.push('<project-name> (the first argument)');
+    if (!templateArg) missing.push(`--template <${TEMPLATES.join('|')}>`);
+    if (missing.length) {
+      console.error(
+        `Missing ${missing.join(' and ')}. stdin is not a terminal, so create-app cannot ask for ${missing.length > 1 ? 'them' : 'it'}.\n` +
+          `Pass every input as an argument, e.g. create-app my-app --template minimal`,
+      );
+      process.exit(2);
+    }
+  }
+
   const projectName =
     positional[0] ||
-    (await prompts({ type: 'text', name: 'value', message: 'Project name?' })).value;
+    (await prompts({ type: 'text', name: 'value', message: 'Project name?', ...promptOut })).value;
 
   const nameError = validateProjectName(projectName ?? '');
   if (nameError) {
@@ -122,6 +127,7 @@ ${bold('Examples:')}
           description: TEMPLATE_INFO[t]!.description,
           value: t,
         })),
+        ...promptOut,
       })).template;
 
   if (!template || !TEMPLATES.includes(template)) {
@@ -129,126 +135,82 @@ ${bold('Examples:')}
     process.exit(1);
   }
 
-  // ── Validate destination ──
-
-  const dest = path.resolve(projectName);
-  // lstat, not existsSync: existsSync follows symlinks and so reports false
-  // for a dangling one, which would then make cpSync write through the link.
-  // Verified by: tests/scaffold.test.ts > "refuses to scaffold onto a dangling symlink"
-  try {
-    fs.lstatSync(dest);
-    console.error(`\n  ${dest} already exists.\n`);
-    process.exit(1);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-
-  if (isDryRun) {
-    console.log(`${dim('[dry-run]')} Would create ${cyan(projectName)} with template: ${cyan(template)}`);
-    return;
-  }
-
   // ── Scaffold ──
 
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const templateDir = path.join(__dirname, '..', 'templates', template);
-
-  if (!fs.existsSync(templateDir)) {
-    console.error(`Template "${template}" not found at ${templateDir}`);
+  const pm = detectPackageManager();
+  let result;
+  try {
+    result = await createApp({
+      name: projectName,
+      template,
+      dryRun: isDryRun,
+      packageManager: pm,
+      log: (message) => {
+        say();
+        say(dim(`  ${message}`));
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof CreateAppError)) throw err;
+    console.error(err.code === 'DESTINATION_EXISTS' ? `\n  ${err.message}\n` : err.message);
     process.exit(1);
   }
 
-  console.log();
-  console.log(dim('  Scaffolding project...'));
+  if (json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 
-  try {
-    fs.cpSync(templateDir, dest, {
-      recursive: true,
-      errorOnExist: true,
-      force: false,
-      dereference: false,
-      filter: (src) => !NEVER_COPY.has(path.basename(src)),
-    });
-
-    restoreGitignores(dest);
-
-    // Replace ALL placeholder variants
-    replacePlaceholders(dest, {
-      '{{PROJECT_NAME}}': projectName,
-      '{{APP_NAME}}': applicationName(projectName),
-      '{{project-name}}': projectName,
-    });
-
-    // The crate's own Cargo.lock entry was just renamed; put it back where
-    // cargo sorts it, so the first `cargo run` leaves the lockfile untouched.
-    placeCargoLockRoot(path.join(dest, 'Cargo.lock'), projectName);
-  } catch (err) {
-    // Never leave a half-written project behind: the next run would refuse to
-    // start because the directory now exists.
-    fs.rmSync(dest, { recursive: true, force: true });
-    throw err;
-  }
-
-  // ── Git init ──
-
-  try {
-    execSync('git init', { cwd: dest, stdio: 'ignore' });
-    execSync('git add -A', { cwd: dest, stdio: 'ignore' });
-    execSync('git commit -m "Initial commit from create-forma-app"', { cwd: dest, stdio: 'ignore' });
-  } catch {
-    // git missing, or no commit identity configured — the project is complete
-    // either way, so this is not worth failing the scaffold over.
+  if (isDryRun) {
+    say(`${dim('[dry-run]')} Would create ${cyan(projectName)} with template: ${cyan(template)}`);
+    return;
   }
 
   // ── Success output ──
 
-  const pm = detectPackageManager();
   const runCmd = pm === 'npm' ? 'npm run' : pm;
 
-  console.log();
-  console.log(green('  ✓') + bold(` Created ${projectName}`));
-  console.log();
-  console.log(dim('  Next steps:'));
-  console.log();
-  console.log(`  ${cyan('cd')} ${projectName}`);
-  console.log();
-  console.log(dim('  # Build the frontend'));
-  console.log(`  ${cyan('cd')} admin`);
+  say();
+  say(green('  ✓') + bold(` Created ${projectName}`));
+  say();
+  say(dim('  Next steps:'));
+  say();
+  say(`  ${cyan('cd')} ${projectName}`);
+  say();
+  say(dim('  # Build the frontend'));
+  say(`  ${cyan('cd')} admin`);
   // `npm ci` installs exactly admin/package-lock.json and never writes it; a
   // plain `npm install` may rewrite the shipped lockfile (npm 10 and 11 both
   // rewrite the dashboard's), leaving an untouched project modified.
   // Verified by: tests/scaffold.test.ts > "tells an npm user to install with npm ci, which leaves the shipped lockfile as it is"
   if (pm === 'npm') {
-    console.log(`  ${cyan('npm')} ci`);
+    say(`  ${cyan('npm')} ci`);
   } else {
-    console.log(dim(`  # ${pm} does not read package-lock.json; \`npm ci\` installs the tested versions`));
-    console.log(`  ${cyan(pm)} install`);
+    say(dim(`  # ${pm} does not read package-lock.json; \`npm ci\` installs the tested versions`));
+    say(`  ${cyan(pm)} install`);
   }
-  console.log(`  ${cyan(runCmd)} build`);
-  console.log(`  ${cyan('cd')} ..`);
-  console.log();
-  console.log(dim('  # Start the Rust server'));
-  console.log(`  ${cyan('cargo')} run`);
-  console.log();
-  console.log(dim(`  Open ${cyan('http://localhost:3000')}`));
-  console.log();
+  say(`  ${cyan(runCmd)} build`);
+  say(`  ${cyan('cd')} ..`);
+  say();
+  say(dim('  # Start the Rust server'));
+  say(`  ${cyan('cargo')} run`);
+  say();
+  say(dim(`  Open ${cyan('http://localhost:3000')}`));
+  say();
 
   if (template === 'dashboard') {
-    console.log(dim('  This dashboard demonstrates:'));
-    console.log(dim('  • 4 pages with createShow routing + History API (no router library)'));
-    console.log(dim('  • 8 Rust JSON API routes — unauthenticated, localhost-only by default'));
-    console.log(dim('  • createFetch, createSignal, createShow, createComputed, createList, createEffect'));
-    console.log(dim('  • Hand-rolled SVG chart, command palette (Cmd+K), Tailwind CSS v4'));
-    console.log();
+    say(dim('  This dashboard demonstrates:'));
+    say(dim('  • 4 pages with createShow routing + History API (no router library)'));
+    say(dim('  • 8 Rust JSON API routes — unauthenticated, localhost-only by default'));
+    say(dim('  • createFetch, createSignal, createShow, createComputed, createList, createEffect'));
+    say(dim('  • Hand-rolled SVG chart, command palette (Cmd+K), Tailwind CSS v4'));
+    say();
   } else if (template === 'native-router') {
-    console.log(dim('  Native navigation is enabled by the generated group bootstrap.'));
-    console.log(dim('  The layout counter persists between Home and About; links also work without JavaScript.'));
-    console.log(dim('  Rebuild admin/ and restart the Rust server after source changes.'));
-    console.log();
+    say(dim('  Native navigation is enabled by the generated group bootstrap.'));
+    say(dim('  The layout counter persists between Home and About; links also work without JavaScript.'));
+    say(dim('  Rebuild admin/ and restart the Rust server after source changes.'));
+    say();
   } else {
-    console.log(dim('  Server-side rendering:'));
-    console.log(dim(`  • ${runCmd} build:ssr  in admin/ — the server then renders the page from IR`));
-    console.log();
+    say(dim('  Server-side rendering:'));
+    say(dim(`  • ${runCmd} build:ssr  in admin/ — the server then renders the page from IR`));
+    say();
   }
 }
 

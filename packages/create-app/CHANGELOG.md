@@ -10,6 +10,7 @@ entry records the new coordinated preparation separately.
 - Add the opt-in `native-router` starter with a checked native group, typed Rust owner branches, persistent layout state, history navigation and ordinary no-JavaScript links. The template is included in published RC2; current RC3 source locks are seeds, not a published install receipt.
 - Move dashboard navigation to the browser router adapter, retaining the layout and disposing replaced route content. The minimal starter keeps its existing rendering model.
 - Verify registry signatures and current npm/Rust advisories in all three generated CI workflows before builds, including development dependencies and refusal on an unavailable advisory feed.
+- Make create-app safe for agents (FORMA-387): `--json` prints one `forma-create-app/1` result (`dir`, `template`, `versions`, `files`, `next`) on stdout with the human text on stderr; without a TTY a missing project name or `--template` exits 2 naming them instead of prompting; and the package root exports `createApp(options)` with types, which the bin now uses. The git step and interactive prompts with a TTY are unchanged.
 
 ## [3.2.0-rc.3] - Prepared; publication pending
 
