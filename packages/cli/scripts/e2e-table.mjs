@@ -1186,10 +1186,11 @@ const adversarial = [
   },
   {
     // BB-047: default-ignorable code points outside Cc and Cf (Mongolian variation
-    // selectors, U+17B4, U+2065, U+FFF0) are stripped from the echoed argument.
+    // selectors, U+17B4, U+2065, U+FFF0) never reach a door raw. BB-049: the
+    // echo names each one in its place, so it is not the plain ABCD either.
     id: 'injected/explain/default-ignorable',
     app: 'ts-only', door: 'cli-json', launch: 'node', command: 'explain', args: ['AB\u180b\u180f\u17b4\u2065\ufff0CD'],
-    expect: { exit: 2, json: USAGE_JSON, text: ['unknown code', 'ABCD'] },
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown code', 'AB<U+180B><U+180F><U+17B4><U+2065>'], forbid: ['ABCD'] },
   },
   {
     // BB-048: the CLI-003 refusal's `dir` is a path, so the refusal names it untrusted.
