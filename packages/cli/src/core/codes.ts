@@ -76,11 +76,10 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   },
   // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
   // that it cannot edit byte for byte.
-  // On this branch (#261) only the 'not UTF-8 text' half has a caller
-  // (agents.ts, refuseUnplaceable). The 'larger than forma reads' half is for
-  // the write door of #262 (BB-032: a file over the cap is refused, not read
-  // whole and appended to). #262 uses this entry word for word; the
-  // coordinator wires it when the two branches are integrated.
+  // Two callers, both in agents.ts: 'not UTF-8 text' is refuseUnplaceable
+  // (BB-050), and 'larger than forma reads' is the write door's refusal of a
+  // file over the read cap (BB-032: it is refused, not read whole and
+  // appended to).
   'CLI-020': {
     meaning: 'Cannot edit this file safely (not UTF-8 text, or larger than forma reads)',
     exit: 2,

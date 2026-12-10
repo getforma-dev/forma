@@ -132,7 +132,7 @@
   client config and each skill file through one descriptor with a 4 MiB cap
   (BB-032), instead of whole. Under `--check` a file over the cap is listed
   as stale (`larger than forma reads`), exit 2; the write door refuses with
-  `CLI-004` before it writes anything; a skill copy over the cap is a differing
+  `CLI-020` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
   copy (`CLI-009`). A folder on the way that cannot be searched refuses with
   `CLI-019` and the root-relative path, where it was an uncoded internal error
   with an absolute path. The Rust scan and the types layer's file stamp use

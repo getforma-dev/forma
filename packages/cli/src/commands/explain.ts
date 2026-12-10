@@ -113,7 +113,7 @@ const CLI_WHY: Partial<Record<CliCode, string>> = {
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
   // D65(b).
   'CLI-020':
-    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file.',
+    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file. A file over the read cap is never read: forma agents refuses it with this code (AGENTS.md, CLAUDE.md, or a client config it would merge its entry into), and forma agents --check lists it as stale, "larger than forma reads".',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);

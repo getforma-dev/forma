@@ -18,7 +18,7 @@
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
 //   every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
-//   CLI-020), and every changing file is staged as a temp file beside its
+//   CLI-020, which is also a file over the read cap: BB-032), and every changing file is staged as a temp file beside its
 //   target before the first rename (CLI-019: safe-write.ts writeAllSafe,
 //   BB-035), so a refusal leaves every file as it was.
 
@@ -527,14 +527,15 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032). --check answers it as
   // stale; the write door refuses before the first write, since nothing can
-  // be merged into a file that was not read. A file that was read is merged
-  // by its bytes (BB-050).
+  // be merged into a file that was not read: CLI-020 (D65b), the code of a
+  // file forma cannot edit safely. A file that was read is merged by its
+  // bytes (BB-050).
   const merged = (rel: string, merge: (existing: Buffer | null) => ByteMerge): Change => {
     const existing = readSafeBytes(root, rel);
     if (existing !== TOO_LARGE) return { rel, merge: merge(existing) };
     if (opts.check) return { rel, merge: { bytes: Buffer.alloc(0), state: 'stale', detail: TOO_LARGE_DETAIL } };
-    throw new CliRefusal('CLI-004', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
-      `Shorten ${rel} (or move it aside), then re-run`,
+    throw new CliRefusal('CLI-020', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
+      `Save ${rel} as UTF-8 text under ${SAFE_READ_CAP / 1_048_576} MiB, then re-run`,
     ]);
   };
   const changes: Change[] = [merged('AGENTS.md', (existing) => mergeBlockBytes(existing, block)), merged('CLAUDE.md', mergeImportBytes)];

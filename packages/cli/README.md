@@ -81,7 +81,9 @@ untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
 denied or a read-only file system); and `CLI-020` when `AGENTS.md` or
 `CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL
-bytes): save it as UTF-8, then re-run. Every code is in the table below.
+bytes), or when a file `forma agents` would merge into is larger than forma
+reads (4 MiB): save it as UTF-8 text under 4 MiB, then re-run. Every code is
+in the table below.
 
 `forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
