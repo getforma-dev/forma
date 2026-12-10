@@ -2,17 +2,18 @@
 // accepted wherever the CLI reads JSON, as npm accepts it. verify used to
 // refuse with a false CLI-003 "package.json has no build:ssr or build script".
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
+import { parseJson } from '../../src/core/json.js';
 import { findProject } from '../../src/core/project.js';
 import type { VerifyData } from '../../src/core/render.js';
 import { ownVersion, readVersions } from '../../src/core/versions.js';
 import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 
 const CLI = ownVersion();
-const BOM = '﻿';
+const BOM = '\uFEFF';
 const MANIFEST = JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} });
 
 function withBom(file: string): void {
@@ -43,5 +44,19 @@ describe('BB-017: a leading BOM in JSON', () => {
     const root = makeStack(tempDir());
     withBom(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'));
     expect(readVersions(findProject(root), CLI).versions.core).toBe('3.2.0');
+  });
+
+  it('parseJson drops one leading BOM and nothing else', () => {
+    expect(parseJson(`${BOM}{"a":1}`)).toEqual({ a: 1 });
+    expect(parseJson('{"a":1}')).toEqual({ a: 1 });
+    expect(() => parseJson(`${BOM}${BOM}{"a":1}`)).toThrow();
+  });
+
+  it('no source file holds the BOM as a literal, invisible character (it is written \\uFEFF)', () => {
+    const src = path.join(import.meta.dirname, '..', '..', 'src');
+    const holding = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts'))
+      .filter((f) => readFileSync(path.join(src, f), 'utf8').includes(BOM));
+    expect(holding).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@
 // imports only Node built-ins (tests run it alone under type stripping) and
 // reads only the pidfile and lock this CLI writes itself.
 
-const BOM = '﻿';
+const BOM = '\uFEFF';
 
 /** JSON.parse, after removing one leading byte order mark. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
