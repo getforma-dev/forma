@@ -1,0 +1,318 @@
+// The app's pages as admin/build.ts declares them (plan §4, entries.ts). The
+// file is parsed with @babel/parser and read statically; it is never run, so
+// nothing in it executes (plan §10 A1, A2).
+//
+// What is read: the first `build({...})` call (the one imported from
+// @getforma/build), its `ssr`, `entryPoints`, `ssrEntryPoints`,
+// `navigationGroups` and `routes`. Values may be literals, top-level `const`
+// bindings to literals, and spreads; a conditional spread
+// (`...(isSsr ? { ssrEntryPoints: {...} } : {})`, minimal's shape) is read as
+// its first branch, the server-rendered build. What cannot be read statically
+// is named in `unread`.
+
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parse } from '@babel/parser';
+import type { Project } from './project.js';
+
+export interface BuildEntryPoint {
+  /** As written in build.ts, relative to the build.ts directory. */
+  entry: string;
+  outfile: string;
+  /** The page name: the outfile without `.js`, as @getforma/build names it. */
+  page: string;
+  /** `false` when the entry declares `ssr: false`. */
+  ssr: boolean;
+}
+
+export interface NavigationGroup {
+  id: string;
+  owners: string[];
+}
+
+export interface BuildConfig {
+  /** Absolute path of the build.ts that was read. */
+  file: string;
+  /** on: `ssr: true`; off: absent or `ssr: false`; conditional: any other value (read as on). */
+  ssrMode: 'on' | 'off' | 'conditional';
+  entryPoints: BuildEntryPoint[];
+  ssrEntryPoints: Record<string, string>;
+  navigationGroups: NavigationGroup[];
+  /** Route keys and the page names each serves. */
+  routes: Record<string, string[]>;
+  /** Keys (or `build call`) that could not be read statically. */
+  unread: string[];
+}
+
+/** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
+export interface SsrEntry {
+  page: string;
+  /** Absolute path of the SSR entry (ssrEntryPoints[page], else the entry). */
+  entry: string;
+  /** Absolute path of the browser entry. */
+  client: string;
+  navigationOwner: boolean;
+}
+
+const UNKNOWN: unique symbol = Symbol('unknown');
+type Value = string | number | boolean | null | Value[] | { [key: string]: Value } | typeof UNKNOWN;
+
+// Babel's node types are not a dependency here; the walker reads plain objects.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Node = any;
+
+interface Scope {
+  consts: Map<string, Node>;
+  resolving: Set<string>;
+}
+
+function isObject(v: Value): v is { [key: string]: Value } {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function propertyKey(prop: Node): string | null {
+  if (prop.computed) return prop.key?.type === 'StringLiteral' ? prop.key.value : null;
+  if (prop.key?.type === 'Identifier') return prop.key.name;
+  if (prop.key?.type === 'StringLiteral') return prop.key.value;
+  if (prop.key?.type === 'NumericLiteral') return String(prop.key.value);
+  return null;
+}
+
+/** Evaluates a literal-shaped expression; anything else is UNKNOWN. */
+function evaluate(node: Node, scope: Scope): Value {
+  if (!node) return UNKNOWN;
+  switch (node.type) {
+    case 'StringLiteral':
+    case 'NumericLiteral':
+    case 'BooleanLiteral':
+      return node.value;
+    case 'NullLiteral':
+      return null;
+    case 'TemplateLiteral':
+      return node.expressions.length === 0 ? node.quasis.map((q: Node) => q.value.cooked ?? '').join('') : UNKNOWN;
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSNonNullExpression':
+    case 'TSTypeAssertion':
+    case 'ParenthesizedExpression':
+      return evaluate(node.expression, scope);
+    case 'Identifier': {
+      const init = scope.consts.get(node.name);
+      if (!init || scope.resolving.has(node.name)) return UNKNOWN;
+      scope.resolving.add(node.name);
+      try {
+        return evaluate(init, scope);
+      } finally {
+        scope.resolving.delete(node.name);
+      }
+    }
+    case 'ArrayExpression': {
+      const out: Value[] = [];
+      for (const el of node.elements) {
+        if (!el) continue;
+        if (el.type === 'SpreadElement') {
+          const spread = evaluate(el.argument, scope);
+          if (!Array.isArray(spread)) return UNKNOWN;
+          out.push(...spread);
+        } else out.push(evaluate(el, scope));
+      }
+      return out;
+    }
+    case 'ObjectExpression': {
+      const out: { [key: string]: Value } = {};
+      for (const prop of node.properties) {
+        if (prop.type === 'ObjectProperty') {
+          const key = propertyKey(prop);
+          if (key !== null) out[key] = evaluate(prop.value, scope);
+        } else if (prop.type === 'SpreadElement') {
+          const spread = evaluateSpread(prop.argument, scope);
+          if (isObject(spread)) Object.assign(out, spread);
+        }
+        // Methods and getters carry no configuration the check reads.
+      }
+      return out;
+    }
+    default:
+      return UNKNOWN;
+  }
+}
+
+/**
+ * A spread inside the build call's options. `cond ? {...} : {...}` reads the
+ * first branch and `cond && {...}` the right side: the server-rendered build,
+ * the one `verify full` runs.
+ */
+function evaluateSpread(node: Node, scope: Scope): Value {
+  let n = node;
+  while (n && (n.type === 'ParenthesizedExpression' || n.type === 'TSAsExpression')) n = n.expression;
+  if (n?.type === 'ConditionalExpression') return evaluate(n.consequent, scope);
+  if (n?.type === 'LogicalExpression' && n.operator === '&&') return evaluate(n.right, scope);
+  return evaluate(n, scope);
+}
+
+/** Every node below `root`, depth first, without Babel's traverse. */
+function* walk(root: Node): Generator<Node> {
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node.type !== 'string') continue;
+    yield node;
+    for (const key of Object.keys(node)) {
+      if (key === 'loc' || key === 'start' || key === 'end' || key === 'leadingComments' || key === 'trailingComments') continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (let i = child.length - 1; i >= 0; i--) if (child[i] && typeof child[i].type === 'string') stack.push(child[i]);
+      } else if (child && typeof child.type === 'string') stack.push(child);
+    }
+  }
+}
+
+function stringRecord(v: Value): Record<string, string> | null {
+  if (!isObject(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) if (typeof val === 'string') out[k] = val;
+  return out;
+}
+
+/** Reads a build.ts source. `file` is used only to report where it came from. */
+export function parseBuildConfig(source: string, file: string): BuildConfig {
+  const config: BuildConfig = {
+    file,
+    ssrMode: 'off',
+    entryPoints: [],
+    ssrEntryPoints: {},
+    navigationGroups: [],
+    routes: {},
+    unread: [],
+  };
+  let ast: Node;
+  try {
+    ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
+  } catch {
+    config.unread.push('build.ts (does not parse)');
+    return config;
+  }
+  const scope: Scope = { consts: new Map(), resolving: new Set() };
+  const buildNames = new Set<string>();
+  const namespaces = new Set<string>();
+  for (const stmt of ast.program.body) {
+    if (stmt.type === 'ImportDeclaration' && stmt.source.value === '@getforma/build') {
+      for (const spec of stmt.specifiers) {
+        if (spec.type === 'ImportSpecifier' && (spec.imported.name ?? spec.imported.value) === 'build') buildNames.add(spec.local.name);
+        if (spec.type === 'ImportNamespaceSpecifier' || spec.type === 'ImportDefaultSpecifier') namespaces.add(spec.local.name);
+      }
+    }
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+    if (decl?.type === 'VariableDeclaration' && decl.kind === 'const') {
+      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init) scope.consts.set(d.id.name, d.init);
+    }
+  }
+  if (buildNames.size === 0 && namespaces.size === 0) buildNames.add('build');
+
+  let options: Node = null;
+  for (const node of walk(ast.program)) {
+    if (node.type !== 'CallExpression') continue;
+    const callee = node.callee;
+    const named = callee.type === 'Identifier' && buildNames.has(callee.name);
+    const member =
+      callee.type === 'MemberExpression' &&
+      callee.object.type === 'Identifier' &&
+      namespaces.has(callee.object.name) &&
+      callee.property.type === 'Identifier' &&
+      callee.property.name === 'build';
+    if ((named || member) && node.arguments[0]) {
+      options = node.arguments[0];
+      break;
+    }
+  }
+  if (!options) {
+    config.unread.push('build call');
+    return config;
+  }
+  const value = evaluate(options, scope);
+  if (!isObject(value)) {
+    config.unread.push('build call');
+    return config;
+  }
+
+  const ssr = value.ssr;
+  if (ssr === true) config.ssrMode = 'on';
+  else if (ssr === undefined || ssr === false) config.ssrMode = 'off';
+  else config.ssrMode = 'conditional';
+
+  const entries = value.entryPoints;
+  if (Array.isArray(entries)) {
+    for (const e of entries) {
+      if (!isObject(e) || typeof e.entry !== 'string' || typeof e.outfile !== 'string') {
+        config.unread.push('entryPoints[]');
+        continue;
+      }
+      config.entryPoints.push({
+        entry: e.entry,
+        outfile: e.outfile,
+        page: path.posix.basename(e.outfile.replace(/\\/g, '/'), '.js'),
+        ssr: e.ssr !== false,
+      });
+    }
+  } else if (entries !== undefined) config.unread.push('entryPoints');
+
+  if (value.ssrEntryPoints !== undefined) {
+    const rec = stringRecord(value.ssrEntryPoints);
+    if (rec) config.ssrEntryPoints = rec;
+    else config.unread.push('ssrEntryPoints');
+  }
+
+  const groups = value.navigationGroups;
+  if (Array.isArray(groups)) {
+    for (const g of groups) {
+      if (!isObject(g) || !Array.isArray(g.owners)) {
+        config.unread.push('navigationGroups[]');
+        continue;
+      }
+      config.navigationGroups.push({
+        id: typeof g.id === 'string' ? g.id : '',
+        owners: g.owners.filter((o): o is string => typeof o === 'string'),
+      });
+    }
+  } else if (groups !== undefined) config.unread.push('navigationGroups');
+
+  const routes = value.routes;
+  if (isObject(routes)) {
+    for (const [route, r] of Object.entries(routes)) {
+      config.routes[route] = isObject(r) && Array.isArray(r.js) ? r.js.filter((j): j is string => typeof j === 'string') : [];
+    }
+  } else if (routes !== undefined) config.unread.push('routes');
+
+  return config;
+}
+
+/** Where build.ts lives: admin/ in a stack app, the package directory in TS-only mode. */
+export function buildFilePath(project: Project): string {
+  return path.join(project.npmDir, 'build.ts');
+}
+
+/** Reads the app's build.ts, or returns null when it has none. */
+export function readBuildConfig(project: Project): BuildConfig | null {
+  const file = buildFilePath(project);
+  if (!existsSync(file)) return null;
+  return parseBuildConfig(readFileSync(file, 'utf8'), file);
+}
+
+/**
+ * The SSR entries @getforma/build would hand to formaSsrPlugin: in SSR mode,
+ * every entry without `ssr: false`, through ssrEntryPoints[page] when set;
+ * navigation owners are the pages any navigation group lists.
+ */
+export function ssrEntries(config: BuildConfig): SsrEntry[] {
+  if (config.ssrMode === 'off') return [];
+  const base = path.dirname(config.file);
+  const owners = new Set(config.navigationGroups.flatMap((g) => g.owners));
+  return config.entryPoints
+    .filter((e) => e.ssr)
+    .map((e) => ({
+      page: e.page,
+      entry: path.resolve(base, config.ssrEntryPoints[e.page] ?? e.entry),
+      client: path.resolve(base, e.entry),
+      navigationOwner: owners.has(e.page),
+    }));
+}

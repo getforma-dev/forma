@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import type { ExitCode } from './codes.js';
 import { infoCommand } from '../commands/info.js';
 import { explainCommand } from '../commands/explain.js';
+import { checkCommand } from '../commands/check.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -54,7 +55,7 @@ export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
 
-export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, explainCommand];
+export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand];
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {

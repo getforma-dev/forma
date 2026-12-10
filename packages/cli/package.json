@@ -28,12 +28,14 @@
     "test": "npm run build && vitest run",
     "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
     "check:skill": "node scripts/check-skill.mjs",
-    "bundle-knowledge": "node scripts/bundle-knowledge.mjs"
+    "bundle-knowledge": "node scripts/bundle-knowledge.mjs",
+    "test:slow": "vitest run --config vitest.slow.config.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@babel/parser": "7.29.18",
     "zod": "4.6.7"
   },
   "devDependencies": {

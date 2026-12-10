@@ -19,6 +19,13 @@ forma info [--json]     # app root, mode (stack or TypeScript-only), versions, m
 forma --version
 ```
 
+`forma check` (steps 1.2 and 1.3) is built in `src/commands/check.ts`: a static
+check that never runs app code. It reads `admin/build.ts` without running it,
+runs each server-rendered entry through the app's own compiler and esbuild
+(`write:false`), and prints through the one renderer (`src/core/render.ts`),
+which strips and escapes all quoted project text. It joins the command table
+in a follow-up change.
+
 Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
 install `CLI-003`). Every refusal names its code and the next line to run.
@@ -30,6 +37,8 @@ npm ci --ignore-scripts
 npm run build
 npm test                               # builds, then runs every suite
 npm test -- project versions           # step 1.1's suites
+npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
+npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry)
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 ```
