@@ -46,6 +46,7 @@ import { assertNoServerFunctions, serverDirectiveGuard } from './server-directiv
 import {
   DiagnosticsCollector,
   danglingReportParent,
+  diagnosticsJsonSetting,
   isInsideOutputDir,
   resolveDiagnosticOptions,
   strictFailure,
@@ -431,16 +432,22 @@ function validateConfig(config: BuildConfig): void {
   // the previous build on failure (which must stay untouched, L-21), and
   // served or embedded with the assets (FORMA-119).
   // Verified by: packages/build/tests/strict.test.ts > "refuses a JSON report path inside outputDir, before anything is written"
-  if (config.diagnosticsJson !== undefined) {
-    if (isInsideOutputDir(config.diagnosticsJson, config.outputDir)) {
+  // FORMA_DIAGNOSTICS_JSON, used when the config sets no report, is checked
+  // the same way and named in the refusal (FORMA-382).
+  // Verified by: packages/build/tests/diagnostics-json-env.test.ts > "refuses a FORMA_DIAGNOSTICS_JSON path inside outputDir, naming the variable, before anything is written"
+  const report = diagnosticsJsonSetting(config);
+  if (config.diagnosticsJson !== undefined || report) {
+    const path = report?.path ?? config.diagnosticsJson!;
+    const setting = report?.from ?? 'diagnosticsJson';
+    if (isInsideOutputDir(path, config.outputDir)) {
       problems.push(
-        `diagnosticsJson '${config.diagnosticsJson}' is inside outputDir '${config.outputDir}': the build replaces outputDir whole, and its files are served; write the report outside it`,
+        `${setting} '${path}' is inside outputDir '${config.outputDir}': the build replaces outputDir whole, and its files are served; write the report outside it`,
       );
     }
     // A parent that is a link to nothing would fail the write with a bare
     // ENOENT after the whole build ran (FORMA-245).
     // Verified by: packages/build/tests/strict.test.ts > "refuses a report whose parent is a link to nothing, naming the link and where it points, before creating anything"
-    const dangling = danglingReportParent(config.diagnosticsJson);
+    const dangling = danglingReportParent(path, setting);
     if (dangling) problems.push(dangling);
   }
 
@@ -1011,6 +1018,20 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         if(accepted){lastManifest=text;ready(accepted);}
         return true;
       };
+      // The JSON report describes the pages as they are now (FORMA-382, F2).
+      // Once every context's first build is in, each cycle that ends, failed or
+      // not, rewrites it from the collector, which holds each page's latest
+      // compilation; writeDiagnosticsJson renames a complete temporary file over
+      // it, so a reader never sees half a report. A failed rewrite is printed and
+      // the watcher keeps going; the next cycle tries again.
+      // Verified by: packages/build/tests/diagnostics-json-env.test.ts > "rewrites the report after every watch rebuild, failed or not, and only by rename"
+      let reportLive=false;
+      const watchDiagnostics=()=>[...collector.all(), ...(duplicateCore ? [duplicateCore] : [])];
+      const rewriteWatchReport=()=>{
+        if(!reportLive||!config.diagnosticsJson)return;
+        try { writeDiagnosticsJson(config.diagnosticsJson, strict, watchDiagnostics()); }
+        catch (error) { console.error(`   SSR diagnostics not written: ${(error as Error).message} (the next rebuild tries again)`); }
+      };
       let cycleStarted=performance.now();
       const clock:esbuild.Plugin={name:'forma-paired-clock',setup(builder){builder.onStart(()=>{cycleStarted=performance.now();});}};
 
@@ -1026,8 +1047,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
             setup(builder) {
               builder.onEnd(result => {
                 firstBuilt();
-                if (result.errors.length || !result.metafile) return;
-                publishWatch(result,'split',config.entryPoints);
+                try { if (!result.errors.length && result.metafile) publishWatch(result,'split',config.entryPoints); }
+                finally { rewriteWatchReport(); }
               });
             },
           },recovery.plugin],
@@ -1046,12 +1067,18 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           metafile: true,
           write: false,
           plugins: [clock,...(shared.plugins??[]),...(formaSsrPlugin&&entry.ssr!==false?[formaSsrPlugin({page:basename(entry.outfile,'.js'),outDir:distDir,entryPoint:config.ssrEntryPoints?.[basename(entry.outfile,'.js')]??entry.entry,clientEntryPoint:entry.entry,...pluginShared,onSourcesChanged:()=>recovery.changed()})]:[]),...(config.clientTemplates?[compiler!.formaClientPlugin()]:[]),jsxNamespaceFallback(),{name:'forma-paired-publish',setup(builder){
-            builder.onEnd(result=>{try{if(!result.errors.length&&result.metafile)publishWatch(result,basename(entry.outfile,'.js'),[entry]);}finally{firstBuilt();}});
+            builder.onEnd(result=>{try{if(!result.errors.length&&result.metafile)publishWatch(result,basename(entry.outfile,'.js'),[entry]);}finally{rewriteWatchReport();firstBuilt();}});
           }},recovery.plugin],
         }));
         await ctx.watch();
         await firstBuild;
       }
+
+      // Every page has compiled once: the first complete report, written before
+      // waiting for a publishable manifest, which a failing page holds back.
+      // From here on each rebuild rewrites it.
+      reportLive=true;
+      if (config.diagnosticsJson) writeDiagnosticsJson(config.diagnosticsJson, strict, watchDiagnostics());
 
       // The dev manifest selects a complete retained generation. Old URLs stay
       // readable for requests already holding an earlier manifest/HTML response.
@@ -1061,9 +1088,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       // Generate a dev service worker so /sw.js doesn't 404
       generateServiceWorker(config, workerSourceFor(config, { app: config.app!, assets: {}, build: 'dev' }));
 
-      // The pages' first compilation; each rebuild replaces its page's own.
-      const diagnostics = [...collector.all(), ...(duplicateCore ? [duplicateCore] : [])];
-      if (config.diagnosticsJson) writeDiagnosticsJson(config.diagnosticsJson, strict, diagnostics);
+      // The pages' compilations so far; each rebuild replaces its page's own.
+      const diagnostics = watchDiagnostics();
 
       return {
         manifest,

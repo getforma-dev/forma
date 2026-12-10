@@ -36,11 +36,33 @@ export interface CompilerDiagnostic {
 /** Where the published subset and catalogue live. */
 export const CATALOGUE_URL = 'https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md';
 
+/** The environment variable that asks for the JSON report when the config does not (FORMA-382, F2). */
+export const DIAGNOSTICS_JSON_ENV = 'FORMA_DIAGNOSTICS_JSON';
+
+/**
+ * Where the JSON report goes, and which setting asked for it: the config's
+ * `diagnosticsJson` when it is set (an explicit `''` too, which asks for no
+ * report), else `FORMA_DIAGNOSTICS_JSON` when it is set and not empty, so an
+ * agent gets the report without editing the build script (FORMA-382, F2). The
+ * path is returned as written: like the config's, it is resolved against the
+ * working directory when the report is written.
+ * Verified by: packages/build/tests/diagnostics-json-env.test.ts > "an explicit diagnosticsJson wins over FORMA_DIAGNOSTICS_JSON, and an empty variable asks for nothing"
+ */
+export function diagnosticsJsonSetting(
+  config: Pick<BuildConfig, 'diagnosticsJson'>,
+  env: NodeJS.ProcessEnv = process.env,
+): { path: string; from: 'diagnosticsJson' | typeof DIAGNOSTICS_JSON_ENV } | undefined {
+  if (config.diagnosticsJson !== undefined) return config.diagnosticsJson ? { path: config.diagnosticsJson, from: 'diagnosticsJson' } : undefined;
+  const value = env[DIAGNOSTICS_JSON_ENV];
+  return value ? { path: value, from: DIAGNOSTICS_JSON_ENV } : undefined;
+}
+
 /**
  * 3.0 always rejects unsupported native constructs. The old config and
  * environment switches remain accepted no-ops through 3.x; invalid environment
  * spellings still fail rather than being mistaken for a valid option.
- * `diagnosticsJson` remains config only. No command-line flag is read here.
+ * `diagnosticsJson` comes from the config, else from `FORMA_DIAGNOSTICS_JSON`
+ * (see `diagnosticsJsonSetting`). No command-line flag is read here.
  * Verified by: packages/build/tests/strict-only.test.ts > "accepts old false flags as no-ops while reporting the effective strict mode"
  */
 export function resolveDiagnosticOptions(
@@ -55,7 +77,8 @@ export function resolveDiagnosticOptions(
       );
     }
   }
-  return { strict: true, ...(config.diagnosticsJson ? { diagnosticsJson: config.diagnosticsJson } : {}) };
+  const report = diagnosticsJsonSetting(config, env);
+  return { strict: true, ...(report ? { diagnosticsJson: report.path } : {}) };
 }
 
 /**
@@ -196,7 +219,7 @@ export const DIAGNOSTICS_JSON_VERSION = 1;
  * beside it: it describes the user's path, not an SSR construct.
  * Verified by: packages/build/tests/strict.test.ts > "refuses a report whose parent is a link to nothing, naming the link and where it points, before creating anything"
  */
-export function danglingReportParent(report: string): string | undefined {
+export function danglingReportParent(report: string, setting = 'diagnosticsJson'): string | undefined {
   let current = dirname(resolve(report));
   for (;;) {
     let isLink = false;
@@ -220,7 +243,7 @@ export function danglingReportParent(report: string): string | undefined {
         // Reported as unreadable.
       }
       return (
-        `diagnosticsJson '${report}' needs the directory '${current}', a symbolic link to '${target}', ` +
+        `${setting} '${report}' needs the directory '${current}', a symbolic link to '${target}', ` +
         (loop ? 'which loops back on itself' : 'which does not exist') +
         ': ' + (loop ? 'remove the link' : 'create that directory, remove the link') + ', or write the report somewhere else'
       );
