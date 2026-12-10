@@ -51,13 +51,15 @@ import {
   VERIFY_BUILD_FAILED,
   type Manifest,
 } from '../core/build-report.js';
-import { parseServerOutput } from '../core/bind-parse.js';
+import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { findProject, type Project } from '../core/project.js';
 import {
   CHECK_NEXT,
+  displayPath,
+  renderCatalogue,
   renderVerify,
   verifyText,
   type CatalogueEntry,
@@ -68,7 +70,8 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { serveAndProbe, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/serve-probe.js';
+import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { rootAliases } from './check.js';
 
@@ -79,70 +82,21 @@ const input = z
   })
   .strict();
 
-/** Codes verify reports that no Forma catalogue has: its own failures, and CLI codes reported as findings. */
-export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
-  [VERIFY_BUILD_FAILED]: {
-    title: 'The build failed without a Forma code',
-    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. The previous admin/dist stays in place.',
-    fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
-  },
-  [VERIFY_CARGO_FAILED]: {
-    title: 'The Rust build failed',
-    why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
-    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
-  },
-  [VERIFY_SERVER_EXITED]: {
-    title: 'The server exited before it listened',
-    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT).',
-    fix: 'Run the binary yourself (cargo run) to read its whole output, fix the cause, then run forma verify full again.',
-  },
-  [VERIFY_PAGE_STATUS]: {
-    title: 'A page did not answer 200',
-    why: 'A GET of a parameterless route from the manifest answered another status, or nothing. A RENDER finding for the same route names the cause when the server logged one.',
-    fix: "Check the route's handler in src/main.rs and the route in build.ts, then run forma verify full again.",
-  },
-  [VERIFY_NEVER_LISTENED]: {
-    title: 'The server never listened',
-    why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
-    fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
-  },
-  'CLI-006': {
-    title: CODES['CLI-006'].meaning,
-    why: 'A step of verify ran past the bound (540 s unless --timeout says otherwise); its process tree was stopped.',
-    fix: 'Run verify in the background, or with a longer --timeout; a cold cargo build is the slow step.',
-  },
-  'CLI-007': {
-    title: CODES['CLI-007'].meaning,
-    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script.',
-    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts), then run forma verify full again.',
-  },
-  'CLI-008': {
-    title: CODES['CLI-008'].meaning,
-    why: 'verify runs the binary with FORMA_HOST=127.0.0.1, and it listened on another address, which other machines may reach.',
-    fix: 'Bind the listener to 127.0.0.1 (Ipv4Addr::LOCALHOST) in src/main.rs, or read FORMA_HOST as the dashboard template does.',
-  },
-  'CLI-010': {
-    title: CODES['CLI-010'].meaning,
-    why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
-    fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
-  },
-  'CLI-014': {
-    title: CODES['CLI-014'].meaning,
-    why: 'npm or cargo ended by a signal that verify did not send: the out-of-memory killer, or a kill from another process. Nothing is known about the code yet.',
-    fix: 'Free memory or stop other builds (CARGO_BUILD_JOBS lowers cargo\'s peak), then run forma verify full again.',
-  },
-  'CLI-011': {
-    title: CODES['CLI-011'].meaning,
-    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
-    fix: 'Run cargo build once to update Cargo.lock, then run forma verify full again.',
-  },
-});
+// The catalogue of verify's own codes lives in core/verify-codes.ts, where
+// explain reads it without reaching exec.ts (D50).
+export { VERIFY_CATALOGUE };
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
   fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
+  /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
+  manifest: (file: string) =>
+    `Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so ${file} matches the server, then run forma verify full again`,
+  /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
+  frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
+  frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
   ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
   stale: 'Inputs changed while verify ran: run forma verify full again',
@@ -219,7 +173,7 @@ export function inputsChanged(before: Map<string, number>, after: Map<string, nu
 // The run
 // ---------------------------------------------------------------------------
 
-interface RunState {
+export interface RunState {
   diagnostics: RawVerifyDiagnostic[];
   info: string[];
   steps: Partial<Record<VerifyStep, StepState>>;
@@ -355,15 +309,47 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   return outcome.executable;
 }
 
-async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<void> {
+/**
+ * The next lines for a server that stopped at start, one per kind of bind
+ * error: a BIND or LOAD error shows one page a run; a MANIFEST code asks for
+ * a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
+ */
+export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup, manifest: string = DEFAULT_MANIFEST): string[] {
+  const next: string[] = [];
+  for (const d of bindErrors) {
+    let line: string = VERIFY_NEXT.onePage;
+    if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest(manifest);
+    else if (d.code.startsWith('FRAME-')) {
+      const fix = renderCatalogue(catalogue(d.code)?.fix);
+      line = fix ? VERIFY_NEXT.frame(fix) : VERIFY_NEXT.frameUnknown;
+    }
+    if (!next.includes(line)) next.push(line);
+  }
+  return next;
+}
+
+/** The manifest a MANIFEST next line names when the build config gives no other: the template's. */
+export const DEFAULT_MANIFEST = 'admin/dist/manifest.json';
+
+/** The build's manifest as a next line names it: root-relative, under the configured outputDir. */
+export function manifestShown(project: Project, config: BuildConfig | null): string {
+  return displayPath(manifestFile(project, config), { root: project.root });
+}
+
+async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
   const r = await serveAndProbe(session, executable, project.root, env, manifest);
-  const fromOutput = parseServerOutput(r.stdout, r.stderr, { manifest, config, root: project.root });
+  serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
+}
+
+/** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
+export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
+  const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
   if (r.exitedEarly) {
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
-    if (bindErrors.length) st.next.push(VERIFY_NEXT.onePage);
+    if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
     else {
       const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
       st.diagnostics.push({
@@ -413,6 +399,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
@@ -444,7 +431,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         },
         cargo: () => cargoLevel(project, session, env, st),
         serve: async (exe) => {
-          await serveLevel(project, config, manifest, exe, session, env, st);
+          await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
       });
@@ -482,7 +469,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       info: st.info,
       diagnostics: st.diagnostics,
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
-      catalogue: catalogueFor(report.versions.core),
+      catalogue,
     });
     return { exit: exitFor(data, st.diagnostics), data };
   },

@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+- `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
+  log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
+  findings of layer `log`, through `verify full`'s parser, so both give the
+  same findings for the same lines (a BIND finding with `route`, `prop_path`,
+  `ts` and `rust`). A file must be inside the app root (`CLI-002`); `-` reads
+  stdin; at most 1 MiB is read, cut at the last whole line with an info line;
+  invalid UTF-8 is replaced. The MCP `check` tool takes the same `log` input,
+  a path inside the root. The server parser also reads MANIFEST, HEAD and
+  FRAME lines and coded lines outside the BIND/LOAD forms, for `verify full`
+  too. With no newline in the first 1 MiB, the cut ends on a whole UTF-8
+  character.
+- Every log-parsing pattern runs in linear time (D60): the tracing field strip
+  (exponential on a crafted line of quoted fields), the tracing message and
+  the coded-line fallback (quadratic before a U+2028), and the outside-root
+  path rewrite of a message (quadratic on `=/` runs; at most 64 directories
+  now).
+- `verify full`: a server that stops at start on a MANIFEST code gets a
+  rebuild-the-frontend next line, and on a FRAME-1xx code its catalogue fix,
+  instead of the one-page props line.
+- `forma explain` answers the CLI's own codes (D50): `CLI-001` to `CLI-018`
+  (meaning, exit status, next line), `CHECK-101` and `CHECK-102`, and
+  `VERIFY-001` to `VERIFY-005`, in the `forma-explain/1` shape, with the
+  explain entry itself as the doc pointer (`doc.path` null). A TypeScript code
+  stays a usage refusal whose next line says TypeScript owns it.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

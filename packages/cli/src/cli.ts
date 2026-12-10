@@ -30,6 +30,8 @@ export interface RunOptions {
   reexec?: boolean;
   stdout?: Writer;
   stderr?: Writer;
+  /** Read only by a command given '-' for a file (forma check --log -); process.stdin when absent, touched only then. */
+  stdin?: NodeJS.ReadableStream;
 }
 
 type FlagKind = 'boolean' | 'string' | 'number' | 'enum';
@@ -248,7 +250,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion, env });
+    const result = await spec.run(checked.data, { cwd, cliVersion, env, ...(spec.ownsStdio ? {} : { stdin: () => opts.stdin ?? process.stdin }) });
     // A command that owns stdin and stdout (the MCP server) has printed all it prints.
     if (spec.ownsStdio) return result.exit;
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
