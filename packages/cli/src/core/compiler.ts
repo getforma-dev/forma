@@ -58,6 +58,8 @@ export interface LoadedCompiler {
   file: string;
   formaSsrPlugin: SsrPluginFactory;
   catalogue: CatalogueLookup;
+  /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
+  reportsReactiveReads: boolean;
 }
 
 export interface LoadedEsbuild {
@@ -180,6 +182,7 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
       file: found.file,
       formaSsrPlugin: mod.formaSsrPlugin as SsrPluginFactory,
       catalogue: catalogueFrom(mod),
+      reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
     },
   };
 }

@@ -1,0 +1,239 @@
+// The MCP door's binding (step 5.2, plan §10 A1): no tool takes a root; the
+// app's compiler, esbuild and typescript are resolved once per session and
+// reused by every call; the door never re-executes another CLI and refuses at
+// startup with CLI-001 when its bin is not the app's installed CLI; and
+// --docs-only serves explain and docs only, loading no compiler, TypeScript or
+// app code (check and info stay listed and answer CLI-005).
+//
+// The loaders are wrapped in spies (vi.mock) so the resolutions are counted
+// where they happen, not where the toolchain says they happen.
+
+import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { run } from '../src/cli.js';
+import { checkCommand } from '../src/commands/check.js';
+import { CODES } from '../src/core/codes.js';
+import * as compilerModule from '../src/core/compiler.js';
+import { COMMANDS } from '../src/core/commands.js';
+import { CHECK_NEXT } from '../src/core/render.js';
+import * as typesModule from '../src/core/types.js';
+import { ownVersion } from '../src/core/versions.js';
+import { assertOwnInstall, BIN_UNDER_ROOT, instructionsFor, serveStdio, shellLineFor } from '../src/mcp.js';
+import { installFakeToolchain, makeCheckApp } from './check-fixtures.js';
+import { makeStack, tempDir, write } from './fixtures.js';
+import { call, connect, textOf } from './mcp-client.js';
+
+vi.mock('../src/core/compiler.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/core/compiler.js')>();
+  return {
+    ...real,
+    loadCompiler: vi.fn(real.loadCompiler),
+    loadEsbuild: vi.fn(real.loadEsbuild),
+    compilerReportsReactiveReads: vi.fn(real.compilerReportsReactiveReads),
+  };
+});
+
+vi.mock('../src/core/types.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/core/types.js')>();
+  return { ...real, loadTypeScript: vi.fn(real.loadTypeScript) };
+});
+
+const OWN_TS = path.dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+const TSCONFIG = JSON.stringify({
+  compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, lib: ['ES2022'], types: [] },
+  files: ['src/rows.ts'],
+});
+const ROWS = 'type Row = { id: number };\n\nexport function rows(): Row[] {\n  return [{ id: 1 }];\n}\n';
+
+type Structured = { done: boolean; next: string[]; code?: string | null; [key: string]: unknown };
+const sc = (r: { structuredContent?: unknown }) => r.structuredContent as Structured;
+
+/** How often each loader resolved a package since the last reset. */
+function resolutions(): Record<string, number> {
+  return {
+    compiler: vi.mocked(compilerModule.loadCompiler).mock.calls.length,
+    esbuild: vi.mocked(compilerModule.loadEsbuild).mock.calls.length,
+    reactiveReads: vi.mocked(compilerModule.compilerReportsReactiveReads).mock.calls.length,
+    typescript: vi.mocked(typesModule.loadTypeScript).mock.calls.length,
+  };
+}
+
+let shared: string;
+/** A stack app with the fake compiler and esbuild, a copy of this package's typescript and a tsconfig. */
+let app: string;
+
+beforeAll(() => {
+  shared = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-mcp-flags-')));
+  app = makeCheckApp(path.join(shared, 'app'));
+  cpSync(OWN_TS, path.join(app, 'admin', 'node_modules', 'typescript'), { recursive: true });
+  write(path.join(app, 'admin', 'tsconfig.json'), TSCONFIG);
+  write(path.join(app, 'admin', 'src', 'rows.ts'), ROWS);
+}, 60_000);
+
+afterAll(() => rmSync(shared, { recursive: true, force: true }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  typesModule.resetTypesSessions();
+  delete (globalThis as { __formaFakeCalls?: unknown }).__formaFakeCalls;
+});
+
+describe('mcp-flags: no root input anywhere (D53)', () => {
+  it('no tool’s input schema names a root, a cwd, a directory or a path', async () => {
+    const client = await connect(makeStack(tempDir()));
+    for (const tool of (await client.listTools()).tools) {
+      const props = Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>);
+      for (const key of props) expect(key, tool.name).not.toMatch(/root|cwd|dir|path|project/i);
+    }
+  });
+
+  it('forma mcp’s only flag is --docs-only', () => {
+    const mcp = COMMANDS.find((c) => c.name === 'mcp');
+    expect(Object.keys(mcp?.input.shape ?? {})).toEqual(['docsOnly']);
+  });
+});
+
+describe('mcp-flags: one resolution per session', () => {
+  it('five checks resolve the compiler, esbuild and typescript once, and every check runs all three layers', async () => {
+    const client = await connect(app);
+    for (let i = 0; i < 5; i++) {
+      const result = await call(client, 'check');
+      expect(result.isError, textOf(result)).toBeFalsy();
+      expect(sc(result)).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
+      expect(sc(result).next[0]).toBe(CHECK_NEXT.verifyFull);
+    }
+    // The 3.2 compiler has no analyzeReactiveReadsFrom; the session reads that
+    // from the compiler it loaded, so no second lookup.
+    expect(resolutions()).toEqual({ compiler: 1, esbuild: 1, reactiveReads: 0, typescript: 1 });
+  });
+
+  it('info, explain and docs calls between checks resolve nothing more', async () => {
+    const client = await connect(app);
+    for (let i = 0; i < 5; i++) {
+      expect((await call(client, 'check')).isError).toBeFalsy();
+      expect((await call(client, 'info')).isError).toBeFalsy();
+      expect((await call(client, 'explain', { code: 'BUILD-601' })).isError).toBeFalsy();
+      expect((await call(client, 'docs')).isError).toBeFalsy();
+    }
+    expect(resolutions()).toEqual({ compiler: 1, esbuild: 1, reactiveReads: 0, typescript: 1 });
+  });
+
+  it('each session resolves for itself', async () => {
+    await call(await connect(app), 'check');
+    await call(await connect(app), 'check');
+    expect(resolutions()).toEqual({ compiler: 2, esbuild: 2, reactiveReads: 0, typescript: 2 });
+  });
+
+  it('the shell door still resolves on every run (one run per process)', async () => {
+    for (let i = 0; i < 2; i++) await checkCommand.run({}, { cwd: app, cliVersion: ownVersion() });
+    expect(resolutions()).toEqual({ compiler: 2, esbuild: 2, reactiveReads: 2, typescript: 2 });
+  });
+
+  it('a package that was missing is looked up again, so npm ci mid-session needs no restart', async () => {
+    const root = makeCheckApp(tempDir());
+    rmSync(path.join(root, 'admin', 'node_modules', '@getforma', 'compiler', 'dist'), { recursive: true });
+    rmSync(path.join(root, 'admin', 'node_modules', '@getforma', 'compiler', 'package.json'));
+    const client = await connect(root);
+    const before = sc(await call(client, 'check'));
+    expect(before.layers).toMatchObject({ compiler: 'n/a' });
+    installFakeToolchain(path.join(root, 'admin'));
+    const after = sc(await call(client, 'check'));
+    expect(after.layers).toMatchObject({ compiler: 'ran' });
+    const loaded = resolutions();
+    await call(client, 'check');
+    await call(client, 'check');
+    // Once loaded, kept; typescript, still not installed here, is looked up on every call.
+    expect(resolutions()).toMatchObject({ compiler: loaded.compiler, esbuild: loaded.esbuild, typescript: loaded.typescript + 2 });
+  });
+});
+
+describe('mcp-flags: no re-exec', () => {
+  it('forma mcp never hands over to the app’s own CLI of another version', async () => {
+    const root = makeStack(tempDir());
+    const marker = path.join(root, 'reexecuted');
+    const other = path.join(root, 'admin', 'node_modules', '@getforma', 'cli');
+    write(path.join(other, 'package.json'), JSON.stringify({ name: '@getforma/cli', version: '9.9.9', bin: { forma: 'bin/forma.js' } }));
+    write(path.join(other, 'bin', 'forma.js'), `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');\n`);
+    const err: string[] = [];
+    const exit = await run(['mcp'], { cwd: root, stdout: { write: () => true }, stderr: { write: (s: string) => err.push(s) } });
+    // This checkout's bin is not under an app, so it refuses itself; it never ran the other CLI.
+    expect(exit).toBe(3);
+    expect(err.join('')).toContain('CLI-015');
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('a bin whose version is not the installed CLI’s refuses at startup with CLI-001 and its next line', async () => {
+    const root = makeStack(tempDir());
+    const pkgDir = path.join(root, ...BIN_UNDER_ROOT.slice(0, -2));
+    write(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@getforma/cli', version: '3.2.0' }));
+    const bin = path.join(root, ...BIN_UNDER_ROOT);
+    write(bin, '// fake\n');
+    const refusal = { code: 'CLI-001', exit: 3, next: ['npm i -D -E @getforma/cli@3.2.0'] };
+    await expect(serveStdio({ cliVersion: '3.2.1', bin })).rejects.toMatchObject(refusal);
+    expect(() => assertOwnInstall(root, '3.2.1')).toThrow(expect.objectContaining(refusal));
+    expect(() => assertOwnInstall(root, '3.2.0')).not.toThrow();
+  });
+
+  it('an unreadable installed CLI refuses too, with the install line for this CLI’s minor', () => {
+    const root = makeStack(tempDir());
+    expect(() => assertOwnInstall(root, ownVersion())).toThrow(
+      expect.objectContaining({ code: 'CLI-001', next: [expect.stringMatching(/^npm i -D -E @getforma\/cli@\d+\.\d+\.\d+$/)] }),
+    );
+  });
+});
+
+describe('mcp-flags: --docs-only', () => {
+  it('lists the same tools as the full server', async () => {
+    const full = await (await connect(app)).listTools();
+    const docs = await (await connect(app, undefined, { docsOnly: true })).listTools();
+    expect(docs).toEqual(full);
+  });
+
+  it('check and info answer CLI-005 with the shell line; explain and docs answer; nothing is loaded', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    for (const tool of ['check', 'info']) {
+      const result = await call(client, tool);
+      expect(result.isError).toBe(true);
+      const s = sc(result);
+      expect(Object.keys(s).slice(0, 2)).toEqual(['done', 'next']);
+      expect(s).toMatchObject({ done: false, code: 'CLI-005', next: [shellLineFor(tool)] });
+      expect(textOf(result)).toContain('CLI-005');
+      expect(textOf(result)).toContain(`next: ${shellLineFor(tool)}`);
+    }
+    // A bad argument is still a usage refusal, before the mode is consulted.
+    expect(sc(await call(client, 'check', { cursor: -1 })).code).toBeNull();
+    const explain = await call(client, 'explain', { code: 'BUILD-601' });
+    expect(explain.isError).toBeFalsy();
+    expect(sc(explain)).toMatchObject({ schema: 'forma-explain/1', code: 'BUILD-601' });
+    const docs = await call(client, 'docs');
+    expect(docs.isError).toBeFalsy();
+    expect(resolutions()).toEqual({ compiler: 0, esbuild: 0, reactiveReads: 0, typescript: 0 });
+    expect((globalThis as { __formaFakeCalls?: unknown[] }).__formaFakeCalls ?? []).toHaveLength(0);
+  });
+
+  it('CLI-005 keeps its table row (exit 2, no default next line)', () => {
+    expect(CODES['CLI-005']).toEqual({ meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null });
+  });
+
+  it('its instructions name every tool, the shell check line and the done command, within 900 chars', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const instructions = client.getInstructions() ?? '';
+    expect(instructions).toBe(instructionsFor(['info', 'check', 'explain', 'docs'], true));
+    expect(instructions.length).toBeLessThanOrEqual(900);
+    for (const tool of (await client.listTools()).tools) expect(instructions).toContain(tool.name);
+    expect(instructions).toContain('--docs-only');
+    expect(instructions).toContain(shellLineFor('check'));
+    expect(instructions).toContain('npx --offline --no-install @getforma/cli verify full');
+    expect(instructions).toMatch(/clean check is not done/);
+  });
+
+  it('the CLI door parses --docs-only: from this checkout it reaches the bin check (CLI-015), not a usage error', async () => {
+    const err: string[] = [];
+    const exit = await run(['mcp', '--docs-only'], { cwd: tempDir(), stdout: { write: () => true }, stderr: { write: (s: string) => err.push(s) } });
+    expect(exit).toBe(3);
+    expect(err.join('')).toContain('CLI-015');
+  });
+});

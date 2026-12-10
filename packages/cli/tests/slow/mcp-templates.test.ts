@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COMMANDS } from '../../src/core/commands.js';
 import { CHECK_NEXT } from '../../src/core/render.js';
@@ -54,9 +54,13 @@ interface Session {
  * Spawns the launch line, writes the JSON-RPC requests one per line, waits for
  * an answer to each, then closes stdin and waits for the server to exit.
  */
-async function session(cwd: string, requests: Array<Record<string, unknown>>): Promise<Session> {
+async function session(
+  cwd: string,
+  requests: Array<Record<string, unknown>>,
+  opts: { node?: string[]; args?: string[] } = {},
+): Promise<Session> {
   const bin = path.join(root, 'admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js');
-  const child = spawn(process.execPath, [bin, 'mcp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [...(opts.node ?? []), bin, 'mcp', ...(opts.args ?? [])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
   const out: Session = { responses: new Map(), stdout: '', stderr: '', exit: null };
   const wanted = requests.filter((r) => r.id !== undefined).map((r) => r.id as number);
   child.stderr.on('data', (chunk) => (out.stderr += chunk));
@@ -173,4 +177,35 @@ describe('mcp-templates: a scripted stdio client on the minimal template', () =>
       rmSync(foreign, { recursive: true, force: true });
     }
   });
+});
+
+describe('mcp-templates: no network on the minimal template (step 5.2)', () => {
+  // tests/nonet-preload.mjs patches every socket, listener and request function
+  // to throw and reports attempts and listening handles on stdin close.
+  const PRELOAD = pathToFileURL(path.join(PKG, 'tests', 'nonet-preload.mjs')).href;
+  const TOOLS = COMMANDS.filter((c) => c.mcpTool).map((c) => c.mcpTool as string);
+  const KNOWLEDGE_ONLY = new Set(COMMANDS.filter((c) => c.knowledgeOnly).map((c) => c.mcpTool));
+  const ARGS: Record<string, Record<string, unknown>> = { explain: { code: 'BUILD-601' } };
+
+  for (const docsOnly of [false, true]) {
+    it(`${docsOnly ? '--docs-only' : 'full'}: every tool answers with the network off and nothing listens`, async () => {
+      const foreign = mkdtempSync(path.join(tmpdir(), 'forma-cli-foreign-'));
+      try {
+        const calls = TOOLS.map((name, i) => ({ id: 10 + i, method: 'tools/call', params: { name, arguments: ARGS[name] ?? {} } }));
+        const s = await session(foreign, [...INIT, ...calls], { node: ['--import', PRELOAD], args: docsOnly ? ['--docs-only'] : [] });
+        for (const c of calls) {
+          const r = result(s, c.id) as { isError?: boolean; structuredContent: { code?: string | null; ok?: boolean } };
+          if (docsOnly && !KNOWLEDGE_ONLY.has(c.params.name)) expect(r.structuredContent.code, c.params.name).toBe('CLI-005');
+          else expect(r.isError, `${c.params.name}: ${JSON.stringify(r.structuredContent)}`).toBeFalsy();
+          if (!docsOnly && c.params.name === 'check') expect(r.structuredContent.ok).toBe(true);
+        }
+        const report = /^FORMA-NONET (.*)$/m.exec(s.stderr);
+        expect(report, s.stderr).not.toBeNull();
+        expect(JSON.parse(report![1])).toEqual({ attempts: [], listeners: [] });
+        expect(s.exit).toBe(0);
+      } finally {
+        rmSync(foreign, { recursive: true, force: true });
+      }
+    });
+  }
 });

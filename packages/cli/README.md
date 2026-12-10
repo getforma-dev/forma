@@ -29,6 +29,15 @@ It has no `--root` flag (D53): a client that needs an absolute line uses the
 absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
 and that path fixes the root.
 
+The server speaks stdio only: it opens no socket and no listener, and never
+re-executes another CLI (if the bin's version is not the one installed in
+`admin/node_modules/@getforma/cli`, it refuses at startup with `CLI-001`). It
+resolves the app's compiler, esbuild and typescript once per session and every
+call reuses them, with TypeScript's warm program. `forma mcp --docs-only`
+serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
+`check` and `info` stay listed and answer `CLI-005` with the shell line that
+runs them.
+
 | Code | Exit | Meaning | Next |
 |---|---|---|---|
 | `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
@@ -99,6 +108,7 @@ npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the T
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
 npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
 npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
+npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per session, --docs-only, no network
 npm run test:slow                      # forma check and forma mcp on scaffolded 3.2.0 templates (needs the registry), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page

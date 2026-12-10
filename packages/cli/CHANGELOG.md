@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
+  and `typescript` are resolved once per server session under
+  `<root>/admin/node_modules` (realpath containment as before) and reused by
+  every call, with TypeScript's warm builder program (`src/core/toolchain.ts`);
+  a package that was missing is looked up again on the next call. The server
+  never re-executes another CLI: a bin whose version is not the installed
+  `admin/node_modules/@getforma/cli` refuses at startup with `CLI-001` and its
+  install line. `forma mcp --docs-only` serves `explain` and `docs` only and
+  loads no compiler, TypeScript or app code; `check` and `info` stay listed and
+  answer `CLI-005` with the shell line that runs them. Tests prove no socket,
+  listener or request is opened (in memory and as a stdio child, both modes),
+  and that dist's MCP chunk bundles only the SDK's stdio server path.
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
   `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or

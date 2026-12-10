@@ -18,7 +18,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, NOT_INSTALLED } from '../core/compiler.js';
+import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
 import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
@@ -36,6 +36,7 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { freshToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
@@ -72,7 +73,7 @@ interface CompilerLayer {
 }
 
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
-export async function compilerLayer(project: Project, ctx: PathContext): Promise<CompilerLayer> {
+export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
   if (!compilerInstalled(project.npmDir)) {
     layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}`);
@@ -100,12 +101,12 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
     return layer;
   }
   // Imported only now that there is a page to check.
-  const { compiler, reason } = await loadCompiler(project.npmDir);
+  const { compiler, reason } = await toolchain.compiler(project.npmDir);
   if (!compiler) {
     layer.info.push(`compiler layer n/a: ${reason}`);
     return layer;
   }
-  const esbuild = await loadEsbuild(project.npmDir);
+  const esbuild = await toolchain.esbuild(project.npmDir);
   try {
     layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir);
   } finally {
@@ -143,14 +144,16 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const report = readVersions(project, ctx.cliVersion);
     assertVersionsMatch(report);
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
-    const compiler = await compilerLayer(project, pathCtx);
+    // The MCP door passes its session's toolchain, resolved once (step 5.2).
+    const toolchain = ctx.toolchain ?? freshToolchain;
+    const compiler = await compilerLayer(project, pathCtx, toolchain);
     const config = readBuildConfig(project);
     const lint = lintLayer(project, config, pathCtx, {
-      compilerReportsReactiveReads: config ? await compilerReportsReactiveReads(project.npmDir) : null,
+      compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
     });
     const types = args.noTypes
       ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-      : typesLayer(project);
+      : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
     const catalogue: CatalogueLookup = (code) =>
       compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null);
     const data = renderCheck({

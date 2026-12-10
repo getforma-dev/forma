@@ -275,6 +275,8 @@ export const docsCommand: CommandSpec<typeof input, DocsData> = {
   name: 'docs',
   summary: 'Read the Forma docs of this version, bundled: an index, a document or a section, or a search',
   mcpTool: 'docs',
+  // Reads the bundled docs only: forma mcp --docs-only serves it.
+  knowledgeOnly: true,
   positional: 'target',
   input,
   caps: { writes: false, execs: false },
