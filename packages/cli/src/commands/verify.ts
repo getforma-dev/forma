@@ -22,9 +22,10 @@
 // One verify per app at a time: a second run while the first is alive is
 // refused with CLI-013 before it starts or stops anything.
 //
-// A build step (npm or cargo) ended by a signal verify did not send (the OOM
-// killer, a kill from outside) is CLI-014 (decision D51), never a code finding;
-// a signal verify forwarded keeps the abort path.
+// A build step (npm or cargo, or a rustc or linker cargo ran) ended by a
+// signal verify did not send (the OOM killer, a kill from outside) is CLI-014
+// (decision D51), never a code finding; a signal verify forwarded keeps the
+// abort path.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
 // CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
@@ -319,8 +320,9 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.next.push(VERIFY_NEXT.signalled);
     return null;
   }
-  if (r.signal && session.abortedBy) {
-    // verify forwarded this signal: the abort path reports it, and nothing else runs.
+  if (session.abortedBy && (r.signal || r.code !== 0)) {
+    // verify forwarded a signal (it reached rustc and the linker too): the abort
+    // path reports it, nothing else runs, and no CLI-014 is made of it.
     st.steps.cargo = 'failed';
     return null;
   }
@@ -334,7 +336,8 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
-    st.next.push(outcome.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    const code = outcome.environment.code;
+    st.next.push(code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
     return null;
   }
   st.diagnostics.push(...outcome.findings);

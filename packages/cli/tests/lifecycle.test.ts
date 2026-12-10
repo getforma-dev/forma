@@ -8,7 +8,8 @@
 // a Node that strips types (24; 22 skips them).
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,7 +26,7 @@ import {
   SessionBusy,
   writePidfile,
 } from '../src/core/exec.js';
-import { tempDir, write } from './fixtures.js';
+import { write } from './fixtures.js';
 
 const EXEC_TS = fileURLToPath(new URL('../src/core/exec.ts', import.meta.url));
 const posix = process.platform !== 'win32';
@@ -42,6 +43,9 @@ const IDLE_TREE = [
 /** A child that prints its pid and exits 0 after 2.5 s. */
 const SHORT_JOB = "console.log(String(process.pid)); setTimeout(() => process.exit(0), 2500);";
 
+// The first line a parent prints carries the watchdog's pid, so the cleanup can
+// wait for it: on Windows a live process whose cwd is a temp dir keeps that
+// dir from being removed (EBUSY).
 const PARENT = `
 import { ProcessSession } from ${JSON.stringify(pathToFileURL(EXEC_TS).href)};
 const [mode, pidfile] = process.argv.slice(2);
@@ -51,7 +55,7 @@ if (mode === 'finish') {
   const r = await s.run('the short job', process.execPath, ['-e', ${JSON.stringify(SHORT_JOB)}], {
     cwd: process.cwd(),
     env: process.env,
-    onStdoutLine: (line) => console.log(JSON.stringify({ child: Number(line), grandchild: 0 })),
+    onStdoutLine: (line) => console.log(JSON.stringify({ child: Number(line), grandchild: 0, watchdog: s.watchdogPid })),
   });
   console.log(JSON.stringify({ finished: r.code, signal: r.signal }));
   await s.close();
@@ -60,7 +64,7 @@ if (mode === 'finish') {
 const c = s.spawn(process.execPath, ['-e', ${JSON.stringify(IDLE_TREE)}], {
   cwd: process.cwd(),
   env: process.env,
-  onStdoutLine: (line) => console.log(JSON.stringify({ child: c.pid, grandchild: Number(line) })),
+  onStdoutLine: (line) => console.log(JSON.stringify({ child: c.pid, grandchild: Number(line), watchdog: s.watchdogPid })),
 });
 setInterval(() => {}, 1000);
 `;
@@ -111,9 +115,25 @@ async function runScript(source: string, args: string[], env: NodeJS.ProcessEnv 
 
 const started: number[] = [];
 const procs: ChildProcess[] = [];
+/** Watchdogs and other single processes to stop and wait for. */
+const pids: number[] = [];
+const dirs: string[] = [];
 
-afterEach(() => {
+/**
+ * A new empty directory (real path), removed after the test once every process
+ * the test started has exited; the removal retries, because on Windows a
+ * process that just exited can hold its cwd for a moment (EPERM, EBUSY).
+ */
+function tempDir(): string {
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-')));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  const waitOn: number[] = [];
   for (const pid of started.splice(0)) {
+    waitOn.push(pid);
     if (!posix) {
       spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
       continue;
@@ -124,7 +144,23 @@ afterEach(() => {
       // gone
     }
   }
-  for (const p of procs.splice(0)) p.kill('SIGKILL');
+  for (const p of procs.splice(0)) {
+    if (p.pid) waitOn.push(p.pid);
+    p.kill('SIGKILL');
+  }
+  for (const pid of pids.splice(0)) {
+    waitOn.push(pid);
+    if (!posix) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // gone
+      }
+    }
+  }
+  await waitFor(() => waitOn.every((pid) => !pidAlive(pid)), 10_000);
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
@@ -157,8 +193,9 @@ async function startParent(mode: 'watchdog' | 'no-watchdog' | 'signals' | 'finis
     });
     parent.on('exit', (code) => reject(new Error(`parent exited ${code}`)));
   });
-  const ids = JSON.parse(line) as { child: number; grandchild: number };
+  const ids = JSON.parse(line) as { child: number; grandchild: number; watchdog: number };
   started.push(ids.child);
+  if (ids.watchdog > 0) pids.push(ids.watchdog);
   const exited = new Promise<NodeJS.Signals | null>((resolve) => parent.on('exit', (_c, sig) => resolve(sig)));
   return { parent, pidfile, exited, lines, ...ids };
 }
@@ -225,6 +262,7 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     await p.exited;
     expect(p.parent.exitCode).toBe(0);
     expect(existsSync(p.pidfile)).toBe(false);
+    expect(existsSync(lockFor(p.pidfile))).toBe(false);
   });
 
   it('the owner check compares the start time: a live pid that started at another time is not the owner', async () => {
@@ -232,7 +270,9 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     const record = readPidfile(p.pidfile)!;
     expect(record.ownerStarted).toBeTypeOf('number');
     expect(ownerAlive(record)).toBe(true);
-    expect(ownerAlive({ ...record, ownerStarted: record.ownerStarted! - 3_600_000 })).toBe(false);
+    // On Linux the record also carries the raw start ticks and boot id, which are what is compared there.
+    const earlier = record.ownerTicks !== undefined ? { ownerTicks: record.ownerTicks - 360_000 } : {};
+    expect(ownerAlive({ ...record, ownerStarted: record.ownerStarted! - 3_600_000, ...earlier })).toBe(false);
   });
 
   it('never kills a recorded group whose leader started at another time (PID reuse)', async () => {
@@ -243,7 +283,8 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     const actual = processStartTime(p.child);
     expect(actual).not.toBeNull();
     expect(Math.abs(record.groups[0].started - actual!)).toBeLessThanOrEqual(2_000);
-    writePidfile(p.pidfile, { ...record, groups: [{ ...record.groups[0], started: record.groups[0].started - 3_600_000 }] });
+    const g = record.groups[0];
+    writePidfile(p.pidfile, { ...record, groups: [{ ...g, started: g.started - 3_600_000, ...(g.ticks !== undefined ? { ticks: g.ticks - 360_000 } : {}) }] });
     const next = new ProcessSession({ pidfile: p.pidfile, deadline: Date.now() + 10_000, watchdog: false, forwardSignals: false });
     expect((await next.start()).reaped).toEqual([]);
     expect(pidAlive(p.child)).toBe(true);
@@ -262,11 +303,12 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     );
     expect(refused).toBeInstanceOf(SessionBusy);
     expect((refused as SessionBusy).owner).toBe(p.parent.pid);
-    expect((refused as SessionBusy).file).toBe(p.pidfile);
+    // The first run holds the start lock for its whole run: the refusal names it, and it stays the first run's.
+    expect((refused as SessionBusy).file).toBe(lockFor(p.pidfile));
     await second.close();
     expect(pidAlive(p.child) && pidAlive(p.grandchild)).toBe(true);
     expect(readFileSync(p.pidfile, 'utf8')).toBe(before);
-    expect(existsSync(lockFor(p.pidfile))).toBe(false);
+    expect(JSON.parse(readFileSync(lockFor(p.pidfile), 'utf8'))).toMatchObject({ schema: 'forma-cli-lock/1', owner: p.parent.pid });
   });
 
   it.skipIf(!posix)('a ps that fails for the owner pid, first on PATH, gives SessionBusy in another process, and the live group stays', async () => {
@@ -365,7 +407,15 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
 describe('lifecycle: one session in this process', () => {
   it('a run past the deadline throws ExecTimeout and stops the group', async () => {
     const dir = tempDir();
-    const s = new ProcessSession({ pidfile: path.join(dir, 'verify.pid'), deadline: Date.now() + 400, forwardSignals: false });
+    // An injected identity reader: no ps or PowerShell read eats the budget
+    // (PowerShell takes 0.3-1 s a read on Windows). The child idles forever, so
+    // any budget ends in ExecTimeout; 2 s lets it print its grandchild's pid first.
+    const s = new ProcessSession({
+      pidfile: path.join(dir, 'verify.pid'),
+      deadline: Date.now() + 2_000,
+      forwardSignals: false,
+      identity: () => ({ command: null, started: null }),
+    });
     await s.start();
     let pid = 0;
     const run = s.run('the idle tree', process.execPath, ['-e', IDLE_TREE], {

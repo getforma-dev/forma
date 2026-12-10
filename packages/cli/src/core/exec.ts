@@ -7,22 +7,26 @@
 // - Every child gets its own process group (detached on POSIX, so the group id is
 //   the child's pid); a tree is killed with `kill(-pgid)` on POSIX and
 //   `taskkill /PID <pid> /T /F` on Windows.
-// - A pidfile (target/forma-cli/verify.pid) names the live groups, so the next
-//   run reaps groups an earlier run left behind (an orphan cargo holds the
+// - One verify per app: the start lock (target/forma-cli/verify.pid.lock) is
+//   taken with an exclusive create and held for the whole run. Its content is
+//   the owner's pid and identity. A second run while the owner is alive (or
+//   might be) is refused (SessionBusy, CLI-013) and touches nothing.
+// - A process's identity is its command (argv[0]'s basename) plus its start
+//   time; on Linux the raw start ticks of /proc/<pid>/stat plus the boot id, so
+//   a stepped clock cannot change it. An owner counts as dead only when its pid
+//   is not alive, or when its identity was read and differs; a live pid whose
+//   identity cannot be read (ps or PowerShell failed, no ps) counts as alive
+//   (fail closed). Linux reads /proc, so it needs no ps.
+// - A stale lock (dead owner) is broken only under a break mutex
+//   (verify.pid.lock.break, exclusive create, itself stale after 10 s): under
+//   it the lock is re-read and unlinked only when it still holds the stale
+//   bytes, then the create is retried, a bounded number of times.
+// - Only the lock's holder reads, reaps and rewrites the pidfile
+//   (target/forma-cli/verify.pid), which names the live groups, so the next
+//   run reaps groups a dead run left behind (an orphan cargo holds the
 //   target-dir lock: "Blocking waiting for file lock"). A group is killed only
-//   when its leader still runs the recorded command and started at the recorded
-//   time (a PID-reuse guard), and never while the run that recorded it is alive:
-//   the pidfile is claimed with an exclusive create, so a second run in the
-//   same app is refused (SessionBusy, CLI-013) and leaves the first one alone.
-// - A process's identity is its command plus its start time. The owner of a
-//   pidfile counts as dead only when its pid is not alive, or when its identity
-//   was read and differs; a live pid whose identity cannot be read (ps or
-//   PowerShell failed, no ps) counts as alive (fail closed). Linux reads
-//   /proc, so it needs no ps.
-// - Reap and claim run under a separate lock (verify.pid.lock, exclusive
-//   create, judged stale by the same identity rule), so two runs starting
-//   together never both claim; a file is deleted only when it still holds what
-//   was read (renamed aside, compared, then removed).
+//   when its leader is still the recorded process (a PID-reuse guard).
+//   close() unlinks the pidfile, then the lock.
 // - A watchdog (a small node process holding a pipe from this one) kills every
 //   registered group when that pipe reaches EOF, which happens even when this
 //   process is killed with SIGKILL (spike 0.2: 0 survivors).
@@ -33,7 +37,7 @@
 // type stripping as a fake parent process.
 
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 
@@ -197,6 +201,22 @@ export function procStartTime(pid: number, procRoot: string = PROC_ROOT): number
   return Number(btime[1]) * 1000 + Math.round((ticks * 1000) / LINUX_CLK_TCK);
 }
 
+/** Field 22 of /proc/<pid>/stat: the raw start time in clock ticks after boot, or null. */
+export function procStartTicks(pid: number, procRoot: string = PROC_ROOT): number | null {
+  const stat = readText(path.join(procRoot, String(pid), 'stat'));
+  if (!stat) return null;
+  const close = stat.lastIndexOf(')');
+  if (close < 0) return null;
+  const raw = stat.slice(close + 1).trim().split(/\s+/)[19];
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : null;
+}
+
+/** /proc/sys/kernel/random/boot_id: one id per boot, so start ticks of two boots never compare equal. */
+export function procBootId(procRoot: string = PROC_ROOT): string | null {
+  const id = readText(path.join(procRoot, 'sys', 'kernel', 'random', 'boot_id'))?.trim();
+  return id ? id : null;
+}
+
 /**
  * The command line of a running process, or null when it is gone or
  * unreadable. Linux reads /proc/<pid>/cmdline first (no ps needed), then ps.
@@ -222,11 +242,28 @@ export function processCommand(
   return r.status === 0 && out ? out : null;
 }
 
-/** Whether a live command line still belongs to the recorded command (PID-reuse guard). */
-export function sameCommand(recorded: string, actual: string | null): boolean {
+/** A command's basename without a trailing .exe. */
+function exeBase(command: string): string {
+  return command.split(/[\\/]/).pop()!.replace(/\.exe$/i, '');
+}
+
+/**
+ * Whether a live command line still belongs to the recorded command
+ * (PID-reuse guard): argv[0]'s basename equals the recorded basename exactly
+ * (without .exe; case-folded on Windows). A recorded path also matches the
+ * line that starts with that path, so a directory with a space in it still
+ * reads as one argv[0]. On Windows the line is tasklist's image name, which
+ * is argv[0] already.
+ */
+export function sameCommand(recorded: string, actual: string | null, platform: NodeJS.Platform = process.platform): boolean {
   if (!actual) return false;
-  const base = recorded.split(/[\\/]/).pop()!.replace(/\.(exe|cmd)$/i, '').toLowerCase();
-  return base.length > 0 && actual.toLowerCase().includes(base);
+  const fold = (s: string) => (platform === 'win32' ? s.toLowerCase() : s);
+  const want = fold(exeBase(recorded));
+  if (!want) return false;
+  const line = actual.trim();
+  if (/[\\/]/.test(recorded) && (line === recorded || line.startsWith(`${recorded} `))) return true;
+  const argv0 = platform === 'win32' ? line : line.split(/\s+/)[0];
+  return fold(exeBase(argv0)) === want;
 }
 
 /** ps prints the start time to the second; a record made from Date.now() is off by less. */
@@ -272,10 +309,17 @@ export function processStartTime(
   return Number.isFinite(t) ? t : null;
 }
 
-/** A process's identity: its command line and start time, each null when it could not be read. */
+/**
+ * A process's identity: its command line and start time (ms since the epoch),
+ * each null when it could not be read. On Linux, when /proc gives both, also
+ * the raw start ticks and the boot id: those are compared instead of the wall
+ * time, which moves when the clock is stepped.
+ */
 export interface Identity {
   command: string | null;
   started: number | null;
+  ticks?: number;
+  boot?: string;
 }
 
 /** Reads a pid's identity; the session takes another in tests. */
@@ -287,7 +331,13 @@ export function readIdentity(
   runner: SyncRunner = defaultRunner,
   procRoot: string | null = runner === defaultRunner ? PROC_ROOT : null,
 ): Identity {
-  return { command: processCommand(pid, platform, runner, procRoot), started: processStartTime(pid, platform, runner, procRoot) };
+  const id: Identity = { command: processCommand(pid, platform, runner, procRoot), started: processStartTime(pid, platform, runner, procRoot) };
+  if (platform === 'linux' && procRoot !== null && Number.isInteger(pid) && pid > 0) {
+    const ticks = procStartTicks(pid, procRoot);
+    const boot = procBootId(procRoot);
+    if (ticks !== null && boot !== null) Object.assign(id, { ticks, boot });
+  }
+  return id;
 }
 
 /** Whether a live start time is the recorded one. No record (an older pidfile) defers to the command. */
@@ -296,22 +346,56 @@ export function sameStart(recorded: number | undefined, actual: number | null): 
   return actual !== null && Math.abs(actual - recorded) <= START_TOLERANCE_MS;
 }
 
+/** A recorded start: the wall time, plus the Linux ticks and boot id when they were read. */
+export interface RecordedStart {
+  started?: number;
+  ticks?: number;
+  boot?: string;
+}
+
+/**
+ * Compares a recorded start with a read identity: 'same', 'differs', or
+ * 'unknown' (the start time could not be read). Ticks and boot id are compared
+ * exactly when both sides have them; otherwise the wall times within
+ * START_TOLERANCE_MS. No recorded start (an older record) is 'same'.
+ */
+export function compareStart(recorded: RecordedStart, actual: Identity): 'same' | 'differs' | 'unknown' {
+  if (recorded.ticks !== undefined && recorded.boot !== undefined && actual.ticks !== undefined && actual.boot !== undefined) {
+    return recorded.ticks === actual.ticks && recorded.boot === actual.boot ? 'same' : 'differs';
+  }
+  if (recorded.started === undefined || !Number.isFinite(recorded.started)) return 'same';
+  if (actual.started === null) return 'unknown';
+  return Math.abs(actual.started - recorded.started) <= START_TOLERANCE_MS ? 'same' : 'differs';
+}
+
 /** Whether `pid` is still the process that was recorded: same command, same start time. */
 export function sameProcess(
   pid: number,
-  recorded: { command: string; started?: number },
+  recorded: { command: string } & RecordedStart,
   platform: NodeJS.Platform = process.platform,
   runner: SyncRunner = defaultRunner,
 ): boolean {
-  return sameIdentity(recorded, readIdentity(pid, platform, runner));
+  return sameIdentity(recorded, readIdentity(pid, platform, runner), platform);
 }
 
 /**
  * Whether a read identity is the recorded process. Used before a kill, so it
  * fails safe: an unreadable command or start time is never a match.
  */
-export function sameIdentity(recorded: { command: string; started?: number }, actual: Identity): boolean {
-  return sameCommand(recorded.command, actual.command) && sameStart(recorded.started, actual.started);
+export function sameIdentity(recorded: { command: string } & RecordedStart, actual: Identity, platform: NodeJS.Platform = process.platform): boolean {
+  return sameCommand(recorded.command, actual.command, platform) && compareStart(recorded, actual) === 'same';
+}
+
+/** The fields of a record that carry an identity's start (Linux ticks and boot only when both were read). */
+function startFields(id: Identity, prefix: '' | 'owner'): Record<string, number | string> {
+  const out: Record<string, number | string> = {};
+  const key = (k: string) => (prefix ? `${prefix}${k[0].toUpperCase()}${k.slice(1)}` : k);
+  if (id.started !== null) out[key('started')] = id.started;
+  if (id.ticks !== undefined && id.boot !== undefined) {
+    out[key('ticks')] = id.ticks;
+    out[key('boot')] = id.boot;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,15 +408,37 @@ export interface PidRecord {
   command: string;
   /** When the leader started (processStartTime, else the spawn time). */
   started: number;
+  /** Linux: the leader's raw start ticks and the boot id, when /proc gave both. */
+  ticks?: number;
+  boot?: string;
 }
 
-export interface PidFile {
-  schema: 'forma-cli-pids/1';
+/** Who holds the lock and the pidfile: a pid and its identity. */
+export interface Owner {
   owner: number;
   ownerCommand: string;
-  /** When the owning CLI process started; absent in an older pidfile. */
+  /** When the owning CLI process started; absent when it could not be read. */
   ownerStarted?: number;
+  /** Linux: the owner's raw start ticks and the boot id. */
+  ownerTicks?: number;
+  ownerBoot?: string;
+}
+
+export interface PidFile extends Owner {
+  schema: 'forma-cli-pids/1';
   groups: PidRecord[];
+}
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The owner fields of a parsed pidfile or lock; owner 0 when there is none. */
+function ownerOf(d: Record<string, unknown>): Owner {
+  return {
+    owner: Number.isInteger(d.owner) ? (d.owner as number) : 0,
+    ownerCommand: typeof d.ownerCommand === 'string' ? d.ownerCommand : '',
+    ...(finite(d.ownerStarted) ? { ownerStarted: d.ownerStarted } : {}),
+    ...(finite(d.ownerTicks) && typeof d.ownerBoot === 'string' ? { ownerTicks: d.ownerTicks, ownerBoot: d.ownerBoot } : {}),
+  };
 }
 
 export function readPidfile(file: string, text?: string): PidFile | null {
@@ -349,19 +455,13 @@ export function readPidfile(file: string, text?: string): PidFile | null {
     (g): g is PidRecord =>
       g !== null && typeof g === 'object' && Number.isInteger((g as PidRecord).pgid) && typeof (g as PidRecord).command === 'string',
   );
-  return {
-    schema: 'forma-cli-pids/1',
-    owner: Number.isInteger(d.owner) ? (d.owner as number) : 0,
-    ownerCommand: typeof d.ownerCommand === 'string' ? d.ownerCommand : '',
-    ...(typeof d.ownerStarted === 'number' && Number.isFinite(d.ownerStarted) ? { ownerStarted: d.ownerStarted } : {}),
-    groups,
-  };
+  return { schema: 'forma-cli-pids/1', ...ownerOf(d), groups };
 }
 
 /** Errors a rename on Windows gives while another process has the target open. */
 const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const RENAME_RETRIES = 5;
-const RENAME_RETRY_MS = 40;
+export const RENAME_RETRIES = 5;
+export const RENAME_RETRY_MS = 40;
 
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -369,11 +469,16 @@ function sleepSync(ms: number): void {
 
 /**
  * Replaces the pidfile through a temp file and a rename. On Windows the rename
- * fails (EPERM) while another process has the file open (a refused run reading
- * it): it is retried a few times over at most 200 ms, then the old file stays
- * and the call returns false. Other errors are thrown.
+ * fails (EPERM) while another process has the file open: it is tried
+ * RENAME_RETRIES times, RENAME_RETRY_MS apart (160 ms of waiting in all), then
+ * the old file stays and the call returns false. Other errors are thrown.
  */
-export function writePidfile(file: string, data: PidFile, rename: (from: string, to: string) => void = renameSync): boolean {
+export function writePidfile(
+  file: string,
+  data: PidFile,
+  rename: (from: string, to: string) => void = renameSync,
+  wait: (ms: number) => void = sleepSync,
+): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(data)}\n`);
@@ -387,7 +492,7 @@ export function writePidfile(file: string, data: PidFile, rename: (from: string,
         if (RENAME_BUSY.has((err as NodeJS.ErrnoException).code ?? '')) return false;
         throw err;
       }
-      sleepSync(RENAME_RETRY_MS);
+      wait(RENAME_RETRY_MS);
     }
   }
 }
@@ -411,37 +516,19 @@ function createExclusive(file: string, text: string): boolean {
   }
 }
 
-/** Creates the pidfile only when none exists. False when another run holds it. */
-export function claimPidfile(file: string, data: PidFile): boolean {
-  return createExclusive(file, `${JSON.stringify(data)}\n`);
-}
-
-/**
- * Deletes `file` only when it still holds `expected` (compare-and-delete): it
- * is renamed to a unique name, which no other process can then change, and
- * compared. When it differs (another run replaced it after it was read), it is
- * put back with an exclusive create. True when the file that was read is gone.
- */
-export function removeIfSame(file: string, expected: string): boolean {
-  const aside = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.del`;
+/** Unlinks a file; false when it was not there (or could not be removed). */
+function unlinkQuiet(file: string): boolean {
   try {
-    renameSync(file, aside);
+    unlinkSync(file);
+    return true;
   } catch {
-    // Gone already (another reaper took it), or busy on Windows: not removed by this call.
     return false;
   }
-  const got = readText(aside);
-  if (got === expected) {
-    rmSync(aside, { force: true });
-    return true;
-  }
-  try {
-    linkSync(aside, file);
-  } catch {
-    // A third run created the file meanwhile; theirs stays.
-  }
-  rmSync(aside, { force: true });
-  return false;
+}
+
+/** Creates the pidfile only when none exists. False when one is there. */
+export function claimPidfile(file: string, data: PidFile): boolean {
+  return createExclusive(file, `${JSON.stringify(data)}\n`);
 }
 
 /**
@@ -452,7 +539,7 @@ export function removeIfSame(file: string, expected: string): boolean {
  * might be live.
  */
 export function ownerAlive(
-  data: Pick<PidFile, 'owner' | 'ownerCommand' | 'ownerStarted'>,
+  data: Owner,
   selfPid: number = process.pid,
   platform: NodeJS.Platform = process.platform,
   read: IdentityReader = (pid) => readIdentity(pid, platform),
@@ -460,16 +547,16 @@ export function ownerAlive(
   if (data.owner === selfPid || !pidAlive(data.owner)) return false;
   const id = read(data.owner);
   if (id.command === null) return pidAlive(data.owner);
-  if (!sameCommand(data.ownerCommand || 'node', id.command)) return false;
-  if (data.ownerStarted === undefined || !Number.isFinite(data.ownerStarted)) return true;
-  if (id.started === null) return pidAlive(data.owner);
-  return Math.abs(id.started - data.ownerStarted) <= START_TOLERANCE_MS;
+  if (!sameCommand(data.ownerCommand || 'node', id.command, platform)) return false;
+  const start = compareStart({ started: data.ownerStarted, ticks: data.ownerTicks, boot: data.ownerBoot }, id);
+  if (start === 'unknown') return pidAlive(data.owner);
+  return start === 'same';
 }
 
-/** Another verify holds the app's pidfile, or the start lock, and is alive (CLI-013). */
+/** Another verify holds the app's start lock (or its pidfile) and is alive (CLI-013). */
 export class SessionBusy extends Error {
   readonly owner: number;
-  /** The file that names the owner: the pidfile, or the start lock beside it. */
+  /** The file that names the owner: the start lock, or the pidfile beside it. */
   readonly file: string;
   constructor(owner: number, file = '') {
     super(`another forma verify (pid ${owner}) is running in this app`);
@@ -489,12 +576,12 @@ export interface ReapResult {
 }
 
 /**
- * Stops the groups a previous run recorded and left alive, then removes its
- * pidfile (only the one that was read). When the run that wrote it is alive,
- * or might be, nothing is touched, and a group whose leader is no longer the
- * recorded process (another command or another start time: the pid was
- * reused), or cannot be read, is not touched either. The session calls this
- * under the start lock.
+ * Stops the groups a previous run recorded and left alive, then unlinks its
+ * pidfile. Only the holder of the start lock calls this, so no other run of
+ * this CLI writes the pidfile meanwhile. When the run that wrote it is alive,
+ * or might be (a lock deleted by hand), nothing is touched; a group whose
+ * leader is no longer the recorded process (another command or another start:
+ * the pid was reused), or cannot be read, is not touched either.
  */
 export async function reapStale(
   file: string,
@@ -506,8 +593,8 @@ export async function reapStale(
   const data = raw === null ? null : readPidfile(file, raw);
   const result: ReapResult = { reaped: [], previous: data };
   if (!data) {
-    // Unreadable (not ours to parse) or absent: nothing to reap; an unreadable file would block every claim.
-    if (raw !== null) removeIfSame(file, raw);
+    // Unreadable (not a pidfile this CLI wrote) or absent: nothing to reap; an unreadable file would block every claim.
+    if (raw !== null) unlinkQuiet(file);
     return result;
   }
   if (ownerAlive(data, selfPid, platform, read)) {
@@ -516,23 +603,20 @@ export async function reapStale(
   }
   for (const g of data.groups) {
     if (!groupAlive(g.pgid, platform)) continue;
-    if (!sameIdentity(g, read(g.pgid))) continue;
+    if (!sameIdentity(g, read(g.pgid), platform)) continue;
     await stopTree(g.pgid, platform);
     result.reaped.push(g);
   }
-  removeIfSame(file, raw!);
+  unlinkQuiet(file);
   return result;
 }
 
 // ---------------------------------------------------------------------------
-// The start lock: held across reap and claim
+// The start lock: held for the whole run
 // ---------------------------------------------------------------------------
 
-export interface LockFile {
+export interface LockFile extends Owner {
   schema: 'forma-cli-lock/1';
-  owner: number;
-  ownerCommand: string;
-  ownerStarted?: number;
 }
 
 /** The lock beside a pidfile. */
@@ -540,38 +624,127 @@ export function lockFor(pidfile: string): string {
   return `${pidfile}.lock`;
 }
 
-const LOCK_ATTEMPTS = 5;
+/** The break mutex beside a lock. */
+export function breakMutexFor(lock: string): string {
+  return `${lock}.break`;
+}
+
+/** A break mutex older than this is stale: it is held for milliseconds. */
+export const BREAK_STALE_MS = 10_000;
+/** Bound on the create, judge and break rounds of one acquireLock. */
+export const LOCK_ATTEMPTS = 20;
+/** The wait before the next round while another run breaks the lock. */
+const LOCK_RETRY_MS = 10;
+
+export interface LockOptions {
+  /** Waits between rounds (a test passes a no-op). */
+  wait?: (ms: number) => void;
+  /** The clock the break mutex's age is measured on. */
+  now?: () => number;
+}
+
+/** The owner a lock's bytes name (owner 0 when they are not a lock this CLI wrote). */
+function lockOwner(raw: string): Owner {
+  try {
+    const d = JSON.parse(raw) as unknown;
+    if (d !== null && typeof d === 'object') return ownerOf(d as Record<string, unknown>);
+  } catch {
+    // Not a lock this CLI wrote: stale.
+  }
+  return { owner: 0, ownerCommand: '' };
+}
 
 /**
- * Takes the start lock with an exclusive create, and returns its release. A
- * lock whose owner is alive (by ownerAlive: fail closed) throws SessionBusy; a
- * stale one (the owner died during its start) is removed by compare-and-delete
- * and the create is tried again.
+ * Removes the stale lock `stale` (the bytes read from it) under the break
+ * mutex, and returns true; returns false, removing nothing, when another
+ * breaker holds the mutex. Under the mutex no other breaker runs, and a run
+ * creates the lock only where none exists, so a lock that still holds the
+ * stale bytes is the stale lock, and is unlinked. A mutex older than
+ * BREAK_STALE_MS (its holder died within the milliseconds it holds it) is
+ * unlinked when it still holds the bytes that were judged old.
  */
-export function acquireLock(lock: string, data: LockFile, platform: NodeJS.Platform, read: IdentityReader): () => void {
+function breakStaleLock(lock: string, stale: string, now: () => number): boolean {
+  const mutex = breakMutexFor(lock);
+  const token = `${process.pid} ${now()} ${Math.random().toString(36).slice(2)}\n`;
+  if (!createExclusive(mutex, token)) {
+    const held = readText(mutex);
+    let mtime: number;
+    try {
+      mtime = statSync(mutex).mtimeMs;
+    } catch {
+      return false; // released meanwhile
+    }
+    if (held !== null && now() - mtime > BREAK_STALE_MS && readText(mutex) === held) unlinkQuiet(mutex);
+    return false;
+  }
+  try {
+    if (readText(lock) === stale) unlinkQuiet(lock);
+  } finally {
+    if (readText(mutex) === token) unlinkQuiet(mutex);
+  }
+  return true;
+}
+
+/**
+ * Takes the start lock with an exclusive create, and returns its release (which
+ * unlinks the lock while it still holds this run's bytes). A lock whose owner
+ * is alive (by ownerAlive: fail closed) throws SessionBusy naming the lock. A
+ * stale one (the owner is dead) is broken under the break mutex and the create
+ * is tried again, at most LOCK_ATTEMPTS times; then SessionBusy.
+ */
+export function acquireLock(lock: string, data: LockFile, platform: NodeJS.Platform, read: IdentityReader, opts: LockOptions = {}): () => void {
   const text = `${JSON.stringify(data)}\n`;
+  const wait = opts.wait ?? sleepSync;
+  const now = opts.now ?? Date.now;
   let holder = 0;
   for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
-    if (createExclusive(lock, text)) return () => void removeIfSame(lock, text);
+    if (createExclusive(lock, text)) {
+      return () => {
+        if (readText(lock) === text) unlinkQuiet(lock);
+      };
+    }
     const raw = readText(lock);
     if (raw === null) continue; // released meanwhile
-    let held: Partial<LockFile> | null = null;
-    try {
-      held = JSON.parse(raw) as Partial<LockFile>;
-    } catch {
-      // Not a lock this CLI wrote completely: stale.
-    }
-    const owner = held && Number.isInteger(held.owner) ? (held.owner as number) : 0;
-    holder = owner;
-    const record = {
-      owner,
-      ownerCommand: typeof held?.ownerCommand === 'string' ? held.ownerCommand : '',
-      ...(typeof held?.ownerStarted === 'number' ? { ownerStarted: held.ownerStarted } : {}),
-    };
-    if (owner > 0 && ownerAlive(record, process.pid, platform, read)) throw new SessionBusy(owner, lock);
-    removeIfSame(lock, raw);
+    const held = lockOwner(raw);
+    holder = held.owner;
+    if (held.owner > 0 && ownerAlive(held, data.owner, platform, read)) throw new SessionBusy(held.owner, lock);
+    if (!breakStaleLock(lock, raw, now)) wait(LOCK_RETRY_MS);
   }
   throw new SessionBusy(holder, lock);
+}
+
+/**
+ * The start of a run: takes the start lock as `me`, reaps what an earlier dead
+ * run left, and claims the pidfile. On any failure the lock is released and
+ * nothing of another run is touched. The caller keeps the lock for the whole
+ * run and calls `release` after it unlinks the pidfile.
+ */
+export async function claimSession(
+  pidfile: string,
+  me: Owner,
+  platform: NodeJS.Platform,
+  read: IdentityReader,
+  opts: LockOptions = {},
+): Promise<{ release: () => void; reap: ReapResult }> {
+  const release = acquireLock(lockFor(pidfile), { schema: 'forma-cli-lock/1', ...me }, platform, read, opts);
+  try {
+    const reap = await reapStale(pidfile, me.owner, platform, read);
+    if (reap.busyOwner) throw new SessionBusy(reap.busyOwner, pidfile);
+    // Under the lock no run of this CLI writes the pidfile; a file here now is another tool's.
+    if (!claimPidfile(pidfile, { schema: 'forma-cli-pids/1', ...me, groups: [] })) {
+      throw new SessionBusy(readPidfile(pidfile)?.owner ?? 0, pidfile);
+    }
+    return { release, reap };
+  } catch (err) {
+    release();
+    throw err;
+  }
+}
+
+/** Unlinks the pidfile when this owner wrote it (the lock's holder only). */
+function unlinkOwnPidfile(pidfile: string, owner: number): void {
+  const raw = readText(pidfile);
+  if (raw !== null && readPidfile(pidfile, raw)?.owner === owner) unlinkQuiet(pidfile);
 }
 
 // ---------------------------------------------------------------------------
@@ -667,9 +840,11 @@ export class ProcessSession {
   private watchdogProc: ChildProcess | null = null;
   private readonly handlers = new Map<NodeJS.Signals, () => void>();
   private closed = false;
-  /** Set once this session holds the app's pidfile; only then does close() remove it. */
+  /** Set once this session holds the start lock and the pidfile; only then does close() remove them. */
   private claimed = false;
-  private ownerStarted: number | undefined;
+  /** This run as the owner of the lock and the pidfile. */
+  private me: Owner = { owner: process.pid, ownerCommand: process.execPath };
+  private releaseLock: (() => void) | null = null;
   private aborted: NodeJS.Signals | null = null;
   /** What the start-up reap found. */
   startReap: ReapResult = { reaped: [] };
@@ -686,34 +861,17 @@ export class ProcessSession {
   }
 
   /**
-   * Under the start lock: reaps what an earlier, dead run left, claims the
-   * pidfile, releases the lock; then forwards signals. Throws SessionBusy,
+   * Takes the start lock (held until close()), reaps what an earlier, dead run
+   * left, claims the pidfile; then forwards signals. Throws SessionBusy,
    * touching nothing, when another run that is (or may be) alive holds the
-   * pidfile or the lock.
+   * lock or the pidfile.
    */
   async start(): Promise<ReapResult> {
-    this.ownerStarted = this.read(process.pid).started ?? undefined;
-    const release = acquireLock(
-      lockFor(this.pidfile),
-      {
-        schema: 'forma-cli-lock/1',
-        owner: process.pid,
-        ownerCommand: process.execPath,
-        ...(this.ownerStarted !== undefined ? { ownerStarted: this.ownerStarted } : {}),
-      },
-      this.platform,
-      this.read,
-    );
-    try {
-      const reap = await reapStale(this.pidfile, process.pid, this.platform, this.read);
-      if (reap.busyOwner) throw new SessionBusy(reap.busyOwner, this.pidfile);
-      if (reap.previous) this.previous = reap.previous;
-      this.startReap = { reaped: reap.reaped };
-      // Under the lock no run of this CLI claims meanwhile; a file here now is another tool's.
-      if (!claimPidfile(this.pidfile, this.pidData())) throw new SessionBusy(readPidfile(this.pidfile)?.owner ?? 0, this.pidfile);
-    } finally {
-      release();
-    }
+    this.me = { owner: process.pid, ownerCommand: process.execPath, ...(startFields(this.read(process.pid), 'owner') as Partial<Owner>) };
+    const { release, reap } = await claimSession(this.pidfile, this.me, this.platform, this.read);
+    this.releaseLock = release;
+    if (reap.previous) this.previous = reap.previous;
+    this.startReap = { reaped: reap.reaped };
     this.claimed = true;
     if (this.forwardSignals) {
       const signals = this.platform === 'win32' ? [...FORWARDED, 'SIGBREAK' as NodeJS.Signals] : FORWARDED;
@@ -736,7 +894,7 @@ export class ProcessSession {
     let n = 0;
     for (const g of prev.groups) {
       if (this.live.has(g.pgid) || !groupAlive(g.pgid, this.platform)) continue;
-      if (!sameIdentity(g, this.read(g.pgid))) continue;
+      if (!sameIdentity(g, this.read(g.pgid), this.platform)) continue;
       await stopTree(g.pgid, this.platform);
       n++;
     }
@@ -772,13 +930,12 @@ export class ProcessSession {
   }
 
   private pidData(): PidFile {
-    return {
-      schema: 'forma-cli-pids/1',
-      owner: process.pid,
-      ownerCommand: process.execPath,
-      ...(this.ownerStarted !== undefined ? { ownerStarted: this.ownerStarted } : {}),
-      groups: [...this.live.values()],
-    };
+    return { schema: 'forma-cli-pids/1', ...this.me, groups: [...this.live.values()] };
+  }
+
+  /** The watchdog's pid (0 when none runs); tests wait for it to exit. */
+  get watchdogPid(): number {
+    return this.watchdogProc?.pid ?? 0;
   }
 
   /** Never throws: it runs in a child's close handler, where a throw would be uncaught. */
@@ -833,7 +990,8 @@ export class ProcessSession {
     });
     const pid = child.pid ?? 0;
     if (pid > 0) {
-      this.live.set(pid, { pgid: pid, command, started: this.read(pid).started ?? Date.now() });
+      const id = this.read(pid);
+      this.live.set(pid, { pgid: pid, command, started: id.started ?? Date.now(), ...startFields({ ...id, started: null }, '') });
       this.savePidfile();
       this.tellWatchdog(`+${pid}`);
     }
@@ -884,16 +1042,17 @@ export class ProcessSession {
     await Promise.race([s.exited, sleep(KILL_GRACE_MS * 2)]);
   }
 
-  /** Stops every live group, ends the watchdog, removes the pidfile and the signal handlers. */
+  /** Stops every live group, ends the watchdog, unlinks the pidfile, then the lock, and drops the signal handlers. */
   async close(): Promise<void> {
     if (this.closed) return;
     for (const pgid of [...this.live.keys()]) await stopTree(pgid, this.platform);
     this.closed = true;
     this.live.clear();
     if (this.claimed) {
-      // Only the file this run wrote: never another run's.
-      const raw = readText(this.pidfile);
-      if (raw !== null && readPidfile(this.pidfile, raw)?.owner === process.pid) removeIfSame(this.pidfile, raw);
+      // Both are this run's: it holds the lock, so no other run wrote them.
+      unlinkOwnPidfile(this.pidfile, this.me.owner);
+      this.releaseLock?.();
+      this.releaseLock = null;
     }
     const w = this.watchdogProc;
     this.watchdogProc = null;

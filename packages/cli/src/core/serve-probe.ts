@@ -14,12 +14,15 @@
 // is http:, has no username or password, and its hostname is 127.0.0.1,
 // localhost or [::1]; the GETs go to that URL's origin, never to text taken
 // from the line ('http://[::1]@example.com/' has the host example.com, and is
-// CLI-008 with no request). A route is requested only when it is a local path (exactly one
+// CLI-008 with no request). A listen line on localhost is never resolved
+// through the system resolver (the hosts file can point it anywhere): the probe
+// connects to 127.0.0.1, then [::1], and GETs the first that accepts. A route is requested only when it is a local path (exactly one
 // leading '/', no backslash, no whitespace or control character), and only when
 // the URL it resolves to has the server's own origin. A manifest route such as
 // '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
 // request.
 
+import { connect } from 'node:net';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
@@ -64,6 +67,41 @@ export function listenOrigin(text: string): string | null {
   }
   if (url.protocol !== 'http:' || url.username !== '' || url.password !== '') return null;
   return LOOPBACK_HOSTNAMES.has(url.hostname) ? url.origin : null;
+}
+
+/** Whether a TCP connect to host:port succeeds within `ms`. */
+export function canConnect(host: string, port: number, ms = 2_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(ms, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+/**
+ * The base the GETs go to for a loopback listen origin. 127.0.0.1 and [::1]
+ * are used as they are. localhost is never resolved: 127.0.0.1 is tried first,
+ * then [::1], each with a TCP connect; when neither accepts, 127.0.0.1 (its
+ * GETs then answer nothing, which is a finding).
+ */
+export async function loopbackBase(origin: string, tryConnect: (host: string, port: number) => Promise<boolean> = canConnect): Promise<string> {
+  const url = new URL(origin);
+  if (url.hostname !== 'localhost') return origin;
+  const port = Number(url.port || 80);
+  const v4 = new URL(origin);
+  v4.hostname = '127.0.0.1';
+  if (await tryConnect('127.0.0.1', port)) return v4.origin;
+  if (await tryConnect('::1', port)) {
+    const v6 = new URL(origin);
+    v6.hostname = '[::1]';
+    return v6.origin;
+  }
+  return v4.origin;
 }
 
 export interface ProbeRoute {
@@ -194,7 +232,7 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(origin, manifest, session);
+    const probed = await probePages(await loopbackBase(origin), manifest, session);
     result.findings.push(...probed.findings);
     result.pages = probed.pages;
     // Let a RENDER line logged for the last request reach the pipe.

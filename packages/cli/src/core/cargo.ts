@@ -10,9 +10,14 @@
 //   the failure is the code's (VERIFY-002);
 // - cargo ended by a signal (another process stopped it) is reported as that,
 //   never as success and never as its last stderr line;
+// - a process cargo ran (rustc, the linker) ended by a signal is CLI-014 (D51):
+//   the out-of-memory killer usually kills rustc or the linker, not cargo, and
+//   cargo then exits 101 with "(signal: 9, SIGKILL: kill)"; the caller drops
+//   it when verify itself sent the signal;
 // - the app binary is the `executable` of the root package's bin artifact, so a
 //   custom target dir and Windows' `.exe` need no guessing.
 
+import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 import type { RawVerifyDiagnostic } from './render.js';
 import { stripUnsafe } from './render.js';
@@ -25,8 +30,8 @@ export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
   executable: string | null;
   findings: RawVerifyDiagnostic[];
-  /** CLI-010 or CLI-011 when the failure is the environment's, not the code's. */
-  environment: { code: 'CLI-010' | 'CLI-011'; message: string } | null;
+  /** CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's. */
+  environment: { code: 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
 }
@@ -53,6 +58,25 @@ const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
 /** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
 const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
+
+/** cargo's line for a child it ran that a signal ended: "(signal: 9, SIGKILL: kill)". */
+const CARGO_CHILD_SIGNAL = /\(signal: (\d+)(?:, (SIG[A-Z0-9]+))?/;
+/** rustc's line for a linker a signal ended (std's ExitStatus): "signal: 9 (SIGKILL)". */
+const RUSTC_CHILD_SIGNAL = /\bsignal: (\d+) \((SIG[A-Z0-9]+)\)/;
+
+/**
+ * The signal that ended a process cargo ran (rustc or the linker), read from
+ * cargo's output, or null. Named (SIGKILL) when the line or this platform
+ * names it, else "signal N".
+ */
+export function childSignal(output: string): string | null {
+  const m = CARGO_CHILD_SIGNAL.exec(output) ?? RUSTC_CHILD_SIGNAL.exec(output);
+  if (!m) return null;
+  if (m[2]) return m[2];
+  const n = Number(m[1]);
+  const name = Object.entries(osConstants.signals).find(([, v]) => v === n)?.[0];
+  return name ?? `signal ${n}`;
+}
 
 function sameFile(a: string | undefined, b: string): boolean {
   if (!a) return false;
@@ -117,6 +141,16 @@ export function parseCargo(
       message: `cargo build was stopped by ${signal ?? 'a signal'} before it finished; it reported no Rust error`,
     });
     return out;
+  }
+  if (exitCode !== 0) {
+    const sig = childSignal(`${stderr}\n${stdout}`);
+    if (sig) {
+      // Out of memory or killed: what rustc or the linker printed before it died is no finding about the code.
+      out.executable = null;
+      out.findings = [];
+      out.environment = { code: 'CLI-014', message: `a process cargo build ran (rustc or the linker) was stopped by ${sig}, a signal verify did not send (out of memory or killed)` };
+      return out;
+    }
   }
   if (exitCode !== 0 && out.findings.length === 0) {
     const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);

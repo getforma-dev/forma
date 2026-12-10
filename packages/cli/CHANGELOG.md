@@ -103,3 +103,23 @@
   `spawn()` refuses from the moment a signal arrives, and a busy pidfile
   rename on Windows is retried for at most 200 ms and never throws from a
   child's close handler.
+- verify review fixes, round 3 (PR #242): the start lock
+  (`target/forma-cli/verify.pid.lock`) is the only mutual exclusion and is
+  held for the whole run; its content is the owner's pid and identity. A lock
+  whose owner is dead (pid gone, or identity read and different) is broken
+  only under a break mutex (`verify.pid.lock.break`, exclusive create, stale
+  after 10 s): the lock is re-read and unlinked only when it still holds the
+  stale bytes, then the create is retried a bounded number of times. The
+  rename-aside and put-back step is gone: only the lock's holder reads, reaps
+  and rewrites `verify.pid`, and `close()` unlinks the pidfile, then the lock.
+  `CLI-013` now names the lock. On Linux an identity compares the raw start
+  ticks of `/proc/<pid>/stat` plus `/proc/sys/kernel/random/boot_id`, so a
+  stepped clock cannot change it; the command check compares argv[0]'s
+  basename exactly (without `.exe` on Windows). cargo failing because rustc or
+  the linker was killed by a signal (`(signal: 9, SIGKILL: kill)`) is `CLI-014`
+  naming the signal, not `VERIFY-002`. A listen line on localhost is probed on
+  127.0.0.1, then [::1], never through the system resolver. Windows CI: the
+  lifecycle tests wait for the fake parent and its watchdog before removing
+  their temp dirs (with retries), the deadline test injects the identity
+  reader (no PowerShell reads), and the rename-retry test counts attempts
+  instead of timing them.

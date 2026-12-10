@@ -18,14 +18,14 @@ import {
   routePages,
   type Manifest,
 } from '../src/core/build-report.js';
-import { CARGO_ARGS, crateName, parseCargo } from '../src/core/cargo.js';
+import { CARGO_ARGS, childSignal, crateName, parseCargo } from '../src/core/cargo.js';
 import { COMMANDS, commandTableProblems, findCommand } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
 import { CODES } from '../src/core/codes.js';
 import { execDisabled, killTree, npmCliPath, processCommand, processStartTime, sameCommand, sameProcess, sameStart, taskkillArgs } from '../src/core/exec.js';
-import { ownerAlive, ProcessSession, procCommand, procStartTime, readIdentity, readPidfile, writePidfile, type PidFile } from '../src/core/exec.js';
+import { compareStart, ownerAlive, ProcessSession, procBootId, procCommand, procStartTicks, procStartTime, readIdentity, sameIdentity, readPidfile, RENAME_RETRIES, RENAME_RETRY_MS, writePidfile, type PidFile } from '../src/core/exec.js';
 import { renderVerify, toJson, verifyText, type RawVerifyDiagnostic } from '../src/core/render.js';
-import { isLocalRoute, isLoopback, listenOrigin, probePages, probeRoutes, probeUrl, serveAndProbe, serveEnv } from '../src/core/serve-probe.js';
+import { isLocalRoute, isLoopback, listenOrigin, loopbackBase, probePages, probeRoutes, probeUrl, serveAndProbe, serveEnv } from '../src/core/serve-probe.js';
 import { exitFor, inputsChanged, runLevels, snapshotInputs, stoppedFromOutside, VERIFY_CATALOGUE, VERIFY_NEXT, type Levels } from '../src/commands/verify.js';
 import { tempDir, write } from './fixtures.js';
 import * as C from './verify-corpus.js';
@@ -579,13 +579,23 @@ describe('verify review round 2 (FX-242)', () => {
     writePidfile(file, old);
     const eperm = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
     let calls = 0;
-    const t0 = Date.now();
-    expect(writePidfile(file, { ...old, owner: 2 }, () => {
-      calls++;
-      throw eperm();
-    })).toBe(false);
-    expect(Date.now() - t0).toBeLessThanOrEqual(400);
+    const waits: number[] = [];
+    expect(
+      writePidfile(
+        file,
+        { ...old, owner: 2 },
+        () => {
+          calls++;
+          throw eperm();
+        },
+        (ms) => waits.push(ms),
+      ),
+    ).toBe(false);
+    // Counted, not timed: RENAME_RETRIES attempts with a wait between each, at most about 200 ms of waiting in all.
+    expect(calls).toBe(RENAME_RETRIES);
     expect(calls).toBeGreaterThan(1);
+    expect(waits).toEqual(Array(RENAME_RETRIES - 1).fill(RENAME_RETRY_MS));
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(200);
     expect(readPidfile(file)?.owner).toBe(1);
     let n = 0;
     expect(writePidfile(file, { ...old, owner: 3 }, (from, to) => {
@@ -722,6 +732,150 @@ describe('verify review round 2 (FX-242)', () => {
       expect(exit2).toHaveBeenCalledWith(128 + 2);
     } finally {
       exit2.mockRestore();
+    }
+  });
+});
+
+describe('verify review round 3 (FX-242)', () => {
+  /** A fake /proc: one pid's stat and cmdline, btime and boot_id. */
+  const fakeProc = (btime: number, bootId: string | null, ticks = 12345) => {
+    const proc = tempDir();
+    write(path.join(proc, 'stat'), `cpu  1 2 3\nbtime ${btime}\nprocesses 99\n`);
+    if (bootId !== null) write(path.join(proc, 'sys', 'kernel', 'random', 'boot_id'), `${bootId}\n`);
+    const fields = ['S', '1', '4242', '4242', '0', '-1', '4194560', '100', '0', '0', '0', '5', '2', '0', '0', '20', '0', '1', '0', String(ticks), '100000'];
+    write(path.join(proc, '4242', 'stat'), `4242 (my (odd) node) ${fields.join(' ')}\n`);
+    write(path.join(proc, '4242', 'cmdline'), '/usr/bin/cargo\0build\0--locked\0');
+    return proc;
+  };
+  const noPs = () => ({ stdout: '', status: 1 });
+
+  it('a Linux identity is the raw start ticks plus the boot id, so a stepped clock (btime moves) does not change it', () => {
+    const before = readIdentity(4242, 'linux', noPs, fakeProc(1_765_000_000, 'b0b0-1'));
+    expect(procStartTicks(4242, fakeProc(1_765_000_000, 'b0b0-1'))).toBe(12345);
+    expect(procBootId(fakeProc(1, 'b0b0-1'))).toBe('b0b0-1');
+    expect(before).toEqual({ command: '/usr/bin/cargo build --locked', started: 1_765_000_123_450, ticks: 12345, boot: 'b0b0-1' });
+    // The wall clock was stepped by an hour: btime moved, the ticks and the boot did not.
+    const stepped = readIdentity(4242, 'linux', noPs, fakeProc(1_765_003_600, 'b0b0-1'));
+    expect(stepped.started! - before.started!).toBe(3_600_000);
+    const recorded = { command: '/usr/bin/cargo', started: before.started!, ticks: before.ticks, boot: before.boot };
+    expect(compareStart(recorded, stepped)).toBe('same');
+    expect(sameIdentity(recorded, stepped, 'linux')).toBe(true);
+    const owner = { owner: process.ppid, ownerCommand: '/usr/bin/cargo', ownerStarted: before.started!, ownerTicks: before.ticks, ownerBoot: before.boot };
+    expect(ownerAlive(owner, process.pid, 'linux', () => stepped)).toBe(true);
+    // Another start (ticks) or another boot is another process, whatever the wall time says.
+    const other = readIdentity(4242, 'linux', noPs, fakeProc(1_765_000_000, 'b0b0-1', 12346));
+    expect(compareStart(recorded, other)).toBe('differs');
+    expect(ownerAlive(owner, process.pid, 'linux', () => other)).toBe(false);
+    const rebooted = readIdentity(4242, 'linux', noPs, fakeProc(1_765_000_000, 'b0b0-2'));
+    expect(rebooted.started).toBe(before.started);
+    expect(compareStart(recorded, rebooted)).toBe('differs');
+    expect(sameIdentity(recorded, rebooted, 'linux')).toBe(false);
+    // No boot id: no ticks either, and the wall time is compared.
+    expect(readIdentity(4242, 'linux', noPs, fakeProc(1_765_000_000, null))).toEqual({ command: '/usr/bin/cargo build --locked', started: 1_765_000_123_450 });
+    // A record without ticks compares wall times; unreadable is unknown.
+    expect(compareStart({ started: 1_000_000 }, { command: 'x', started: 1_000_500 })).toBe('same');
+    expect(compareStart({ started: 1_000_000 }, { command: 'x', started: null })).toBe('unknown');
+    expect(compareStart({}, { command: 'x', started: null })).toBe('same');
+  });
+
+  it.skipIf(process.platform !== 'linux')('on Linux this process reads with ticks and the boot id', () => {
+    const id = readIdentity(process.pid);
+    expect(id.ticks).toBeTypeOf('number');
+    expect(id.boot).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("sameCommand compares argv[0]'s basename exactly (without .exe), not a substring", () => {
+    expect(sameCommand('node', '/usr/bin/node /x/cli.js')).toBe(true);
+    expect(sameCommand('/opt/n/bin/node', 'node /x/cli.js')).toBe(true);
+    expect(sameCommand('node', '/usr/bin/nodemon app.js')).toBe(false);
+    expect(sameCommand('node', '/usr/bin/python3 /srv/node')).toBe(false);
+    expect(sameCommand('node', '/opt/node-app/bin/server --port 1')).toBe(false);
+    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo-watch')).toBe(false);
+    expect(sameCommand('cargo', '/home/u/.cargo/bin/cargo build --locked')).toBe(true);
+    // A recorded path with a space in a directory still matches the line it starts.
+    expect(sameCommand('/Users/A B/.nvm/bin/node', '/Users/A B/.nvm/bin/node /x/parent.mjs')).toBe(true);
+    // Windows: tasklist's image name is argv[0]; .exe dropped, case folded.
+    expect(sameCommand('C:\\Program Files\\nodejs\\node.exe', 'Node.EXE', 'win32')).toBe(true);
+    expect(sameCommand('cargo', 'cargo-watch.exe', 'win32')).toBe(false);
+    expect(sameCommand('node', 'My node.exe', 'win32')).toBe(false);
+  });
+
+  it('D51: cargo failing because rustc or the linker was killed by a signal is CLI-014 naming the signal, not VERIFY-002', () => {
+    // Recorded from an out-of-memory kill of rustc: cargo exits 101 and prints this.
+    const oom = [
+      '   Compiling app-minimal v0.1.0 (/work/app)',
+      'error: could not compile `app-minimal` (bin "app-minimal")',
+      '',
+      'Caused by:',
+      '  process didn\'t exit successfully: `/home/u/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name app_minimal --edition=2021 src/main.rs` (signal: 9, SIGKILL: kill)',
+    ].join('\n');
+    expect(childSignal(oom)).toBe('SIGKILL');
+    const r = parseCargo('', oom, 101, ROOT, 'app-minimal', null);
+    expect(r.environment?.code).toBe('CLI-014');
+    expect(r.environment?.message).toContain('SIGKILL');
+    expect(r.findings).toEqual([]);
+    expect(r.executable).toBeNull();
+    // The linker killed: rustc's error comes as a compiler-message in the JSON stdout.
+    const linker = JSON.stringify({ reason: 'compiler-message', message: { level: 'error', message: 'linking with `cc` failed: signal: 9 (SIGKILL)', spans: [] } });
+    expect(childSignal(linker)).toBe('SIGKILL');
+    const l = parseCargo(linker, 'error: could not compile `app-minimal` (bin "app-minimal") due to 1 previous error', 101, ROOT);
+    expect(l.environment?.code).toBe('CLI-014');
+    expect(l.findings.map((d) => d.code)).not.toContain('VERIFY-002');
+    // A number alone is named from this platform's signal table.
+    expect(childSignal('(signal: 15')).toBe('SIGTERM');
+    // A plain compile error is still the code's.
+    expect(parseCargo('', 'error: could not compile `x`', 101, ROOT).environment).toBeNull();
+    expect(childSignal('error[E0308]: mismatched types')).toBeNull();
+  });
+
+  it('a listen line on localhost is probed on 127.0.0.1, then [::1], never through the resolver', async () => {
+    const tried: string[] = [];
+    const only = (ok: string) => async (host: string) => (tried.push(host), host === ok);
+    expect(await loopbackBase('http://localhost:5000', only('127.0.0.1'))).toBe('http://127.0.0.1:5000');
+    expect(tried).toEqual(['127.0.0.1']);
+    tried.length = 0;
+    expect(await loopbackBase('http://localhost:5000', only('::1'))).toBe('http://[::1]:5000');
+    expect(tried).toEqual(['127.0.0.1', '::1']);
+    tried.length = 0;
+    expect(await loopbackBase('http://localhost', only('none'))).toBe('http://127.0.0.1');
+    expect(tried).toEqual(['127.0.0.1', '::1']);
+    // 127.0.0.1 and [::1] are used as they are, with no connect.
+    tried.length = 0;
+    expect(await loopbackBase('http://127.0.0.1:7', only('x'))).toBe('http://127.0.0.1:7');
+    expect(await loopbackBase('http://[::1]:7', only('x'))).toBe('http://[::1]:7');
+    expect(tried).toEqual([]);
+    // A real server on 127.0.0.1: the default connect finds it.
+    const server = createServer((_q, res) => res.end('ok'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      expect(await loopbackBase(`http://localhost:${port}`)).toBe(`http://127.0.0.1:${port}`);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('"FORMA_LISTENING http://localhost:<port>" sends every GET to 127.0.0.1', async () => {
+    const dir = tempDir();
+    const exe = path.join(dir, 'server.mjs');
+    write(
+      exe,
+      `#!${process.execPath}\nimport { createServer } from 'node:http';\nconst s = createServer((q, r) => r.end('ok'));\ns.listen(0, '127.0.0.1', () => console.log('FORMA_LISTENING http://localhost:' + s.address().port));\n`,
+    );
+    chmodSync(exe, 0o755);
+    const s = new ProcessSession({ pidfile: path.join(dir, 'verify.pid'), deadline: Date.now() + 20_000, watchdog: false, forwardSignals: false });
+    await s.start();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const r = await serveAndProbe(s, exe, dir, process.env, { routes: { '/': {} } } as unknown as Manifest);
+      expect(r.loopback).toBe(true);
+      expect(r.findings).toEqual([]);
+      expect(r.pages).toBe(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(new URL(String(fetchSpy.mock.calls[0][0])).hostname).toBe('127.0.0.1');
+    } finally {
+      fetchSpy.mockRestore();
+      await s.close();
     }
   });
 });

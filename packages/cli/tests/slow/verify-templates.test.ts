@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { VERIFY_NEXT, pidfileFor, verifyCommand } from '../../src/commands/verify.js';
-import { groupAlive, readPidfile } from '../../src/core/exec.js';
+import { groupAlive, lockFor, readPidfile } from '../../src/core/exec.js';
 import { toJson, UNTRUSTED_BANNER, type VerifyData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 
@@ -251,7 +251,8 @@ describe('one verify per app', () => {
     expect(exit).toBe(3);
     const refusal = JSON.parse(out) as { code: string; next: string[]; pid: number };
     expect(refusal).toMatchObject({ code: 'CLI-013', ok: false, pid: first.pid });
-    expect(refusal.next).toEqual([VERIFY_NEXT.busy(first.pid!)]);
+    // The first run holds the start lock for its whole run: the way out for a reused pid is to delete the lock.
+    expect(refusal.next).toEqual([VERIFY_NEXT.busy(first.pid!, 'target/forma-cli/verify.pid.lock')]);
     // The first run's cargo was not stopped, and its pidfile is still its own.
     for (const g of cargoGroups) expect(groupAlive(g.pgid) || readPidfile(pidfile)?.groups.every((x) => x.pgid !== g.pgid)).toBe(true);
     const still = readPidfile(pidfile);
@@ -262,6 +263,7 @@ describe('one verify per app', () => {
     expect(codes(data)).toEqual([]);
     expect(data).toMatchObject({ done: true, ok: true, steps: { build: 'ok', dist: 'ok', cargo: 'ok', bind: 'ok', pages: 'ok' } });
     expect(existsSync(pidfile)).toBe(false);
+    expect(existsSync(lockFor(pidfile))).toBe(false);
   }, 900_000);
 });
 

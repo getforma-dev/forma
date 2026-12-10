@@ -35,11 +35,13 @@ RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
 leaves and `stale:true` when an input changed mid-run. Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a
 stdin-EOF watchdog, so killing the CLI leaves no process behind. One verify
-runs per app: a second one while the first is alive (or may be: its identity
-cannot be read) is refused with `CLI-013` (exit 3) and touches nothing of the
-first. It requests only paths on the server's own loopback origin, taken from
-a `FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
-[::1].
+runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive
+create) for the whole run, and a second one while the first is alive (or may
+be: its identity cannot be read) is refused with `CLI-013` (exit 3) and
+touches nothing of the first; a lock whose owner is dead is broken and taken.
+It requests only paths on the server's own loopback origin, taken from a
+`FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
+[::1] (localhost is probed as 127.0.0.1, then [::1], never resolved).
 `FORMA_CLI_NO_EXEC=1` refuses it (`CLI-005`); never run it with production
 credentials in the environment: the app's `main()` runs.
 
@@ -61,7 +63,7 @@ install `CLI-003`). Every refusal names its code and the next line to run.
 | `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
-| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete `target/forma-cli/verify.pid` |
+| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
 | `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
 
 ## Development
