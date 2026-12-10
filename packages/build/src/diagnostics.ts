@@ -315,7 +315,7 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
         // A filesystem without permission bits keeps what it has.
       }
     }
-    renameSync(temporary, destination);
+    renameReport(temporary, destination);
   } catch (error) {
     try {
       unlinkSync(temporary);
@@ -325,6 +325,35 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
     throw error;
   }
   return target;
+}
+
+/** Codes a rename over an open file can fail with on Windows (MoveFileExW). */
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** Waits before attempts 2..5: 100 ms in total, as write-file-atomic retries. */
+const RENAME_RETRY_DELAYS_MS = [10, 20, 30, 40];
+
+/**
+ * Rename the temporary report over its path. On Windows a reader holding the
+ * report open (an agent polling it in watch mode) can make the rename fail with
+ * EPERM, EACCES or EBUSY; the rename is tried up to five times with a short
+ * backoff before the last error is thrown. Any other error is thrown at once.
+ * Verified by: packages/build/tests/report-write-retry.test.ts
+ */
+function renameReport(temporary: string, destination: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(temporary, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (attempt >= RENAME_RETRY_DELAYS_MS.length || code === undefined || !TRANSIENT_RENAME_CODES.has(code)) throw error;
+      sleepSync(RENAME_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /** One diagnostic as `file:line:column  CODE  message`, then why and fix. */
