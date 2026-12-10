@@ -8,8 +8,9 @@
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it.
 //
-// Exit 0 when there is nothing to report (still done:false, next: verify full);
-// 2 when there are findings; 3 on a version mismatch (CLI-001) or a broken
+// Exit 2 only when an error-severity finding exists (D45); notes and warnings
+// (CHECK-102, a non-strict compiler note, a TS warning) are listed but exit 0
+// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
 // install (CLI-003).
 
 import { realpathSync } from 'node:fs';
@@ -145,7 +146,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       ctx: pathCtx,
       catalogue,
     });
-    return { exit: data.total > 0 ? EXIT.refused : EXIT.ok, data };
+    return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },
   text: checkText,
 };

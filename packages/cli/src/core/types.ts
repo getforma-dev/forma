@@ -5,10 +5,15 @@
 // the app's package.json resolves it; its real path must lie under the real
 // path of the app's node_modules (a typescript found further up, or through
 // a link out of the app, is not loaded). With no typescript installed the
-// layer is n/a (D15: never a suggestion to install it).
+// layer is n/a (D15: never a suggestion to install it). Any other failure of
+// the layer (a typescript without the JS API, an exception inside TypeScript,
+// an odd tsconfig) also makes it n/a with one info line naming the reason, so
+// the compiler and lint findings are kept; only the CLI-002 containment
+// refusal stops the check.
 //
 // Warm (spike 0.1): a session per app keeps a compiler host whose SourceFile
-// cache survives between calls (keyed by path, mtime and size) and a
+// cache survives between calls (keyed by path and a hash of the file's
+// content, so an edit that keeps the size and the mtime is still seen) and a
 // createSemanticDiagnosticsBuilderProgram, so a later check in the same
 // process (the MCP door keeps it) re-checks only what changed: 2.4-3.7 ms
 // unchanged, against 0.7-1.2 s cold. The tsconfig is re-read every call, so
@@ -18,7 +23,8 @@
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
 
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
@@ -62,9 +68,18 @@ export function resetTypesSessions(): void {
   sessions.clear();
 }
 
+/** The types layer cannot run on this install; the layer is n/a with this reason (not a refusal). */
+export class TypesUnavailable extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'TypesUnavailable';
+  }
+}
+
 /**
  * The app's own typescript, or null when it is not installed in its
- * node_modules. Refuses with CLI-002 when it resolves outside them.
+ * node_modules. Refuses with CLI-002 when it resolves outside them; throws
+ * TypesUnavailable when it cannot be resolved or has no JS API.
  */
 export function loadTypeScript(npmDir: string): { ts: TypeScript; file: string } | null {
   const nodeModules = path.join(npmDir, 'node_modules');
@@ -75,23 +90,34 @@ export function loadTypeScript(npmDir: string): { ts: TypeScript; file: string }
     file = realpathSync.native(createRequire(path.join(npmDir, 'package.json')).resolve('typescript'));
     realModules = realpathSync.native(nodeModules);
   } catch {
-    throw new CliRefusal('CLI-003', "typescript in the app's node_modules cannot be resolved; run npm ci", ['npm ci']);
+    throw new TypesUnavailable("typescript in the app's node_modules cannot be resolved");
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
     throw new CliRefusal('CLI-002', "typescript resolves outside the app's node_modules; it is not loaded", []);
   }
-  const ts = createRequire(path.join(npmDir, 'package.json'))(file) as TypeScript;
+  let ts: TypeScript;
+  try {
+    ts = createRequire(path.join(npmDir, 'package.json'))(file) as TypeScript;
+  } catch (err) {
+    throw new TypesUnavailable(`the installed typescript failed to load (${errorName(err)})`);
+  }
   if (typeof ts?.createSemanticDiagnosticsBuilderProgram !== 'function') {
-    throw new CliRefusal('CLI-003', 'the installed typescript has no createSemanticDiagnosticsBuilderProgram; run npm ci', ['npm ci']);
+    throw new TypesUnavailable('the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)');
   }
   return { ts, file };
 }
 
+/** An error's class name for an info line: never its message, which may quote project text or paths. */
+function errorName(err: unknown): string {
+  const name = err instanceof Error ? err.name : typeof err;
+  return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
+}
+
+/** A hash of the file's content, or null when it cannot be read. */
 function stamp(fileName: string): string | null {
   try {
-    const s = statSync(fileName);
-    return `${s.mtimeMs}:${s.size}`;
+    return createHash('sha256').update(readFileSync(fileName)).digest('base64');
   } catch {
     return null;
   }
@@ -124,14 +150,15 @@ function cachingHost(ts: TypeScript, options: TS.CompilerOptions): TS.CompilerHo
 // Options that make no sense without emit, or that ask for emit bookkeeping.
 const EMIT_ONLY = ['composite', 'incremental', 'tsBuildInfoFile', 'emitDeclarationOnly', 'declaration', 'declarationMap'] as const;
 
-function toRaw(ts: TypeScript, d: TS.Diagnostic): RawDiagnostic | null {
+/** One TS diagnostic as a finding; one with no file (a global one such as TS2318) is located at the tsconfig. */
+function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnostic | null {
   if (d.category !== ts.DiagnosticCategory.Error && d.category !== ts.DiagnosticCategory.Warning) return null;
   const out: RawDiagnostic = {
     layer: 'types',
     code: `TS${d.code}`,
     strict: d.category === ts.DiagnosticCategory.Error,
     page: '',
-    file: '',
+    file: configPath,
     line: 0,
     column: 0,
     message: ts.flattenDiagnosticMessageText(d.messageText, ' '),
@@ -147,8 +174,24 @@ function toRaw(ts: TypeScript, d: TS.Diagnostic): RawDiagnostic | null {
   return out;
 }
 
-/** Runs the app's TypeScript over its tsconfig.json, warm when this process checked the app before. */
+/**
+ * Runs the app's TypeScript over its tsconfig.json, warm when this process
+ * checked the app before. Any failure but the CLI-002 refusal makes the layer
+ * n/a with one info line.
+ */
 export function typesLayer(project: Project): TypesLayer {
+  let sessionKey: string | undefined;
+  try {
+    return runTypes(project, (key) => (sessionKey = key));
+  } catch (err) {
+    if (err instanceof CliRefusal) throw err;
+    if (sessionKey !== undefined) sessions.delete(sessionKey);
+    const reason = err instanceof TypesUnavailable ? err.message : `the app's typescript threw an error (${errorName(err)})`;
+    return { state: 'n/a', info: [`types layer n/a: ${reason}`], diagnostics: [] };
+  }
+}
+
+function runTypes(project: Project, onSession: (key: string) => void): TypesLayer {
   const layer: TypesLayer = { state: 'n/a', info: [], diagnostics: [] };
   const npmDir = project.npmDir;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
@@ -170,6 +213,7 @@ export function typesLayer(project: Project): TypesLayer {
   for (const key of EMIT_ONLY) delete options[key];
   const optionsKey = JSON.stringify(options);
   const sessionKey = `${loaded.file}|${configPath}`;
+  onSession(sessionKey);
   let session = sessions.get(sessionKey);
   const warm = session !== undefined && session.optionsKey === optionsKey && session.ts === ts;
   if (!warm) {
@@ -189,7 +233,7 @@ export function typesLayer(project: Project): TypesLayer {
   ];
   const seen = new Set<string>();
   for (const d of all) {
-    const raw = toRaw(ts, d);
+    const raw = toRaw(ts, d, configPath);
     if (!raw) continue;
     const k = JSON.stringify([raw.code, raw.file, raw.line, raw.column, raw.message]);
     if (seen.has(k)) continue;

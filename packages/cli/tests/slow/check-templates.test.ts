@@ -89,7 +89,7 @@ describe('check-templates: clean 3.2.0 templates', () => {
   it('minimal reports 0 and exits 0, done:false, next naming verify full', async () => {
     const r = await check(apps.minimal);
     expect(r.exit).toBe(0);
-    expect(r.data).toMatchObject({ done: false, ok: true, total: 0, layers: { compiler: 'ran' } });
+    expect(r.data).toMatchObject({ done: false, ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
     expect(r.data.next[0]).toMatch(/^forma verify full/);
     expect(r.data.versions).toMatchObject({ core: '3.2.0', build: '3.2.0', compiler: '3.2.0', forma_server: '3.2.0' });
   });
@@ -97,7 +97,7 @@ describe('check-templates: clean 3.2.0 templates', () => {
   it('native-router reports 0 with its three navigation owners checked', async () => {
     const r = await check(apps['native-router']);
     expect(r.exit).toBe(0);
-    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran' } });
+    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
   });
 
   it('dashboard reports the compiler layer n/a in one info line and exits 0', async () => {
@@ -254,6 +254,9 @@ describe('check-templates: lints (step 1.4)', () => {
     const r = await check(apps.minimal);
     expect(where(r.data)).toEqual(['CHECK-102 admin/build.ts:10']);
     expect(r.data.diagnostics[0]).toMatchObject({ layer: 'lint', severity: 'note', page: 'contact' });
+    // D45: a note alone exits 0 with ok:true.
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false });
     expect(r.data.diagnostics[0].message).toMatch(/^page 'contact' \(admin\/src\/contact\/app\.tsx\) calls mount\(\)/);
   });
 });

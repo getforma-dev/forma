@@ -48,6 +48,13 @@ describe('lint: CHECK-101 flags a proved getter read once (BUILD-304 parity)', (
     expect(codesAt(source, '/app/page.ts')).toEqual(['CHECK-101 5:26', 'CHECK-101 5:62']);
   });
 
+  it('does not look through an angle-bracket cast, as BUILD-304 does not', () => {
+    const read = `${HEAD}const [c, setC] = createSignal(0);\nfunction Page() {\n  return h('p', null, <any>c());\n}\n`;
+    const declared = `${HEAD}const [c, setC] = <any>createSignal(0);\nfunction Page() {\n  return h('p', null, c());\n}\n`;
+    expect(codesAt(read, '/app/page.ts')).toEqual([]);
+    expect(codesAt(declared, '/app/page.ts')).toEqual([]);
+  });
+
   it('judges the mount callback, a default export, a nested component and module scope', () => {
     const source = [
       HEAD.trimEnd(),
@@ -374,7 +381,9 @@ describe('lint: CHECK-102', () => {
     expect(r.data.diagnostics[0].message).toBe(
       "page 'about' (admin/src/about/app.tsx) calls mount() at line 2 and is built in SSR mode, but ssrEntryPoints lists only 'home'",
     );
-    expect(r.exit).toBe(2);
+    // D45: a note is listed but does not fail the check.
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false, total: 1 });
   });
 
   it('stays silent when the page does not mount, is ssr:false, or build.ts keeps no table', async () => {

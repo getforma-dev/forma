@@ -57,3 +57,13 @@
   keeps a compiler host with a SourceFile cache and a semantic-diagnostics
   builder per app, and reports `TS<number>` at file:line:col (3-4 ms warm on
   the 3.2.0 templates, 0.4-0.6 s cold).
+- `forma check` exits 2 only when an error-severity finding exists (D45):
+  notes and warnings, `CHECK-102` among them, are listed with `ok: true` and
+  exit 0. A failure of the types layer other than the `CLI-002` refusal (a
+  `typescript` without the JS API, an exception inside TypeScript, an odd
+  `tsconfig.json`) makes the layer `n/a` with one info line and keeps the
+  compiler and lint findings. A TypeScript diagnostic with no file is located
+  at the `tsconfig.json`, and the text form never prints an empty page. The
+  types layer's SourceFile cache is keyed on a content hash, so an edit that
+  keeps the size and mtime is seen. `CHECK-101` no longer looks through an
+  angle-bracket cast (`<any>x`), matching `BUILD-304` exactly.

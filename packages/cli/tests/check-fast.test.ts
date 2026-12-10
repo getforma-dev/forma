@@ -166,6 +166,24 @@ describe('check-fast: the compiler layer', () => {
     expect(r.text).toContain('BUILD-205 Fake note (note)');
   });
 
+  it('exits 0 with ok:true on a note alone, listing it (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: '// note: BUILD-205 2 1 advisory only\n' });
+    const r = await check(root);
+    expect(r.exit).toBe(0);
+    expect(r.data).toMatchObject({ ok: true, done: false, total: 1 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note']);
+    expect(r.data.next).toContain(CHECK_NEXT.verifyFull);
+  });
+
+  it('exits 2 with ok:false on a note plus an error (D45)', async () => {
+    const root = makeCheckApp(tempDir(), { home: "// note: BUILD-205 2 1 advisory only\n// report: BUILD-501 3 29 signal 'rows' cannot be evaluated\n" });
+    const r = await check(root);
+    expect(r.exit).toBe(2);
+    expect(r.data).toMatchObject({ ok: false, done: false, total: 2 });
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.severity}`)).toEqual(['BUILD-205 note', 'BUILD-501 error']);
+    expect(r.data.next).toContain(CHECK_NEXT.fixThenRecheck);
+  });
+
   it('prints none of the compiler console output (IR lines) through the console', async () => {
     const warn = vi.spyOn(console, 'warn');
     const log = vi.spyOn(console, 'log');

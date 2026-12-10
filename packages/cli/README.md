@@ -36,9 +36,15 @@ forma --version
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
-compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line.
+compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
+a types layer that fails (a `typescript` without the JS API, an exception
+inside TypeScript), and the compiler and lint findings are kept.
 
-Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal (an unknown
+`forma check` exits 2 only when an error-severity finding exists (D45). Notes
+and warnings (`CHECK-102`, a non-strict compiler note, a TypeScript warning)
+are listed, but the check exits 0 with `ok: true` (`done` stays false).
+
+Exit status: 0 clean, 1 tool failure, 2 error findings or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
 install `CLI-003`). Every refusal names its code and the next line to run.
 

@@ -170,7 +170,7 @@ export type Layer = 'compiler' | 'lint' | 'types';
 export interface RawDiagnostic {
   layer: Layer;
   code: string;
-  /** Strict diagnostics fail a build; others are notes. */
+  /** Strict diagnostics fail a build and the check (exit 2); others are notes, listed but exit 0 (D45). */
   strict: boolean;
   page: string;
   /** Absolute, or empty for a page-level finding. */
@@ -294,10 +294,15 @@ export interface CheckInput {
   catalogue: CatalogueLookup;
 }
 
-function checkNext(total: number, nextCursor: number | undefined): string[] {
+/** Whether any finding is error-severity: the only thing that fails a check (D45). */
+export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic['severity'] }>): boolean {
+  return diagnostics.some((d) => d.severity === 'error');
+}
+
+function checkNext(errors: boolean, nextCursor: number | undefined): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor));
-  next.push(total > 0 ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
+  next.push(errors ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
   next.push(CHECK_NEXT.oneAtATime);
   return next;
 }
@@ -305,11 +310,13 @@ function checkNext(total: number, nextCursor: number | undefined): string[] {
 function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page: CheckDiagnostic[]): CheckData {
   const end = start + page.length;
   const truncated = end < all.length;
+  // D45: notes and warnings are listed but do not fail the check.
+  const errors = hasErrors(all);
   const data: CheckData = {
     done: false,
-    next: checkNext(all.length, truncated ? end : undefined),
+    next: checkNext(errors, truncated ? end : undefined),
     schema: 'forma-check/1',
-    ok: all.length === 0,
+    ok: !errors,
     level: 'fast',
     versions: input.versions,
     layers: input.layers,
@@ -348,7 +355,15 @@ export function checkText(data: CheckData): string {
     `forma check (fast, static): ${n === 0 ? 'no findings' : `${n} finding${n === 1 ? '' : 's'}`}${ran.length ? ` (layers run: ${ran.join(', ')})` : ' (no layer ran)'}`,
   );
   for (const d of data.diagnostics) {
-    const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : `page ${quote(d.page)}`;
+    // A finding with no file is page-level; one with neither (a global TS
+    // diagnostic) is project-level and never prints an empty page.
+    const where = d.file
+      ? d.line > 0
+        ? `${quote(d.file)}:${d.line}:${d.column}`
+        : quote(d.file)
+      : d.page
+        ? `page ${quote(d.page)}`
+        : '(project)';
     lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
     lines.push(`  message: ${toJson(d.message)}`);
     if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
