@@ -31,6 +31,15 @@
 - BB-006 (D61): every safe-write (`forma agents`, and `forma new --agents`)
   that fails with EACCES, EPERM or EROFS refuses `CLI-019` (exit 3), naming
   the target file (`AGENTS.md`) rather than its internal temp file.
+- BB-022: `forma check` no longer hangs on a FIFO (or reads a device or an
+  oversized file) that is not an entry. Before the app's compiler, esbuild or
+  TypeScript can read it, a file that is not a regular file or is over the
+  cap is found with `stat`: a page whose imported module, or a
+  `tsconfig.json`, `jsconfig.json` or `package.json` on the way to the app
+  root, is such a file is skipped with an info line (4 MiB a file); an esbuild
+  `onLoad` guard refuses anything else esbuild would load; a `tsconfig.json`
+  like that makes the types layer `n/a`, and TypeScript's host sees any other
+  such file (over 16 MiB) as missing, with one info line each.
 - BB-023 (D62c): `forma verify` on an app root (or a `target/forma-cli/`) it
   cannot write to refuses `CLI-019` (exit 3) naming `target/forma-cli/`,
   instead of an uncoded `EACCES ... mkdir` failure with exit 1.

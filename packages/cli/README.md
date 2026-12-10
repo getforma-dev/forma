@@ -97,6 +97,15 @@ compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
 a types layer that fails (a `typescript` without the JS API, an exception
 inside TypeScript), and the compiler and lint findings are kept.
 
+No layer opens a file that is not a regular file (a FIFO, a device) or is
+over its size cap, so `check` always answers (`src/core/source-guard.ts`). A
+page whose entry, a module it imports, or a `tsconfig.json`, `jsconfig.json`
+or `package.json` between it and the app root is such a file is skipped with
+one info line (the cap is 4 MiB a file); anything else esbuild would load is
+refused the same way. A `tsconfig.json` like that makes the types layer `n/a`,
+and TypeScript sees any other such file (over 16 MiB there) as missing, named
+in one info line.
+
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
 and warnings (`CHECK-102`, a non-strict compiler note, a TypeScript warning)
 are listed, but the check exits 0 with `ok: true` (`done` stays false).
@@ -137,6 +146,12 @@ runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive
 create) for the whole run, and a second one while the first is alive (or may
 be: its identity cannot be read) is refused with `CLI-013` (exit 3) and
 touches nothing of the first; a lock whose owner is dead is broken and taken.
+Its lock and pidfile go under the safe-write controls: a `target/` or
+`target/forma-cli/` that is a symlink is refused with `CLI-017` (exit 2)
+before anything is written, even when the link points inside the app root
+(a `target/` moved to another disk through a link: set `CARGO_TARGET_DIR`
+does not help here, verify needs a real `target/` folder). Where it cannot
+create them (a read-only app root) it refuses `CLI-019` (exit 3).
 It requests only paths on the server's own loopback origin, taken from a
 `FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
 [::1] (localhost is probed as 127.0.0.1, then [::1], never resolved).
