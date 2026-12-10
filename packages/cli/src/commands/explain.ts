@@ -1,8 +1,12 @@
 // `forma explain CODE`: why a diagnostic fires, how to fix it, and the compiler's
 // own fail/pass pair for it, from the version-matched knowledge bundle (plan §5,
-// §6, step 1.6). Every answer, JSON or text, is at most 1,500 characters: the
-// excerpts give way first, then the related codes. A code the bundle does not
-// know refuses with the nearest known code as the next line.
+// §6, step 1.6), or its documented example (the FORMA_E_* runtime codes,
+// FORMA-388, D52). Every answer, JSON or text, is at most 1,500 characters: the
+// excerpts give way first, then the related codes. A documented example gives
+// way on whole lines, down to its first line, then after the related codes down
+// to none; a cut example ends with a pointer to the whole one in the docs. A
+// code the bundle does not know refuses with the nearest known code as the next
+// line.
 //
 // The excerpts are the lines of the fail file that the pass file does not have,
 // and the other way round, so they show the fault and its fix. `doc` stays null
@@ -45,6 +49,12 @@ export interface ExplainData {
   fix: string;
   /** null when the code has no fail/pass pair yet. */
   examples: { fail: ExampleSide; pass: ExampleSide } | null;
+  /**
+   * The documented example, as plain text lines; null when the code has none.
+   * When it does not fit, the whole lines that fit and then a last line
+   * `… the whole example: <docs URL>`.
+   */
+  example: string | null;
   /** The bundled doc lines; null until step 3.1 bundles the docs. */
   doc: null;
   related: string[];
@@ -163,8 +173,9 @@ function side(c: Candidate, keep: number, clip = MAX_LINE): ExampleSide {
 
 export function explainText(data: ExplainData): string {
   const out = [`${data.code} (${data.family}): ${data.title}`, `why: ${data.why}`, `fix: ${data.fix}`];
-  if (data.examples === null) out.push('example: none yet');
-  else {
+  if (data.example !== null) out.push('example:', ...data.example.split('\n').map((l) => `  | ${l}`));
+  else if (data.examples === null) out.push('example: none yet');
+  if (data.examples !== null) {
     for (const [label, s] of [['fail', data.examples.fail], ['pass', data.examples.pass]] as const) {
       out.push(`${label}: ${s.path}`);
       if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
@@ -199,6 +210,7 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
     why: row.why,
     fix: row.fix,
     examples: null,
+    example: row.example ?? null,
     doc: null,
     related: relatedCodes(row, codes),
   };
@@ -219,9 +231,20 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
       fill();
     }
   }
+  const documented = row.example ? row.example.split('\n') : [];
+  let keepLines = documented.length;
+  const cut = () => (data.example = keepLines >= documented.length ? row.example! : [...documented.slice(0, keepLines), `… the whole example: ${row.docs_url}`].join('\n'));
+  while (size(data) > EXPLAIN_MAX_CHARS && keepLines > 1) {
+    keepLines--;
+    cut();
+  }
   while (size(data) > EXPLAIN_MAX_CHARS && data.related.length) data.related.pop();
+  while (size(data) > EXPLAIN_MAX_CHARS && keepLines > 0) {
+    keepLines--;
+    cut();
+  }
   if (size(data) > EXPLAIN_MAX_CHARS) {
-    throw new Error(`${row.code}: the answer is over ${EXPLAIN_MAX_CHARS} characters even with one clipped excerpt line a side`);
+    throw new Error(`${row.code}: the answer is over ${EXPLAIN_MAX_CHARS} characters even with one clipped excerpt line a side and no example lines`);
   }
   return data;
 }
