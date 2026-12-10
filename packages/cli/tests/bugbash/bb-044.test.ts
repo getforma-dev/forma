@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { checkCommand } from '../../src/commands/check.js';
+import { parseServerOutput } from '../../src/core/bind-parse.js';
 import { renderMessage } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeCheckApp } from '../check-fixtures.js';
@@ -153,5 +154,31 @@ describe.runIf(POSIX)('BB-044 (review 2): the root is matched as it is written',
     expect(said('LOAD-102')).toBe('IR file a.ir: nothing under .');
     expect(said('FRAME-204')).toBe('read admin/src/home/app.tsx');
     expect(out).not.toContain('/e/app');
+  });
+});
+
+// The third review of #260 (FX-R2-B2c): keeping a log line's trailing space
+// for the root's sake broke two behaviours main has. The log parsers trim the
+// whole line again.
+describe('BB-044 (review 3): a log line is trimmed whole before it is read', () => {
+  const ctx = { manifest: null, config: null, root: '/t/app' };
+  const LOAD = 'route /x: IR file a.ir: LOAD-102 nothing here';
+
+  for (const [what, end] of [
+    ['CR CR LF', '\r\r\n'],
+    ['a lone CR at the end of the input', '\r'],
+    ['U+2028', '\u2028'],
+  ]) {
+    it(`a LOAD line that ends in ${what} keeps its route and its IR file`, () => {
+      const found = parseServerOutput('', `${LOAD}${end}`, ctx);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ code: 'LOAD-102', message: 'IR file a.ir: nothing here', route: '/x' });
+    });
+  }
+
+  it('lines that differ only in the blanks at their end are one finding', () => {
+    const found = parseServerOutput('', ['FRAME-104 cwd is x', 'FRAME-104 cwd is x ', 'FRAME-104 cwd is x\t'].join('\n'), ctx);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ code: 'FRAME-104', message: 'cwd is x' });
   });
 });
