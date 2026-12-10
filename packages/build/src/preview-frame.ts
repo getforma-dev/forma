@@ -60,7 +60,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 
-import { CATALOGUE_URL, writeDiagnosticsJson } from './diagnostics.js';
+import { CATALOGUE_URL, DIAGNOSTICS_DOCS_URL, diagnosticDocsUrl, writeDiagnosticsJson } from './diagnostics.js';
 import type { BuildConfig, BuildDiagnostic } from './types.js';
 
 /** The logical name forma-server's `FRAME_RUNTIME_ASSET` reads from the manifest's `assets`. */
@@ -113,7 +113,8 @@ type FrameCode = keyof typeof CATALOGUE;
 /** A build refused for its preview-frame runtime: the message, and the diagnostic it reports. */
 export type FrameRuntimeError = Error & { diagnostics: BuildDiagnostic[] };
 
-function refusal(code: FrameCode, message: string, at: { file?: string; line?: number; column?: number } = {}): FrameRuntimeError {
+/** Exported for tests: the refusal BUILD-805 to BUILD-807 build their error with. */
+export function refusal(code: FrameCode, message: string, at: { file?: string; line?: number; column?: number } = {}): FrameRuntimeError {
   const diagnostic: BuildDiagnostic = {
     code,
     severity: 'error',
@@ -124,11 +125,13 @@ function refusal(code: FrameCode, message: string, at: { file?: string; line?: n
     message,
     why: CATALOGUE[code].why,
     fix: CATALOGUE[code].fix,
+    docs: diagnosticDocsUrl(code),
   };
   const where = diagnostic.file ? (diagnostic.line > 0 ? `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}: ` : `${diagnostic.file}: `) : '';
   const error = new Error(
     `@getforma/build: ${code} ${where}${message}\n    why: ${diagnostic.why}\n    fix: ${diagnostic.fix}\n` +
-      `Each code, with its fix: ${CATALOGUE_URL}`,
+      `Each code, with its fix: ${CATALOGUE_URL}\n` +
+      `Each code's page for this release: ${DIAGNOSTICS_DOCS_URL}`,
   ) as FrameRuntimeError;
   error.name = 'FormaPreviewFrameError';
   error.diagnostics = [diagnostic];

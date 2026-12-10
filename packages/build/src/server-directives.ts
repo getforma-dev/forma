@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import * as esbuild from 'esbuild';
 import type { BuildConfig, BuildDiagnostic } from './types.js';
-import { writeDiagnosticsJson } from './diagnostics.js';
+import { diagnosticDocsUrl, writeDiagnosticsJson } from './diagnostics.js';
 
 /** Every source module in the bundle is checked, including watch rebuilds. */
 export function serverDirectiveGuard(legacyImports?: Set<string>): esbuild.Plugin {
@@ -36,6 +36,7 @@ export function serverDirectiveGuard(legacyImports?: Set<string>): esbuild.Plugi
               message: 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.',
               why: 'Forma builds browser code; a server function body must never ship as a browser implementation.',
               fix: 'Move server-side work to an authenticated Rust route and call that route from the browser.',
+              docs: diagnosticDocsUrl('BUILD-808'),
             };
             errors.push({ text: `${diagnostic.code}: ${diagnostic.message}`, detail: diagnostic, location: { file: args.path, line: diagnostic.line, column: diagnostic.column - 1, lineText: source.split(/\r?\n/)[diagnostic.line - 1] ?? '' } });
           }
