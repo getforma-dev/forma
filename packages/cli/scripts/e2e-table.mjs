@@ -162,6 +162,8 @@ export const PLANTS = Object.freeze({
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
     fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
+  // BB-017: admin/package.json saved with a UTF-8 byte order mark, as npm accepts.
+  'admin-package-json-bom': (fx) => fx.replace('admin/package.json', /^(?!\uFEFF)/, '\uFEFF'),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -778,6 +780,14 @@ const adversarial = [
       json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.build': 'ok', 'steps.dist': 'failed' } },
       text: ['did not write admin/dist/manifest.json in this run'],
     },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-017: a BOM before admin/package.json is not "no build script" (CLI-003).
+    id: 'hand-edited/verify/admin-package-json-bom',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'admin-package-json-bom',
+    expect: { exit: 0, findings: [], json: { ...VERIFY_JSON, equal: { done: true, ok: true, 'steps.build': 'ok' } }, forbid: ['CLI-003'] },
     timeoutMs: VERIFY_TIMEOUT_MS,
   },
 

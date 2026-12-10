@@ -19,6 +19,7 @@ import { containedPath, findProject, type Project, type ProjectMode } from '../c
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, type Versions } from '../core/versions.js';
+import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
 export type BuiltMode = 'ssr' | 'browser' | 'missing';
@@ -167,7 +168,7 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
   }
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = parseJson(text);
   } catch {
     return { routes: null, info: [`${shown} is not valid JSON; built modes were not read`] };
   }
@@ -190,7 +191,7 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
 /** The SSR build line for CLI-007: the app's build:ssr script when it has one. */
 export function ssrBuildLine(project: Project): string {
   try {
-    const pkg: unknown = JSON.parse(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
+    const pkg: unknown = parseJson(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
       return project.mode === 'stack' ? 'npm --prefix admin run build:ssr (the SSR build)' : 'npm run build:ssr (the SSR build)';
     }

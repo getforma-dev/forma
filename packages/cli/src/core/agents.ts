@@ -26,6 +26,7 @@ import { mcpDoor } from './release.js';
 import { cap, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir } from './versions.js';
+import { parseJson } from './json.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -238,7 +239,7 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(existing);
+    parsed = parseJson(existing);
   } catch {
     throw mergeConflict(rel, 'is not valid JSON', entry);
   }
@@ -337,7 +338,7 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
 function declaredMinor(root: string): string | null {
   let pkg: unknown;
   try {
-    pkg = JSON.parse(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
+    pkg = parseJson(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
   } catch {
     return null;
   }

@@ -71,6 +71,7 @@ import {
 import { serveAndProbe, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/serve-probe.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { rootAliases } from './check.js';
+import { parseJson } from '../core/json.js';
 
 const input = z
   .object({
@@ -164,11 +165,12 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
 }
 
-function readJson(file: string): unknown {
+/** The parsed file, or null with why it could not be read (missing, or not JSON). */
+function readJson(file: string): { value: unknown; error: string | null } {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
+    return { value: parseJson(readFileSync(file, 'utf8')), error: null };
+  } catch (err) {
+    return { value: null, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -248,10 +250,12 @@ export function writtenSince(file: string, since: number): boolean {
 }
 
 async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const script = buildScript(readJson(path.join(project.npmDir, 'package.json')));
+  const pkg = readJson(path.join(project.npmDir, 'package.json'));
+  const script = buildScript(pkg.value);
   if (!script) {
     st.steps.build = 'failed';
-    st.diagnostics.push(cliFinding('CLI-003', 'build', 'package.json has no build:ssr or build script'));
+    // A package.json that does not parse is not one without a script (BB-017).
+    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${pkg.error}` : 'package.json has no build:ssr or build script'));
     return false;
   }
   const npm = npmCliPath(env);

@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Bundle } from './knowledge.js';
+import { parseJson } from './json.js';
 
 /** The most lines a doc pointer may span (plan §15 step 3.1). */
 export const DOC_POINTER_MAX_LINES = 60;
@@ -69,7 +70,7 @@ function readIndex(bundle: Bundle, folder: 'docs' | 'recipes'): DocsIndex | null
   if (!indexCache.has(key)) {
     let index: DocsIndex | null = null;
     try {
-      index = JSON.parse(readFileSync(path.join(bundle.dir, folder, 'index.json'), 'utf8')) as DocsIndex;
+      index = parseJson(readFileSync(path.join(bundle.dir, folder, 'index.json'), 'utf8')) as DocsIndex;
     } catch {
       index = null;
     }

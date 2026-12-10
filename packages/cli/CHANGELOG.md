@@ -309,3 +309,8 @@
   layer says it could not run and why, instead of claiming build.ts declares
   no server-rendered entry. A build.ts that does not parse is named with
   Babel's line:col and message, in `check` and `info`.
+- BB-017: every JSON file the CLI reads goes through one helper
+  (`src/core/json.ts`) that drops a leading UTF-8 byte order mark, so a
+  package.json saved with a BOM no longer gives a false `CLI-003` in verify,
+  discovery, the version gate or agents. A package.json that does not parse
+  is named as such instead of "has no build:ssr or build script".

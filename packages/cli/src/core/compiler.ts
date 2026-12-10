@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
+import { parseJson } from './json.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -81,7 +82,7 @@ export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.fr
 
 function readPackageJson(dir: string): Record<string, unknown> | null {
   try {
-    const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const pkg = parseJson(readFileSync(path.join(dir, 'package.json'), 'utf8'));
     return pkg !== null && typeof pkg === 'object' ? (pkg as Record<string, unknown>) : null;
   } catch {
     return null;

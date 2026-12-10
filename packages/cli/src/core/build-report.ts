@@ -24,6 +24,7 @@ import { ssrEntries } from './entries.js';
 import type { Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { stripUnsafe } from './render.js';
+import { parseJson } from './json.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
 
@@ -128,7 +129,7 @@ export function parseBuildOutput(text: string, failed: boolean, base: string): R
 export function readDiagnosticsJson(file: string, since: number): RawVerifyDiagnostic[] | null {
   try {
     if (statSync(file).mtimeMs + 1000 < since) return null;
-    const doc = JSON.parse(readFileSync(file, 'utf8')) as { diagnostics?: unknown };
+    const doc = parseJson(readFileSync(file, 'utf8')) as { diagnostics?: unknown };
     if (!Array.isArray(doc.diagnostics)) return null;
     const out: RawVerifyDiagnostic[] = [];
     for (const d of doc.diagnostics) {
@@ -180,7 +181,7 @@ export function manifestFile(project: Project, config: BuildConfig | null): stri
 
 export function readManifest(file: string): Manifest | null {
   try {
-    const m = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const m = parseJson(readFileSync(file, 'utf8')) as Record<string, unknown>;
     const routes = m.routes !== null && typeof m.routes === 'object' ? (m.routes as Record<string, ManifestRoute>) : {};
     const aliases = m.aliases !== null && typeof m.aliases === 'object' ? (m.aliases as Record<string, string>) : {};
     return { routes, aliases };

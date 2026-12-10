@@ -21,6 +21,7 @@ import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 import type { RawVerifyDiagnostic } from './render.js';
 import { stripUnsafe } from './render.js';
+import { parseJson } from './json.js';
 
 export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
@@ -100,7 +101,7 @@ export function parseCargo(
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
     try {
-      msg = JSON.parse(line) as CargoMessage;
+      msg = parseJson(line) as CargoMessage;
     } catch {
       continue;
     }

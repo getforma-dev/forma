@@ -8,6 +8,7 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
+import { parseJson } from './json.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -33,7 +34,7 @@ function isFile(p: string): boolean {
 function dependsOnCore(packageJson: string): boolean {
   let pkg: unknown;
   try {
-    pkg = JSON.parse(readFileSync(packageJson, 'utf8'));
+    pkg = parseJson(readFileSync(packageJson, 'utf8'));
   } catch {
     return false;
   }
