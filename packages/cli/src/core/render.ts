@@ -114,6 +114,28 @@ export function displayPath(file: string, ctx: PathContext): string {
 }
 
 /**
+ * Every spelling of the root and its aliases a text may hold, longest first:
+ * as given, with either slash, and each of those as stripUnsafe leaves it.
+ * renderMessage strips a text before it relativizes it, so a root the strip
+ * changes (two spaces in a row, a tab, a zero-width character, an escape)
+ * appears there only in its stripped spelling (BB-044). The strip runs on the
+ * root with a path under it, so a segment's trailing space is not trimmed.
+ */
+function rootSpellings(ctx: PathContext): string[] {
+  const all = new Set<string>();
+  for (const prefix of prefixes(ctx)) {
+    const trimmed = prefix.replace(/[\\/]+$/, '');
+    for (const v of [trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]) {
+      all.add(v);
+      // Never a spelling the strip emptied down to a bare separator.
+      const stripped = stripUnsafe(`${v}/x`).slice(0, -2);
+      if (stripped.length > 1) all.add(stripped);
+    }
+  }
+  return [...all].sort((a, b) => b.length - a.length);
+}
+
+/**
  * Rewrites absolute paths inside free text: the app root (and its aliases)
  * become root-relative paths; any other absolute file path (two or more
  * segments, a file extension) becomes `<outside-root>/<basename>`.
@@ -122,15 +144,11 @@ export function relativizeText(text: string, ctx: PathContext): string {
   // A file URL names a local path: `file:///<root>/x` reads as `<root>/x`.
   let out = text.replace(/file:\/\/(?:\/(?=[A-Za-z]:))?(?=[\\/]|[A-Za-z]:[\\/])/gi, '');
   const flags = process.platform === 'win32' ? 'gi' : 'g';
-  for (const prefix of prefixes(ctx)) {
-    const trimmed = prefix.replace(/[\\/]+$/, '');
-    const variants = new Set([trimmed, trimmed.replace(/\\/g, '/'), trimmed.replace(/\//g, '\\')]);
-    for (const v of variants) {
-      const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
-      // A backslash is a separator only on Windows; elsewhere it is part of the
-      // name the user wrote (src\home\app.tsx is one file name, BB-020).
-      out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
-    }
+  for (const v of rootSpellings(ctx)) {
+    const re = new RegExp(`${escapeRegExp(v)}(?:[\\\\/](${PATH_TAIL}))?(?![^\\s'"\\x60:;,()<>\\[\\]{}|\\\\/])`, flags);
+    // A backslash is a separator only on Windows; elsewhere it is part of the
+    // name the user wrote (src\home\app.tsx is one file name, BB-020).
+    out = out.replace(re, (_m, tail: string | undefined) => (tail ? (process.platform === 'win32' ? tail.replace(/\\/g, '/') : tail) : '.'));
   }
   // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
   // basename is the shortest run ending in an extension. A colon may lead a

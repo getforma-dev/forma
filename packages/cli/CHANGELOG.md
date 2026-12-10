@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 2 (BB-044): an app root whose name the output strip changes
+  (two spaces in a row, a tab, a zero-width character, a terminal escape) is
+  matched in its stripped spelling too, so a file inside it is shown
+  root-relative in `check`, `verify` and `info` messages instead of as
+  `<outside-root>/<basename>`.
 - Bug bash round 2, output safety (BB-043): every installed version a message
   shows goes through one helper (`versionInText`: stripped, capped at 40 and
   quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
