@@ -44,8 +44,9 @@ interface CheckAnswer {
 }
 
 describe('check with its launch folder deleted (BB-031)', () => {
-  // The MCP door, deterministic: no race is needed.
-  it('MCP: the folder forma mcp was started in is removed before the first check: no findings, twice', async () => {
+  // The MCP door, deterministic: no race is needed. Not on Windows, where a
+  // running process's working folder cannot be removed at all.
+  it.skipIf(!POSIX)('MCP: the folder forma mcp was started in is removed before the first check: no findings, twice', async () => {
     const { bin } = app();
     const launch = path.join(tempDir(), 'client-folder');
     mkdirSync(launch);
