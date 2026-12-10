@@ -41,3 +41,22 @@
   answer does not depend on the install location. A change to
   `docs/diagnostics-rust.json` must regenerate `knowledge/3.2.0` in the same PR
   (D42).
+- `forma mcp` (plan step 5.1): a stdio MCP server named `forma-stack`,
+  generated from the command table: one tool per command with an `mcpTool`
+  (today `info`, `check` and `explain`), its input schema the command's own zod
+  input as JSON Schema, so the tools take exactly the CLI's flags; every tool
+  `readOnlyHint:true, openWorldHint:false` and unprefixed. The server refuses to
+  start if a served command may write or execute. Results lead with `done` and
+  `next` inside `structuredContent` (D40; `explain` answers now carry them
+  too, within their 1,500 characters); a refusal is `isError` and its text
+  carries the code and every next line. The root comes from the real path of
+  the bin at `<root>/admin/node_modules/@getforma/cli/bin/forma.js` (D37) and
+  is never an input or the cwd; a bin anywhere else (an npx cache, a global
+  install, a checkout) refuses at startup with the new `CLI-014` (exit 3),
+  whose next line is the node launch line. `forma mcp` never hands over to
+  another CLI.
+- `@modelcontextprotocol/sdk` 1.32.2 is an exact-pinned devDependency; tsup
+  bundles its stdio server into a chunk that only `forma mcp` loads (D38), and
+  `dist/THIRD-PARTY-NOTICES.txt` carries the bundled packages' licences. dist
+  grows from 58,038 to about 471,000 bytes; the files every other command loads
+  grow by about 3 KB.
