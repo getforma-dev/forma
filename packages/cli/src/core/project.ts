@@ -72,17 +72,21 @@ export function currentDir(): string {
   }
 }
 
-function missingCwd(next: string[]): CliRefusal {
-  return new CliRefusal('CLI-003', 'No Forma app found: the working folder no longer exists', next);
+function missingCwd(next: string[], message = 'No Forma app found: the working folder no longer exists'): CliRefusal {
+  return new CliRefusal('CLI-003', message, next);
 }
 
-/** The real path of the working folder `cwd`; CLI-003 when it is gone. */
-export function realWorkingDir(cwd: string, next: string[]): string {
-  if (cwd === MISSING_CWD) throw missingCwd(next);
+/**
+ * The real path of the working folder `cwd`; CLI-003 when it is gone.
+ * `message` is for a command that needs the folder but no app in it (forma
+ * new): it says what the command wanted there.
+ */
+export function realWorkingDir(cwd: string, next: string[], message?: string): string {
+  if (cwd === MISSING_CWD) throw missingCwd(next, message);
   try {
     return realpathSync.native(cwd);
   } catch {
-    throw missingCwd(next);
+    throw missingCwd(next, message);
   }
 }
 

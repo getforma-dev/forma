@@ -192,7 +192,14 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
     if (execDisabled(ctx.env ?? process.env)) {
       throw new CliRefusal('CLI-005', `forma new runs create-app and git, and ${NO_EXEC_ENV} is set`);
     }
-    const cwd = realWorkingDir(ctx.cwd, [`cd into a folder that exists, then re-run forma new ${name} --template ${template}`]);
+    // forma new needs no app, only a folder to create one in: the name is a
+    // folder name, never a path, so a working folder that is gone is refused
+    // in new's own words (CLI-003, the environment).
+    const cwd = realWorkingDir(
+      ctx.cwd,
+      [`cd into a folder that exists, then re-run forma new ${name} --template ${template}`],
+      `forma new creates ${name}/ in the working folder, and the working folder no longer exists`,
+    );
     const dest = path.join(cwd, name);
     if (exists(dest)) {
       throw new CliRefusal('CLI-018', `${name} already exists here; forma new creates only a new folder and left it as it was`, [

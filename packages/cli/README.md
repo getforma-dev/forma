@@ -148,10 +148,10 @@ be: its identity cannot be read) is refused with `CLI-013` (exit 3) and
 touches nothing of the first; a lock whose owner is dead is broken and taken.
 Its lock and pidfile go under the safe-write controls: a `target/` or
 `target/forma-cli/` that is a symlink is refused with `CLI-017` (exit 2)
-before anything is written, even when the link points inside the app root
-(a `target/` moved to another disk through a link: set `CARGO_TARGET_DIR`
-does not help here, verify needs a real `target/` folder). Where it cannot
-create them (a read-only app root) it refuses `CLI-019` (exit 3).
+before anything is written, even when the link points inside the app root.
+An app whose `target/` is a link (to another disk, say) cannot run
+`forma verify` until `target/` is a real folder. Where verify cannot create
+its files (a read-only app root) it refuses `CLI-019` (exit 3).
 It requests only paths on the server's own loopback origin, taken from a
 `FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
 [::1] (localhost is probed as 127.0.0.1, then [::1], never resolved).

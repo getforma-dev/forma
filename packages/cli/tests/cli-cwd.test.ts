@@ -61,6 +61,27 @@ describe('a deleted working directory (BB-001)', () => {
     expect(body.next.length).toBeGreaterThan(0);
   });
 
+  it('docs still answers: it needs no app and no working folder', async () => {
+    cwdGone();
+    const r = await runNoCwd(['docs', '--json']);
+    expect(r.exit).toBe(0);
+    const body = JSON.parse(r.out);
+    expect(body.schema).toBe('forma-docs/1');
+    expect(body.kind).toBe('index');
+    expect(r.err).toBe('');
+  });
+
+  it('new refuses CLI-003 in its own words: it needs a folder to create the app in, not an app', async () => {
+    cwdGone();
+    const r = await runNoCwd(['new', 'good', '--template', 'minimal', '--json']);
+    expect(r.exit).toBe(3);
+    const body = JSON.parse(r.out);
+    expect(body.code).toBe('CLI-003');
+    expect(body.message).toBe('forma new creates good/ in the working folder, and the working folder no longer exists');
+    expect(body.message).not.toMatch(/No Forma app found/);
+    expect(body.next).toEqual(['cd into a folder that exists, then re-run forma new good --template minimal']);
+  });
+
   it('info in text mode refuses CLI-003 on stderr, no stack', async () => {
     cwdGone();
     const r = await runNoCwd(['info']);
