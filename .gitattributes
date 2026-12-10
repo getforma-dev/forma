@@ -300,3 +300,6 @@ packages/compiler/docs/subset.md text eol=lf
 # tag (fixtures in .tsx included) and manifest.json hashes every file, so
 # checkout must never rewrite its line endings.
 packages/cli/knowledge/** -text
+# FORMA-379: forma add page's golden diffs are compared byte for byte with the
+# CLI's stdout; their context lines end in spaces on purpose.
+packages/cli/tests/goldens/** text eol=lf -whitespace
