@@ -153,7 +153,7 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
 /** The body of each `[name]` or `[[name]]` table of a Cargo.toml, up to the next table header. */
 function tomlTables(toml: string, header: string): string[] {
   const escaped = header.replace(/[[\]]/g, '\\$&');
-  const re = new RegExp(`^[ \\t]*${escaped}[ \\t]*(?:#.*)?$([\\s\\S]*?)(?=^[ \\t]*\\[|(?![\\s\\S]))`, 'gm');
+  const re = new RegExp(`^[ \\t]*${escaped}[ \\t]*(?:#.*)?\\r?$([\\s\\S]*?)(?=^[ \\t]*\\[|(?![\\s\\S]))`, 'gm');
   return [...toml.matchAll(re)].map((m) => m[1]);
 }
 
@@ -168,8 +168,9 @@ function tomlFalse(table: string | undefined, key: string): boolean {
 
 /**
  * The dep-info names (target/debug/<name>.d) of the targets of the crate in
- * `dir`, as its Cargo.toml and src/ say: each [[bin]], the bin src/main.rs
- * makes (unless a [[bin]] took that file, or autobins is off) and the lib.
+ * `dir`, as its Cargo.toml and src/ say: each [[bin]], the bins src/main.rs
+ * and src/bin/ make (src/main.rs unless a [[bin]] took that file; none when
+ * autobins is off) and the lib.
  * These are files `cargo clean -p <crate>` removes and a build of the crate
  * writes again, so a clean followed by a build leaves none that names another
  * folder. A name with no file in target/debug is no harm: it is not read.
@@ -181,7 +182,17 @@ export function crateArtifacts(dir: string, cargoToml: string): string[] {
   const bins = tomlTables(cargoToml, '[[bin]]').map((t) => ({ name: tomlString(t, 'name'), path: tomlString(t, 'path') }));
   const out = bins.flatMap((b) => (b.name ? [b.name] : []));
   const mainTaken = bins.some((b) => b.path !== null && path.normalize(b.path) === path.join('src', 'main.rs'));
-  if (!mainTaken && !tomlFalse(pkg, 'autobins') && existsSync(path.join(dir, 'src', 'main.rs'))) out.push(name);
+  if (!tomlFalse(pkg, 'autobins')) {
+    if (!mainTaken && existsSync(path.join(dir, 'src', 'main.rs'))) out.push(name);
+    try {
+      for (const e of readdirSync(path.join(dir, 'src', 'bin'), { withFileTypes: true }).slice(0, PATH_CRATES)) {
+        if (e.isFile() && e.name.endsWith('.rs')) out.push(e.name.slice(0, -3));
+        else if (e.isDirectory() && existsSync(path.join(dir, 'src', 'bin', e.name, 'main.rs'))) out.push(e.name);
+      }
+    } catch {
+      // No src/bin: no bin there.
+    }
+  }
   const lib = tomlTables(cargoToml, '[lib]')[0];
   if (lib !== undefined || (!tomlFalse(pkg, 'autolib') && existsSync(path.join(dir, 'src', 'lib.rs')))) {
     out.push(`lib${(tomlString(lib, 'name') ?? name).replace(/-/g, '_')}`);
