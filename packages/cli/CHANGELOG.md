@@ -24,7 +24,9 @@
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi
   or zero-width characters from the folder the app sits in; that refusal now
   lists `dir` in `untrusted_fields`. A detail adds fields and never replaces
-  one of the refusal's own (`schema`, `ok`, `code`, `message`, `next`).
+  one of the refusal's own (`schema`, `ok`, `code`, `message`, `next`). A
+  detail string is stripped but never folded or trimmed, so the `dir` of an
+  app under `my  app` names the folder that exists.
 - Bug bash round 2, output safety (BB-047): the renderer strips the whole
   Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
   tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D

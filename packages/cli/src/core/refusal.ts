@@ -13,9 +13,11 @@ import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.
  * any depth, is stripped and capped like a message, since a detail may hold a
  * path or other project text (CLI-003's `dir`). Numbers and booleans pass.
  * Rendering here, where the JSON is built, covers any detail added later.
+ * Stripped, never folded or trimmed: a folded `dir` for an app under `my  app`
+ * named a folder that does not exist, and a folded ' 3.2.0' read as 3.2.0.
  */
 function renderDetail(value: unknown): unknown {
-  if (typeof value === 'string') return cap(stripUnsafe(value), MESSAGE_CAP);
+  if (typeof value === 'string') return cap(stripKeepSpaces(value), MESSAGE_CAP);
   if (Array.isArray(value)) return value.map(renderDetail);
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, renderDetail(inner)]));
