@@ -31,7 +31,20 @@
   `CLI-011` for a `Cargo.lock` that is missing or out of date (exit 3, as
   before BB-034, and `target/` is left alone), `CLI-010` for the network or a
   permission, `CLI-014` for a signal from outside; any other failure of the
-  clean is `VERIFY-002`.
+  clean is `VERIFY-002`. The crate and bin names are read with a TOML reader
+  of the CLI's own (no new dependency): literal strings, a comment after a
+  table header, indented headers, an inline `bin = [{ ... }]` and a virtual
+  workspace root are read, a `[[bin]]` whose `path` is a file cargo would
+  find on its own (`src/bin/foo.rs`) takes that file, and a name goes into a
+  path or onto cargo's command line only when it is one cargo accepts
+  (letters, digits, `-`, `_`). The dep-info is read where cargo writes it:
+  `build.target-dir` and `build.target` of a cargo config (`.cargo/config.toml`
+  or `.cargo/config` in the app root, a folder above it or `CARGO_HOME`),
+  `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET`. When the names or that folder
+  cannot be worked out the check is skipped with an info line (`cargo: ...,
+  so verify did not check whether target/ was built in another folder`),
+  never in silence. A member crate's `src/` is walked for an embed struct
+  only after a dep-info named another folder.
 - `forma verify full` ties the folder the build wrote to the folder the
   binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
   of the frontend than the `#[folder = "..."]` in the Rust sources, the dist

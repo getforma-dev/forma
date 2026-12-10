@@ -56,7 +56,7 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { builtElsewhere, CARGO_ARGS, crateArtifacts, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED } from '../core/cargo.js';
+import { cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
@@ -364,35 +364,6 @@ function rootCrate(project: Project): string | null {
   }
 }
 
-/** The target folder cargo uses for this app, as far as the environment says; a `build.target-dir` in a cargo config is not read. */
-export function targetFolder(project: Project, env: NodeJS.ProcessEnv): string {
-  return path.resolve(project.root, env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR || 'target');
-}
-
-/**
- * What a target/ built in another folder needs (BB-034, D65a): the crates to
- * clean, the root's own first and then each crate inside the root that holds
- * an embed struct, and the dep-info names of their targets, the only ones the
- * check reads. Null when Cargo.toml names no package: nothing can be told.
- */
-function cleanPlan(project: Project): { crates: string[]; artifacts: string[] } | null {
-  let toml: string;
-  try {
-    const read = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
-    if (!read.ok) return null;
-    toml = read.text;
-  } catch {
-    return null;
-  }
-  const root = crateName(toml);
-  if (root === null) return null;
-  const members = embedCrates(project.root, toml).filter((m) => m.name !== root);
-  return {
-    crates: [root, ...members.map((m) => m.name)],
-    artifacts: [...crateArtifacts(project.root, toml), ...members.flatMap((m) => m.artifacts)],
-  };
-}
-
 /**
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
@@ -405,15 +376,32 @@ function cleanPlan(project: Project): { crates: string[]; artifacts: string[] } 
  * again, so the next run finds nothing and does not clean a second time. When
  * cargo says a name matched no package, and only then, the whole target is
  * cleaned instead. False when the clean failed: the cargo step is failed,
- * because the binary cannot be trusted. A failed clean is read as a failed
+ * because the binary cannot be trusted. The dep-info is read where cargo
+ * writes it (cargoDebugDir: the environment and the cargo configs). When that
+ * folder cannot be worked out, or the crate names cannot be read from
+ * Cargo.toml, the check is skipped with an info line that says so, never in
+ * silence. A failed clean is read as a failed
  * build is: CLI-011 for the lock file, CLI-010 for the network or a
  * permission, CLI-014 for a signal from outside; anything else is VERIFY-002.
  */
 async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const plan = cleanPlan(project);
-  if (plan === null) return true;
-  const from = builtElsewhere(path.join(targetFolder(project, env), 'debug'), plan.artifacts);
-  if (from === null) return true;
+  const skipped = (why: string): true => {
+    st.info.push(`cargo: ${why}, so verify did not check whether target/ was built in another folder`);
+    return true;
+  };
+  const debug = cargoDebugDir(project.root, env);
+  if ('unknown' in debug) return skipped(debug.unknown);
+  let toml: string | null = null;
+  try {
+    const read = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    if (read.ok) toml = read.text;
+  } catch {
+    // Not read: cleanPlan says so.
+  }
+  const plan = cleanPlan(project.root, toml, debug.dir);
+  if (plan.kind === 'unread') return skipped(plan.why);
+  if (plan.kind === 'here') return true;
+  const from = plan.from;
   const clean = async (args: string[]) => {
     const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
     if (r.error) {

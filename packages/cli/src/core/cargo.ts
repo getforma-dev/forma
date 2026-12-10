@@ -18,7 +18,7 @@
 //   custom target dir and Windows' `.exe` need no guessing.
 
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
-import { constants as osConstants } from 'node:os';
+import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { readRegular } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
@@ -150,54 +150,366 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
-/** The body of each `[name]` or `[[name]]` table of a Cargo.toml, up to the next table header. */
-function tomlTables(toml: string, header: string): string[] {
-  const escaped = header.replace(/[[\]]/g, '\\$&');
-  const re = new RegExp(`^[ \\t]*${escaped}[ \\t]*(?:#.*)?\\r?$([\\s\\S]*?)(?=^[ \\t]*\\[|(?![\\s\\S]))`, 'gm');
-  return [...toml.matchAll(re)].map((m) => m[1]);
+// ── The TOML of a Cargo.toml and of a cargo config ──────────────────────────
+
+/** A TOML value as far as verify reads one: a string, a boolean, an array, a table; any other scalar (a number, a date) is null. */
+export type TomlValue = string | boolean | null | TomlValue[] | TomlTable;
+export interface TomlTable {
+  [key: string]: TomlValue;
 }
 
-/** A `key = "value"` of one table, or null. */
-function tomlString(table: string | undefined, key: string): string | null {
-  return (table && new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*"([^"]+)"`, 'm').exec(table)?.[1]) || null;
+class TomlUnread extends Error {}
+
+function unread(): never {
+  throw new TomlUnread();
 }
 
-function tomlFalse(table: string | undefined, key: string): boolean {
-  return Boolean(table && new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*false\\b`, 'm').test(table));
+/** The deepest nesting of arrays and inline tables read. */
+const TOML_DEPTH = 32;
+const TOML_ESCAPES = new Map([['b', '\b'], ['t', '\t'], ['n', '\n'], ['f', '\f'], ['r', '\r'], ['e', '\x1b'], ['"', '"'], ['\\', '\\']]);
+
+function isTable(v: TomlValue | undefined): v is TomlTable {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /**
+ * Reads a TOML document into its tables, or null when it is not TOML this
+ * reader knows (BB-034): the caller then says the file could not be read,
+ * and never guesses. It reads what cargo reads: `[table]` and `[[array]]`
+ * headers, indented or with a comment after them, bare, quoted and dotted
+ * keys, basic and literal strings, also over several lines, arrays and
+ * inline tables. One pass over the text, no dependency, and a bound on the
+ * nesting; tables have no prototype, so no key names anything of Object's.
+ */
+export function readToml(text: string): TomlTable | null {
+  try {
+    return parseToml(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch (err) {
+    if (err instanceof TomlUnread) return null;
+    throw err;
+  }
+}
+
+function parseToml(src: string): TomlTable {
+  const n = src.length;
+  let i = 0;
+  const newTable = (): TomlTable => Object.create(null) as TomlTable;
+  const lineStop = (): number => {
+    const e = src.indexOf('\n', i);
+    return e === -1 ? n : e;
+  };
+  const space = (): void => {
+    while (src[i] === ' ' || src[i] === '\t') i++;
+  };
+  /** Spaces, line ends and comments. */
+  const blank = (): void => {
+    for (;;) {
+      const c = src[i];
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\r') i++;
+      else if (c === '#') i = lineStop();
+      else return;
+    }
+  };
+  /** After a header or a key's value: spaces, a comment, then the line's end. */
+  const lineEnd = (): void => {
+    space();
+    if (src[i] === '#') i = lineStop();
+    if (i >= n) return;
+    if (src[i] === '\r' && src[i + 1] === '\n') i += 2;
+    else if (src[i] === '\n') i++;
+    else unread();
+  };
+
+  const basic = (multi: boolean): string => {
+    let out = '';
+    let from = i;
+    for (;;) {
+      if (i >= n) unread();
+      const c = src[i];
+      if (c === '"') {
+        if (!multi) {
+          out += src.slice(from, i);
+          i++;
+          return out;
+        }
+        if (src.startsWith('"""', i)) {
+          // Up to two quotes before the closing three belong to the text.
+          let extra = 0;
+          while (extra < 2 && src[i + 3 + extra] === '"') extra++;
+          out += src.slice(from, i + extra);
+          i += 3 + extra;
+          return out;
+        }
+        i++;
+      } else if (c === '\\') {
+        out += src.slice(from, i);
+        const e = src[i + 1];
+        const hexLength = e === 'u' ? 4 : e === 'U' ? 8 : e === 'x' ? 2 : 0;
+        if (hexLength) {
+          const hex = src.slice(i + 2, i + 2 + hexLength);
+          if (hex.length !== hexLength || /[^0-9A-Fa-f]/.test(hex)) unread();
+          const point = parseInt(hex, 16);
+          if (point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) unread();
+          out += String.fromCodePoint(point);
+          i += 2 + hexLength;
+        } else if (e !== undefined && TOML_ESCAPES.has(e)) {
+          out += TOML_ESCAPES.get(e);
+          i += 2;
+        } else if (multi && (e === '\n' || e === '\r' || e === ' ' || e === '\t')) {
+          // A backslash that ends a line: the line end and the white space after it are no text.
+          let j = i + 1;
+          while (src[j] === ' ' || src[j] === '\t') j++;
+          if (src[j] === '\r') j++;
+          if (src[j] !== '\n') unread();
+          while (src[j] === ' ' || src[j] === '\t' || src[j] === '\n' || src[j] === '\r') j++;
+          i = j;
+        } else {
+          unread();
+        }
+        from = i;
+      } else if (c === '\n' && !multi) {
+        unread();
+      } else {
+        i++;
+      }
+    }
+  };
+  const literal = (multi: boolean): string => {
+    const end = src.indexOf(multi ? "'''" : "'", i);
+    if (end === -1) unread();
+    let extra = 0;
+    if (multi) while (extra < 2 && src[end + 3 + extra] === "'") extra++;
+    const out = src.slice(i, end + extra);
+    if (!multi && out.includes('\n')) unread();
+    i = end + extra + (multi ? 3 : 1);
+    return out;
+  };
+  /** A string, `i` at its opening quote. */
+  const string = (): string => {
+    const quote = src[i];
+    if (src.startsWith(quote.repeat(3), i)) {
+      i += 3;
+      // A line end right after the opening quotes is no text.
+      if (src[i] === '\r' && src[i + 1] === '\n') i += 2;
+      else if (src[i] === '\n') i++;
+      return quote === '"' ? basic(true) : literal(true);
+    }
+    i++;
+    return quote === '"' ? basic(false) : literal(false);
+  };
+
+  const BARE = /[A-Za-z0-9_-]+/y;
+  /** A key, maybe dotted: `name`, `"na me"`, `build.target-dir`. */
+  const key = (): string[] => {
+    const keys: string[] = [];
+    for (;;) {
+      space();
+      const c = src[i];
+      if (c === '"' || c === "'") {
+        if (src.startsWith(c.repeat(3), i)) unread();
+        keys.push(string());
+      } else {
+        BARE.lastIndex = i;
+        const m = BARE.exec(src);
+        if (!m) unread();
+        keys.push(m[0]);
+        i = BARE.lastIndex;
+      }
+      space();
+      if (src[i] !== '.') return keys;
+      i++;
+    }
+  };
+
+  const SCALAR = /[^,\]}#\r\n]*/y;
+  const value = (depth: number): TomlValue => {
+    if (depth > TOML_DEPTH) unread();
+    const c = src[i];
+    if (c === '"' || c === "'") return string();
+    if (c === '[') {
+      i++;
+      const items: TomlValue[] = [];
+      for (;;) {
+        blank();
+        if (src[i] === ']') break;
+        items.push(value(depth + 1));
+        blank();
+        if (src[i] === ',') i++;
+        else if (src[i] !== ']') unread();
+      }
+      i++;
+      return items;
+    }
+    if (c === '{') {
+      i++;
+      const table = newTable();
+      for (;;) {
+        blank();
+        if (src[i] === '}') break;
+        pair(table, depth + 1);
+        blank();
+        if (src[i] === ',') i++;
+        else if (src[i] !== '}') unread();
+      }
+      i++;
+      return table;
+    }
+    SCALAR.lastIndex = i;
+    const raw = (SCALAR.exec(src)?.[0] ?? '').trim();
+    i = SCALAR.lastIndex;
+    if (raw === '') unread();
+    return raw === 'true' ? true : raw === 'false' ? false : null;
+  };
+
+  /** `key = value` into `into`, a dotted key through the tables it names. */
+  const pair = (into: TomlTable, depth: number): void => {
+    const keys = key();
+    if (src[i] !== '=') unread();
+    i++;
+    space();
+    const v = value(depth);
+    let table = into;
+    for (const k of keys.slice(0, -1)) {
+      const next = table[k];
+      if (next === undefined) {
+        const made = newTable();
+        table[k] = made;
+        table = made;
+      } else if (isTable(next)) {
+        table = next;
+      } else {
+        unread();
+      }
+    }
+    const last = keys[keys.length - 1];
+    if (table[last] !== undefined) unread();
+    table[last] = v;
+  };
+
+  const root = newTable();
+  let current = root;
+  for (;;) {
+    blank();
+    if (i >= n) return root;
+    if (src[i] === '[') {
+      const array = src[i + 1] === '[';
+      i += array ? 2 : 1;
+      const keys = key();
+      if (!src.startsWith(array ? ']]' : ']', i)) unread();
+      i += array ? 2 : 1;
+      let table = root;
+      keys.forEach((k, at) => {
+        const have = table[k];
+        if (array && at === keys.length - 1) {
+          const list = have === undefined ? [] : have;
+          if (!Array.isArray(list)) unread();
+          const made = newTable();
+          list.push(made);
+          table[k] = list;
+          table = made;
+        } else if (have === undefined) {
+          const made = newTable();
+          table[k] = made;
+          table = made;
+        } else if (Array.isArray(have)) {
+          // [bin.x] after [[bin]]: the last table of the array.
+          const tail = have[have.length - 1];
+          if (!isTable(tail)) unread();
+          table = tail;
+        } else if (isTable(have)) {
+          table = have;
+        } else {
+          unread();
+        }
+      });
+      current = table;
+    } else {
+      pair(current, 0);
+    }
+    lineEnd();
+  }
+}
+
+function tableOf(v: TomlValue | undefined): TomlTable | null {
+  return isTable(v) ? v : null;
+}
+
+function textOf(v: TomlValue | undefined): string | null {
+  return typeof v === 'string' && v !== '' ? v : null;
+}
+
+/**
+ * cargo's rule for the name of a package or a target: letters, digits, `-`
+ * and `_`. A name goes into a path (target/debug/<name>.d) or onto cargo's
+ * command line only when it passes, so no `..`, no separator and no option
+ * gets there; any other name is not read (cargo refuses it too).
+ */
+const CARGO_NAME = /^[\p{L}\p{N}_-]{1,255}$/u;
+
+function cargoName(v: TomlValue | undefined): string | null {
+  return typeof v === 'string' && CARGO_NAME.test(v) && !v.startsWith('-') ? v : null;
+}
+
+function packageName(doc: TomlTable): string | null {
+  return cargoName(tableOf(doc.package)?.name);
+}
+
+/** The package name in a Cargo.toml's [package] table, or null (also for a name cargo would refuse). */
+export function crateName(cargoToml: string): string | null {
+  const doc = readToml(cargoToml);
+  return doc ? packageName(doc) : null;
+}
+
+/** The most bin targets of one crate read. */
+const BIN_TARGETS = 1024;
+
+/**
  * The dep-info names (target/debug/<name>.d) of the targets of the crate in
- * `dir`, as its Cargo.toml and src/ say: each [[bin]], the bins src/main.rs
- * and src/bin/ make (src/main.rs unless a [[bin]] took that file; none when
- * autobins is off) and the lib.
+ * `dir`, as its Cargo.toml and src/ say: each [[bin]] (a `bin = [{ ... }]`
+ * is the same), the bins cargo finds on its own (src/main.rs, src/bin/*.rs,
+ * src/bin/<name>/main.rs; none when autobins is off) and the lib. As cargo
+ * does, a found bin is dropped when a [[bin]] has its name or its file:
+ * `path = "src/bin/foo.rs"` with `name = "bar"` leaves no bin `foo`.
  * These are files `cargo clean -p <crate>` removes and a build of the crate
  * writes again, so a clean followed by a build leaves none that names another
  * folder. A name with no file in target/debug is no harm: it is not read.
  */
 export function crateArtifacts(dir: string, cargoToml: string): string[] {
-  const name = crateName(cargoToml);
-  if (name === null) return [];
-  const pkg = tomlTables(cargoToml, '[package]')[0];
-  const bins = tomlTables(cargoToml, '[[bin]]').map((t) => ({ name: tomlString(t, 'name'), path: tomlString(t, 'path') }));
-  const out = bins.flatMap((b) => (b.name ? [b.name] : []));
-  const mainTaken = bins.some((b) => b.path !== null && path.normalize(b.path) === path.join('src', 'main.rs'));
-  if (!tomlFalse(pkg, 'autobins')) {
-    if (!mainTaken && existsSync(path.join(dir, 'src', 'main.rs'))) out.push(name);
+  const doc = readToml(cargoToml);
+  return doc ? artifactsOf(dir, doc) : [];
+}
+
+function artifactsOf(dir: string, doc: TomlTable): string[] {
+  const name = packageName(doc);
+  const pkg = tableOf(doc.package);
+  if (name === null || pkg === null) return [];
+  const bins = (Array.isArray(doc.bin) ? doc.bin.slice(0, BIN_TARGETS) : []).flatMap((b) => (isTable(b) ? [{ name: textOf(b.name), path: textOf(b.path) }] : []));
+  const takenNames = new Set(bins.map((b) => b.name));
+  const takenFiles = new Set(bins.flatMap((b) => (b.path === null ? [] : [path.normalize(b.path)])));
+  const out = new Set<string>();
+  const add = (candidate: string | null, prefix = ''): void => {
+    const ok = cargoName(candidate);
+    if (ok !== null) out.add(prefix + (prefix ? ok.replace(/-/g, '_') : ok));
+  };
+  for (const b of bins) add(b.name);
+  if (pkg.autobins !== false) {
+    const found: Array<[name: string, file: string]> = [];
+    if (existsSync(path.join(dir, 'src', 'main.rs'))) found.push([name, path.join('src', 'main.rs')]);
     try {
       for (const e of readdirSync(path.join(dir, 'src', 'bin'), { withFileTypes: true }).slice(0, PATH_CRATES)) {
-        if (e.isFile() && e.name.endsWith('.rs')) out.push(e.name.slice(0, -3));
-        else if (e.isDirectory() && existsSync(path.join(dir, 'src', 'bin', e.name, 'main.rs'))) out.push(e.name);
+        if (e.isFile() && e.name.endsWith('.rs')) found.push([e.name.slice(0, -3), path.join('src', 'bin', e.name)]);
+        else if (e.isDirectory() && existsSync(path.join(dir, 'src', 'bin', e.name, 'main.rs'))) found.push([e.name, path.join('src', 'bin', e.name, 'main.rs')]);
       }
     } catch {
       // No src/bin: no bin there.
     }
+    for (const [bin, file] of found) if (!takenNames.has(bin) && !takenFiles.has(file)) add(bin);
   }
-  const lib = tomlTables(cargoToml, '[lib]')[0];
-  if (lib !== undefined || (!tomlFalse(pkg, 'autolib') && existsSync(path.join(dir, 'src', 'lib.rs')))) {
-    out.push(`lib${(tomlString(lib, 'name') ?? name).replace(/-/g, '_')}`);
+  const lib = tableOf(doc.lib);
+  if (lib !== null || (pkg.autolib !== false && existsSync(path.join(dir, 'src', 'lib.rs')))) {
+    add(lib !== null && lib.name !== undefined ? textOf(lib.name) : name, 'lib');
   }
-  return out;
+  return [...out];
 }
 
 /**
@@ -247,27 +559,21 @@ export interface EmbedCrate {
   artifacts: string[];
 }
 
+/** The most values of one Cargo.toml looked at for a `path`. */
+const TOML_NODES = 100_000;
+
 /**
- * The crates inside the app root, other than the root's own, that hold an
- * embed struct (D65a): the `[workspace] members` of the root Cargo.toml (a
- * trailing `/*` is listed; any other pattern is not read) and every
- * `path = "..."` in it that is a folder with a Cargo.toml (a path
- * dependency). Their `#[folder = "..."]` keeps the absolute path of the
- * folder they were compiled in, as the root crate's does, so a target/ that
- * was built in another folder needs them rebuilt too. A crate outside the
- * root did not move with the app and is left alone.
+ * The folders a root Cargo.toml names that may hold a crate: the
+ * `[workspace] members` (a trailing `/*` is listed; any other pattern is not
+ * read) and every `path = "..."` in it (a path dependency; a target's source
+ * file is no folder with a Cargo.toml and falls out later).
  */
-export function embedCrates(root: string, cargoToml: string): EmbedCrate[] {
-  let realRoot: string;
-  try {
-    realRoot = realpathSync.native(root);
-  } catch {
-    return [];
-  }
+function crateFolders(realRoot: string, doc: TomlTable): string[] {
   const named: string[] = [];
-  const members = /^[ \t]*members[ \t]*=[ \t]*\[([^\]]*)\]/m.exec(tomlTables(cargoToml, '[workspace]')[0] ?? '');
-  for (const m of (members?.[1] ?? '').matchAll(/"([^"]+)"/g)) {
-    const rel = m[1];
+  const members = tableOf(doc.workspace)?.members;
+  for (const member of Array.isArray(members) ? members : []) {
+    const rel = textOf(member);
+    if (rel === null) continue;
     if (/\/\*$/.test(rel) && !/[*?[]/.test(rel.slice(0, -2))) {
       try {
         for (const e of readdirSync(path.resolve(realRoot, rel.slice(0, -2)), { withFileTypes: true })) {
@@ -280,11 +586,40 @@ export function embedCrates(root: string, cargoToml: string): EmbedCrate[] {
       named.push(rel);
     }
   }
-  for (const m of cargoToml.matchAll(/\bpath[ \t]*=[ \t]*"([^"]+)"/g)) named.push(m[1]);
+  const queue: TomlValue[] = [doc];
+  for (let at = 0; at < queue.length && at < TOML_NODES; at++) {
+    const v = queue[at];
+    if (Array.isArray(v)) {
+      for (const item of v) if (typeof item === 'object' && item !== null) queue.push(item);
+    } else if (isTable(v)) {
+      for (const k of Object.keys(v)) {
+        const child = v[k];
+        if (k === 'path' && typeof child === 'string') named.push(child);
+        else if (typeof child === 'object' && child !== null) queue.push(child);
+      }
+    }
+  }
+  return named;
+}
 
+/**
+ * The crates inside the app root, other than the root's own, that the root
+ * Cargo.toml names (crateFolders), each with its package name and the
+ * dep-info names of its targets. Their sources are not read here. A crate
+ * outside the root did not move with the app and is left out; so is one
+ * whose name cannot be read.
+ */
+function pathCrates(root: string, doc: TomlTable): EmbedCrate[] {
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(root);
+  } catch {
+    return [];
+  }
   const out: EmbedCrate[] = [];
   const seen = new Set<string>();
-  for (const rel of named.slice(0, PATH_CRATES)) {
+  for (const rel of crateFolders(realRoot, doc).slice(0, PATH_CRATES)) {
+    if (rel.includes('\0')) continue;
     let dir: string;
     try {
       dir = realpathSync.native(path.resolve(realRoot, rel));
@@ -295,11 +630,143 @@ export function embedCrates(root: string, cargoToml: string): EmbedCrate[] {
     if (inRoot === '' || !isInsideRel(inRoot) || seen.has(dir)) continue;
     seen.add(dir);
     const toml = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
-    const name = toml.ok ? crateName(toml.text) : null;
-    if (!toml.ok || name === null || out.some((c) => c.name === name) || !holdsEmbed(dir)) continue;
-    out.push({ name, dir, artifacts: crateArtifacts(dir, toml.text) });
+    const member = toml.ok ? readToml(toml.text) : null;
+    const name = member === null ? null : packageName(member);
+    if (member === null || name === null || out.some((c) => c.name === name)) continue;
+    out.push({ name, dir, artifacts: artifactsOf(dir, member) });
   }
   return out;
+}
+
+/**
+ * The crates inside the app root, other than the root's own, that hold an
+ * embed struct (D65a): the workspace members and path dependencies of the
+ * root Cargo.toml. Their `#[folder = "..."]` keeps the absolute path of the
+ * folder they were compiled in, as the root crate's does, so a target/ that
+ * was built in another folder needs them rebuilt too.
+ */
+export function embedCrates(root: string, cargoToml: string, holds: (dir: string) => boolean = holdsEmbed): EmbedCrate[] {
+  const doc = readToml(cargoToml);
+  return doc === null ? [] : pathCrates(root, doc).filter((c) => holds(c.dir));
+}
+
+/** What cleanPlan found: built here, built in another folder (the crates to clean), or names it could not read. */
+export type CleanPlan = { kind: 'here' } | { kind: 'elsewhere'; crates: string[]; from: string } | { kind: 'unread'; why: string };
+
+/**
+ * What a target/ built in another folder needs (BB-034, D65a). The crates
+ * whose dep-info is read, in `debugDir`, are the root's own and each crate
+ * inside the root that the root Cargo.toml names; the crates to clean are
+ * the root's own, first, and those of them that hold an embed struct. In a
+ * virtual workspace (no [package]) there is no root crate, and the members
+ * stand alone.
+ *
+ * The dep-info files are read first. A crate's src/ is walked for an embed
+ * struct (`holds`) only once one of them names another folder, so a run of
+ * an app that was built here walks none.
+ *
+ * `unread` when the names cannot be read (the text is not TOML, the package
+ * name is none cargo takes, there is neither a package nor a workspace
+ * member): the caller says so, and never passes the check in silence.
+ */
+export function cleanPlan(root: string, cargoToml: string | null, debugDir: string, holds: (dir: string) => boolean = holdsEmbed): CleanPlan {
+  const doc = cargoToml === null ? null : readToml(cargoToml);
+  if (doc === null) return { kind: 'unread', why: 'Cargo.toml could not be read' };
+  const rootName = packageName(doc);
+  if (doc.package !== undefined && rootName === null) return { kind: 'unread', why: 'the package name in Cargo.toml could not be read' };
+  if (rootName === null && tableOf(doc.workspace) === null) return { kind: 'unread', why: 'Cargo.toml names no package and no workspace' };
+  const members = pathCrates(root, doc).filter((m) => m.name !== rootName);
+  if (rootName === null && members.length === 0) return { kind: 'unread', why: 'the member crates of the workspace in Cargo.toml could not be read' };
+
+  const rootFrom = rootName === null ? null : builtElsewhere(debugDir, artifactsOf(root, doc));
+  const memberFrom = new Map(members.map((m) => [m.name, builtElsewhere(debugDir, m.artifacts)]));
+  if (rootFrom === null && [...memberFrom.values()].every((from) => from === null)) return { kind: 'here' };
+
+  const embed = members.filter((m) => holds(m.dir));
+  const from = rootFrom ?? embed.map((m) => memberFrom.get(m.name) ?? null).find((f) => f !== null) ?? null;
+  if (from === null) return { kind: 'here' };
+  return { kind: 'elsewhere', crates: [...(rootName === null ? [] : [rootName]), ...embed.map((m) => m.name)], from };
+}
+
+/** The most folders above the app looked at for a cargo config. */
+const CONFIG_PARENTS = 64;
+/** A target triple, or the name of a target spec file, as a folder name. */
+const TARGET_NAME = /^(?!\.+$)[A-Za-z0-9_.-]{1,128}$/;
+
+/**
+ * The folder cargo writes this app's debug artifacts and their dep-info to
+ * (BB-034): `<target dir>/debug`, or `<target dir>/<target>/debug` when the
+ * build is for a named target. As cargo decides it: CARGO_TARGET_DIR (or
+ * CARGO_BUILD_TARGET_DIR) and CARGO_BUILD_TARGET first, then `build.target-dir`
+ * and `build.target` of the cargo configs, the nearest first: `.cargo/config`
+ * or `.cargo/config.toml` in the app root and each folder above it, then in
+ * CARGO_HOME. A relative `target-dir` of a config is from the folder that
+ * holds its `.cargo`; one from the environment is from the app root, where
+ * verify runs cargo.
+ *
+ * `unknown` when it cannot be worked out (a config that is not read as TOML,
+ * a build for more than one target): the caller skips the check and says so.
+ */
+export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: string } | { unknown: string } {
+  const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
+  let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
+  let target: string | null = env.CARGO_BUILD_TARGET || null;
+
+  let start = path.resolve(root);
+  try {
+    start = realpathSync.native(root);
+  } catch {
+    // As spelled, then.
+  }
+  const folders: Array<{ cargo: string; base: string; shown: string }> = [];
+  for (let dir = start, n = 0; n < CONFIG_PARENTS; n++) {
+    folders.push({ cargo: path.join(dir, '.cargo'), base: dir, shown: dir === start ? '.cargo' : 'a folder above the app: .cargo' });
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  let home: string | null = env.CARGO_HOME ? path.resolve(root, env.CARGO_HOME) : null;
+  try {
+    home ??= path.join(homedir(), '.cargo');
+  } catch {
+    // No home folder to name: no config there.
+  }
+  if (home !== null && !folders.some((f) => f.cargo === home)) folders.push({ cargo: home, base: path.dirname(home), shown: 'CARGO_HOME' });
+
+  for (const folder of folders) {
+    if (targetDir !== null && target !== null) break;
+    // Where both are there cargo reads the one with no extension.
+    for (const file of ['config', 'config.toml']) {
+      const read = readRegular(path.join(folder.cargo, file), CARGO_TOML_CAP);
+      if (!read.ok && (read.why === 'missing' || read.why === 'not-file')) continue;
+      const shown = `${folder.shown}/${file}`;
+      const doc = read.ok ? readToml(read.text) : null;
+      const build = doc === null || doc.build === undefined ? null : tableOf(doc.build);
+      if (doc === null || (doc.build !== undefined && build === null)) return { unknown: `the cargo config (${shown}) could not be read` };
+      if (build !== null && targetDir === null && build['target-dir'] !== undefined) {
+        const dir = textOf(build['target-dir']);
+        if (dir === null || dir.includes('\0')) return { unknown: `build.target-dir of the cargo config (${shown}) could not be read` };
+        targetDir = path.resolve(folder.base, dir);
+      }
+      if (build !== null && target === null && build.target !== undefined) {
+        const named = Array.isArray(build.target) ? build.target : [build.target];
+        if (named.length > 1) return { unknown: `the cargo config (${shown}) builds for more than one target` };
+        if (named.length === 1) {
+          target = textOf(named[0]);
+          if (target === null) return { unknown: `build.target of the cargo config (${shown}) could not be read` };
+        }
+      }
+      break;
+    }
+  }
+
+  let sub = '';
+  if (target !== null) {
+    // A target spec file (my-board.json) builds into a folder of its name.
+    sub = /\.json$/i.test(target) ? path.basename(target).slice(0, -5) : target;
+    if (!TARGET_NAME.test(sub)) return { unknown: 'the target cargo builds for could not be read' };
+  }
+  return { dir: path.join(targetDir ?? path.resolve(root, 'target'), sub, 'debug') };
 }
 
 /**
@@ -418,11 +885,4 @@ export function parseCargo(
     else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: failure.firstError });
   }
   return out;
-}
-
-/** The package name in a Cargo.toml's [package] table, or null. */
-export function crateName(cargoToml: string): string | null {
-  const pkg = /^\[package\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(cargoToml);
-  const m = pkg && /^name\s*=\s*"([^"]+)"/m.exec(pkg[1]);
-  return m ? m[1] : null;
 }

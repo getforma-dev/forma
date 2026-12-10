@@ -201,6 +201,69 @@ describe.skipIf(process.platform === 'win32')('b. the names are read from the sh
   });
 });
 
+describe("the TOML reader behind the names (BB-034, the fix commit's tests)", () => {
+  it('strings, keys, arrays and tables as TOML writes them; any other scalar is null', () => {
+    const doc = cargo.readToml(
+      [
+        '\uFEFFtop = "a\\tb\\u00e9\\"c" # comment',
+        "lit = 'C:\\dir\\x' ",
+        'multi = """',
+        'one \\',
+        '    two""""',
+        "raw = '''",
+        "it's'''",
+        'n = 1_000',
+        'on = true',
+        'when = 1979-05-27 07:32:00',
+        '"quoted key".\'and this\' = [1, "two", [ # nested',
+        '  { a.b = false, },',
+        ']]',
+        "[target.'cfg(unix)'.dependencies] # header comment",
+        'libc = { version = "0.2", path = "vendor/libc" }',
+        '[[bin]]',
+        'name = "one"',
+        '[bin.extra]',
+        'k = "v"',
+        '[[bin]]',
+        'name = "two"',
+      ].join('\r\n'),
+    );
+    expect(JSON.parse(JSON.stringify(doc))).toEqual({
+      top: 'a\tb\u00e9"c',
+      lit: 'C:\\dir\\x',
+      multi: 'one two"',
+      raw: "it's",
+      n: null,
+      on: true,
+      when: null,
+      'quoted key': { 'and this': [null, 'two', [{ a: { b: false } }]] },
+      target: { 'cfg(unix)': { dependencies: { libc: { version: '0.2', path: 'vendor/libc' } } } },
+      bin: [{ name: 'one', extra: { k: 'v' } }, { name: 'two' }],
+    });
+  });
+
+  it('what is not TOML is null, never a guess and never a throw', () => {
+    for (const bad of ['[package', 'name', 'name = ', 'name = "x" y', 'a = "x\ny"', "a = 'x", 'a = "\\q"', 'a = 1\na = 2', 'a = [1, 2', 'a = { b = 1', '[a]]', 'a.b = 1\na.b.c = 2', `a = ${'['.repeat(100)}`, 'a = "\\ud800"']) {
+      expect(cargo.readToml(bad), JSON.stringify(bad.slice(0, 20))).toBeNull();
+    }
+    // A key named after something of Object's is a key like any other.
+    const doc = cargo.readToml('[__proto__]\npolluted = true\n[package]\nconstructor = "x"\nname = "app"\n');
+    expect(doc?.package).toMatchObject({ name: 'app' });
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+  });
+
+  it('a large or hostile Cargo.toml is read in one pass', () => {
+    const started = Date.now();
+    const manyBins = `[package]\nname = "app"\n${'[[bin]]\nname = "b"\npath = "src/b.rs"\n'.repeat(100_000)}`;
+    expect(crateArtifacts(tempDir(), manyBins)).toEqual(['b']);
+    const oneLine = `[package]\nname = "app"\nkeywords = [${"'k',".repeat(250_000)}]\n`;
+    expect(crateName(oneLine)).toBe('app');
+    expect(crateName(`[package]\nname = "app"\ndescription = "${'\\n'.repeat(400_000)}"\n`)).toBe('app');
+    expect(crateName(`[package]\nname = "app"\nx = ${'['.repeat(1_000_000)}`)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('c. names that cannot be read: the check is skipped with an info line (BB-034)', () => {
   for (const [what, toml] of [
     ['a Cargo.toml that is not TOML', '[package\nname = "app"\n'],
