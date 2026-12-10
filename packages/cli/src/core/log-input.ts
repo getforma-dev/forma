@@ -75,19 +75,49 @@ export function wholeUtf8(bytes: Uint8Array): number {
   return need > tail + 1 ? i - 1 : bytes.length;
 }
 
+/** An errno or Node error code as a token (`ENAMETOOLONG`, `ERR_INVALID_ARG_VALUE`); never free text. */
+const ERROR_TOKEN = /^[A-Z][A-Z0-9_]{1,39}$/;
+// A C0 control character or DEL in a path: a NUL makes Node throw before any
+// system call, and no door prints the others.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\x00-\x1f\x7f]/;
+
 /**
- * The log file's bytes, or the refusal for what stopped the read. The stat,
- * the open, the fstat and the read are one read to the user, so a permission
- * error from any of them (the file, or a folder on the way to it) is CLI-019
- * (D62c, BB-037), named by the path the user gave: never Node's text, which
- * carries the absolute path.
+ * The refusal for whatever stopped the read of the log file `given` (the path
+ * as the user gave it, rendered). The one place a file-system error of the log
+ * path becomes an answer, so none leaves as an internal error with Node's text
+ * and the absolute path (BB-037, BB-038):
+ * - EACCES, EPERM, EROFS: CLI-019 (D62c), for the file or a folder on the way;
+ * - a missing file, or a link swapped in: the usage refusals they had;
+ * - anything else (ENAMETOOLONG, EINVAL, EISDIR, EIO, ...): a usage refusal
+ *   that names the path and the error's code token, nothing of its message.
  */
-function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
+function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
+  if (err instanceof CliRefusal || err instanceof UsageError) return err;
+  if (isPermissionError(err)) return new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}`);
+  const raw = err instanceof Error ? (err as NodeJS.ErrnoException).code : undefined;
+  const code = typeof raw === 'string' && ERROR_TOKEN.test(raw) ? raw : 'error';
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
+  if (code === 'ELOOP') return new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
+  return new UsageError(`cannot read the log file ${shown(given)} (${code})`, [LOG_NEXT]);
+}
+
+/**
+ * The bytes of the log file at `src.log`, by the input rules: a path with a
+ * control character is refused before any file-system call; the real path must
+ * be inside the root (CLI-002); the containment check, the stat, the open, the
+ * fstat and the read are one read to the user, and every error of theirs
+ * leaves through readRefusal.
+ */
+function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number } {
+  if (CONTROL.test(src.log)) throw new UsageError(`the log path ${shown(src.log)} holds a control character; forma reads no such path`, [LOG_NEXT]);
+  // An absolute path is named root-relative, or by its basename outside the root (plan §10 A1's <outside-root>).
+  const named = path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
   try {
-    return readRegularCapped(real, given, max);
+    return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
   } catch (err) {
-    if (isPermissionError(err)) throw new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}`);
-    throw err;
+    if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
+    throw readRefusal(err, named);
   }
 }
 
@@ -95,23 +125,14 @@ function readRegularCapped(real: string, given: string, max: number): { bytes: B
   // A FIFO or a device would block the open itself: only a regular file is opened.
   const pre = statSync(real, { throwIfNoEntry: false });
   if (pre && !pre.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
-  let fd: number;
-  try {
-    // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.
-    // It guards the last path component only: a parent folder swapped for a
-    // link between containedPath's realpath and this open is followed. That
-    // needs another process of the same user racing the check; the risk is
-    // accepted (a log is only read, never written or run).
-    // O_NONBLOCK: a FIFO swapped in after the stat does not block the open;
-    // fstat below refuses it, as it refuses any non-regular file.
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-  } catch (err) {
-    if (isPermissionError(err)) throw err;
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') throw new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
-    if (code === 'ELOOP') throw new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
-    throw new UsageError(`cannot read the log file ${shown(given)} (${code ?? 'error'})`, [LOG_NEXT]);
-  }
+  // O_NOFOLLOW: the real path was checked; a link swapped in since is refused.
+  // It guards the last path component only: a parent folder swapped for a
+  // link between containedPath's realpath and this open is followed. That
+  // needs another process of the same user racing the check; the risk is
+  // accepted (a log is only read, never written or run).
+  // O_NONBLOCK: a FIFO swapped in after the stat does not block the open;
+  // fstat below refuses it, as it refuses any non-regular file.
+  const fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
@@ -152,16 +173,7 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
     cut = r.more;
     total = `more than ${max}`;
   } else {
-    // An absolute path is named root-relative, or by its basename outside the root (plan §10 A1's <outside-root>).
-    const named = path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
-    let real: string;
-    try {
-      real = containedPath(src.root, path.resolve(src.cwd, src.log));
-    } catch (err) {
-      if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
-      throw err;
-    }
-    const r = readFileCapped(real, named, max);
+    const r = readLogFile(src, max);
     cut = r.bytes.length > max;
     bytes = cut ? r.bytes.subarray(0, max) : r.bytes;
     total = String(r.size);

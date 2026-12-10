@@ -814,6 +814,24 @@ const adversarial = [
       forbid: ['E2E-UNCODED-LINE', 'rm -rf', '\u202e', NO_ABS_PATH],
     },
   },
+  // BB-038: a log path the file system rejects is a usage refusal with a next
+  // line, never an internal error with Node's text and the absolute path: a
+  // name over NAME_MAX on the command line (a missing file on Windows), and a
+  // NUL byte through the MCP check tool.
+  {
+    id: 'bad-input/check/log/name-too-long',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types', '--log', `${'a'.repeat(300)}.log`],
+    expect: { exit: 2, json: { ...USAGE_JSON, contains: { next: ['forma check --log <file>'] } }, forbid: ['internal error', 'name too long', NO_ABS_PATH] },
+  },
+  {
+    id: 'bad-input/mcp/check/log/nul',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: { log: 'ok.log\u0000x', noTypes: true },
+    expect: {
+      exit: 2,
+      json: { ...USAGE_JSON, contains: { message: ['holds a control character'], next: ['forma check --log <file>'] }, firstKeys: DONE_NEXT },
+      forbid: ['internal error', 'null bytes', NO_ABS_PATH],
+    },
+  },
   // Paths outside the root.
   {
     id: 'outside/check/linked-entry',

@@ -476,3 +476,9 @@
   is `CLI-019`, not `CLI-003` "does not exist"; an internal error names a
   file-system error's path by its last segment only, never the absolute path;
   `forma explain CLI-019` names the log read.
+- BB-038: a log path the file system rejects is a usage refusal (exit 2) with
+  the log next line, on the CLI and over MCP: a control character in the path
+  (a NUL through the MCP `check` tool) is refused before any file-system
+  call, and every other error of the read (a name or path too long, an
+  invalid argument) names the path as given and the error's code token. It
+  was an internal error with Node's text and the absolute path.
