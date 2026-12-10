@@ -20,8 +20,22 @@
 // and the lint layer dropped the entry with no line. A log file of mode 000
 // was a usage refusal (exit 2). Each is CLI-019 (exit 3) where the caller
 // refuses, and "permission was denied on its path" where it gives a line.
+//
+// Round 5 (review of #261 at c6f85b20, S1): outside wins once it is known. A
+// denial met when the path has already left the root (a folder beside the
+// app that forma may not enter, /var/root, a link inside the root to such a
+// folder) is "outside the app root" (CLI-002, exit 2), as before round 4.
+// "Denied" (CLI-019, exit 3) is only a denial met while the path, as resolved
+// so far, is still inside the root.
+//
+// Round 5, B1 (a regression of round 4): forma check went green (exit 0,
+// ok: true) on a page whose entry sits in a folder forma may not enter. A
+// denied entry is the page's own CHECK-001 at the entry, exit 2: the app's
+// own build fails on it the same way (D43, D62b). Every other refusal of the
+// containment check keeps the info line and the skip. N1: a mode-000 entry
+// FILE gives the same sentence, not the raw EACCES text.
 
-import { chmodSync, closeSync, ftruncateSync, mkdirSync, openSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, closeSync, ftruncateSync, mkdirSync, openSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
@@ -521,4 +535,303 @@ describe('BB-029: forma check --log refuses a log it will not read with the true
       });
     });
   }
+});
+
+describe('BB-029: a denial met outside the root is "outside" (CLI-002), not "denied" (CLI-019)', () => {
+  const refusal = (run: () => unknown): [string | null, string, string] => {
+    try {
+      run();
+    } catch (err) {
+      if (err instanceof CliRefusal) return [err.code, (err as CliRefusal & { why?: string }).why ?? '', err.message];
+      throw err;
+    }
+    return [null, 'not refused', ''];
+  };
+
+  /**
+   * An app, and beside it a folder that holds a log and a folder with a log.
+   * Inside the app: `outlink`, a link to the folder beside it, and
+   * `deeplink.log`, a link to the log two folders down.
+   */
+  function appBesideAFolder(): { root: string; beside: string } {
+    const base = tempDir();
+    const root = makeCheckApp(path.join(base, 'app'));
+    const beside = path.join(base, 'outlocked');
+    write(path.join(beside, 'x.log'), 'x\n');
+    write(path.join(beside, 'sub', 'x.log'), 'x\n');
+    symlinkSync(beside, path.join(root, 'outlink'));
+    symlinkSync(path.join(beside, 'sub', 'x.log'), path.join(root, 'deeplink.log'));
+    return { root, beside };
+  }
+
+  // The denial is met below `outlocked`, which is outside the root: as
+  // written (the first two), or as resolved so far (the links; the last one
+  // comes back inside as written, and what `sub` is could not be seen).
+  for (const target of ['<absolute>', '../outlocked/x.log', 'outlink/x.log', 'deeplink.log', 'outlink/sub/../../app/Cargo.toml']) {
+    it.skipIf(NO_MODE_000)(`the containment check, ${target}: outside`, async () => {
+      const { root, beside } = appBesideAFolder();
+      const given = target === '<absolute>' ? path.join(beside, 'x.log') : target;
+      await locked(beside, () => {
+        expect(refusal(() => containedPath(root, given))).toEqual(['CLI-002', 'outside', `Path is outside the app root: ${given}`]);
+      });
+    });
+  }
+
+  // The folder that denies is inside the root, and the path as written leaves
+  // the root past it: outside.
+  it.skipIf(NO_MODE_000)('the containment check, a path that leaves the root as written, past a folder inside it that forma may not enter: outside', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'sub', 'x.ts'), '');
+    await locked(path.join(root, 'locked'), () => {
+      const given = 'locked/sub/../../../x.ts';
+      expect(refusal(() => containedPath(root, given))).toEqual(['CLI-002', 'outside', `Path is outside the app root: ${given}`]);
+    });
+  });
+
+  // Denied stays denied while the path is inside the root, as written and as resolved.
+  it.skipIf(NO_MODE_000)('the containment check, a path that stays inside the root past a folder forma may not enter: denied', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'sub', 'x.ts'), '');
+    symlinkSync(path.join(root, 'locked', 'sub'), path.join(root, 'inlink'));
+    await locked(path.join(root, 'locked'), () => {
+      for (const given of ['locked/x.ts', 'locked/sub/../x.ts', 'inlink/x.ts']) {
+        expect(refusal(() => containedPath(root, given))).toEqual([
+          'CLI-019',
+          'denied',
+          `forma cannot follow the path ${given}: permission was denied on its path`,
+        ]);
+      }
+    });
+  });
+
+  const checkLog = async (root: string, log: string): Promise<{ exit: number; answer: unknown }> => {
+    let out = '';
+    const exit = await run(['check', '--log', log, '--no-types', '--json'], {
+      cwd: root,
+      env: { ...process.env },
+      reexec: false,
+      stdout: { write: (s: string) => (out += s) },
+      stderr: { write: () => true },
+    });
+    return { exit, answer: JSON.parse(out) };
+  };
+
+  // The review's inputs, as a shell runs them: each was CLI-002 on main.
+  for (const [log, named] of [
+    ['<absolute>', '"<outside-root>/x.log"'],
+    ['../outlocked/x.log', '../outlocked/x.log'],
+    ['outlink/x.log', 'outlink/x.log'],
+    ['deeplink.log', 'deeplink.log'],
+  ] as const) {
+    it.skipIf(NO_MODE_000)(`forma check --log ${log}, below a folder outside the root that forma may not enter: CLI-002, exit 2`, async () => {
+      const { root, beside } = appBesideAFolder();
+      const { exit, answer } = await locked(beside, () => checkLog(root, log === '<absolute>' ? path.join(beside, 'x.log') : log));
+      expect(exit).toBe(2);
+      expect(answer).toMatchObject({ ok: false, code: 'CLI-002', message: `the log file ${named} is outside the app root` });
+    });
+  }
+
+  // /var/root is root's home on macOS (mode 700). Where there is no such
+  // folder the path is still outside the root.
+  it.skipIf(NO_MODE_000)('forma check --log /var/root/x.log: CLI-002, exit 2', async () => {
+    const { exit, answer } = await checkLog(makeCheckApp(tempDir()), '/var/root/x.log');
+    expect(exit).toBe(2);
+    expect(answer).toMatchObject({ ok: false, code: 'CLI-002', message: 'the log file "<outside-root>/x.log" is outside the app root' });
+  });
+
+  it.skipIf(NO_MODE_000)('forma check --log under a folder inside the root that forma may not enter stays CLI-019, exit 3', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'server.log'), 'x\n');
+    const { exit, answer } = await locked(path.join(root, 'locked'), () => checkLog(root, 'locked/server.log'));
+    expect(exit).toBe(3);
+    expect(answer).toMatchObject({ ok: false, code: 'CLI-019', message: 'forma cannot read the log file locked/server.log: permission was denied on its path' });
+  });
+
+  // info's manifest follows the same check: admin/dist as a link to a folder
+  // outside the root that forma may not enter is outside.
+  it.skipIf(NO_MODE_000)('forma info, admin/dist is a link to a folder outside the root that forma may not enter: outside', async () => {
+    const root = stackApp();
+    const elsewhere = tempDir();
+    write(path.join(elsewhere, 'manifest.json'), '{}');
+    symlinkSync(elsewhere, path.join(root, 'admin', 'dist'));
+    await locked(elsewhere, () => {
+      expect(info(root)).toEqual(['admin/dist/manifest.json is outside the app root; built modes were not read']);
+    });
+  });
+});
+
+describe('BB-029: forma check on a page whose entry a permission denies is CHECK-001 at the entry, exit 2', () => {
+  const ENTRY = 'admin/src/about/app.tsx';
+  const DENIED = { layer: 'compiler', code: 'CHECK-001', severity: 'error', page: 'about', file: ENTRY, line: 0, message: 'permission was denied on its path' };
+  const LINT_LINE = `page about skipped: its entry ${ENTRY} was not resolved: permission was denied on its path`;
+
+  interface Answer {
+    ok: boolean;
+    layers: Record<string, string>;
+    info: string[];
+    total: number;
+    diagnostics: Array<Record<string, unknown>>;
+  }
+
+  /** forma check --no-types, as a shell runs it: the exit status, the JSON answer and what the fake compiler was given. */
+  const forma = async (root: string, ...flags: string[]): Promise<{ exit: number; out: string; compiled: string[] }> => {
+    (globalThis as Global).__formaFakeCalls = [];
+    let out = '';
+    const exit = await run(['check', '--no-types', ...flags], {
+      cwd: root,
+      env: { ...process.env },
+      reexec: false,
+      stdout: { write: (s: string) => (out += s) },
+      stderr: { write: () => true },
+    });
+    return { exit, out, compiled: ((globalThis as Global).__formaFakeCalls as Array<{ page: string }>).map((c) => c.page) };
+  };
+  const check = async (root: string): Promise<{ exit: number; answer: Answer; compiled: string[] }> => {
+    const { exit, out, compiled } = await forma(root, '--json');
+    return { exit, answer: JSON.parse(out) as Answer, compiled };
+  };
+  const findings = (answer: Answer) => answer.diagnostics.map(({ layer, code, severity, page, file, line, message }) => ({ layer, code, severity, page, file, line, message }));
+  const pageLines = (answer: Answer) => answer.info.filter((l) => l.startsWith('page '));
+
+  /** An app whose page about is a link at admin/src/about to a folder `where` (inside the app, or beside it). Returns the app root and the folder. */
+  function appWithLinkedPage(where: 'inside' | 'outside'): { root: string; folder: string } {
+    const base = tempDir();
+    const root = makeCheckApp(path.join(base, 'app'));
+    const about = path.join(root, 'admin', 'src', 'about');
+    const folder = where === 'inside' ? path.join(root, 'admin', 'pages-about') : path.join(base, 'pages-about');
+    renameSync(about, folder);
+    symlinkSync(folder, about);
+    return { root, folder };
+  }
+
+  it.skipIf(NO_MODE_000)('(a) the entry folder is mode 000, inside the root: CHECK-001 at the entry, exit 2, ok false', async () => {
+    const root = makeCheckApp(tempDir());
+    await locked(path.join(root, 'admin', 'src', 'about'), async () => {
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(2);
+      expect(answer.ok).toBe(false);
+      expect(answer.total).toBe(1);
+      expect(findings(answer)).toEqual([DENIED]);
+      expect(answer.diagnostics[0]).toMatchObject({ title: 'An SSR entry could not be compiled' });
+      // The page is not skipped by the compiler layer; the lint layer, which reads the file itself, says it did not.
+      expect(pageLines(answer)).toEqual([LINT_LINE]);
+      // The other page is still compiled.
+      expect(compiled).toEqual(['home']);
+      expect(answer.layers).toMatchObject({ compiler: 'ran', lint: 'ran' });
+    });
+  });
+
+  it.skipIf(NO_MODE_000)('(a) the same in text: the finding at the entry, and not "no findings"', async () => {
+    const root = makeCheckApp(tempDir());
+    await locked(path.join(root, 'admin', 'src', 'about'), async () => {
+      const { exit, out } = await forma(root);
+      expect(exit).toBe(2);
+      expect(out).toContain('forma check (fast, static): 1 finding (layers run: compiler, lint)');
+      expect(out).toContain(`${ENTRY} CHECK-001 An SSR entry could not be compiled\n  message: "permission was denied on its path"`);
+    });
+  });
+
+  // N1: main and round 4 gave the errno's own text here, "EACCES: permission denied, open '...'".
+  it.skipIf(NO_MODE_000)('(b) the entry file is mode 000: CHECK-001 at the entry with the same sentence, exit 2, ok false', async () => {
+    const root = makeCheckApp(tempDir());
+    await locked(path.join(root, ENTRY), async () => {
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(2);
+      expect(answer.ok).toBe(false);
+      expect(findings(answer)).toEqual([DENIED]);
+      expect(JSON.stringify(answer)).not.toContain('EACCES');
+      expect(pageLines(answer)).toEqual([]);
+      expect(compiled).toEqual(['home']);
+    });
+  });
+
+  it.skipIf(NO_MODE_000)('(c) the entry folder is a link to a mode-000 folder inside the root: CHECK-001 at the entry, exit 2, ok false', async () => {
+    const { root, folder } = appWithLinkedPage('inside');
+    await locked(folder, async () => {
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(2);
+      expect(answer.ok).toBe(false);
+      expect(findings(answer)).toEqual([DENIED]);
+      expect(pageLines(answer)).toEqual([LINT_LINE]);
+      expect(compiled).toEqual(['home']);
+    });
+  });
+
+  // Outside wins once it is known: the page is skipped with an info line, as on main.
+  it.skipIf(NO_MODE_000)('(d) the entry folder is a link to a mode-000 folder outside the root: skipped as outside, exit 0, ok true', async () => {
+    const { root, folder } = appWithLinkedPage('outside');
+    await locked(folder, async () => {
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(0);
+      expect(answer.ok).toBe(true);
+      expect(findings(answer)).toEqual([]);
+      expect(pageLines(answer)).toEqual([`page about skipped: its entry ${ENTRY} is outside the app root`]);
+      expect(compiled).toEqual(['home']);
+    });
+  });
+
+  it.skipIf(NO_MODE_000)('every entry denied: the findings stand, and the layer is not "n/a: every entry was skipped"', async () => {
+    const root = makeCheckApp(tempDir());
+    await locked(path.join(root, 'admin', 'src'), async () => {
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(2);
+      expect(answer.ok).toBe(false);
+      // In the order build.ts declares the pages.
+      expect(findings(answer)).toEqual([{ ...DENIED, page: 'home', file: 'admin/src/home/app.tsx' }, DENIED]);
+      expect(answer.info.join('\n')).not.toContain('compiler layer n/a');
+      expect(answer.layers).toMatchObject({ compiler: 'ran' });
+      expect(compiled).toEqual([]);
+    });
+  });
+
+  // The client entry of a page with its own SSR entry: the file that is denied is the one the finding is at.
+  it.skipIf(NO_MODE_000)('a client entry forma may not open, beside its own SSR entry: CHECK-001 at the client entry', async () => {
+    const buildTs = BUILD_TS.replace("  outputDir: 'dist',", "  outputDir: 'dist',\n  ssrEntryPoints: { about: 'src/about/ssr.tsx' },");
+    const root = makeCheckApp(tempDir(), {}, buildTs);
+    write(path.join(root, 'admin', 'src', 'about', 'ssr.tsx'), "import { mount } from '@getforma/core';\n");
+    await locked(path.join(root, ENTRY), async () => {
+      const { exit, answer } = await check(root);
+      expect(exit).toBe(2);
+      expect(findings(answer)).toEqual([DENIED]);
+    });
+  });
+
+  // The other refusals keep the skip with an info line, and the exit status of a clean check.
+  for (const kind of ['dangling', 'loop', 'chain'] as const) {
+    it.skipIf(skipKind(kind))(`an entry that is a ${kind} link is still skipped with an info line: exit 0, ok true, no finding`, async () => {
+      const root = makeCheckApp(tempDir());
+      breakLink(kind, root, path.join(root, ENTRY));
+      const { exit, answer, compiled } = await check(root);
+      expect(exit).toBe(0);
+      expect(answer.ok).toBe(true);
+      expect(findings(answer)).toEqual([]);
+      expect(pageLines(answer)).toEqual([`page about skipped: its entry ${ENTRY} ${ENTRY_WHY(kind)}`]);
+      expect(compiled).toEqual(['home']);
+    });
+  }
+
+  it.skipIf(!POSIX)('an entry that is a link to a file outside the root is still skipped with an info line: exit 0, ok true, no finding', async () => {
+    const root = makeCheckApp(tempDir());
+    const elsewhere = path.join(tempDir(), 'app.tsx');
+    write(elsewhere, "import { mount } from '@getforma/core';\n");
+    rmSync(path.join(root, ENTRY));
+    symlinkSync(elsewhere, path.join(root, ENTRY));
+    const { exit, answer, compiled } = await check(root);
+    expect(exit).toBe(0);
+    expect(answer.ok).toBe(true);
+    expect(findings(answer)).toEqual([]);
+    expect(pageLines(answer)).toEqual([`page about skipped: its entry ${ENTRY} is outside the app root`]);
+    expect(compiled).toEqual(['home']);
+  });
+
+  it.skipIf(!POSIX)('an entry whose path could not be resolved (a name too long) is still skipped with an info line: exit 0, no finding', async () => {
+    const long = `src/${'n'.repeat(300)}/app.tsx`;
+    const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace("{ entry: 'src/about/app.tsx', outfile: 'about.js' }", `{ entry: '${long}', outfile: 'about.js' }`));
+    const { exit, answer } = await check(root);
+    expect(exit).toBe(0);
+    expect(answer.ok).toBe(true);
+    expect(findings(answer)).toEqual([]);
+    // The line is cut at the info cap before its reason; the skip is what is pinned.
+    expect(pageLines(answer)).toEqual([expect.stringMatching(/^page about skipped: its entry "admin\/src\/n+…$/)]);
+  });
 });

@@ -658,14 +658,28 @@
   that holds no manifest). The same holds wherever forma checks that a path
   is inside the app root before it reads it: `admin/build.ts`, `Cargo.lock`,
   a page's entry in `forma check` (the file that is refused is the one
-  named) and `forma check --log`. A folder on the way that forma may not
-  enter, through a link or with no link at all, is "permission was denied on
-  its path" (it was read as a missing path: `forma info` said "it could not
-  be read", and `forma check` dropped a page's entry in such a folder with no
-  line); `forma check --log` refuses it with `CLI-019` (exit 3), also when the
-  log file itself may not be opened (that was `forma: internal error` with
-  exit 1 for the folder, and a usage refusal with exit 2 for the file). A
-  dangling or looping link at the log keeps `CLI-002` with its own reason.
+  named) and `forma check --log`. A folder inside the app root that forma
+  may not enter, met through a link or with no link at all, is "permission
+  was denied on its path" (it was read as a missing path: `forma info` said
+  "it could not be read", and the lint layer of `forma check` dropped a
+  page's entry in such a folder with no line). `forma check` keeps its
+  `CHECK-001` finding at an entry a permission denies, with exit 2, because
+  the app's own build fails on it the same way; the finding's message is now
+  that sentence, for a folder on the entry's path and for an entry file that
+  may not be opened (it was the errno's own text, "EACCES: permission
+  denied, open ..."), and a denied client entry beside its own SSR entry gets
+  the finding too (it had none). An entry the check will not read for any
+  other reason (outside the root, a dangling link, a link loop, a path that
+  could not be resolved) is still skipped with an info line and no finding.
+  `forma check --log` refuses a log below such a folder with `CLI-019`
+  (exit 3), also when the log file itself may not be opened (that was
+  `forma: internal error` with exit 1 for the folder, and a usage refusal
+  with exit 2 for the file). Outside wins once it is known: a denial met
+  when the path has already left the app root (a log under `/var/root`,
+  under a folder beside the app that forma may not enter, or through a link
+  inside the app to such a folder) is "is outside the app root", `CLI-002`
+  with exit 2 at `--log`, as before. A dangling or looping link at the log
+  keeps `CLI-002` with its own reason.
   `forma explain CLI-019` names `forma check --log` among its reads.
 - BB-037: a permission error on `forma check --log` is `CLI-019` (D62c),
   exit 3, with the catalogue's next line, whether the log file or a folder on
