@@ -479,10 +479,15 @@
   that holds no manifest). The same holds wherever forma checks that a path
   is inside the app root before it reads it: `admin/build.ts`, `Cargo.lock`,
   a page's entry in `forma check` (the file that is refused is the one
-  named) and `forma check --log`. A link through a folder forma may not
-  enter is "permission was denied on its path"; `forma check --log` refuses
-  it with `CLI-019` (exit 3), and a dangling or looping link at the log keeps
-  `CLI-002` with its own reason.
+  named) and `forma check --log`. A folder on the way that forma may not
+  enter, through a link or with no link at all, is "permission was denied on
+  its path" (it was read as a missing path: `forma info` said "it could not
+  be read", and `forma check` dropped a page's entry in such a folder with no
+  line); `forma check --log` refuses it with `CLI-019` (exit 3), also when the
+  log file itself may not be opened (that was `forma: internal error` with
+  exit 1 for the folder, and a usage refusal with exit 2 for the file). A
+  dangling or looping link at the log keeps `CLI-002` with its own reason.
+  `forma explain CLI-019` names `forma check --log` among its reads.
 - Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
   as bytes, so every byte outside its marker region (or before the added
   `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8

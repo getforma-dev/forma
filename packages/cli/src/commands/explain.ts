@@ -110,7 +110,7 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 const CLI_WHY: Partial<Record<CliCode, string>> = {
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
-    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission. Nothing was half-written; the refusal names the file or folder.',
+    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log given to forma check --log (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
   // D65(b).
   'CLI-020':
     'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file.',

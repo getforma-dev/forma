@@ -1,8 +1,9 @@
 // The input of `forma check --log <file|->` (step 2.4, D59): a server log the
 // agent's shell captured. A log is untrusted data (plan §10 A3), so:
 // - a file must be a regular file whose real path is inside the app root
-//   (CLI-002 otherwise), opened without following a last-moment link and
-//   without blocking on a last-moment FIFO;
+//   (CLI-002 otherwise; CLI-019 when a permission denies the path or the
+//   file), opened without following a last-moment link and without blocking
+//   on a last-moment FIFO;
 // - '-' reads stdin, and only the shell door has one (the MCP tool takes a path);
 //   a terminal stdin is refused (it would wait for an EOF);
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
@@ -14,7 +15,7 @@
 
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal, UsageError } from './codes.js';
+import { CliRefusal, isPermissionError, UsageError } from './codes.js';
 import { containedPath, containmentReason, ContainmentRefusal, PATH_DENIED_REASON } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
@@ -75,9 +76,26 @@ export function wholeUtf8(bytes: Uint8Array): number {
   return need > tail + 1 ? i - 1 : bytes.length;
 }
 
+/** A log a permission stops forma from reading (D62c): the environment, CLI-019, at the path check, the stat and the open alike. */
+function deniedLog(given: string): CliRefusal {
+  return new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}: ${PATH_DENIED_REASON}`);
+}
+
+/** The refusal for a stat or an open of the log that failed: CLI-019 for a permission (EACCES, EPERM, EROFS), else a usage refusal that names the errno. */
+function unreadLog(err: unknown, given: string): CliRefusal | UsageError {
+  if (isPermissionError(err)) return deniedLog(given);
+  return new UsageError(`cannot read the log file ${shown(given)} (${(err as NodeJS.ErrnoException).code ?? 'error'})`, [LOG_NEXT]);
+}
+
 function readFileCapped(real: string, given: string, max: number): { bytes: Buffer; size: number } {
   // A FIFO or a device would block the open itself: only a regular file is opened.
-  const pre = statSync(real, { throwIfNoEntry: false });
+  let pre: ReturnType<typeof statSync> | undefined;
+  try {
+    pre = statSync(real, { throwIfNoEntry: false });
+  } catch (err) {
+    // A folder closed between the path check and here: a refusal, never a raw errno (BB-029).
+    throw unreadLog(err, given);
+  }
   if (pre && !pre.isFile()) throw new UsageError(`the log ${shown(given)} is not a regular file`, [LOG_NEXT]);
   let fd: number;
   try {
@@ -93,7 +111,7 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') throw new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
     if (code === 'ELOOP') throw new UsageError(`the log file ${shown(given)} became a link while it was read; forma reads no log through a link`, [LOG_NEXT]);
-    throw new UsageError(`cannot read the log file ${shown(given)} (${code ?? 'error'})`, [LOG_NEXT]);
+    throw unreadLog(err, given);
   }
   try {
     const st = fstatSync(fd);
@@ -114,9 +132,10 @@ function readFileCapped(real: string, given: string, max: number): { bytes: Buff
 
 /**
  * The text of a log, cut and decoded by the input rules. Throws CLI-002 for a
- * path outside the root or through a link that does not resolve (CLI-019 when
- * a permission stopped it), and a usage refusal for a missing or unreadable
- * file or for '-' without stdin.
+ * path outside the root or through a link that does not resolve, CLI-019 for
+ * a log a permission stops forma from reading (a folder on its way or the
+ * file itself, BB-029), and a usage refusal for a missing or otherwise
+ * unreadable file or for '-' without stdin.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];
@@ -144,7 +163,7 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
       if (!(err instanceof ContainmentRefusal)) throw err;
       // The refusal names the log as the caller gave it, with the check's own
       // reason (BB-029): only a log that resolves outside is "outside".
-      if (err.why === 'denied') throw new CliRefusal('CLI-019', `forma cannot read the log file ${shown(named)}: ${PATH_DENIED_REASON}`);
+      if (err.why === 'denied') throw deniedLog(named);
       throw new CliRefusal('CLI-002', `the log file ${shown(named)} ${containmentReason(err.why)}`);
     }
     const r = readFileCapped(real, named, max);

@@ -145,7 +145,7 @@ function realpathAllowMissing(base: string, target: string): string {
       continue;
     }
     const next = path.join(current, segment);
-    if (!entryExists(next)) {
+    if (!entryExists(next, target)) {
       current = next;
       continue;
     }
@@ -162,12 +162,13 @@ function realpathAllowMissing(base: string, target: string): string {
 
 /**
  * Why the containment check refused a path (BB-029). Only 'outside' is a path
- * that resolved; the others are a link on the way whose real path the system
- * would not give:
- * - 'dangling-link': the link's target is missing (ENOENT, ENOTDIR);
+ * that resolved; the others are a path whose real path the system would not
+ * give:
+ * - 'dangling-link': a link on the way whose target is missing (ENOENT, ENOTDIR);
  * - 'link-loop': a link loop, or more links in a row than the system follows
  *   (both are ELOOP, and the system does not say which);
- * - 'denied': a folder on the link's way may not be entered (EACCES, EPERM);
+ * - 'denied': a folder on the way may not be entered, through a link or with
+ *   no link at all (EACCES, EPERM);
  * - 'unresolved': any other errno.
  */
 export type ContainmentWhy = 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'unresolved';
@@ -216,12 +217,23 @@ export function containmentReason(why: ContainmentWhy): string {
   return why === 'unresolved' ? 'could not be resolved' : LINK_REASON[why];
 }
 
-function entryExists(p: string): boolean {
+/**
+ * True when there is an entry at `p`, a segment of `target`. Only ENOENT and
+ * ENOTDIR say there is none. Any other errno is not "missing" (BB-029): a
+ * folder forma may not enter (EACCES, EPERM) hides what is below it, links
+ * included, so the path is refused as denied (CLI-019), and the rest (a name
+ * too long, an I/O error) as unresolved, as realpath's own errnos are. Read
+ * as "missing", such a path was joined as written and passed the check, and
+ * the caller's read then failed with a raw errno or with no reason at all.
+ */
+function entryExists(p: string, target: string): boolean {
   try {
     lstatSync(p);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw unresolvedRefusal(target, code);
   }
 }
 
@@ -230,8 +242,8 @@ function entryExists(p: string): boolean {
  * path if it lies inside `root`; otherwise refuses with a ContainmentRefusal
  * that carries the reason. Both sides go through realpathSync.native, so a
  * symlink or junction that points out of the root is refused (CLI-002), and
- * so is a link that does not resolve (CLI-002; CLI-019 when a permission
- * stopped it).
+ * so is a link that does not resolve (CLI-002). A path a permission stops
+ * the system from resolving, through a link or not, is refused CLI-019.
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);

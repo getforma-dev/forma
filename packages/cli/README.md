@@ -108,7 +108,8 @@ become findings through verify's parser (`src/core/bind-parse.ts`), so
 `forma verify full` and `forma check --log` give the same findings for the same
 lines, a BIND finding with its route, props path and both locations (`ts` and
 `rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
-inside the app root (`CLI-002` otherwise), `-` reads stdin (the MCP `check`
+inside the app root (`CLI-002` otherwise; `CLI-019`, exit 3, when a permission
+denies the file or a folder on its path), `-` reads stdin (the MCP `check`
 tool takes a path only), at most 1 MiB is read (a longer log is cut at its last
 whole line, with an info line), invalid UTF-8 becomes U+FFFD, lines without a
 code are never echoed, and nothing in it runs.
