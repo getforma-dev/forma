@@ -302,6 +302,48 @@ export function embedCrates(root: string, cargoToml: string): EmbedCrate[] {
   return out;
 }
 
+/**
+ * What the stderr of a cargo command that failed without a compiler message
+ * says: the environment's failure (CLI-011 for a Cargo.lock that is missing
+ * or out of date, CLI-010 for the network or a permission), or none, and the
+ * line to show. One set of rules for `cargo build` and `cargo clean`.
+ */
+function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
+  const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
+  const all = plain.join(' ');
+  const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
+  const lockMissing = LOCK_MISSING.test(all);
+  if (lockMissing || LOCK_STALE.test(all)) {
+    return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
+  }
+  if (ENVIRONMENT.test(all) && !CODE_FAILURE.test(all)) {
+    const cause = [...plain].reverse().find((l) => ENVIRONMENT.test(l)) ?? firstError;
+    return { environment: { code: 'CLI-010', message: cause === firstError ? firstError : `${firstError} (${cause})` }, firstError, all };
+  }
+  return { environment: null, firstError, all };
+}
+
+/** cargo's words for a `-p <name>` that names no package of the build ("package ID specification `x` did not match any packages"). */
+const UNKNOWN_PACKAGE = /\bdid not match any packages\b|\bmatched no packages\b/i;
+
+export interface CleanFailure {
+  /** CLI-011 or CLI-010 when the clean failed for the lock file, the network or a permission. */
+  environment: { code: 'CLI-010' | 'CLI-011'; message: string } | null;
+  /** cargo knows no package by a name the clean gave: the one failure a clean of the whole target answers. */
+  unknownPackage: boolean;
+}
+
+/**
+ * Reads the stderr of a `cargo clean --locked -p <crate> ...` that failed
+ * (BB-034), with the rules of the build's own stderr: cargo refuses a clean
+ * for a missing or stale Cargo.lock in the words it refuses the build with.
+ */
+export function parseCleanFailure(stderr: string): CleanFailure {
+  const failure = stderrFailure(stderr, 'cargo clean failed');
+  const environment = failure.environment as CleanFailure['environment'];
+  return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all) };
+}
+
 /** Parses cargo's JSON stdout and its stderr into the verify outcome. */
 export function parseCargo(
   stdout: string,
@@ -371,18 +413,9 @@ export function parseCargo(
     }
   }
   if (exitCode !== 0 && out.findings.length === 0) {
-    const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
-    const all = plain.join(' ');
-    const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? 'cargo build failed';
-    const lockMissing = LOCK_MISSING.test(all);
-    if (lockMissing || LOCK_STALE.test(all)) {
-      out.environment = { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError };
-    } else if (ENVIRONMENT.test(all) && !CODE_FAILURE.test(all)) {
-      const cause = [...plain].reverse().find((l) => ENVIRONMENT.test(l)) ?? firstError;
-      out.environment = { code: 'CLI-010', message: cause === firstError ? firstError : `${firstError} (${cause})` };
-    } else {
-      out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: firstError });
-    }
+    const failure = stderrFailure(stderr, 'cargo build failed');
+    if (failure.environment) out.environment = failure.environment;
+    else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: failure.firstError });
   }
   return out;
 }

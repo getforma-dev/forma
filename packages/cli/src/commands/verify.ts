@@ -56,7 +56,7 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { builtElsewhere, CARGO_ARGS, crateArtifacts, crateName, embedCrates, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
+import { builtElsewhere, CARGO_ARGS, crateArtifacts, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
@@ -403,27 +403,53 @@ function cleanPlan(project: Project): { crates: string[]; artifacts: string[] } 
  * and the bind and pages steps meet this folder's dist. Only the dep-info of
  * those crates' targets is read: the clean removes it and the build writes it
  * again, so the next run finds nothing and does not clean a second time. When
- * cargo refuses a crate by name, the whole target is cleaned instead. False
- * when the clean failed: the cargo step is failed, because the binary cannot
- * be trusted.
+ * cargo says a name matched no package, and only then, the whole target is
+ * cleaned instead. False when the clean failed: the cargo step is failed,
+ * because the binary cannot be trusted. A failed clean is read as a failed
+ * build is: CLI-011 for the lock file, CLI-010 for the network or a
+ * permission, CLI-014 for a signal from outside; anything else is VERIFY-002.
  */
 async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const plan = cleanPlan(project);
   if (plan === null) return true;
   const from = builtElsewhere(path.join(targetFolder(project, env), 'debug'), plan.artifacts);
   if (from === null) return true;
-  const clean = (args: string[]) => session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+  const clean = async (args: string[]) => {
+    const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+    if (r.error) {
+      if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+      throw r.error;
+    }
+    return r;
+  };
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
-  if (!r.error && r.code !== 0 && plan.crates.length > 1) {
+  let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
+  if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
+    // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
+    failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
-  if (r.error) {
-    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-    throw r.error;
+  if (stoppedFromOutside(r, session)) {
+    st.steps.cargo = 'failed';
+    st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo clean was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
+    st.next.push(VERIFY_NEXT.signalled);
+    return false;
+  }
+  if (session.abortedBy && (r.signal || r.code !== 0)) {
+    // verify forwarded a signal: the abort path reports it, as for the build.
+    st.steps.cargo = 'failed';
+    return false;
+  }
+  if (failure?.environment) {
+    // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
+    st.steps.cargo = 'failed';
+    st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
+    st.next.push(failure.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent.
   const origin = quote(cap(stripUnsafe(path.basename(path.dirname(path.dirname(from)))), 80));

@@ -26,8 +26,12 @@
   every later run clean again. A crate inside the app root that holds an
   embed struct (`#[folder = "..."]` in a workspace member or a path
   dependency) is cleaned with the app crate (`-p <crate> -p <member>`), and
-  its dep-info is read too; when cargo refuses a crate by that name the whole
-  target is cleaned.
+  its dep-info is read too; only when cargo says a name matched no package is
+  the whole target cleaned. A clean that fails is read as a failed build is:
+  `CLI-011` for a `Cargo.lock` that is missing or out of date (exit 3, as
+  before BB-034, and `target/` is left alone), `CLI-010` for the network or a
+  permission, `CLI-014` for a signal from outside; any other failure of the
+  clean is `VERIFY-002`.
 - `forma verify full` ties the folder the build wrote to the folder the
   binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
   of the frontend than the `#[folder = "..."]` in the Rust sources, the dist
