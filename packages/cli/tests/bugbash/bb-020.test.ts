@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { BUNDLE_FAILURE, checkEntry, type LoadedCompiler, type LoadedEsbuild } from '../../src/core/compiler.js';
 import type { SsrEntry } from '../../src/core/entries.js';
 
-const NPM_DIR = path.join(path.sep, 'work', 'app', 'admin');
+const NPM_DIR = path.resolve(path.sep, 'work', 'app', 'admin');
 const ENTRY: SsrEntry = {
   page: 'home',
   entry: path.join(NPM_DIR, 'src', 'home', 'missing.tsx'),
