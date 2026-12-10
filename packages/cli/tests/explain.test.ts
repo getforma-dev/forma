@@ -27,7 +27,10 @@ describe('forma explain', () => {
       expect(JSON.stringify(data).length, row.code).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
       expect(explainText(data).length, row.code).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
       expect([data.code, data.family, data.title, data.why, data.fix]).toEqual([row.code, row.family, row.title, row.why, row.fix]);
-      expect(data.doc).toBeNull();
+      // Step 3.1: every code points at at most 60 bundled lines (docs-bundle.test.ts checks the targets).
+      expect(data.doc, row.code).not.toBeNull();
+      expect(data.doc!.lines[1] - data.doc!.lines[0] + 1, row.code).toBeLessThanOrEqual(60);
+      expect(explainText(data)).toContain(`doc: ${data.doc!.see} (${data.doc!.path}:${data.doc!.lines[0]}-${data.doc!.lines[1]})`);
       expect(data.related).not.toContain(row.code);
       const hasPair = existsSync(path.join(bundle.dir, 'pairs', row.code));
       if (!hasPair) {

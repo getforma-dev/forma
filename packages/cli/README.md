@@ -69,7 +69,9 @@ pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 
 Exit status: 0 clean, 1 tool failure, 2 error findings or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
-install `CLI-003`). Every refusal names its code and the next line to run.
+install `CLI-003`). `forma docs` refuses an unknown slug or anchor with
+`CLI-016` (exit 2, next `forma docs`). Every refusal names its code and the
+next line to run.
 
 ## Development
 
@@ -81,9 +83,18 @@ npm test -- project versions           # step 1.1's suites
 npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
 npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
-npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry)
+npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
+npm run test:slow                      # forma check on scaffolded 3.2.0 templates (needs the registry), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
+```
+
+`knowledge/3.2.0/docs/` holds the bundled docs (`forma docs`). The mono docs
+regenerate from tag v3.2.0 with `npm run bundle-knowledge -- --tag v3.2.0`; the
+getforma-site guides change only by an explicit re-vendor from a site commit:
+
+```sh
+npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit <sha>
 ```
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

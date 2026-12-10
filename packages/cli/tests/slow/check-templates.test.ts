@@ -138,7 +138,7 @@ describe('check-templates: seeded faults in minimal', () => {
     seed(apps.minimal, 'src/home/app.tsx', home.replace('<h1>app-minimal</h1>', "<h1>app-minimal</h1><ul>{['a', 'b'].map((i) => <li>{i}</li>)}</ul>"));
     const r = await check(apps.minimal);
     expect(where(r.data)).toEqual(['BUILD-701 admin/src/home/app.tsx:23', 'BUILD-610 admin/src/home/app.tsx:23']);
-    expect(r.data.diagnostics[0]).toMatchObject({ layer: 'compiler', severity: 'error', page: 'home', column: 32, doc: null });
+    expect(r.data.diagnostics[0]).toMatchObject({ layer: 'compiler', severity: 'error', page: 'home', column: 32, doc: { path: 'knowledge/3.2.0/docs/native-subset.md', lines: [633, 642] } });
     expect(r.data.diagnostics[0].fix).toMatch(/createList/);
   });
 

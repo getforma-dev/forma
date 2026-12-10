@@ -1,0 +1,294 @@
+// `forma docs [slug[#anchor]] [--search q] [--cursor n]` (plan §5, §6, step 3.1,
+// D48): the version-matched docs bundled in this package, and nothing else.
+//
+//   forma docs                  the index: every slug with its title, ≤1,500 chars
+//   forma docs <slug>           the document, paged at the renderer's 12,000
+//                               characters with a line cursor
+//   forma docs <slug>#<anchor>  that heading's section (GitHub-style anchors)
+//   forma docs --search <q>     ≤10 hits, `slug#anchor` and a one-line snippet,
+//                               case-insensitive over headings and text, ≤1,500 chars
+//
+// An unknown slug or anchor refuses with CLI-016. Bundle text is quoted data:
+// every line goes through the renderer's strip and the JSON escaping.
+
+import { z } from 'zod';
+import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
+import type { CommandSpec } from '../core/commands.js';
+import { type DocEntry, type DocHeading, docsIndex, docText } from '../core/docs.js';
+import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
+import { ANSWER_CAP, cap, quote, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+
+/** The most characters the index and a search answer take, as JSON and as text. */
+export const DOCS_SMALL_CAP = 1500;
+/** The most hits a search returns. */
+export const SEARCH_MAX_HITS = 10;
+const SNIPPET_MAX = 100;
+const TARGET = /^([a-z0-9][a-z0-9/-]*?)(?:\.md)?(?:#(.*))?$/;
+
+const input = z
+  .object({
+    target: z.string().min(1).max(200).optional().describe('A slug, or slug#anchor for one section'),
+    search: z.string().min(2).max(100).optional().describe('Words to find in headings and text (case-insensitive)'),
+    cursor: z.number().int().min(1).optional().describe('Line to continue from (a truncated answer names it)'),
+  })
+  .strict();
+
+export const DOCS_UNTRUSTED_FIELDS: readonly string[] = Object.freeze(['title', 'heading', 'text', 'hits[].snippet', 'documents']);
+
+export interface DocsIndexData {
+  schema: 'forma-docs/1';
+  kind: 'index';
+  forma_version: string;
+  /** slug → title. */
+  documents: Record<string, string>;
+  next: string[];
+}
+
+export interface DocsPageData {
+  schema: 'forma-docs/1';
+  kind: 'document' | 'section';
+  forma_version: string;
+  /** What to pass to `forma docs` for this text: `slug` or `slug#anchor`. */
+  ref: string;
+  title: string;
+  /** The section's heading; absent for a whole document. */
+  heading?: string;
+  /** The file, relative to the @getforma/cli package. */
+  path: string;
+  /** The whole document or section, lines inclusive. */
+  span: [number, number];
+  /** The lines this answer holds, inclusive. */
+  lines: [number, number];
+  text: string;
+  truncated: boolean;
+  cursor?: number;
+  next: string[];
+  untrusted_fields: string[];
+}
+
+export interface DocsHit {
+  ref: string;
+  snippet: string;
+}
+
+export interface DocsSearchData {
+  schema: 'forma-docs/1';
+  kind: 'search';
+  forma_version: string;
+  query: string;
+  /** Sections that match, in all. */
+  total: number;
+  hits: DocsHit[];
+  next: string[];
+  untrusted_fields: string[];
+}
+
+export type DocsData = DocsIndexData | DocsPageData | DocsSearchData;
+
+const INDEX_NEXT = Object.freeze(['forma docs <slug>', 'forma docs <slug>#<anchor>', 'forma docs --search <words>']);
+
+function requireIndex(bundle: Bundle) {
+  const index = docsIndex(bundle);
+  if (!index) throw new Error(`this CLI ships no docs for Forma ${bundle.version}`);
+  return index;
+}
+
+const shown = (s: string) => quote(cap(stripUnsafe(s), 60));
+
+// ---------------------------------------------------------------------------
+// Index
+// ---------------------------------------------------------------------------
+
+export function docsIndexAnswer(bundle: Bundle): DocsIndexData {
+  const index = requireIndex(bundle);
+  const documents: Record<string, string> = {};
+  for (const doc of index.documents) documents[doc.slug] = cap(stripUnsafe(doc.title), 80);
+  return { schema: 'forma-docs/1', kind: 'index', forma_version: bundle.version, documents, next: [...INDEX_NEXT] };
+}
+
+// ---------------------------------------------------------------------------
+// A document or a section, paged
+// ---------------------------------------------------------------------------
+
+/** Splits `slug#anchor`; refuses with CLI-016 when either is not in the bundle. */
+export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; heading: DocHeading | null } {
+  const index = requireIndex(bundle);
+  const m = TARGET.exec(target.trim());
+  const doc = m ? index.documents.find((d) => d.slug === m[1]) : undefined;
+  if (!m || !doc) {
+    throw new CliRefusal('CLI-016', `no document ${shown(target.split('#')[0])} in the Forma ${bundle.version} docs`, ['forma docs']);
+  }
+  const anchor = m[2];
+  if (anchor === undefined || anchor === '') return { doc, heading: null };
+  const heading = doc.headings.find((h) => h.anchor === anchor.toLowerCase());
+  if (!heading) {
+    throw new CliRefusal('CLI-016', `no section ${shown(`#${anchor}`)} in ${doc.slug}`, [`forma docs ${doc.slug}`]);
+  }
+  return { doc, heading };
+}
+
+function pageText(data: DocsPageData): string {
+  const head = `${data.ref}: ${data.heading ?? data.title} (${data.path}, lines ${data.lines[0]}-${data.lines[1]} of ${data.span[0]}-${data.span[1]})`;
+  const out = [UNTRUSTED_BANNER, head, data.text];
+  for (const line of data.next) out.push(`next: ${line}`);
+  return out.join('\n');
+}
+
+const pageSize = (data: DocsPageData) => Math.max(toJson(data).length, pageText(data).length);
+
+export function docsPage(bundle: Bundle, target: string, cursor?: number): DocsPageData {
+  const { doc, heading } = resolveTarget(bundle, target);
+  const all = docText(bundle, doc.slug).split('\n');
+  const span: [number, number] = heading ? [heading.line, heading.end] : [1, doc.lines];
+  const start = cursor ?? span[0];
+  if (start < span[0] || start > span[1]) {
+    throw new UsageError(`cursor ${start} is outside lines ${span[0]}-${span[1]}`, [`forma docs ${heading ? `${doc.slug}#${heading.anchor}` : doc.slug}`]);
+  }
+  const ref = heading ? `${doc.slug}#${heading.anchor}` : doc.slug;
+  const lines = all.slice(start - 1, span[1]).map(stripUnsafeLine);
+  const build = (count: number): DocsPageData => {
+    const last = start + count - 1;
+    const truncated = last < span[1];
+    const data: DocsPageData = {
+      schema: 'forma-docs/1',
+      kind: heading ? 'section' : 'document',
+      forma_version: bundle.version,
+      ref,
+      title: cap(stripUnsafe(doc.title), 80),
+      path: `${bundle.rel}/docs/${doc.slug}.md`,
+      span,
+      lines: [start, last],
+      text: lines.slice(0, count).join('\n'),
+      truncated,
+      next: truncated ? [`forma docs ${ref} --cursor ${last + 1}`] : [],
+      untrusted_fields: [...DOCS_UNTRUSTED_FIELDS],
+    };
+    if (heading) data.heading = cap(stripUnsafe(heading.text), 200);
+    if (truncated) data.cursor = last + 1;
+    return data;
+  };
+  // The most lines that fit the cap, found by bisection; at least one line,
+  // cut to fit when it alone is too long.
+  let [lo, hi] = [1, lines.length];
+  if (pageSize(build(hi)) <= ANSWER_CAP) return build(hi);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (pageSize(build(mid)) <= ANSWER_CAP) lo = mid;
+    else hi = mid - 1;
+  }
+  let data = build(lo);
+  while (pageSize(data) > ANSWER_CAP && data.text.length > 1) {
+    lines[0] = cap(lines[0], Math.floor(Array.from(lines[0]).length / 2));
+    data = build(1);
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+function snippet(line: string, at: number): string {
+  const clean = stripUnsafe(line);
+  if (clean.length <= SNIPPET_MAX) return clean;
+  const from = Math.max(0, Math.min(at - 30, clean.length - SNIPPET_MAX + 1));
+  const piece = cap(clean.slice(from), SNIPPET_MAX - (from > 0 ? 1 : 0));
+  return from > 0 ? `…${piece}` : piece;
+}
+
+export function searchText(data: DocsSearchData): string {
+  const out = [UNTRUSTED_BANNER, `forma docs --search ${toJson(data.query)}: ${data.total} section${data.total === 1 ? '' : 's'}`];
+  for (const hit of data.hits) out.push(`${hit.ref}: ${hit.snippet}`);
+  for (const line of data.next) out.push(`next: ${line}`);
+  return out.join('\n');
+}
+
+const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searchText(data).length);
+
+/** Hits over headings first, then text, one per section, in bundle order. */
+export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
+  const index = requireIndex(bundle);
+  const q = cap(stripUnsafe(query), 100);
+  const needle = q.toLowerCase();
+  const headingHits: DocsHit[] = [];
+  const textHits: DocsHit[] = [];
+  const seen = new Set<string>();
+  if (needle.length >= 2) {
+    for (const doc of index.documents) {
+      for (const h of doc.headings) {
+        if (!h.text.toLowerCase().includes(needle)) continue;
+        const ref = `${doc.slug}#${h.anchor}`;
+        seen.add(ref);
+        headingHits.push({ ref, snippet: snippet(h.text, h.text.toLowerCase().indexOf(needle)) });
+      }
+    }
+    for (const doc of index.documents) {
+      const lines = docText(bundle, doc.slug).split('\n');
+      const headingAt = new Set(doc.headings.map((h) => h.line));
+      lines.forEach((line, i) => {
+        if (headingAt.has(i + 1)) return;
+        const at = line.toLowerCase().indexOf(needle);
+        if (at === -1) return;
+        // The innermost section holding the line.
+        let owner: DocHeading | null = null;
+        for (const h of doc.headings) if (h.line <= i + 1 && i + 1 <= h.end && (!owner || h.line > owner.line)) owner = h;
+        const ref = owner ? `${doc.slug}#${owner.anchor}` : doc.slug;
+        if (seen.has(ref)) return;
+        seen.add(ref);
+        textHits.push({ ref, snippet: snippet(line.trim(), at - (line.length - line.trimStart().length)) });
+      });
+    }
+  }
+  const matches = [...headingHits, ...textHits];
+  const data: DocsSearchData = {
+    schema: 'forma-docs/1',
+    kind: 'search',
+    forma_version: bundle.version,
+    query: q,
+    total: matches.length,
+    hits: matches.slice(0, SEARCH_MAX_HITS),
+    next: matches.length ? ['forma docs <slug>#<anchor>'] : ['forma docs'],
+    untrusted_fields: [...DOCS_UNTRUSTED_FIELDS],
+  };
+  while (searchSize(data) > DOCS_SMALL_CAP && data.hits.length) data.hits.pop();
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// The command
+// ---------------------------------------------------------------------------
+
+export function indexText(data: DocsIndexData): string {
+  const out = [`Forma ${data.forma_version} docs (bundled): ${Object.keys(data.documents).length} documents`];
+  for (const [slug, title] of Object.entries(data.documents)) out.push(`${slug}: ${title}`);
+  for (const line of data.next) out.push(`next: ${line}`);
+  return out.join('\n');
+}
+
+export function docsText(data: DocsData): string {
+  if (data.kind === 'index') return indexText(data);
+  if (data.kind === 'search') return searchText(data);
+  return pageText(data);
+}
+
+export const docsCommand: CommandSpec<typeof input, DocsData> = {
+  name: 'docs',
+  summary: 'Read the Forma docs of this version, bundled: an index, a document or a section, or a search',
+  mcpTool: 'docs',
+  positional: 'target',
+  input,
+  caps: { writes: false, execs: false },
+  run(args, ctx) {
+    if (args.search !== undefined && args.target !== undefined) {
+      throw new UsageError('give a slug or --search, not both', ['forma docs --help']);
+    }
+    if (args.cursor !== undefined && args.target === undefined) {
+      throw new UsageError('--cursor goes with a slug', ['forma docs --help']);
+    }
+    const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
+    if (args.search !== undefined) return { exit: EXIT.ok, data: docsSearch(bundle, args.search) };
+    if (args.target === undefined) return { exit: EXIT.ok, data: docsIndexAnswer(bundle) };
+    return { exit: EXIT.ok, data: docsPage(bundle, args.target, args.cursor) };
+  },
+  text: docsText,
+};
