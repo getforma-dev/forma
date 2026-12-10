@@ -334,6 +334,9 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm test
+      # forma check on the published 3.2.0 templates, scaffolded and installed
+      # in a temp directory (registry access; locally about 6 s with a warm cache).
+      - run: npm run test:slow
       - run: node scripts/check-block.mjs
       - run: node scripts/check-block.mjs --v0
 

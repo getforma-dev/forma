@@ -7,6 +7,7 @@
 import { CODES, CliRefusal, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
+import { cap, MESSAGE_CAP, stripUnsafe, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
 export interface Writer {
@@ -243,17 +244,18 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
     const result = await spec.run(checked.data, { cwd, cliVersion });
-    stdout.write(parsed.json ? `${JSON.stringify(result.data)}\n` : `${spec.text(result.data)}\n`);
+    stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
     return result.exit;
   } catch (err) {
     if (err instanceof CliRefusal || err instanceof UsageError) {
-      if (wantsJson) stdout.write(`${JSON.stringify(refusalJson(err))}\n`);
+      if (wantsJson) stdout.write(`${toJson(refusalJson(err))}\n`);
       else stderr.write(`${refusalText(err)}\n`);
       return err.exit;
     }
-    const message = err instanceof Error ? err.message : String(err);
+    // An unexpected exception may quote tool or project text: stripped and capped.
+    const message = cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
     if (wantsJson) {
-      stdout.write(`${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
+      stdout.write(`${toJson({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
     } else stderr.write(`forma: internal error: ${message}\n`);
     return EXIT.failure;
   }

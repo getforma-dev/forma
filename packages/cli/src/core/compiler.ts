@@ -1,0 +1,352 @@
+// The compiler layer of `forma check` (plan §4 compiler.ts, D14, D15, D36).
+//
+// Loading (D14): the app's own @getforma/compiler is imported from the file its
+// package.json names in exports['.'].import, after checking that the file's
+// real path lies under the real path of the app's node_modules. createRequire
+// cannot resolve it: the package exports only `import`. esbuild is loaded from
+// the app's node_modules the same way (its package.json has `main` and no
+// `exports`). Nothing is installed and nothing outside node_modules is imported.
+//
+// Engine (D36): each SSR entry goes through the app's exported
+// formaSsrPlugin({navigationOwner, onDiagnostics}) inside the app's
+// esbuild.build({write:false, bundle:true, packages:'external'}). That runs the
+// compiler and esbuild only: no app module is evaluated, build.ts, npm and
+// cargo never run, and nothing is written. Navigation-owner outlet rules,
+// which generateRealIr misses at 3.2.0, are caught.
+//
+// Catch-inside (plan §4): a PropsSchemaError or EntryPolicyError thrown by the
+// walk must not lose the diagnostics reported before it. The plugin reports
+// the thrown one into the open collector and hands the whole array to
+// onDiagnostics before esbuild fails the build; the build's rejection is caught
+// here, the array kept, and a coded error the array lacks (matched on its code,
+// the classes are not exported) is added. Findings are deduped on
+// [code, file, line, column, message], as the plugin does.
+
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { CliRefusal } from './codes.js';
+import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
+import type { SsrEntry } from './entries.js';
+
+/** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
+interface CompilerDiagnostic {
+  code: string;
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  strict?: boolean;
+  chain?: Array<{ component: string; file: string; line: number; column: number }>;
+}
+
+interface EsbuildMessage {
+  id?: string;
+  text?: string;
+  location?: { file?: string; line?: number; column?: number } | null;
+}
+
+// The plugin and build shapes the engine relies on; the real types live in the
+// app's packages, which are not dependencies of the CLI.
+export type SsrPluginFactory = (options: Record<string, unknown>) => unknown;
+export type EsbuildBuild = (options: Record<string, unknown>) => Promise<unknown>;
+
+export interface LoadedCompiler {
+  version: string;
+  /** Real path of the imported module. */
+  file: string;
+  formaSsrPlugin: SsrPluginFactory;
+  catalogue: CatalogueLookup;
+}
+
+export interface LoadedEsbuild {
+  version: string;
+  file: string;
+  build: EsbuildBuild;
+  stop?: () => unknown;
+}
+
+/** A finding that is not a compiler code: the entry could not be bundled at all. */
+export const BUNDLE_FAILURE = 'CHECK-001';
+export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
+  [BUNDLE_FAILURE]: {
+    title: 'An SSR entry could not be compiled',
+    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing relative import or file, or an uncoded compiler failure), so no other finding for the page is known yet.',
+    fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
+  },
+});
+
+function readPackageJson(dir: string): Record<string, unknown> | null {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    return pkg !== null && typeof pkg === 'object' ? (pkg as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed. */
+export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): string | null {
+  const exp = pkg.exports;
+  if (typeof exp === 'string') return exp;
+  if (exp !== null && typeof exp === 'object') {
+    const dot = (exp as Record<string, unknown>)['.'];
+    if (typeof dot === 'string') return dot;
+    if (dot !== null && typeof dot === 'object') {
+      const imp = (dot as Record<string, unknown>).import;
+      if (typeof imp === 'string') return imp;
+      if (imp !== null && typeof imp === 'object' && typeof (imp as Record<string, unknown>).default === 'string') {
+        return (imp as Record<string, unknown>).default as string;
+      }
+      if (allowMain && typeof (dot as Record<string, unknown>).default === 'string') return (dot as Record<string, unknown>).default as string;
+    }
+    return null;
+  }
+  if (allowMain && typeof pkg.main === 'string') return pkg.main;
+  return null;
+}
+
+/**
+ * Resolves `node_modules/<name>`'s entry file and checks that its real path lies
+ * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
+ * Returns null when the package is not installed.
+ */
+export function resolveInstalled(npmDir: string, name: string, allowMain: boolean): { file: string; version: string } | null {
+  const nodeModules = path.join(npmDir, 'node_modules');
+  const pkgDir = path.join(nodeModules, ...name.split('/'));
+  if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
+  const pkg = readPackageJson(pkgDir);
+  if (!pkg) throw new CliRefusal('CLI-003', `${name} in node_modules has an unreadable package.json; run npm ci`, ['npm ci']);
+  const target = importTarget(pkg, allowMain);
+  if (!target) {
+    throw new CliRefusal('CLI-003', `${name} in node_modules declares no ESM entry (exports['.'].import); run npm ci`, ['npm ci']);
+  }
+  let file: string;
+  let realModules: string;
+  try {
+    file = realpathSync.native(path.join(pkgDir, target));
+    realModules = realpathSync.native(nodeModules);
+  } catch {
+    throw new CliRefusal('CLI-003', `${name}'s entry ${target} is missing from node_modules; run npm ci`, ['npm ci']);
+  }
+  const rel = path.relative(realModules, file);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
+  }
+  return { file, version: typeof pkg.version === 'string' ? pkg.version : '' };
+}
+
+function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
+  const rows = new Map<string, CatalogueEntry>();
+  const table = mod.DIAGNOSTIC_CATALOGUE;
+  if (Array.isArray(table)) {
+    for (const row of table) {
+      if (row === null || typeof row !== 'object') continue;
+      const r = row as Record<string, unknown>;
+      if (typeof r.code !== 'string') continue;
+      rows.set(r.code, {
+        title: typeof r.title === 'string' ? r.title : '',
+        why: typeof r.why === 'string' ? r.why : '',
+        fix: typeof r.fix === 'string' ? r.fix : '',
+      });
+    }
+  }
+  return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
+}
+
+export const NOT_INSTALLED = '@getforma/compiler is not installed, so no page is server-rendered';
+
+/** Whether the app has a compiler at all (the dashboard template has none). */
+export function compilerInstalled(npmDir: string): boolean {
+  return existsSync(path.join(npmDir, 'node_modules', '@getforma', 'compiler', 'package.json'));
+}
+
+/**
+ * The app's own compiler, or null when it is not installed (the dashboard
+ * template: the layer is n/a, D15). Also null when the installed compiler has
+ * no formaSsrPlugin, with the reason.
+ */
+export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
+  const found = resolveInstalled(npmDir, '@getforma/compiler', false);
+  if (!found) return { compiler: null, reason: NOT_INSTALLED };
+  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+  if (typeof mod.formaSsrPlugin !== 'function') {
+    return { compiler: null, reason: `the installed @getforma/compiler ${found.version} has no formaSsrPlugin` };
+  }
+  return {
+    compiler: {
+      version: found.version,
+      file: found.file,
+      formaSsrPlugin: mod.formaSsrPlugin as SsrPluginFactory,
+      catalogue: catalogueFrom(mod),
+    },
+  };
+}
+
+/** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
+export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
+  const found = resolveInstalled(npmDir, 'esbuild', true);
+  if (!found) {
+    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir });
+  }
+  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown> & { default?: Record<string, unknown> };
+  const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
+  const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
+  if (typeof build !== 'function') throw new CliRefusal('CLI-003', 'the installed esbuild has no build(); run npm ci', ['npm ci']);
+  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
+}
+
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+
+/**
+ * Runs `fn` with the console silenced: the compiler prints `IR:` lines and
+ * progress through it, and no tool output reaches the doors raw. The same
+ * findings arrive through onDiagnostics.
+ */
+async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = CONSOLE_METHODS.map((m) => console[m]);
+  for (const m of CONSOLE_METHODS) console[m] = () => {};
+  try {
+    return await fn();
+  } finally {
+    CONSOLE_METHODS.forEach((m, i) => (console[m] = saved[i]));
+  }
+}
+
+const LEADING_CODE = /^\s*(BUILD-\d{3})\b[:\s]*/;
+
+function key(d: RawDiagnostic): string {
+  return JSON.stringify([d.code, d.file, d.line, d.column, d.message]);
+}
+
+function fromCompiler(d: CompilerDiagnostic, page: string): RawDiagnostic {
+  const out: RawDiagnostic = {
+    layer: 'compiler',
+    code: String(d.code),
+    strict: d.strict !== false,
+    page,
+    file: typeof d.file === 'string' ? d.file : '',
+    line: Number(d.line) || 0,
+    column: Number(d.column) || 0,
+    message: String(d.message ?? ''),
+  };
+  if (Array.isArray(d.chain)) out.chain = d.chain;
+  return out;
+}
+
+/** A coded or uncoded error from esbuild's rejection, as a finding. */
+function fromEsbuild(m: EsbuildMessage, page: string, npmDir: string): RawDiagnostic {
+  const text = String(m.text ?? '');
+  const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
+  const loc = m.location ?? null;
+  const file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  return {
+    layer: 'compiler',
+    code: coded ?? BUNDLE_FAILURE,
+    strict: true,
+    page,
+    file,
+    line: Number(loc?.line) || 0,
+    column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
+    message: coded ? text.replace(LEADING_CODE, '') : text,
+  };
+}
+
+/** Errors carried by a rejected esbuild.build (or by any thrown error). */
+function thrownMessages(err: unknown): EsbuildMessage[] {
+  if (err !== null && typeof err === 'object') {
+    const errors = (err as { errors?: unknown }).errors;
+    if (Array.isArray(errors) && errors.length) return errors as EsbuildMessage[];
+    const code = (err as { code?: unknown }).code;
+    const message = (err as { message?: unknown }).message;
+    return [{ id: typeof code === 'string' ? code : undefined, text: typeof message === 'string' ? message : String(err) }];
+  }
+  return [{ text: String(err) }];
+}
+
+/**
+ * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
+ * Returns every finding, the earlier ones kept when the walk throws.
+ */
+export async function checkEntry(
+  compiler: LoadedCompiler,
+  esbuild: LoadedEsbuild,
+  entry: SsrEntry,
+  npmDir: string,
+): Promise<RawDiagnostic[]> {
+  const reported: CompilerDiagnostic[] = [];
+  // write:false, so nothing lands here; the plugin only names its .ir output after it.
+  const outDir = path.join(os.tmpdir(), 'forma-check-never-written');
+  const plugin = compiler.formaSsrPlugin({
+    page: entry.page,
+    outDir,
+    entryPoint: entry.entry,
+    clientEntryPoint: entry.client,
+    ...(entry.navigationOwner ? { navigationOwner: true } : {}),
+    onDiagnostics: (diagnostics: CompilerDiagnostic[]) => {
+      if (Array.isArray(diagnostics)) reported.push(...diagnostics);
+    },
+  });
+  const found: RawDiagnostic[] = [];
+  const seen = new Set<string>();
+  const add = (d: RawDiagnostic) => {
+    const k = key(d);
+    if (seen.has(k)) return;
+    seen.add(k);
+    found.push(d);
+  };
+  let thrown: unknown = null;
+  await quietly(async () => {
+    try {
+      await esbuild.build({
+        absWorkingDir: npmDir,
+        entryPoints: [entry.entry],
+        bundle: true,
+        write: false,
+        packages: 'external',
+        outdir: outDir,
+        format: 'esm',
+        target: 'es2022',
+        jsx: 'transform',
+        jsxFactory: 'h',
+        jsxFragment: 'Fragment',
+        logLevel: 'silent',
+        plugins: [plugin],
+      });
+    } catch (err) {
+      thrown = err;
+    }
+  });
+  for (const d of reported) add(fromCompiler(d, entry.page));
+  if (thrown !== null) {
+    for (const m of thrownMessages(thrown)) {
+      const d = fromEsbuild(m, entry.page, npmDir);
+      // The plugin already reported a coded refusal into onDiagnostics; esbuild's
+      // copy of it (the same code at the same line) adds nothing.
+      if (d.code !== BUNDLE_FAILURE && found.some((f) => f.code === d.code && (d.line === 0 || f.line === d.line))) continue;
+      add(d);
+    }
+  }
+  return found;
+}
+
+/** Runs every entry and dedupes across pages (a shared component reports once). */
+export async function checkEntries(
+  compiler: LoadedCompiler,
+  esbuild: LoadedEsbuild,
+  entries: SsrEntry[],
+  npmDir: string,
+): Promise<RawDiagnostic[]> {
+  const out: RawDiagnostic[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    for (const d of await checkEntry(compiler, esbuild, entry, npmDir)) {
+      const k = key(d);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(d);
+    }
+  }
+  return out;
+}

@@ -25,12 +25,14 @@
   "scripts": {
     "build": "tsc --noEmit && tsup",
     "test": "npm run build && vitest run",
-    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0"
+    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
+    "test:slow": "vitest run --config vitest.slow.config.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@babel/parser": "7.29.18",
     "zod": "4.6.7"
   },
   "devDependencies": {
