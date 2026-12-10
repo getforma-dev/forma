@@ -4,10 +4,11 @@
 //
 // What is read: the first `build({...})` call (the one imported from
 // @getforma/build), its `ssr`, `entryPoints`, `ssrEntryPoints`,
-// `navigationGroups` and `routes`. Values may be literals, top-level `const`
-// bindings to literals, and spreads; a conditional spread
-// (`...(isSsr ? { ssrEntryPoints: {...} } : {})`, minimal's shape) is read as
-// its first branch, the server-rendered build. What cannot be read statically
+// `navigationGroups` and `routes`, and a literal `outputDir` and
+// `diagnosticsJson`. Values may be literals, top-level `const` bindings to
+// literals, and spreads; a conditional spread (`...(isSsr ? { ssrEntryPoints:
+// {...} } : {})`, minimal's shape) is read as its first branch, the
+// server-rendered build. What cannot be read statically
 // is named in `unread`.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -42,6 +43,10 @@ export interface BuildConfig {
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
+  /** `outputDir` when it is a literal string (the build's default is `dist`). */
+  outputDir?: string;
+  /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
+  diagnosticsJson?: string;
 }
 
 /** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
@@ -275,6 +280,9 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
       });
     }
   } else if (groups !== undefined) config.unread.push('navigationGroups');
+
+  if (typeof value.outputDir === 'string') config.outputDir = value.outputDir;
+  if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
 
   const routes = value.routes;
   if (isObject(routes)) {

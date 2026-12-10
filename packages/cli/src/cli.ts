@@ -243,7 +243,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion });
+    const result = await spec.run(checked.data, { cwd, cliVersion, env });
     // A command that owns stdin and stdout (the MCP server) has printed all it prints.
     if (spec.ownsStdio) return result.exit;
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);

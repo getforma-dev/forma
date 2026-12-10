@@ -29,10 +29,6 @@ It has no `--root` flag (D53): a client that needs an absolute line uses the
 absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
 and that path fixes the root.
 
-| Code | Exit | Meaning | Next |
-|---|---|---|---|
-| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
-
 `forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
@@ -81,11 +77,60 @@ struct, then fewer until it fits. Any cut sets `truncated: true` and says what
 was left out in an `info` line; `pages_total` counts every page, and when more
 pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 
+`forma verify build|full [--timeout s] [--json]` (steps 2.1-2.3,
+`src/commands/verify.ts`) is the one command that executes, and `verify full`
+is the done command: the app's `build:ssr` (else `build`) script through npm,
+then `cargo build --locked`, then the app binary on a free loopback port and
+one GET per route. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
+RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
+leaves and `stale:true` when an input changed mid-run. Every child runs in its
+own process group, recorded in `target/forma-cli/verify.pid` and watched by a
+stdin-EOF watchdog, so killing the CLI leaves no process behind. One verify
+runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive
+create) for the whole run, and a second one while the first is alive (or may
+be: its identity cannot be read) is refused with `CLI-013` (exit 3) and
+touches nothing of the first; a lock whose owner is dead is broken and taken.
+It requests only paths on the server's own loopback origin, taken from a
+`FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
+[::1] (localhost is probed as 127.0.0.1, then [::1], never resolved).
+`FORMA_CLI_NO_EXEC=1` refuses it (`CLI-005`); never run it with production
+credentials in the environment: the app's `main()` runs.
+
 Exit status: 0 clean, 1 tool failure, 2 error findings or refusal (an unknown
 flag included), 3 environment (version mismatch `CLI-001`, no app or no
 install `CLI-003`). `forma docs` refuses an unknown slug or anchor with
 `CLI-016` (exit 2, next `forma docs`). Every refusal names its code and the
 next line to run.
+
+| Code | Exit | Meaning | Next |
+| --- | --- | --- | --- |
+| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
+| `CLI-002` | 2 | Path outside the root | |
+| `CLI-003` | 3 | No app, or no install | `npm ci` |
+| `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
+| `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
+| `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
+| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
+| `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
+| `CLI-009` | 2 | Differing forma-stack entry in a client config | Merge the forma-stack entry by hand |
+| `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
+| `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
+| `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
+| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
+| `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
+| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
+| `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
+
+`forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
+RENDER or rustc) as a `VERIFY` finding, exit 2:
+
+| Code | Meaning |
+| --- | --- |
+| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line) |
+| `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
+| `VERIFY-003` | The app's server exited before verify finished its requests |
+| `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
+| `VERIFY-005` | The server never printed a `FORMA_LISTENING` address (30 s) |
 
 ## Development
 
@@ -99,7 +144,8 @@ npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the T
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
 npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
 npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
-npm run test:slow                      # forma check and forma mcp on scaffolded 3.2.0 templates (needs the registry), tarball size
+npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
+npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 ```

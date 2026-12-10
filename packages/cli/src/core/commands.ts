@@ -11,12 +11,15 @@ import { explainCommand } from '../commands/explain.js';
 import { checkCommand } from '../commands/check.js';
 import { docsCommand } from '../commands/docs.js';
 import { mcpCommand } from '../commands/mcp.js';
+import { verifyCommand } from '../commands/verify.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
   cwd: string;
   /** This CLI's own version. */
   cliVersion: string;
+  /** The environment the command runs with (children inherit it); process.env when absent. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface CommandResult<O> {
@@ -59,7 +62,14 @@ export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
 
-export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand, docsCommand, mcpCommand];
+export const COMMANDS: readonly AnyCommandSpec[] = [
+  infoCommand,
+  checkCommand,
+  explainCommand,
+  docsCommand,
+  mcpCommand,
+  verifyCommand,
+];
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {
