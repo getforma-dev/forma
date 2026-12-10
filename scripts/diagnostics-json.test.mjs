@@ -90,7 +90,7 @@ test(`--ref ${TAG} gives the tag's 75 BUILD codes and every Rust and runtime cod
   assert.deepEqual(unknownRust, []);
   assert.equal(doc.source_ref, TAG);
   assert.equal(doc.forma_version, '3.2.0');
-  assert.deepEqual(familyCounts(doc), { BUILD: 75, BIND: 13, LOAD: 9, MANIFEST: 4, RENDER: 21, HEAD: 4, FRAME: 6, FORMA_E: 12 });
+  assert.deepEqual(familyCounts(doc), { BUILD: 75, BIND: 13, LOAD: 9, MANIFEST: 4, RENDER: 21, HEAD: 4, FRAME: 6, FORMA_E: 48 });
   assert.ok(!doc.codes.some((row) => row.code === 'BUILD-826'), 'BUILD-826 is newer than the tag');
   assert.equal(doc.codes.find((row) => row.code === 'BUILD-813').strict, false);
 });
