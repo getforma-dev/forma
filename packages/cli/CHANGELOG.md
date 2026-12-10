@@ -489,3 +489,12 @@
   never enters a next line: the line is then "Run the same forma check --log
   command again with --cursor 40". With `--log`, the past-the-end info line
   names the same flags for the first page.
+- BB-040: `forma check --log` reads a UTF-16 log (what Windows PowerShell 5.1
+  writes for `2> server.log`): a byte order mark (LE or BE), or NUL bytes in
+  every second place of the head, makes it UTF-16, with the info line `log:
+  read as UTF-16 LE text`; the 1 MiB cut ends on a whole line or character
+  there too, and invalid UTF-16 is replaced with U+FFFD. It was decoded as
+  UTF-8 and answered "no findings", exit 0. A log that still holds NUL bytes
+  and names no Forma code (UTF-32, a binary file) is a usage refusal, exit 2;
+  one that names a code keeps its findings, with an info line about the NUL
+  bytes.

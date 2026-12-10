@@ -37,6 +37,8 @@ const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
  * separator after the code is trimmed in code.
  */
 const CODED_LINE = /(?:^|[\s:])((?:LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3})(?![\w-])([^]*)$/;
+/** A code of any family the server prints, anywhere in a text: what makes a log worth reading (log-input.ts, BB-040). */
+export const SERVER_CODE = /(?<![\w-])(?:BIND|LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3}(?![\w-])/;
 const CODED_SEPARATOR = /^[\s:]+/;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
