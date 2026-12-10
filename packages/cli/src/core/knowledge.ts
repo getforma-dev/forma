@@ -1,7 +1,8 @@
 // The version-matched knowledge bundle (plan §6), read side. The bundle is
 // written by scripts/bundle-knowledge.mjs into knowledge/<forma version>/ of this
 // package: diagnostics.json (step K.2's JSON at the tag), pairs/<CODE>/{fail,pass}/
-// (the compiler's conformance pairs, copied whole) and manifest.json.
+// (the compiler's conformance pairs, copied whole), docs/ (src/core/docs.ts)
+// and manifest.json.
 //
 // Which bundle: the installed @getforma/core version of the app that contains the
 // working directory; outside any app, the newest bundle for this CLI's own

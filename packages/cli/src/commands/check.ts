@@ -13,7 +13,9 @@ import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { checkEntries, CLI_CATALOGUE, compilerInstalled, loadCompiler, loadEsbuild, NOT_INSTALLED } from '../core/compiler.js';
+import { docPointer } from '../core/docs.js';
 import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
+import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { containedPath, findProject, type Project } from '../core/project.js';
 import {
   checkText,
@@ -22,6 +24,7 @@ import {
   skippedEntryInfo,
   type CatalogueLookup,
   type CheckData,
+  type DocLookup,
   type LayerState,
   type PathContext,
   type RawDiagnostic,
@@ -104,6 +107,20 @@ export async function compilerLayer(project: Project, ctx: PathContext): Promise
   return layer;
 }
 
+/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
+function docLookup(coreVersion: string): DocLookup {
+  let bundle: Bundle | null = null;
+  try {
+    bundle = loadBundle(coreVersion);
+  } catch {
+    bundle = null;
+  }
+  return (code) => {
+    const pointer = bundle ? docPointer(bundle, code) : null;
+    return pointer ? { path: pointer.path, lines: pointer.lines } : null;
+  };
+}
+
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
   name: 'check',
   summary: 'Static check of the app without running it: compiler findings for its server-rendered pages',
@@ -125,6 +142,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       cursor: args.cursor ?? 0,
       ctx: pathCtx,
       catalogue: compiler.catalogue,
+      docs: docLookup(report.versions.core),
     });
     return { exit: data.total > 0 ? EXIT.refused : EXIT.ok, data };
   },

@@ -89,9 +89,10 @@ describe('check-fast: the compiler layer', () => {
         message: "signal 'rows' cannot be evaluated",
         why: 'why-501',
         fix: 'fix-501',
-        doc: null,
+        doc: { path: 'knowledge/3.2.0/docs/native-subset.md', lines: [390, 399] },
       },
     ]);
+    expect(r.text).toContain('  doc: knowledge/3.2.0/docs/native-subset.md:390-399');
     expect(r.text).toContain("admin/src/home/app.tsx:3:29 BUILD-501 Fake signal init");
     expect(r.text).toContain('  fix: fix-501');
     expect(g.__formaFakeStops).toBe(1);

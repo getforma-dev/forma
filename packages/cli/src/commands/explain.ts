@@ -5,14 +5,16 @@
 // know refuses with the nearest known code as the next line.
 //
 // The excerpts are the lines of the fail file that the pass file does not have,
-// and the other way round, so they show the fault and its fix. `doc` stays null
-// until the bundled docs land (step 3.1).
+// and the other way round, so they show the fault and its fix. `doc` points at the
+// bundled section that documents the code, at most 60 lines, or else at the
+// code's own entry in diagnostics.json (step 3.1).
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
+import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
 
 /** The most characters an answer may take, as JSON and as text (plan §5). */
@@ -45,8 +47,8 @@ export interface ExplainData {
   fix: string;
   /** null when the code has no fail/pass pair yet. */
   examples: { fail: ExampleSide; pass: ExampleSide } | null;
-  /** The bundled doc lines; null until step 3.1 bundles the docs. */
-  doc: null;
+  /** The bundled section that documents the code (at most 60 lines), or its diagnostics.json entry. */
+  doc: DocPointer | null;
   related: string[];
 }
 
@@ -170,6 +172,7 @@ export function explainText(data: ExplainData): string {
       if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
     }
   }
+  if (data.doc) out.push(`doc: ${data.doc.see} (${data.doc.path}:${data.doc.lines[0]}-${data.doc.lines[1]})`);
   if (data.related.length) out.push(`related: ${data.related.join(' ')}`);
   out.push(`(Forma ${data.forma_version} knowledge; paths are in the @getforma/cli package)`);
   return out.join('\n');
@@ -199,7 +202,7 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
     why: row.why,
     fix: row.fix,
     examples: null,
-    doc: null,
+    doc: docPointer(bundle, row.code),
     related: relatedCodes(row, codes),
   };
   if (pair) {
