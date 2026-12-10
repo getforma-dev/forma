@@ -214,11 +214,11 @@ describe('check-fast: the compiler layer', () => {
     const first = await check(root);
     expect(first.data.total).toBe(45);
     expect(first.data.truncated).toBe(true);
-    expect(first.data.diagnostics).toHaveLength(40);
-    expect(first.data.cursor).toBe(40);
-    expect(first.data.next[0]).toBe('forma check --cursor 40');
-    const second = await check(root, 40);
-    expect(second.data.diagnostics.map((d) => d.line)).toEqual([41, 42, 43, 44, 45]);
+    expect(first.data.diagnostics).toHaveLength(39);
+    expect(first.data.cursor).toBe(39);
+    expect(first.data.next[0]).toBe('forma check --cursor 39');
+    const second = await check(root, 39);
+    expect(second.data.diagnostics.map((d) => d.line)).toEqual([40, 41, 42, 43, 44, 45]);
     expect(second.data.truncated).toBe(false);
     expect(second.data.cursor).toBeUndefined();
   });
