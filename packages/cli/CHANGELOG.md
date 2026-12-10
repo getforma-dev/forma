@@ -32,7 +32,9 @@
   lists `dir` in `untrusted_fields`. A detail adds fields and never replaces
   one of the refusal's own (`schema`, `ok`, `code`, `message`, `next`). A
   detail string is stripped but never folded or trimmed, so the `dir` of an
-  app under `my  app` names the folder that exists.
+  app under `my  app` names the folder that exists. From the second review:
+  `forma info`'s `root` is rendered the same way, in the JSON and in the
+  text line; it was folded, so that app was shown at `my app`.
 - Bug bash round 2, output safety (BB-047): the renderer strips the whole
   Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
   tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D
