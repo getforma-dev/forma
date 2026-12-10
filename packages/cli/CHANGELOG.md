@@ -313,7 +313,11 @@
   it (a non-literal entry, or a build.ts that does not parse), the compiler
   layer says it could not run and why, instead of claiming build.ts declares
   no server-rendered entry. A build.ts that does not parse is named with
-  Babel's line:col and message, in `check` and `info`.
+  Babel's line:col and message, in `check` and `info`. New lint code
+  `CHECK-103` (D62b), in the lint catalogue: a build.ts that parses but whose
+  entries are not a plain literal is a note (exit 0) located where build.ts
+  names its entries, saying the check could not find the pages statically
+  and pointing to `forma verify build`.
 - BB-017: every JSON file the CLI reads goes through one helper
   (`src/core/json.ts`) that drops a leading UTF-8 byte order mark, so a
   package.json saved with a BOM no longer gives a false `CLI-003` in verify,

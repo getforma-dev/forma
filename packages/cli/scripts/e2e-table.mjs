@@ -158,6 +158,10 @@ export const PLANTS = Object.freeze({
   'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
   // A hand-edited build.ts that no longer parses.
   'hand-edited-build-ts': (fx) => fx.write('admin/build.ts', "import { build } from '@getforma/build';\nawait build({ entryPoints: [ { entry: \n"),
+  // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
+  // literal the check can read without running it.
+  'build-ts-entry-not-literal': (fx) =>
+    fx.replace('admin/build.ts', "{ entry: 'src/home/app.tsx', outfile: 'home.js' }", "{ entry: ['src/home/app.tsx'][0], outfile: 'home.js' }"),
   // BB-015: build:ssr exits 0 without writing admin/dist, so the dist there
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
@@ -782,6 +786,19 @@ const adversarial = [
       findings: [],
       text: ['info: build.ts (does not parse) at ', 'compiler layer n/a: it could not run, because build.ts does not parse'],
       forbid: ['declares no server-rendered entry', 'is not a literal'],
+    },
+  },
+  {
+    // D62b: entries that are not a plain literal are a CHECK-103 note (exit 0)
+    // on build.ts: the check says it could not find the pages statically.
+    id: 'hand-edited/check/build-ts-entry-not-literal',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'build-ts-entry-not-literal',
+    expect: {
+      exit: 0,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:7:3 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'diagnostics.0.layer': 'lint', 'diagnostics.0.severity': 'note' } },
+      text: ['check could not find the pages statically', 'forma verify build'],
     },
   },
 

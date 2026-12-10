@@ -3,13 +3,14 @@
 // - compiler: the app's SSR entries, read from build.ts without running it,
 //   through the app's own compiler and esbuild (D36);
 // - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
-//   every entry and the modules it imports, and CHECK-102 (a mounted SSR page
-//   missing from ssrEntryPoints), src/core/lint.ts;
+//   every entry and the modules it imports, CHECK-102 (a mounted SSR page
+//   missing from ssrEntryPoints) and CHECK-103 (entries that are not a plain
+//   literal, so the pages were not found statically, D62b), src/core/lint.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
 // install (CLI-003).
 

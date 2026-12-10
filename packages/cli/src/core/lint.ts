@@ -31,16 +31,24 @@
 // a key, so the page still compiles; the table the template keeps is what is
 // out of step.
 
+//
+// CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
+// so the check could not find the pages without running it (plan §10 A1: it
+// never runs build.ts). A note, located where build.ts names its entries: an
+// answer with no other finding says nothing about pages nobody read, and
+// forma verify build runs the real build.
+
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { CliRefusal } from './codes.js';
-import type { BuildConfig } from './entries.js';
+import { pagesUnread, type BuildConfig } from './entries.js';
 import { containedPath, type Project } from './project.js';
 import { isInsideRel, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
+export const PAGES_NOT_FOUND = 'CHECK-103';
 
 export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [REACTIVE_READ]: {
@@ -52,6 +60,11 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
     title: 'Mounted page missing from ssrEntryPoints',
     why: 'build.ts lists the server-rendered pages in ssrEntryPoints (page name to SSR entry), and this page is built in SSR mode and calls mount(), but has no key there. @getforma/build 3.2 then compiles the entry file itself as the SSR entry, so the page still builds; the list the template keeps of its server-rendered pages is out of step with entryPoints.',
     fix: "Add the page to ssrEntryPoints in build.ts (page: 'src/<page>/app.tsx'; in the minimal template, inside the --ssr spread), or mark its entry ssr: false if the page is meant to render in the browser.",
+  },
+  [PAGES_NOT_FOUND]: {
+    title: 'Pages not found without running build.ts',
+    why: 'forma check reads build.ts without running it, to find the pages it checks. Here build.ts parses, but its entries are not a plain literal (a call, a loop, a value read through a member or an import), so the check could not find those pages statically: the compiler and lint layers did not see them, and an answer with no other finding says nothing about them.',
+    fix: 'Run forma verify build: it runs the real build and reports what the compiler finds on every page. To let forma check see the pages, write entryPoints in build.ts as a literal array of { entry, outfile } objects with string values (a top-level const bound to a literal, and a spread of one, are read).',
   },
 });
 
@@ -625,6 +638,21 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     seen.add(k);
     layer.diagnostics.push(d);
   };
+
+  // CHECK-103: pages the reader could not find are named once, on build.ts.
+  const unreadKeys = pagesUnread(config);
+  if (unreadKeys.length) {
+    add({
+      layer: 'lint',
+      code: PAGES_NOT_FOUND,
+      strict: false,
+      page: '',
+      file: config.file,
+      line: config.entriesAt?.line ?? 0,
+      column: config.entriesAt?.column ?? 0,
+      message: `check could not find the pages statically: build.ts names its entries in a form it cannot read without running build.ts (${unreadKeys.join(', ')}), so the pages it could not read were not checked; forma verify build runs the real build`,
+    });
+  }
 
   if (options.compilerReportsReactiveReads) {
     layer.info.push(
