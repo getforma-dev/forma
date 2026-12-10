@@ -55,7 +55,8 @@ describe('mcp: the server', () => {
     const mcp = COMMANDS.find((c) => c.name === 'mcp');
     expect(mcp?.caps).toEqual({ writes: false, execs: false });
     expect(mcp?.mcpTool).toBeUndefined();
-    expect(Object.keys(mcp?.input.shape ?? {})).toEqual([]);
+    // Its one flag is --docs-only (step 5.2); never a root (D53).
+    expect(Object.keys(mcp?.input.shape ?? {})).toEqual(['docsOnly']);
   });
 });
 

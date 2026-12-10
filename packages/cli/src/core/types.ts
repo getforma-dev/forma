@@ -87,7 +87,13 @@ export class TypesUnavailable extends Error {
  * node_modules. Refuses with CLI-002 when it resolves outside them; throws
  * TypesUnavailable when it cannot be resolved or has no JS API.
  */
-export function loadTypeScript(npmDir: string): { ts: TypeScript; file: string } | null {
+export interface LoadedTypeScript {
+  ts: TypeScript;
+  /** Real path of the loaded module. */
+  file: string;
+}
+
+export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   const nodeModules = path.join(npmDir, 'node_modules');
   if (!existsSync(path.join(nodeModules, 'typescript', 'package.json'))) return null;
   let file: string;
@@ -183,12 +189,13 @@ function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnos
 /**
  * Runs the app's TypeScript over its tsconfig.json, warm when this process
  * checked the app before. Any failure but the CLI-002 refusal makes the layer
- * n/a with one info line.
+ * n/a with one info line. `load` resolves the app's typescript; the MCP door
+ * passes its session's, which resolves it once (src/core/toolchain.ts).
  */
-export function typesLayer(project: Project): TypesLayer {
+export function typesLayer(project: Project, load: (npmDir: string) => LoadedTypeScript | null = loadTypeScript): TypesLayer {
   let sessionKey: string | undefined;
   try {
-    return runTypes(project, (key) => (sessionKey = key));
+    return runTypes(project, load, (key) => (sessionKey = key));
   } catch (err) {
     if (err instanceof CliRefusal) throw err;
     if (sessionKey !== undefined) sessions.delete(sessionKey);
@@ -219,11 +226,11 @@ function outsideRoot(root: string): (file: string) => string | null {
   };
 }
 
-function runTypes(project: Project, onSession: (key: string) => void): TypesLayer {
+function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript | null, onSession: (key: string) => void): TypesLayer {
   const layer: TypesLayer = { state: 'n/a', info: [], diagnostics: [] };
   const npmDir = project.npmDir;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
-  const loaded = loadTypeScript(npmDir);
+  const loaded = load(npmDir);
   if (!loaded) {
     layer.info.push(`types layer n/a: typescript is not installed in ${where}`);
     return layer;

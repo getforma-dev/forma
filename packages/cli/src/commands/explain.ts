@@ -262,6 +262,8 @@ export const explainCommand: CommandSpec<typeof input, ExplainData> = {
   name: 'explain',
   summary: 'Explain a diagnostic code: why, fix, and a fail/pass example from this Forma version',
   mcpTool: 'explain',
+  // Reads the bundled knowledge only: forma mcp --docs-only serves it.
+  knowledgeOnly: true,
   positional: 'code',
   input,
   caps: { writes: false, execs: false },

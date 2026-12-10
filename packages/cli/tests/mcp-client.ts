@@ -5,7 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach } from 'vitest';
 import type { AnyCommandSpec } from '../src/core/commands.js';
-import { createMcpServer } from '../src/mcp.js';
+import { createMcpServer, type McpServerOptions } from '../src/mcp.js';
 import { ownVersion } from '../src/core/versions.js';
 
 const open: Array<() => Promise<void>> = [];
@@ -14,8 +14,12 @@ afterEach(async () => {
   for (const close of open.splice(0)) await close();
 });
 
-export async function connect(root: string, specs?: readonly AnyCommandSpec[]): Promise<Client> {
-  const server = createMcpServer({ root, cliVersion: ownVersion(), ...(specs ? { specs } : {}) });
+export async function connect(
+  root: string,
+  specs?: readonly AnyCommandSpec[],
+  opts: Pick<McpServerOptions, 'docsOnly' | 'toolchain'> = {},
+): Promise<Client> {
+  const server = createMcpServer({ root, cliVersion: ownVersion(), ...(specs ? { specs } : {}), ...opts });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: 'forma-cli-test', version: '0.0.0' });

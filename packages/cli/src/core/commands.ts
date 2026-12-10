@@ -6,6 +6,7 @@
 
 import type { z } from 'zod';
 import type { ExitCode } from './codes.js';
+import type { Toolchain } from './toolchain.js';
 import { infoCommand } from '../commands/info.js';
 import { explainCommand } from '../commands/explain.js';
 import { checkCommand } from '../commands/check.js';
@@ -20,6 +21,12 @@ export interface CommandContext {
   cliVersion: string;
   /** The environment the command runs with (children inherit it); process.env when absent. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * The app's compiler, esbuild and typescript as this door loads them. The
+   * shell door leaves it unset (resolved per run); the MCP door passes its
+   * session's, resolved once (src/core/toolchain.ts).
+   */
+  toolchain?: Toolchain;
 }
 
 export interface CommandResult<O> {
@@ -47,6 +54,12 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;
+  /**
+   * Answers from the bundled knowledge alone (and the installed package.json
+   * versions): it loads no compiler, no TypeScript and no app module, so
+   * `forma mcp --docs-only` serves it. Every other tool answers CLI-005 there.
+   */
+  knowledgeOnly?: boolean;
   /** The command owns stdin and stdout while it runs (the MCP server); the CLI door prints no result. */
   ownsStdio?: boolean;
   run(input: z.infer<I>, ctx: CommandContext): CommandResult<O> | Promise<CommandResult<O>>;
