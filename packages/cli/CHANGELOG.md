@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, output safety (BB-043): every installed version a message
+  shows goes through one helper (`versionInText`: stripped, capped at 40 and
+  quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
+  prints a hand-edited `@getforma/core` version bare; it names the full
+  installed version and carries `untrusted_fields`. Every refusal message is
+  capped at 300 characters on both doors. The refusals that named project or
+  environment text bare now quote it: a missing ESM entry (`CLI-003`), a
+  working folder that does not exist (`CLI-003`), and a path outside the root
+  or through a dangling link (`CLI-002`).
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the

@@ -9,6 +9,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { parseJson } from './json.js';
+import { quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -19,6 +20,9 @@ export interface Project {
   /** Real path of the directory whose node_modules holds the Forma packages. */
   npmDir: string;
 }
+
+/** Cap on a path a refusal echoes (a cwd, a target): quoted through quoteArg (BB-043). */
+const PATH_ECHO_CAP = 200;
 
 /** The line that starts a new app; step 3.3 switches it to `forma new`. */
 export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
@@ -95,7 +99,7 @@ export function findProject(cwd: string): Project {
   try {
     start = realpathSync.native(cwd);
   } catch {
-    throw new CliRefusal('CLI-003', `No Forma app found: ${cwd} does not exist`, [CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
   for (const dir of chain) {
@@ -147,7 +151,7 @@ function realpathAllowMissing(base: string, target: string): string {
       current = realpathSync.native(next);
     } catch {
       // A link whose target is missing: where a write would land is not provable.
-      throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${target}`, []);
+      throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${quoteArg(target, PATH_ECHO_CAP)}`, []);
     }
   }
   return current;
@@ -173,7 +177,7 @@ export function containedPath(root: string, target: string): string {
   const real = realpathAllowMissing(realRoot, target);
   const rel = path.relative(realRoot, real);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new CliRefusal('CLI-002', `Path is outside the app root: ${target}`, []);
+    throw new CliRefusal('CLI-002', `Path is outside the app root: ${quoteArg(target, PATH_ECHO_CAP)}`, []);
   }
   return real;
 }

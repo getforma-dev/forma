@@ -1,8 +1,9 @@
 // A refusal in both forms, for every door: the forma-refusal/1 JSON (CLI
 // --json, MCP structuredContent) and the text (CLI stderr, MCP text). The text
 // always carries the code, when there is one, and every next line (D40).
-// Every message is stripped here (no escape, control character or line break
-// reaches a door), so only the next lines below the head start with `next:`.
+// Every message is stripped and capped here (no escape, control character or
+// line break reaches a door, and none passes 300 characters), so only the
+// next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, type UsageError } from './codes.js';
 import { cap, MESSAGE_CAP, stripUnsafe } from './render.js';
@@ -14,12 +15,21 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
       ok: false,
       code: err.code,
       meaning: CODES[err.code].meaning,
-      message: stripUnsafe(err.message),
+      message: refusalMessage(err),
       next: err.next,
       ...(err.detail ?? {}),
     };
   }
   return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: usageMessage(err), next: err.next };
+}
+
+/**
+ * A refusal's message may name project or environment text (a version, a
+ * path): the sites quote it, and it is stripped and capped here, so no door
+ * prints a refusal past the message cap (BB-043, plan §10 "Untrusted output").
+ */
+function refusalMessage(err: CliRefusal): string {
+  return cap(stripUnsafe(err.message), MESSAGE_CAP);
 }
 
 /**
@@ -33,7 +43,7 @@ function usageMessage(err: UsageError): string {
 
 export function refusalText(err: CliRefusal | UsageError): string {
   const head =
-    err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${stripUnsafe(err.message)}` : `forma: ${usageMessage(err)}`;
+    err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
 }
 

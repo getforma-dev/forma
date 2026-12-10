@@ -43,8 +43,18 @@ export function shownVersion(version: string): string {
   return STRICT_SEMVER.test(version) ? version : cap(stripUnsafe(version), VERSION_CAP);
 }
 
+/**
+ * A version read from the project as a sentence shows it (BB-043): the one
+ * helper for every message, info line and refusal that names an installed
+ * version. shownVersion, then quoted: a strict semver stays bare, anything
+ * else is one JSON string, so it cannot end the line or pose as a next line.
+ */
+export function versionInText(version: string): string {
+  return quote(shownVersion(version));
+}
+
 /** The major.minor of a version read from the project; null unless it is strict semver. */
-function projectMinor(version: string): string | null {
+export function projectMinor(version: string): string | null {
   return STRICT_SEMVER.test(version) ? majorMinor(version) : null;
 }
 
@@ -250,7 +260,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   // A shown version that is not strict semver is quoted: it cannot end the
   // message's line or pose as a next line.
-  const list = mismatched.map((m) => `${m.name} ${quote(m.version)}`).join(', ');
+  const list = mismatched.map((m) => `${m.name} ${versionInText(m.version)}`).join(', ');
   return {
     versions: full,
     match: false,

@@ -25,7 +25,7 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { cap, quote, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
-import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
+import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { readJsonFile } from './project.js';
 
@@ -350,14 +350,15 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
 // ---------------------------------------------------------------------------
 
 /**
- * The Forma minor of the @getforma/core installed in admin/node_modules, or
- * null when none is installed (BB-018: the installed version decides, as
- * plan §4 versions.ts does for every command).
+ * The version of the @getforma/core installed in admin/node_modules, as its
+ * package.json gives it (untrusted text), or null when none is installed
+ * (BB-018: the installed version decides, as plan §4 versions.ts does for
+ * every command).
  */
-function installedMinor(root: string): string | null {
+function installedCore(root: string): string | null {
   const read = readJsonFile(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'));
   const pkg = read.ok ? read.value : null;
-  return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
+  return isPlainObject(pkg) && typeof pkg.version === 'string' ? pkg.version : null;
 }
 
 /** The Forma minor that admin/package.json declares for @getforma/core, or null (the gate before npm ci). */
@@ -388,15 +389,29 @@ interface Change {
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
-  const installed = installedMinor(root);
-  const appMinor = installed ?? declaredMinor(root);
-  if (appMinor !== null && appMinor !== cliMinor) {
-    const where = installed !== null ? `admin/node_modules has @getforma/core ${appMinor}` : `admin/package.json pins @getforma/core ${appMinor}.x`;
-    throw new CliRefusal(
-      'CLI-001',
-      `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-      nextLinesFor(majorMinor(`${appMinor}.0`) ?? null),
-    );
+  const installed = installedCore(root);
+  if (installed !== null) {
+    // Only a strict semver has a minor, as in readVersions; anything else is a
+    // mismatch, shown through the one version helper (BB-043): quoted, capped.
+    const minor = projectMinor(installed);
+    if (minor !== cliMinor) {
+      throw new CliRefusal(
+        'CLI-001',
+        `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
+        nextLinesFor(minor),
+        { untrusted_fields: ['message'] },
+      );
+    }
+  } else {
+    // Before npm ci the declared pin decides; declaredMinor gives digits only.
+    const declared = declaredMinor(root);
+    if (declared !== null && declared !== cliMinor) {
+      throw new CliRefusal(
+        'CLI-001',
+        `admin/package.json pins @getforma/core ${declared}.x; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
+        nextLinesFor(declared),
+      );
+    }
   }
   const block = renderBlock(opts.cliVersion);
   const changes: Change[] = [

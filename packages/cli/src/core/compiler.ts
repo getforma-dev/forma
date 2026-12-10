@@ -31,6 +31,8 @@ import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
 import { readJsonFile } from './project.js';
+import { quoteArg } from './render.js';
+import { shownVersion, versionInText } from './versions.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -130,13 +132,17 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
     file = realpathSync.native(path.join(pkgDir, target));
     realModules = realpathSync.native(nodeModules);
   } catch {
-    throw new CliRefusal('CLI-003', `${name}'s entry ${target} is missing from node_modules; run npm ci`, ['npm ci']);
+    // The target is text from the installed package.json: quoted (BB-043).
+    throw new CliRefusal('CLI-003', `${name}'s entry ${quoteArg(target)} is missing from node_modules; run npm ci`, ['npm ci'], {
+      untrusted_fields: ['message'],
+    });
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
   }
-  return { file, version: typeof pkg.version === 'string' ? pkg.version : '' };
+  // The version is text from the installed package.json: rendered here, once (BB-043).
+  return { file, version: typeof pkg.version === 'string' ? shownVersion(pkg.version) : '' };
 }
 
 function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
@@ -174,7 +180,7 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
   const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
   if (typeof mod.formaSsrPlugin !== 'function') {
-    return { compiler: null, reason: `the installed @getforma/compiler ${found.version} has no formaSsrPlugin` };
+    return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
   return {
     compiler: {

@@ -46,6 +46,7 @@ import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
+import { shownVersion } from './versions.js';
 import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
@@ -371,6 +372,6 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   layer.state = 'ran';
   layer.ms = Math.round((performance.now() - t0) * 10) / 10;
   layer.warm = warm;
-  layer.version = ts.version;
+  layer.version = shownVersion(String(ts.version));
   return layer;
 }

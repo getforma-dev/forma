@@ -242,6 +242,10 @@ export const PLANTS = Object.freeze({
   // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
   'agents-stamp-shell-source': (fx) =>
     fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
+  // BB-043: the installed @getforma/core's package.json version edited to shell
+  // source, so forma agents' version gate has a non-semver version to show.
+  'installed-core-version-shell-source': (fx) =>
+    fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -1164,6 +1168,12 @@ const adversarial = [
     id: 'injected/agents/check/stamp',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-stamp-shell-source', cleanup: AGENTS_FILES,
     expect: { exit: 2, text: ['stamped "3.1.0\\u0024(touch e2e-pwned) cli=\\u0060id\\u0060"'], absent: ['e2e-pwned'] },
+  },
+  {
+    // BB-043: a hand-edited installed version is one quoted string in agents' CLI-001.
+    id: 'injected/agents/check/installed-version',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], plant: 'installed-core-version-shell-source',
+    expect: { exit: 3, codes: ['CLI-001'], text: ['@getforma/core "3.1.0 \\u0024(touch e2e-pwned) \\u0060id\\u0060"'], absent: ['e2e-pwned'] },
   },
 
   // Bad input.
