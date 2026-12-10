@@ -60,7 +60,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 
-import { CATALOGUE_URL, writeDiagnosticsJson } from './diagnostics.js';
+import { CATALOGUE_URL, diagnosticDocsUrl, writeDiagnosticsJson } from './diagnostics.js';
 import type { BuildConfig, BuildDiagnostic } from './types.js';
 
 /** The logical name forma-server's `FRAME_RUNTIME_ASSET` reads from the manifest's `assets`. */
@@ -124,6 +124,7 @@ function refusal(code: FrameCode, message: string, at: { file?: string; line?: n
     message,
     why: CATALOGUE[code].why,
     fix: CATALOGUE[code].fix,
+    docs: diagnosticDocsUrl(code),
   };
   const where = diagnostic.file ? (diagnostic.line > 0 ? `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}: ` : `${diagnostic.file}: `) : '';
   const error = new Error(

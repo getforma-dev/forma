@@ -18,6 +18,7 @@ import {
 import type { Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import metadata from '../package.json';
 import type { BuildConfig, BuildDiagnostic } from './types.js';
 
 /** A diagnostic as `@getforma/compiler` hands it over (0.3.7 and later). */
@@ -35,6 +36,23 @@ export interface CompilerDiagnostic {
 
 /** Where the published subset and catalogue live. */
 export const CATALOGUE_URL = 'https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md';
+
+/**
+ * The site's diagnostics page for this release: one anchor per code, under
+ * `@getforma/build`'s own major.minor (FORMA-383, F3), so a 3.3 build links
+ * the 3.3 page and never a page that moved on after it shipped.
+ */
+export const DIAGNOSTICS_DOCS_URL = `https://getforma.dev/docs/${metadata.version.split('.').slice(0, 2).join('.')}/diagnostics/`;
+
+/**
+ * A code's documentation URL: the versioned diagnostics page and the code
+ * lowercased as its anchor, the rule `scripts/diagnostics-json.mjs` gives its
+ * `docs_url` (FORMA-383, F3).
+ * Verified by: packages/build/tests/diagnostic-docs-url.test.ts > "equals the diagnostics JSON's docs_url for every catalogue code"
+ */
+export function diagnosticDocsUrl(code: string): string {
+  return `${DIAGNOSTICS_DOCS_URL}#${code.toLowerCase()}`;
+}
 
 /** The environment variable that asks for the JSON report when the config does not (FORMA-382, F2). */
 export const DIAGNOSTICS_JSON_ENV = 'FORMA_DIAGNOSTICS_JSON';
@@ -155,6 +173,7 @@ export class DiagnosticsCollector {
       why: d.why,
       fix: d.fix,
       ...(d.chain ? { chain: d.chain } : {}),
+      docs: diagnosticDocsUrl(d.code),
     };
   }
 }
@@ -319,7 +338,11 @@ export function writeDiagnosticsJson(path: string, strict: boolean, diagnostics:
     // New file, or a link to nothing (replaced, not created through).
   }
 
-  const json = JSON.stringify({ version: DIAGNOSTICS_JSON_VERSION, strict, diagnostics }, null, 2) + '\n';
+  // `docs` stays out of the report for now: the report's per-diagnostic keys
+  // are pinned (packages/build/tests/strict.test.ts:142), and adding it waits
+  // on that pin (FORMA-383).
+  const entries = diagnostics.map(({ docs: _docs, ...entry }) => entry);
+  const json = JSON.stringify({ version: DIAGNOSTICS_JSON_VERSION, strict, diagnostics: entries }, null, 2) + '\n';
 
   // A destination that exists and is not a regular file (a FIFO, a character
   // device such as /dev/null or /dev/stdout, a directory) cannot be replaced by
