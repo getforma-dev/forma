@@ -9,14 +9,13 @@
 // and the Rust is scanned as text (rust-scan.ts). What cannot be read is
 // 'unknown' or 'missing', never a guess.
 
-import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
-import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
+import { containedPath, findProject, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
@@ -160,15 +159,10 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
     if (!(err instanceof CliRefusal)) throw err;
     return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
   }
-  let text: string;
-  try {
-    const st = statSync(real);
-    if (!st.isFile()) return { routes: null, info: [] };
-    if (st.size > MANIFEST_CAP) return { routes: null, info: [`${shown} is larger than the CLI reads; built modes were not read`] };
-    text = readFileSync(real, 'utf8');
-  } catch {
-    return { routes: null, info: [] };
-  }
+  // One descriptor, regular files only, capped (BB-026): nothing between a stat and the read.
+  const read = readRegular(real, MANIFEST_CAP);
+  if (!read.ok) return { routes: null, info: read.why === 'too-large' ? [`${shown} is larger than the CLI reads; built modes were not read`] : [] };
+  const text = read.text;
   let json: unknown;
   try {
     json = parseJson(text);
@@ -194,7 +188,8 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
 /** The SSR build line for CLI-007: the app's build:ssr script when it has one. */
 export function ssrBuildLine(project: Project): string {
   try {
-    const pkg: unknown = parseJson(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
+    const read = readJsonFile(path.join(project.npmDir, 'package.json'));
+    const pkg: unknown = read.ok ? read.value : null;
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
       return project.mode === 'stack' ? 'npm --prefix admin run build:ssr (the SSR build)' : 'npm run build:ssr (the SSR build)';
     }

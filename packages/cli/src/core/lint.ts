@@ -37,11 +37,11 @@
 // answer with no other finding says nothing about pages nobody read, and
 // forma verify build runs the real build.
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { CliRefusal } from './codes.js';
-import { pagesUnread, type BuildConfig } from './entries.js';
+import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
 import { containedPath, existsNotRegular, readRegular, type Project } from './project.js';
 import { isInsideRel, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
@@ -695,7 +695,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       if (!files.some((f) => f.file === entry)) continue;
       const analysis = existsSync(entry) ? analyzeCached(entry) : null;
       if (!analysis?.mount) continue;
-      source ??= readFileSync(config.file, 'utf8');
+      if (source === null) {
+        // build.ts again, for the line of the outfile: the same bounded read (BB-026).
+        const again = readRegular(config.file, BUILD_FILE_CAP);
+        source = again.ok ? again.text : '';
+      }
       const at = outfileLocation(source, e.outfile);
       add({
         layer: 'lint',

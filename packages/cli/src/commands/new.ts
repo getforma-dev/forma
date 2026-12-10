@@ -10,7 +10,7 @@
 // user's next one. An existing <name> is refused with CLI-018 and not touched.
 
 import { spawn } from 'node:child_process';
-import { accessSync, constants, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
@@ -18,11 +18,10 @@ import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, UsageError } fr
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
-import { realWorkingDir } from '../core/project.js';
+import { readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
-import { parseJson } from '../core/json.js';
 
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
 export const CREATE_APP_VERSION = '3.2.0';
@@ -72,7 +71,9 @@ function cannotCreate(name: string, errno: string): CliRefusal {
 export function createAppBin(): string {
   const require = createRequire(import.meta.url);
   const pkgFile = require.resolve('@getforma/create-app/package.json');
-  const pkg = parseJson(readFileSync(pkgFile, 'utf8')) as { version?: string; bin?: Record<string, string> | string };
+  const read = readJsonFile(pkgFile);
+  if (!read.ok || read.value === null || typeof read.value !== 'object') throw new Error("@getforma/create-app's package.json could not be read");
+  const pkg = read.value as { version?: string; bin?: Record<string, string> | string };
   if (pkg.version !== CREATE_APP_VERSION) {
     throw new Error(`@getforma/create-app ${String(pkg.version)} is installed; this CLI runs exactly ${CREATE_APP_VERSION}`);
   }

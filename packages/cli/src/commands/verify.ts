@@ -56,7 +56,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
-import { findProject, type Project } from '../core/project.js';
+import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
   CHECK_NEXT,
   displayPath,
@@ -76,7 +76,6 @@ import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SER
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
-import { parseJson } from '../core/json.js';
 
 const input = z
   .object({
@@ -121,13 +120,15 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
 }
 
-/** The parsed file, or null with why it could not be read (missing, or not JSON). */
+/**
+ * The parsed file, or null with why it could not be read: missing, not a
+ * regular file or over the cap (the bounded read, BB-026), or not JSON.
+ */
 function readJson(file: string): { value: unknown; error: string | null } {
-  try {
-    return { value: parseJson(readFileSync(file, 'utf8')), error: null };
-  } catch (err) {
-    return { value: null, error: err instanceof Error ? err.message : String(err) };
-  }
+  const read = readJsonFile(file);
+  if (read.ok) return { value: read.value, error: null };
+  if (read.why === 'not-json') return { value: null, error: read.error ?? 'it is not JSON' };
+  return { value: null, error: read.why === 'missing' ? 'it is missing' : notReadReason(read.why) };
 }
 
 // ---------------------------------------------------------------------------
@@ -344,7 +345,8 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   }
   let crate: string | null = null;
   try {
-    crate = crateName(readFileSync(path.join(project.root, 'Cargo.toml'), 'utf8'));
+    const toml = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    if (toml.ok) crate = crateName(toml.text);
   } catch {
     // The crate name only breaks a tie between bins.
   }

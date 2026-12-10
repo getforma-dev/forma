@@ -97,6 +97,20 @@
 - BB-024 (D62c): `CLI-019` covers reads too. `forma agents` with an
   `AGENTS.md` (or another file it merges) it cannot read refuses `CLI-019`
   naming the file, instead of an uncoded `internal error: EACCES ... open`.
+- BB-026: `check`, `check --no-types` and `info` no longer hang on a FIFO at
+  `admin/node_modules/@getforma/core/package.json`. Every JSON or config file
+  the CLI reads of its own accord under the app or its `node_modules` now goes
+  through the bounded read (`readJsonFile` over `readRegular`: regular files
+  only, with a cap): the installed `@getforma/*`, esbuild and
+  `@getforma/create-app` `package.json` files, the app's `package.json`,
+  `admin/dist/manifest.json` and the build's diagnostics report (64 MiB),
+  `Cargo.toml`, and `build.ts` when the lint pass reads it again. (verify's own
+  pidfile and lock keep their read in `exec.ts`: BB-003's check refuses
+  `CLI-017` before it when either is not a regular file.) A required
+  `package.json` that is not a regular file refuses `CLI-003` (exit 3) naming
+  it ("was not read: it is not a regular file"); an optional one is an info
+  line. A `typescript/package.json` like that, which Node's own resolver would
+  read, makes the types layer `n/a` with an info line.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

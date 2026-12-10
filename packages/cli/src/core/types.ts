@@ -123,7 +123,12 @@ export interface LoadedTypeScript {
 
 export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   const nodeModules = path.join(npmDir, 'node_modules');
-  if (!existsSync(path.join(nodeModules, 'typescript', 'package.json'))) return null;
+  const packageJson = path.join(nodeModules, 'typescript', 'package.json');
+  if (!existsSync(packageJson)) return null;
+  // Node's own resolver reads typescript/package.json; a FIFO or device there
+  // would block it for good (BB-026), so the layer is n/a instead.
+  const oddPackage = oddFile(packageJson, TYPES_FILE_CAP);
+  if (oddPackage !== null) throw new TypesUnavailable(notReadInfo('node_modules/typescript/package.json', oddPackage));
   let file: string;
   let realModules: string;
   try {

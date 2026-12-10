@@ -9,10 +9,14 @@
 // a blocking read in this worker could not be interrupted. Windows has no FIFOs.
 
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readManifest } from '../../src/core/build-report.js';
+import { CONFIG_FILE_CAP, findProject, readJsonFile } from '../../src/core/project.js';
+import { CliRefusal } from '../../src/core/codes.js';
+import { ownVersion, readVersions } from '../../src/core/versions.js';
 import { BUILD_TS, installFakeToolchain } from '../check-fixtures.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 
@@ -136,4 +140,63 @@ describe('BB-026: a FIFO where the CLI reads a JSON file of its own accord', () 
       expect((r.body!.info ?? []).filter((l) => l.includes('was not read'))).toEqual([]);
     }
   }, TEST_MS);
+});
+
+describe('readJsonFile: the bounded read behind every JSON file the CLI reads (BB-026)', () => {
+  it('parses a regular file, with or without a BOM', () => {
+    const file = path.join(tempDir(), 'package.json');
+    write(file, '{"version":"3.2.0"}');
+    expect(readJsonFile(file)).toEqual({ ok: true, value: { version: '3.2.0' } });
+    write(file, '\uFEFF{"version":"3.2.0"}');
+    expect(readJsonFile(file)).toEqual({ ok: true, value: { version: '3.2.0' } });
+  });
+
+  it('names a missing file, a directory, text that is not JSON and a file over the cap', () => {
+    const dir = tempDir();
+    expect(readJsonFile(path.join(dir, 'none.json'))).toEqual({ ok: false, why: 'missing' });
+    expect(readJsonFile(dir)).toEqual({ ok: false, why: 'not-file' });
+    const file = path.join(dir, 'package.json');
+    write(file, '{ "version": ');
+    expect(readJsonFile(file)).toMatchObject({ ok: false, why: 'not-json' });
+    write(file, '{"version":"3.2.0"}');
+    expect(readJsonFile(file, 8)).toEqual({ ok: false, why: 'too-large' });
+    writeFileSync(file, Buffer.alloc(CONFIG_FILE_CAP + 1, 0x20));
+    expect(readJsonFile(file)).toEqual({ ok: false, why: 'too-large' });
+  });
+
+  it.skipIf(!POSIX)('a FIFO is not a file, at once: readJsonFile and readManifest', () => {
+    const root = app();
+    fifoAt(root, 'admin/dist/manifest.json');
+    const t0 = performance.now();
+    expect(readJsonFile(path.join(root, 'admin', 'dist', 'manifest.json'))).toEqual({ ok: false, why: 'not-file' });
+    expect(readManifest(path.join(root, 'admin', 'dist', 'manifest.json'))).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(ANSWER_MS);
+  });
+
+  it.skipIf(!POSIX)('readVersions refuses CLI-003 naming a required package.json that is a FIFO, and notes an optional one', () => {
+    const root = app();
+    fifoAt(root, CORE);
+    let err: unknown;
+    try {
+      readVersions(findProject(root), ownVersion());
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(CliRefusal);
+    expect((err as CliRefusal).code).toBe('CLI-003');
+    expect((err as CliRefusal).message).toBe(
+      'Forma is not installed in admin/: admin/node_modules/@getforma/core/package.json was not read: it is not a regular file; run npm ci in admin/',
+    );
+    const other = app();
+    fifoAt(other, 'admin/node_modules/@getforma/compiler/package.json');
+    const report = readVersions(findProject(other), ownVersion());
+    expect(report.match).toBe(true);
+    expect(report.versions.compiler).toBeUndefined();
+    expect(report.info).toEqual(['admin/node_modules/@getforma/compiler/package.json was not read: it is not a regular file; its version is unread']);
+  });
+
+  it('a missing required package keeps its message', () => {
+    const root = makeStack(tempDir(), { build: '3.2.0' });
+    expect(() => readVersions(findProject(root), ownVersion())).toThrow('Forma is not installed in admin/: missing @getforma/core; run npm ci in admin/');
+  });
 });

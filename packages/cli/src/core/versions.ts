@@ -9,13 +9,12 @@
 // that off.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, readContained, type Project } from './project.js';
+import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, stripUnsafe } from './render.js';
-import { parseJson } from './json.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -90,13 +89,10 @@ export interface VersionReport {
 /** The most of Cargo.lock the CLI reads (BB-002); a large app's is a few hundred KB. */
 export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
 
+/** A JSON object file, through the bounded read (BB-026); null when it is missing, not read or not an object. */
 function readJson(file: string): Record<string, unknown> | null {
-  try {
-    const value: unknown = parseJson(readFileSync(file, 'utf8'));
-    return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  const read = readJsonFile(file);
+  return read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
 }
 
 function isFile(p: string): boolean {
@@ -188,8 +184,18 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   // What each version said, for the match; `versions` holds them as shown.
   const raw: Partial<Record<keyof Versions, string>> = {};
   const info: string[] = [];
+  // A package.json that exists but is not a regular file, is over the cap or
+  // cannot be opened is not read (BB-026), and the answer says so.
+  const notRead = new Map<string, string>();
   for (const name of [...REQUIRED, ...OPTIONAL]) {
-    const pkg = readJson(path.join(project.npmDir, 'node_modules', '@getforma', name, 'package.json'));
+    const read = readJsonFile(path.join(project.npmDir, 'node_modules', '@getforma', name, 'package.json'));
+    if (!read.ok) {
+      if (read.why !== 'missing' && read.why !== 'not-json') {
+        notRead.set(name, notReadInfo(`${project.mode === 'stack' ? 'admin/' : ''}node_modules/@getforma/${name}/package.json`, read.why));
+      }
+      continue;
+    }
+    const pkg = read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
     if (typeof pkg?.version === 'string') {
       raw[name] = pkg.version;
       versions[name] = shownVersion(pkg.version);
@@ -197,12 +203,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   }
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
-    throw new CliRefusal(
-      'CLI-003',
-      `Forma is not installed in ${where}: missing ${missing.map((n) => `@getforma/${n}`).join(', ')}; run npm ci in ${where}`,
-      ['npm ci'],
-      { dir: project.npmDir },
-    );
+    const what = missing.some((n) => notRead.has(n))
+      ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
+      : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run npm ci in ${where}`, ['npm ci'], { dir: project.npmDir });
+  }
+  for (const name of OPTIONAL) {
+    const line = notRead.get(name);
+    if (line !== undefined) info.push(`${line}; its version is unread`);
   }
   const mismatched: Mismatch[] = [];
   // The minor of the first mismatch picks the next lines; only a strict semver has one.

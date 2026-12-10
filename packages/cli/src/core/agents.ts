@@ -27,6 +27,7 @@ import { cap, quote, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 import { parseJson } from './json.js';
+import { readJsonFile } from './project.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -354,22 +355,15 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
  * plan §4 versions.ts does for every command).
  */
 function installedMinor(root: string): string | null {
-  try {
-    const pkg: unknown = parseJson(readFileSync(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'), 'utf8'));
-    return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
-  } catch {
-    return null;
-  }
+  const read = readJsonFile(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'));
+  const pkg = read.ok ? read.value : null;
+  return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
 }
 
 /** The Forma minor that admin/package.json declares for @getforma/core, or null (the gate before npm ci). */
 function declaredMinor(root: string): string | null {
-  let pkg: unknown;
-  try {
-    pkg = parseJson(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
-  } catch {
-    return null;
-  }
+  const read = readJsonFile(path.join(root, 'admin', 'package.json'));
+  const pkg = read.ok ? read.value : null;
   if (!isPlainObject(pkg)) return null;
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];

@@ -5,7 +5,7 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { parseJson } from './json.js';
@@ -32,12 +32,9 @@ function isFile(p: string): boolean {
 }
 
 function dependsOnCore(packageJson: string): boolean {
-  let pkg: unknown;
-  try {
-    pkg = parseJson(readFileSync(packageJson, 'utf8'));
-  } catch {
-    return false;
-  }
+  const read = readJsonFile(packageJson);
+  if (!read.ok) return false;
+  const pkg = read.value;
   if (pkg === null || typeof pkg !== 'object') return false;
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     const deps = (pkg as Record<string, unknown>)[field];
@@ -250,12 +247,42 @@ export function readContained(root: string, file: string, cap: number): BoundedR
   return readRegular(real, cap);
 }
 
+/**
+ * The most of a JSON or config file the CLI reads on its own account
+ * (BB-026): a package.json, Cargo.toml. npm's own are a few KB.
+ */
+export const CONFIG_FILE_CAP = 4 * 1024 * 1024;
+
+export type JsonRead = { ok: true; value: unknown } | { ok: false; why: NotRead | 'not-json'; error?: string };
+
+/**
+ * The parsed JSON of `file` (a leading BOM dropped, as parseJson does), read
+ * through readRegular: only when it is a regular file of at most `cap` bytes.
+ * Every JSON file the CLI reads under the app or its node_modules comes
+ * through here (BB-026), so a FIFO, a device or a huge file at a package.json
+ * is "not read" with a reason, never a hang. No containment: see readContained.
+ */
+export function readJsonFile(file: string, cap: number = CONFIG_FILE_CAP): JsonRead {
+  const read = readRegular(file, cap);
+  if (!read.ok) return read;
+  try {
+    return { ok: true, value: parseJson(read.text) };
+  } catch (err) {
+    return { ok: false, why: 'not-json', error: err instanceof Error ? err.message.split('\n')[0] : 'it is not JSON' };
+  }
+}
+
 const NOT_READ_REASON: Record<Exclude<NotRead, 'missing'>, string> = {
   outside: 'its real path is outside the app root',
   'not-file': 'it is not a regular file',
   'too-large': 'it is larger than the CLI reads',
   unreadable: 'it could not be read',
 };
+
+/** Why a file that exists was not read, as the end of a sentence: `it is not a regular file`. */
+export function notReadReason(why: Exclude<NotRead, 'missing'>): string {
+  return NOT_READ_REASON[why];
+}
 
 /** The info line for a file the CLI did not read: `<label> was not read: <why>`. */
 export function notReadInfo(label: string, why: Exclude<NotRead, 'missing'>): string {

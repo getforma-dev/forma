@@ -29,7 +29,7 @@
 // opens a socket or a listener: stdin and stdout are the only channel.
 
 import { Console } from 'node:console';
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -38,12 +38,11 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, typ
 import { z } from 'zod';
 import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject } from './core/project.js';
+import { findProject, readJsonFile } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
-import { parseJson } from './core/json.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -162,12 +161,9 @@ export { STRICT_SEMVER };
  */
 export function assertOwnInstall(root: string, cliVersion: string): void {
   const pkgFile = path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json');
-  let installed: unknown;
-  try {
-    installed = (parseJson(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>).version;
-  } catch {
-    installed = undefined;
-  }
+  // Through the bounded read (BB-026): a FIFO there is "unreadable", not a hang.
+  const read = readJsonFile(pkgFile);
+  const installed: unknown = read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>).version : undefined;
   if (installed === cliVersion) return;
   // Only a strict semver from package.json is echoed, in the message and the
   // next line; anything else could carry shell text into a line an agent runs.

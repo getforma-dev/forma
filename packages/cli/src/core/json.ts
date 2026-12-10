@@ -4,6 +4,9 @@
 // "no app" or "no script". The one exception is src/core/exec.ts, which
 // imports only Node built-ins (tests run it alone under type stripping) and
 // reads only the pidfile and lock this CLI writes itself.
+//
+// A JSON file under the app or its node_modules is read through project.ts's
+// readJsonFile (BB-026): regular files only, with a cap, then parseJson.
 
 const BOM = '\uFEFF';
 

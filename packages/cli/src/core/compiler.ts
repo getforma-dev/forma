@@ -22,7 +22,7 @@
 // the classes are not exported) is added. Findings are deduped on
 // [code, file, line, column, message], as the plugin does.
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
-import { parseJson } from './json.js';
+import { readJsonFile } from './project.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -83,12 +83,9 @@ export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.fr
 });
 
 function readPackageJson(dir: string): Record<string, unknown> | null {
-  try {
-    const pkg = parseJson(readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    return pkg !== null && typeof pkg === 'object' ? (pkg as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  // Through the bounded read (BB-026): the package.json of a tool under the app's node_modules.
+  const read = readJsonFile(path.join(dir, 'package.json'));
+  return read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
 }
 
 /** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed. */
