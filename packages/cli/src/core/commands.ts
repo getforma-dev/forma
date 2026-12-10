@@ -13,6 +13,8 @@ import { checkCommand } from '../commands/check.js';
 import { docsCommand } from '../commands/docs.js';
 import { mcpCommand } from '../commands/mcp.js';
 import { verifyCommand } from '../commands/verify.js';
+import { agentsCommand } from '../commands/agents.js';
+import { newCommand } from '../commands/new.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -82,6 +84,8 @@ export const COMMANDS: readonly AnyCommandSpec[] = [
   docsCommand,
   mcpCommand,
   verifyCommand,
+  agentsCommand,
+  newCommand,
 ];
 
 /** Every way a table breaks the capability rules; empty when it holds. */

@@ -38,6 +38,42 @@ serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
 `check` and `info` stay listed and answer `CLI-005` with the shell line that
 runs them.
 
+`forma agents [--client claude|codex|claude-desktop] [--skill] [--check]`
+(step 3.2) writes the Forma rules block into `AGENTS.md` at the app root,
+between `<!-- BEGIN:forma-agent-rules 3.2.0 cli=<version> -->` and
+`<!-- END:forma-agent-rules -->`, rendered from `templates/agents-block.md`;
+every byte outside the markers stays as it was, and a second run writes
+nothing. `CLAUDE.md` gains one `@AGENTS.md` line when it has none. Only a
+named client gets files: `--client claude` merges the `forma-stack` server
+into `.mcp.json` at the root (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`)
+and in `admin/` (`node node_modules/@getforma/cli/bin/forma.js mcp`), keeping
+every other server, and prints the approve-and-restart step; `codex` and
+`claude-desktop` keep their MCP config at user level, so forma prints an
+opt-in entry with the absolute path of this app's bin and writes none. No
+approval, trust or autostart setting is ever written. In 3.2.1 the MCP door
+is off (`MCP_DOOR` in `src/core/release.ts`, D56): no client gets an MCP file
+or entry (MCP from 3.2.2), `--client claude` writes the block, the import and,
+with `--skill`, the skill, and every client is told that MCP arrives in 3.2.2.
+`--skill` copies the bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+`--check` writes nothing and exits 2 when a file is missing or stale. It runs
+nothing.
+
+`forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
+(step 3.3) runs the exact `@getforma/create-app@3.2.0` this package depends on,
+as `process.execPath` with an argv array, no shell and no prompts; create-app
+copies the template and makes the app's first git commit within 60 s
+(`CLI-006`). With `--agents` it then writes that client's agent files, left
+for your next commit. The answer is `{dir, files[], next[]}`; `next[]` ends
+with `npx --offline --no-install @getforma/cli verify full`, whose first run
+compiles Rust (allow 10 minutes or run it in the background).
+
+Their refusals: `CLI-004` when `AGENTS.md` holds more than one BEGIN/END
+marker pair (keep one pair, then re-run); `CLI-009` when a different
+`forma-stack` entry (or skill copy) is already there (merge by hand);
+`CLI-017` when a target is a symlink, sits under one, or has more than one
+hard link; and `CLI-018` when `forma new`'s folder already exists (it is left
+untouched). Every code is in the table below.
+
 `forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
@@ -129,6 +165,8 @@ next line to run.
 | `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
 | `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
+| `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
+| `CLI-018` | 2 | Target directory already exists | Pick another name |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
 RENDER or rustc) as a `VERIFY` finding, exit 2:
@@ -155,6 +193,7 @@ npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, 
 npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
 npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per session, --docs-only, no network
 npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
+npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
 npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page

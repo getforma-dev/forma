@@ -1,0 +1,228 @@
+// `forma new <name> --template <t> [--agents <client>]` (plan §5, §8 loop (a),
+// step 3.3): a new app from the exact pinned @getforma/create-app, then, with
+// --agents, that client's agent files (the same logic as `forma agents`).
+//
+// create-app runs as `process.execPath <its bin> <name> --template <t>`: an argv
+// array, no shell, stdin closed, and both the name and the template given, so
+// it never prompts. It copies the template and makes the app's first git
+// commit; the whole run has 60 s (CLI-006), after which its process group is
+// killed. The agent files are written after that commit and left for the
+// user's next one. An existing <name> is refused with CLI-018 and not touched.
+
+import { spawn } from 'node:child_process';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { z } from 'zod';
+import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
+import type { CommandSpec } from '../core/commands.js';
+import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
+import { mcpDoor } from '../core/release.js';
+import { cap, stripUnsafe } from '../core/render.js';
+import { fileLine, outcomeTail } from './agents.js';
+
+/** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
+export const CREATE_APP_VERSION = '3.2.0';
+export const TEMPLATES = ['minimal', 'native-router', 'dashboard'] as const;
+/** A directory name in the working folder; create-app checks the rest (Rust keywords, reserved names). */
+const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/** The process seam: tests spy on spawn and shorten the timeout. */
+export const newSeams = {
+  spawn: spawn as typeof spawn,
+  timeoutMs: 60_000,
+};
+
+const input = z
+  .object({
+    name: z.string().min(1).max(200).describe('The new app folder, created in the current folder'),
+    template: z.enum(TEMPLATES).describe('minimal (native SSR), native-router or dashboard'),
+    agents: z.enum(CLIENTS).optional().describe('Then write the agent files for this client, as forma agents --client'),
+  })
+  .strict();
+
+export interface NewData {
+  schema: 'forma-new/1';
+  ok: true;
+  /** The app folder, relative to where forma ran. */
+  dir: string;
+  template: (typeof TEMPLATES)[number];
+  client: Client | null;
+  /** Files forma wrote after create-app's commit (uncommitted), relative to where forma ran. */
+  files: string[];
+  steps: string[];
+  entry: ClientEntry | null;
+  next: string[];
+}
+
+/** The real path of create-app's bin, refusing anything but the pinned version. */
+export function createAppBin(): string {
+  const require = createRequire(import.meta.url);
+  const pkgFile = require.resolve('@getforma/create-app/package.json');
+  const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { version?: string; bin?: Record<string, string> | string };
+  if (pkg.version !== CREATE_APP_VERSION) {
+    throw new Error(`@getforma/create-app ${String(pkg.version)} is installed; this CLI runs exactly ${CREATE_APP_VERSION}`);
+  }
+  const rel = typeof pkg.bin === 'string' ? pkg.bin : (pkg.bin?.['create-app'] ?? 'dist/index.js');
+  return realpathSync.native(path.resolve(path.dirname(pkgFile), rel));
+}
+
+interface CreateAppRun {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  timedOut: boolean;
+  stderr: string;
+}
+
+function runCreateApp(bin: string, name: string, template: string, cwd: string): Promise<CreateAppRun> {
+  return new Promise((resolve, reject) => {
+    const group = process.platform !== 'win32';
+    const child = newSeams.spawn(process.execPath, [bin, name, '--template', template], {
+      cwd,
+      env: { ...process.env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+      windowsHide: true,
+      // Its own process group, so a timeout or a signal stops git too.
+      detached: group,
+    });
+    let stderr = '';
+    child.stdout?.on('data', () => {});
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+    });
+    let timedOut = false;
+    const killTree = () => {
+      try {
+        if (group && child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree();
+    }, newSeams.timeoutMs);
+    const onSignal = () => killTree();
+    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', onSignal);
+    const done = () => {
+      clearTimeout(timer);
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    };
+    child.on('error', (err) => {
+      done();
+      reject(err);
+    });
+    child.on('close', (status, signal) => {
+      done();
+      resolve({ status, signal, timedOut, stderr });
+    });
+  });
+}
+
+function exists(p: string): boolean {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The done command, last in next[] (plan §8 loop (a), D57). */
+export const VERIFY_FULL_LINE =
+  'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
+
+/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
+export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
+  const next = [`cd ${name}`];
+  if (client !== null) {
+    next.push('Read AGENTS.md now: the Forma rules for this app');
+    if (mcpDoor()) {
+      next.push(
+        client === 'claude'
+          ? `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`
+          : `MCP tools (opt-in): add the printed forma-stack entry to your ${client === 'codex' ? 'Codex' : 'Claude Desktop'} config, then start a new session in ${name}/`,
+      );
+    }
+  }
+  next.push(`cd admin && npm ci && npm i -D -E @getforma/cli@${cliVersion}`);
+  next.push(VERIFY_FULL_LINE);
+  return next;
+}
+
+export function newText(data: NewData): string {
+  const lines = [stripUnsafe(`forma new: created ${data.dir}/ from the ${data.template} template`)];
+  for (const file of data.files) lines.push(fileLine({ path: file, state: 'missing', written: true }, file));
+  lines.push(...outcomeTail(data));
+  return lines.join('\n');
+}
+
+export const newCommand: CommandSpec<typeof input, NewData> = {
+  name: 'new',
+  summary: 'Create a new Forma app with the pinned create-app, and the agent files for one client',
+  positional: 'name',
+  input,
+  caps: { writes: true, execs: true },
+  async run(args, ctx) {
+    const { name, template } = args;
+    const client = args.agents ?? null;
+    if (!NAME.test(name)) {
+      throw new UsageError(
+        `the app name must be a folder name of lowercase letters, digits, "-" and "_", starting with a letter (at most 64)`,
+        [`forma new my-app --template ${template}`],
+      );
+    }
+    if (process.env.FORMA_CLI_NO_EXEC === '1') {
+      throw new CliRefusal('CLI-005', 'forma new runs create-app and git, and FORMA_CLI_NO_EXEC=1 is set');
+    }
+    const cwd = realpathSync.native(ctx.cwd);
+    const dest = path.join(cwd, name);
+    if (exists(dest)) {
+      throw new CliRefusal('CLI-018', `${name} already exists here; forma new creates only a new folder and left it as it was`, [
+        `Pick another name: forma new <name> --template ${template}`,
+      ]);
+    }
+    const ran = await runCreateApp(createAppBin(), name, template, cwd);
+    if (ran.timedOut) {
+      throw new CliRefusal(
+        'CLI-006',
+        `create-app did not finish within ${Math.round(newSeams.timeoutMs / 1000)} s (its git commit can wait on a signing prompt or a lock) and was stopped`,
+        [`Delete the folder ${name}/ it may have left, then re-run forma new ${name} --template ${template}`],
+      );
+    }
+    if (ran.status !== 0) {
+      const last = stripUnsafe(ran.stderr.split('\n').filter((l) => l.trim() !== '').pop() ?? '');
+      const how = ran.signal ? `was stopped by ${ran.signal}` : `exited with status ${String(ran.status)}`;
+      throw new Error(`create-app ${how}${last ? `: ${cap(last, 200)}` : ''}`);
+    }
+    const st = lstatSync(dest);
+    if (!st.isDirectory()) throw new Error(`create-app left no folder at ${name}`);
+    const root = realpathSync.native(dest);
+    const files: string[] = [];
+    let steps: string[] = [];
+    let entry: ClientEntry | null = null;
+    if (client !== null) {
+      const outcome = syncAgents(root, { client, skill: false, check: false, cliVersion: ctx.cliVersion });
+      for (const f of outcome.files) if (f.written) files.push(`${name}/${f.path}`);
+      steps = outcome.steps;
+      entry = outcome.entry;
+    }
+    const data: NewData = {
+      schema: 'forma-new/1',
+      ok: true,
+      dir: name,
+      template,
+      client,
+      files,
+      steps,
+      entry,
+      next: newNextLines(name, client, ctx.cliVersion),
+    };
+    return { exit: EXIT.ok, data };
+  },
+  text: newText,
+};

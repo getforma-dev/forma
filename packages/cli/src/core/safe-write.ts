@@ -1,0 +1,90 @@
+// Writes inside an app root that never follow a link (plan §10, Controls):
+// every directory on the way to a target and the target itself are checked
+// with lstat, a symlink anywhere or a target with more than one hard link is
+// refused with CLI-017, and a write is a temp file in the same directory plus
+// a rename, which replaces the directory entry and never writes through it.
+
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { CliRefusal } from './codes.js';
+
+function lstatOrNull(p: string): Stats | null {
+  try {
+    return lstatSync(p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT' || (err as NodeJS.ErrnoException).code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
+function unsafe(rel: string, why: string): CliRefusal {
+  return new CliRefusal('CLI-017', `${rel} ${why}; forma writes no file through a link`, [
+    `Check ${rel}: replace the link with a plain file or directory, then re-run`,
+  ]);
+}
+
+/** Splits a root-relative path written with `/` into its segments. */
+function segments(rel: string): string[] {
+  const parts = rel.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..') || path.isAbsolute(rel)) {
+    throw new Error(`not a plain root-relative path: ${rel}`);
+  }
+  return parts;
+}
+
+/**
+ * The absolute path of `rel` (root-relative, `/`-separated) under the real
+ * directory `root`, after checking that no existing directory on the way is a
+ * symlink, that the target is not a symlink, a directory or a file with more
+ * than one hard link. Refuses with CLI-017.
+ */
+export function safeTarget(root: string, rel: string): string {
+  const parts = segments(rel);
+  let dir = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    dir = path.join(dir, parts[i]);
+    const st = lstatOrNull(dir);
+    if (st === null) break;
+    const shown = parts.slice(0, i + 1).join('/');
+    if (st.isSymbolicLink()) throw unsafe(shown, 'is a symlink');
+    if (!st.isDirectory()) throw unsafe(shown, 'is not a directory');
+  }
+  const abs = path.join(root, ...parts);
+  const st = lstatOrNull(abs);
+  if (st !== null) {
+    if (st.isSymbolicLink()) throw unsafe(rel, 'is a symlink');
+    if (!st.isFile()) throw unsafe(rel, 'is not a regular file');
+    if (st.nlink > 1) throw unsafe(rel, `has ${st.nlink} hard links`);
+  }
+  return abs;
+}
+
+/** The text of `rel` under `root`, or null when it does not exist; checked as safeTarget. */
+export function readSafe(root: string, rel: string): string | null {
+  const abs = safeTarget(root, rel);
+  return lstatOrNull(abs) === null ? null : readFileSync(abs, 'utf8');
+}
+
+/**
+ * Writes `text` to `rel` under `root`: checks the target (CLI-017), creates
+ * missing directories, writes a temp file beside the target with O_EXCL, keeps
+ * an existing file's mode, and renames it over the target.
+ */
+export function writeSafe(root: string, rel: string, text: string): void {
+  const abs = safeTarget(root, rel);
+  const dir = path.dirname(abs);
+  mkdirSync(dir, { recursive: true });
+  // mkdir may have created directories; check the way again before writing.
+  safeTarget(root, rel);
+  const before = lstatOrNull(abs);
+  const tmp = path.join(dir, `.${path.basename(abs)}.forma-${process.pid}-${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    writeFileSync(tmp, text, { flag: 'wx' });
+    if (before !== null) chmodSync(tmp, before.mode & 0o7777);
+    renameSync(tmp, abs);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}

@@ -22,7 +22,9 @@ export type CliCode =
   | 'CLI-013'
   | 'CLI-014'
   | 'CLI-015'
-  | 'CLI-016';
+  | 'CLI-016'
+  | 'CLI-017'
+  | 'CLI-018';
 
 export interface CodeInfo {
   meaning: string;
@@ -60,6 +62,9 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
     next: 'node admin/node_modules/@getforma/cli/bin/forma.js mcp',
   },
   'CLI-016': { meaning: 'Unknown docs slug or anchor', exit: 2, next: 'forma docs' },
+  // CLI-017 and CLI-018 belong to forma agents and forma new (FORMA-376).
+  'CLI-017': { meaning: 'Unsafe write target (symlink or hard link)', exit: 2, next: 'Check the named file: replace the link with a plain file, then re-run' },
+  'CLI-018': { meaning: 'Target directory already exists', exit: 2, next: 'Pick another name' },
 });
 
 /**
