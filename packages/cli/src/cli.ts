@@ -237,6 +237,8 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
         stdout.write(`${text}\n`);
         return EXIT.ok;
       }
+      // No command: under --json a usage refusal on stdout, like any other.
+      if (parsed.json) throw new UsageError('no command given', ['forma --help']);
       stderr.write(`${text}\n`);
       return EXIT.refused;
     }

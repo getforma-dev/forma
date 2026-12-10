@@ -20,6 +20,9 @@
   hand-edited stamp in `agents --check`'s stale detail (unless it is a stamp
   this CLI writes, of strict semver versions) and the tool name in the MCP
   `unknown tool` refusal, so no `$(` or backtick reaches the text bare.
+- `forma --json` with no command prints a `forma-refusal/1` usage refusal
+  (`code: null`, `kind: "usage"`, next `forma --help`) on stdout with exit 2
+  (BB-012); without `--json` the help still goes to stderr with exit 2.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
