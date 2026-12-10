@@ -70,7 +70,7 @@ export const COMMAND_APPS = Object.freeze({
 
 // ---------------------------------------------------------------------------
 // Plants: faults written into an app for one row and undone after it. Each
-// gets `fx`: write(rel, text), replace(rel, from, to), editJson(rel, fn),
+// gets `fx`: write(rel, text), replace(rel, from, to), remove(rel), editJson(rel, fn),
 // linkOutside(relDir, files) (the directory becomes a link to a directory
 // outside the app holding `files`). Paths are relative to the app root.
 // ---------------------------------------------------------------------------
@@ -170,6 +170,8 @@ export const PLANTS = Object.freeze({
       for (const field of ['dependencies', 'devDependencies']) if (pkg[field]?.['@getforma/core']) pkg[field]['@getforma/core'] = '^3.1.0';
       return pkg;
     }),
+  // BB-019: no Cargo.lock at all; verify builds with --locked.
+  'cargo-lock-missing': (fx) => fx.remove('Cargo.lock'),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -800,6 +802,20 @@ const adversarial = [
     id: 'hand-edited/verify/admin-package-json-bom',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'admin-package-json-bom',
     expect: { exit: 0, findings: [], json: { ...VERIFY_JSON, equal: { done: true, ok: true, 'steps.build': 'ok' } }, forbid: ['CLI-003'] },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+
+  {
+    // BB-019: a missing Cargo.lock is CLI-011 (exit 3), not a Rust error.
+    id: 'hand-edited/verify/cargo-lock-missing',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'cargo-lock-missing',
+    expect: {
+      exit: 3,
+      codes: ['CLI-011'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.cargo': 'failed' } },
+      text: ['Cargo.lock is missing', 'cargo build once, then re-run'],
+      forbid: ['VERIFY-002'],
+    },
     timeoutMs: VERIFY_TIMEOUT_MS,
   },
 

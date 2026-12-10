@@ -318,6 +318,12 @@ function plantFixture(app, work) {
       remember(file);
       writeFileSync(file, text.replace(from, to));
     },
+    remove(rel) {
+      const file = abs(rel);
+      if (!existsSync(file)) throw new Error(`plant: ${rel} does not exist`);
+      remember(file);
+      rmSync(file);
+    },
     editJson(rel, edit) {
       const file = abs(rel);
       remember(file);

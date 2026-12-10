@@ -54,7 +54,9 @@ interface CargoMessage {
   message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[] };
 }
 
-const LOCK_OUTDATED = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
+const LOCK_OUTDATED = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed|cannot create the lock file .* because --locked was passed/i;
+/** cargo's words when there is no Cargo.lock at all (BB-019): the same CLI-011, said plainly. */
+const LOCK_MISSING = /cannot create the lock file .* because --locked was passed/i;
 const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
 /** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
@@ -157,7 +159,9 @@ export function parseCargo(
     const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
     const all = plain.join(' ');
     const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? 'cargo build failed';
-    if (LOCK_OUTDATED.test(all)) out.environment = { code: 'CLI-011', message: firstError };
+    if (LOCK_OUTDATED.test(all)) {
+      out.environment = { code: 'CLI-011', message: LOCK_MISSING.test(all) ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError };
+    }
     else if (ENVIRONMENT.test(all) && !CODE_FAILURE.test(all)) {
       const cause = [...plain].reverse().find((l) => ENVIRONMENT.test(l)) ?? firstError;
       out.environment = { code: 'CLI-010', message: cause === firstError ? firstError : `${firstError} (${cause})` };

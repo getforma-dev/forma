@@ -134,7 +134,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-011': {
     title: CODES['CLI-011'].meaning,
-    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
+    why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, or there is no Cargo.lock, and verify builds with --locked, which may not write it.',
     fix: 'Run cargo build once to update Cargo.lock, then run forma verify full again.',
   },
 });

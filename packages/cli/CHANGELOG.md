@@ -318,3 +318,6 @@
   admin/node_modules, as every other command does; the declared pin decides
   only before `npm ci`. A `^3.1.0` range with 3.2.0 installed is no longer
   refused with `CLI-001`.
+- BB-019: a missing Cargo.lock (cargo's "cannot create the lock file ...
+  because --locked was passed") is `CLI-011`, exit 3, saying the lock is
+  missing, instead of a `VERIFY-002` Rust finding.
