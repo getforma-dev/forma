@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { checkCommand } from '../src/commands/check.js';
-import { serveOutcome, VERIFY_NEXT, type RunState } from '../src/commands/verify.js';
+import { DEFAULT_MANIFEST, manifestShown, serveOutcome, VERIFY_NEXT, type RunState } from '../src/commands/verify.js';
 import { run } from '../src/cli.js';
 import { parseServerLog, parseServerOutput, tracingMessage, type ResolveContext } from '../src/core/bind-parse.js';
 import { readBuildConfig } from '../src/core/entries.js';
@@ -22,7 +22,7 @@ import { findProject } from '../src/core/project.js';
 import { CHECK_LOG_UNTRUSTED_FIELDS, CHECK_NEXT, renderMessage, renderVerify, renderVerifyDiagnostic, toJson, verifyText, type CatalogueLookup, type CheckData } from '../src/core/render.js';
 import type { ServeResult } from '../src/core/serve-probe.js';
 import { ownVersion } from '../src/core/versions.js';
-import { makeCheckApp } from './check-fixtures.js';
+import { BUILD_TS, makeCheckApp } from './check-fixtures.js';
 import { tempDir, write } from './fixtures.js';
 import { call, connect } from './mcp-client.js';
 import * as C from './verify-corpus.js';
@@ -457,8 +457,22 @@ describe('ingest: verify full, a server that stops at start', () => {
     const st = outcome('Error: admin/dist/manifest.json: MANIFEST-101 unsupported manifest schema 1; reader requires schema 2\n');
     expect(st.diagnostics.map((d) => d.code)).toEqual(['MANIFEST-101']);
     expect(st.steps).toMatchObject({ bind: 'failed', pages: 'skipped' });
-    expect(st.next).toEqual([VERIFY_NEXT.manifest]);
-    expect(VERIFY_NEXT.manifest).toContain('admin/dist/manifest.json');
+    expect(st.next).toEqual([VERIFY_NEXT.manifest(DEFAULT_MANIFEST)]);
+    expect(VERIFY_NEXT.manifest(DEFAULT_MANIFEST)).toContain('admin/dist/manifest.json');
+  });
+
+  it("a MANIFEST next line names the configured outputDir's manifest", () => {
+    const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace("outputDir: 'dist'", "outputDir: 'public/out'"));
+    const project = findProject(root);
+    const config = readBuildConfig(project);
+    expect(manifestShown(project, config)).toBe('admin/public/out/manifest.json');
+    expect(manifestShown(findProject(makeCheckApp(tempDir())), readBuildConfig(findProject(makeCheckApp(tempDir()))))).toBe(DEFAULT_MANIFEST);
+    const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const ctx = { ...resolveCtx(root), manifestFile: manifestShown(project, config) };
+    serveOutcome(exited('Error: admin/public/out/manifest.json: MANIFEST-101 unsupported manifest schema 1\n'), ctx, catalogue, st);
+    expect(st.next).toEqual([VERIFY_NEXT.manifest('admin/public/out/manifest.json')]);
+    expect(st.next[0]).toContain('so admin/public/out/manifest.json matches the server');
+    expect(st.next[0]).not.toContain('admin/dist/');
   });
 
   it("a FRAME-1xx code gets its catalogue entry's fix; without one, a frame line", () => {
@@ -471,7 +485,7 @@ describe('ingest: verify full, a server that stops at start', () => {
   it('BIND keeps the one-page line; mixed families get one line each, in order', () => {
     expect(outcome(`${C.BIND_101_LABEL}\n`).next).toEqual([VERIFY_NEXT.onePage]);
     const st = outcome(`${C.BIND_101_LABEL}\nError: admin/dist/manifest.json: MANIFEST-103 bad asset\nMANIFEST-101 schema 1\n`);
-    expect(st.next).toEqual([VERIFY_NEXT.onePage, VERIFY_NEXT.manifest]);
+    expect(st.next).toEqual([VERIFY_NEXT.onePage, VERIFY_NEXT.manifest(DEFAULT_MANIFEST)]);
     // A coded startup failure is never also VERIFY-003.
     expect(st.diagnostics.map((d) => d.code)).not.toContain('VERIFY-003');
     expect(outcome('thread main panicked\n').diagnostics.map((d) => d.code)).toEqual(['VERIFY-003']);

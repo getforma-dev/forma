@@ -58,6 +58,7 @@ import { loadBundle } from '../core/knowledge.js';
 import { findProject, type Project } from '../core/project.js';
 import {
   CHECK_NEXT,
+  displayPath,
   renderCatalogue,
   renderVerify,
   verifyText,
@@ -90,9 +91,9 @@ export const VERIFY_NEXT = Object.freeze({
   fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
-  /** A MANIFEST code stopped the server at start: the manifest is the frontend build's. */
-  manifest:
-    'Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so admin/dist/manifest.json matches the server, then run forma verify full again',
+  /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
+  manifest: (file: string) =>
+    `Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so ${file} matches the server, then run forma verify full again`,
   /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
   frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
@@ -313,11 +314,11 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
  * error: a BIND or LOAD error shows one page a run; a MANIFEST code asks for
  * a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
  */
-export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup): string[] {
+export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup, manifest: string = DEFAULT_MANIFEST): string[] {
   const next: string[] = [];
   for (const d of bindErrors) {
     let line: string = VERIFY_NEXT.onePage;
-    if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest;
+    if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest(manifest);
     else if (d.code.startsWith('FRAME-')) {
       const fix = renderCatalogue(catalogue(d.code)?.fix);
       line = fix ? VERIFY_NEXT.frame(fix) : VERIFY_NEXT.frameUnknown;
@@ -327,20 +328,28 @@ export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogu
   return next;
 }
 
+/** The manifest a MANIFEST next line names when the build config gives no other: the template's. */
+export const DEFAULT_MANIFEST = 'admin/dist/manifest.json';
+
+/** The build's manifest as a next line names it: root-relative, under the configured outputDir. */
+export function manifestShown(project: Project, config: BuildConfig | null): string {
+  return displayPath(manifestFile(project, config), { root: project.root });
+}
+
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
   const r = await serveAndProbe(session, executable, project.root, env, manifest);
-  serveOutcome(r, { manifest, config, root: project.root }, catalogue, st);
+  serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
-export function serveOutcome(r: ServeResult, ctx: ResolveContext, catalogue: CatalogueLookup, st: RunState): void {
+export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
   if (r.exitedEarly) {
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
-    if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue));
+    if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
     else {
       const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
       st.diagnostics.push({
