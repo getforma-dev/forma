@@ -97,14 +97,14 @@ describe.skipIf(!POSIX)('BB-029: a link at admin/dist/manifest.json that does no
   it('a link to itself', () => {
     const { root, manifest } = app();
     symlinkSync('manifest.json', manifest);
-    expect(info(root).info).toEqual([LINE('its path goes through a link loop')]);
+    expect(info(root).info).toEqual([LINE('its path goes through a link loop, or too many links in a row')]);
   });
 
   it('two links that point at each other', () => {
     const { root, manifest } = app();
     symlinkSync('other.json', manifest);
     symlinkSync('manifest.json', path.join(root, 'admin', 'dist', 'other.json'));
-    expect(info(root).info).toEqual([LINE('its path goes through a link loop')]);
+    expect(info(root).info).toEqual([LINE('its path goes through a link loop, or too many links in a row')]);
   });
 
   it('admin/dist itself a dangling link', () => {
