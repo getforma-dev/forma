@@ -1,0 +1,76 @@
+// The CLI's own refusal codes (plan §5, "Codes"). Each has one meaning, one exit
+// status and, where one exists, the default next line. Exit 3 means the
+// environment is wrong (versions, install, timeouts, network, stale lock); exit 2
+// means the request was refused or diagnostics were found.
+
+export const EXIT = { ok: 0, failure: 1, refused: 2, environment: 3 } as const;
+export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
+
+export type CliCode =
+  | 'CLI-001'
+  | 'CLI-002'
+  | 'CLI-003'
+  | 'CLI-004'
+  | 'CLI-005'
+  | 'CLI-006'
+  | 'CLI-007'
+  | 'CLI-008'
+  | 'CLI-009'
+  | 'CLI-010'
+  | 'CLI-011'
+  | 'CLI-012';
+
+export interface CodeInfo {
+  meaning: string;
+  exit: 2 | 3;
+  /** The default next line; null where the code has none. */
+  next: string | null;
+}
+
+export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
+  'CLI-001': { meaning: 'Version mismatch', exit: 3, next: 'npm i -D -E @getforma/cli@<version>' },
+  'CLI-002': { meaning: 'Path outside the root', exit: 2, next: null },
+  'CLI-003': { meaning: 'No app, or no install', exit: 3, next: 'npm ci' },
+  'CLI-004': { meaning: 'Anchor not unique', exit: 2, next: 'Place the printed snippet by hand' },
+  'CLI-005': { meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null },
+  'CLI-006': { meaning: 'Timeout (default 540 s)', exit: 3, next: 'Re-run the command in the background' },
+  'CLI-007': { meaning: 'Stale or browser-mode dist for an SSR page', exit: 2, next: 'Run the SSR build' },
+  'CLI-008': { meaning: 'Server listened off loopback', exit: 2, next: 'Fix the bind in src/main.rs' },
+  'CLI-009': { meaning: 'Differing forma-stack entry in a client config', exit: 2, next: 'Merge the forma-stack entry by hand' },
+  'CLI-010': { meaning: 'cargo or npm network or permission failure', exit: 3, next: 'cargo fetch --locked (with network approval)' },
+  'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
+  'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
+});
+
+/**
+ * A refusal: a known code, a one-line message, and the next lines to run. The
+ * doors print it; the exit status comes from the code's table row.
+ */
+export class CliRefusal extends Error {
+  readonly code: CliCode;
+  readonly exit: 2 | 3;
+  readonly next: string[];
+  readonly detail: Record<string, unknown> | undefined;
+
+  constructor(code: CliCode, message: string, next?: string[], detail?: Record<string, unknown>) {
+    super(message);
+    this.name = 'CliRefusal';
+    this.code = code;
+    this.exit = CODES[code].exit;
+    const fallback = CODES[code].next;
+    this.next = next ?? (fallback === null ? [] : [fallback]);
+    this.detail = detail;
+  }
+}
+
+/** A malformed command line: unknown command or flag, bad value. Exit 2. */
+export class UsageError extends Error {
+  readonly exit = EXIT.refused;
+  readonly next: string[];
+
+  constructor(message: string, next: string[] = []) {
+    super(message);
+    this.name = 'UsageError';
+    this.next = next;
+  }
+}

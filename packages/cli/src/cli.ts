@@ -1,0 +1,260 @@
+// The CLI door: argv in, text or JSON out, an exit status. It only parses and
+// prints; the work is in src/core and src/commands.
+//
+// Exit statuses: 0 clean; 1 tool failure (an unexpected exception); 2
+// diagnostics or refusal (including an unknown command or flag); 3 environment.
+
+import { CODES, CliRefusal, EXIT, UsageError } from './core/codes.js';
+import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { findProject } from './core/project.js';
+import { ownVersion, planReexec, runReexec } from './core/versions.js';
+
+export interface Writer {
+  write(chunk: string): unknown;
+}
+
+export interface RunOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  /**
+   * Hand over to the app's own installed CLI when it is a different version.
+   * On for the shell door; the MCP door turns it off.
+   */
+  reexec?: boolean;
+  stdout?: Writer;
+  stderr?: Writer;
+}
+
+type FlagKind = 'boolean' | 'string' | 'number' | 'enum';
+
+interface FlagSpec {
+  key: string;
+  flag: string;
+  kind: FlagKind;
+  values?: string[];
+  description?: string;
+}
+
+interface ZodDefLike {
+  type: string;
+  innerType?: ZodLike;
+  entries?: Record<string, string>;
+}
+
+interface ZodLike {
+  def: ZodDefLike;
+  description?: string;
+}
+
+function kebab(key: string): string {
+  return key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/_/g, '-');
+}
+
+function unwrap(schema: ZodLike): ZodLike {
+  let s = schema;
+  while ((s.def.type === 'optional' || s.def.type === 'default' || s.def.type === 'nullable') && s.def.innerType) {
+    s = s.def.innerType;
+  }
+  return s;
+}
+
+/** The flags a command accepts, generated from its zod input object. */
+export function flagsFor(spec: AnyCommandSpec): FlagSpec[] {
+  const shape = spec.input.shape as Record<string, ZodLike>;
+  return Object.entries(shape).map(([key, field]) => {
+    const inner = unwrap(field);
+    const t = inner.def.type;
+    const kind: FlagKind = t === 'boolean' ? 'boolean' : t === 'number' ? 'number' : t === 'enum' ? 'enum' : 'string';
+    const out: FlagSpec = { key, flag: `--${kebab(key)}`, kind };
+    if (kind === 'enum' && inner.def.entries) out.values = Object.values(inner.def.entries);
+    const description = field.description ?? inner.description;
+    if (description) out.description = description;
+    return out;
+  });
+}
+
+interface Parsed {
+  json: boolean;
+  help: boolean;
+  version: boolean;
+  command?: string;
+  raw: Record<string, unknown>;
+}
+
+const GLOBAL_HELP = ['--help', '-h'];
+
+/** Parses argv against the command table; throws UsageError on anything unknown. */
+export function parseArgv(argv: string[]): Parsed {
+  const parsed: Parsed = { json: false, help: false, version: false, raw: {} };
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') parsed.json = true;
+    else if (GLOBAL_HELP.includes(arg)) parsed.help = true;
+    else if (arg === '--version') parsed.version = true;
+    else if (arg.startsWith('-')) throw new UsageError(`unknown flag ${arg}`, ['forma --help']);
+    else break;
+  }
+  if (i >= argv.length) return parsed;
+  const name = argv[i++];
+  const spec = findCommand(name);
+  if (!spec) throw new UsageError(`unknown command ${name}`, ['forma --help']);
+  parsed.command = name;
+  const rest = parseCommandFlags(spec, argv.slice(i));
+  parsed.raw = rest.raw;
+  parsed.json ||= rest.json;
+  parsed.help ||= rest.help;
+  return parsed;
+}
+
+/**
+ * Parses one command's flags, generated from its zod input: `--flag value`,
+ * `--flag=value`, booleans as bare `--flag`; `--json` and `--help` anywhere.
+ * Throws UsageError (exit 2) on an unknown, repeated or valueless flag, or a
+ * stray argument.
+ */
+export function parseCommandFlags(
+  spec: AnyCommandSpec,
+  argv: string[],
+): { raw: Record<string, unknown>; json: boolean; help: boolean } {
+  const name = spec.name;
+  const parsed = { raw: {} as Record<string, unknown>, json: false, help: false };
+  const flags = new Map(flagsFor(spec).map((f) => [f.flag, f]));
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') {
+      parsed.json = true;
+      continue;
+    }
+    if (GLOBAL_HELP.includes(arg)) {
+      parsed.help = true;
+      continue;
+    }
+    if (!arg.startsWith('-')) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+    const eq = arg.indexOf('=');
+    const flagName = eq === -1 ? arg : arg.slice(0, eq);
+    const flag = flags.get(flagName);
+    if (!flag) throw new UsageError(`unknown flag ${flagName} for forma ${name}`, [`forma ${name} --help`]);
+    if (Object.hasOwn(parsed.raw, flag.key)) throw new UsageError(`flag ${flagName} given twice`, [`forma ${name} --help`]);
+    if (flag.kind === 'boolean') {
+      if (eq !== -1) throw new UsageError(`flag ${flagName} takes no value`, [`forma ${name} --help`]);
+      parsed.raw[flag.key] = true;
+      continue;
+    }
+    let value: string;
+    if (eq !== -1) value = arg.slice(eq + 1);
+    else {
+      const nextArg = argv[i + 1];
+      if (nextArg === undefined || nextArg.startsWith('--')) {
+        throw new UsageError(`flag ${flagName} needs a value`, [`forma ${name} --help`]);
+      }
+      value = nextArg;
+      i++;
+    }
+    parsed.raw[flag.key] = flag.kind === 'number' ? Number(value) : value;
+  }
+  return parsed;
+}
+
+function helpText(spec?: AnyCommandSpec): string {
+  if (!spec) {
+    const width = Math.max(...COMMANDS.map((c) => c.name.length));
+    return [
+      'Usage: forma [--json] <command> [flags]',
+      '',
+      'Commands:',
+      ...COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
+      '',
+      'Global flags: --json (machine output), --help, --version',
+      'Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal, 3 environment',
+    ].join('\n');
+  }
+  const flags = flagsFor(spec);
+  const lines = [`Usage: forma ${spec.name}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
+  if (flags.length) {
+    lines.push('', 'Flags:');
+    for (const f of flags) {
+      const value = f.kind === 'boolean' ? '' : f.values ? ` <${f.values.join('|')}>` : ` <${f.kind === 'number' ? 'n' : 'value'}>`;
+      lines.push(`  ${f.flag}${value}${f.description ? `  ${f.description}` : ''}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
+  if (err instanceof CliRefusal) {
+    return {
+      schema: 'forma-refusal/1',
+      ok: false,
+      code: err.code,
+      meaning: CODES[err.code].meaning,
+      message: err.message,
+      next: err.next,
+      ...(err.detail ?? {}),
+    };
+  }
+  return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: err.message, next: err.next };
+}
+
+function refusalText(err: CliRefusal | UsageError): string {
+  const head = err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${err.message}` : `forma: ${err.message}`;
+  return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
+}
+
+/**
+ * Runs the CLI and returns its exit status. bin/forma.js calls this with
+ * process.argv; tests call it with their own streams.
+ */
+export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
+  const cwd = opts.cwd ?? process.cwd();
+  const env = opts.env ?? process.env;
+  const stdout = opts.stdout ?? process.stdout;
+  const stderr = opts.stderr ?? process.stderr;
+  const wantsJson = argv.includes('--json');
+  try {
+    const cliVersion = ownVersion();
+    if (opts.reexec ?? true) {
+      let plan = null;
+      try {
+        plan = planReexec(findProject(cwd), { enabled: true, env, selfVersion: cliVersion });
+      } catch (err) {
+        if (!(err instanceof CliRefusal)) throw err;
+      }
+      if (plan) return runReexec(plan, argv, env, cwd);
+    }
+    const parsed = parseArgv(argv);
+    if (parsed.version && !parsed.command) {
+      stdout.write(parsed.json ? `${JSON.stringify({ schema: 'forma-version/1', cli: cliVersion })}\n` : `${cliVersion}\n`);
+      return EXIT.ok;
+    }
+    const spec = parsed.command ? findCommand(parsed.command) : undefined;
+    if (parsed.help || !spec) {
+      const text = helpText(spec);
+      if (parsed.help) {
+        stdout.write(`${text}\n`);
+        return EXIT.ok;
+      }
+      stderr.write(`${text}\n`);
+      return EXIT.refused;
+    }
+    const checked = spec.input.safeParse(parsed.raw);
+    if (!checked.success) {
+      const issue = checked.error.issues[0];
+      throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
+    }
+    const result = await spec.run(checked.data, { cwd, cliVersion });
+    stdout.write(parsed.json ? `${JSON.stringify(result.data)}\n` : `${spec.text(result.data)}\n`);
+    return result.exit;
+  } catch (err) {
+    if (err instanceof CliRefusal || err instanceof UsageError) {
+      if (wantsJson) stdout.write(`${JSON.stringify(refusalJson(err))}\n`);
+      else stderr.write(`${refusalText(err)}\n`);
+      return err.exit;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    if (wantsJson) {
+      stdout.write(`${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code: null, kind: 'failure', message, next: [] })}\n`);
+    } else stderr.write(`forma: internal error: ${message}\n`);
+    return EXIT.failure;
+  }
+}

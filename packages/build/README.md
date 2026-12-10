@@ -482,7 +482,7 @@ const config: BuildConfig = {
     dashboard: "src/dashboard/app.tsx",
   },
   // strict: true,                   // Legacy no-op: 3.0 always refuses unsupported SSR
-  // diagnosticsJson: "ssr-diagnostics.json", // Also write them as JSON, outside outputDir
+  // diagnosticsJson: "ssr-diagnostics.json", // Also write them as JSON, outside outputDir (or FORMA_DIAGNOSTICS_JSON=<path>)
   // previousDist: "../previous-release/dist", // Keep the live release's assets for open tabs; see "Retention"
   // security: true,                  // This release fixes a vulnerability: retain nothing (or FORMA_SECURITY_RELEASE=1)
   previewFrame: false,                // true: write core's frame runtime, minified, as forma-runtime.js (forma-server's PageResponse::frame)
@@ -713,6 +713,23 @@ is replaced and never written through (a report path that is a symbolic link to 
 symbolic link to nothing is refused up front, naming the link and its missing target.
 Additive report fields do not change the schema version;
 renaming, removing or changing a field's meaning does.
+
+Without editing the build script, set `FORMA_DIAGNOSTICS_JSON=<path>` in the
+environment of the process that calls `build()`: when the config leaves
+`diagnosticsJson` unset, the build writes the same report to that path, resolved
+against the working directory and checked like `diagnosticsJson` (a refusal names
+the variable). An empty value counts as unset, and a `diagnosticsJson` in the
+config, `""` included, wins over the variable.
+
+```sh
+FORMA_DIAGNOSTICS_JSON=ssr-diagnostics.json npx tsx build.ts
+```
+
+In watch mode the report is first written once every page has compiled, also when a
+page fails and holds back the dev manifest, and then rewritten after every rebuild,
+successful or failed, so it describes the sources as they are now. Each rewrite
+renames a complete file over the report, so a reader never sees a partial one; a
+rewrite that fails is printed and the next rebuild tries again.
 
 Use a registered `browserOnly()` component for an explicitly browser-rendered
 subtree, or `ssr: false` on an entry for a whole browser-only route. An unsupported

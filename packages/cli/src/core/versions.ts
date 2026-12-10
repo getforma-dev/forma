@@ -1,0 +1,284 @@
+// The version gate (plan §4, versions.ts; §5 CLI-001).
+//
+// Reads the installed Forma npm packages under the app's npm directory (admin/ in
+// stack mode, the root in TS-only mode) and, in stack mode, the forma-server and
+// forma-ir versions in Cargo.lock. Every one must share this CLI's major.minor;
+// otherwise the answer is CLI-001 (exit 3) with the exact install line of the
+// CLI that matches. The shell door also re-executes the app's own installed CLI
+// when it is a different version (planReexec / runReexec); the MCP door turns
+// that off.
+
+import { spawnSync } from 'node:child_process';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CliRefusal } from './codes.js';
+import type { Project } from './project.js';
+
+/** Forma minor → the exact @getforma/cli release that serves it. */
+export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
+
+/** The first next line for an app below the oldest minor the CLI serves. */
+export const UPGRADE_GUIDE_LINE =
+  'Upgrade the app to Forma 3.2 first: https://github.com/getforma-dev/forma/blob/v3.2.0/docs/UPGRADING-3.2.md';
+
+export const LIST_VERSIONS_LINE = 'npm view @getforma/cli versions';
+
+/** Set on a re-executed child so it never re-executes again. */
+export const REEXEC_ENV = 'FORMA_CLI_REEXEC';
+
+const REQUIRED = ['core', 'build'] as const;
+const OPTIONAL = ['compiler', 'router'] as const;
+const CRATES = [
+  ['forma-server', 'forma_server'],
+  ['forma-ir', 'forma_ir'],
+] as const;
+
+export interface Versions {
+  cli: string;
+  core: string;
+  build: string;
+  compiler?: string;
+  router?: string;
+  forma_server?: string;
+  forma_ir?: string;
+}
+
+export interface Mismatch {
+  /** npm package (`@getforma/core`) or crate (`forma-server`). */
+  name: string;
+  version: string;
+}
+
+export interface VersionReport {
+  versions: Versions;
+  match: boolean;
+  mismatched: Mismatch[];
+  /** Empty when the versions match. */
+  next: string[];
+  /** One line saying what differs; empty when the versions match. */
+  message: string;
+}
+
+function readJson(file: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFile(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The directory of this CLI's own package.json, found from this module's file. */
+export function ownPackageDir(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    const pkg = readJson(path.join(dir, 'package.json'));
+    if (pkg?.name === '@getforma/cli') return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error('cannot find the @getforma/cli package.json above this module');
+    dir = parent;
+  }
+}
+
+export function ownVersion(): string {
+  const pkg = readJson(path.join(ownPackageDir(), 'package.json'));
+  if (typeof pkg?.version !== 'string') throw new Error('@getforma/cli package.json has no version');
+  return pkg.version;
+}
+
+/** `3.2.0` → `3.2`; `3.3.0-dev.1` → `3.3`; anything else → null. */
+export function majorMinor(version: string): string | null {
+  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:[-+].*)?$/.exec(version.trim());
+  return m ? `${m[1]}.${m[2]}` : null;
+}
+
+function compareMinor(a: string, b: string): number {
+  const [am, an] = a.split('.').map(Number);
+  const [bm, bn] = b.split('.').map(Number);
+  return am !== bm ? am - bm : an - bn;
+}
+
+/**
+ * Every `[[package]]` name and version in a Cargo.lock, by line: a package
+ * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines follow.
+ */
+export function parseCargoLock(text: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let name: string | null = null;
+  let version: string | null = null;
+  const flush = () => {
+    if (name !== null && version !== null) out.set(name, [...(out.get(name) ?? []), version]);
+    name = null;
+    version = null;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) {
+      flush();
+      continue;
+    }
+    const m = /^(name|version)\s*=\s*"([^"]*)"\s*$/.exec(line);
+    if (m) {
+      if (m[1] === 'name') name = m[2];
+      else version = m[2];
+    }
+  }
+  flush();
+  return out;
+}
+
+/** The next lines for an app whose Forma minor is `appMinor`. */
+export function nextLinesFor(appMinor: string | null): string[] {
+  if (appMinor === null) return [LIST_VERSIONS_LINE];
+  const served = Object.keys(COMPAT).sort(compareMinor);
+  if (compareMinor(appMinor, served[0]) < 0) {
+    return [UPGRADE_GUIDE_LINE, `npm i -D -E @getforma/cli@${COMPAT[served[0]]}`];
+  }
+  const exact = COMPAT[appMinor];
+  if (exact !== undefined) return [`npm i -D -E @getforma/cli@${exact}`];
+  return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>`];
+}
+
+/**
+ * Reads the installed versions and compares them with `cliVersion`. Refuses with
+ * CLI-003 when @getforma/core or @getforma/build is not installed.
+ */
+export function readVersions(project: Project, cliVersion: string = ownVersion()): VersionReport {
+  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  const versions: Partial<Versions> = { cli: cliVersion };
+  for (const name of [...REQUIRED, ...OPTIONAL]) {
+    const pkg = readJson(path.join(project.npmDir, 'node_modules', '@getforma', name, 'package.json'));
+    if (typeof pkg?.version === 'string') versions[name] = pkg.version;
+  }
+  const missing = REQUIRED.filter((name) => versions[name] === undefined);
+  if (missing.length > 0) {
+    throw new CliRefusal(
+      'CLI-003',
+      `Forma is not installed in ${where}: missing ${missing.map((n) => `@getforma/${n}`).join(', ')}; run npm ci in ${where}`,
+      ['npm ci'],
+      { dir: project.npmDir },
+    );
+  }
+  const mismatched: Mismatch[] = [];
+  const cliMinor = majorMinor(cliVersion);
+  for (const name of [...REQUIRED, ...OPTIONAL]) {
+    const v = versions[name];
+    if (v !== undefined && majorMinor(v) !== cliMinor) mismatched.push({ name: `@getforma/${name}`, version: v });
+  }
+  if (project.mode === 'stack') {
+    let lock: string | null = null;
+    try {
+      lock = readFileSync(path.join(project.root, 'Cargo.lock'), 'utf8');
+    } catch {
+      lock = null;
+    }
+    if (lock !== null) {
+      const crates = parseCargoLock(lock);
+      for (const [crate, key] of CRATES) {
+        const found = crates.get(crate);
+        if (!found) continue;
+        versions[key] = found[0];
+        for (const v of found) {
+          if (majorMinor(v) !== cliMinor) {
+            mismatched.push({ name: crate, version: v });
+            break;
+          }
+        }
+      }
+    }
+  }
+  const full = versions as Versions;
+  if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '' };
+  const first = mismatched[0];
+  const appMinor = majorMinor(first.version);
+  const list = mismatched.map((m) => `${m.name} ${m.version}`).join(', ');
+  return {
+    versions: full,
+    match: false,
+    mismatched,
+    next: nextLinesFor(appMinor),
+    message: `Installed ${list} does not match this CLI (${cliVersion}, for Forma ${cliMinor}.x); run the next line in ${where}`,
+  };
+}
+
+/** Refuses with CLI-001 when the report does not match. */
+export function assertVersionsMatch(report: VersionReport): void {
+  if (!report.match) {
+    throw new CliRefusal('CLI-001', report.message, report.next, { versions: report.versions });
+  }
+}
+
+export interface ReexecPlan {
+  /** Real path of the app's own CLI launcher. */
+  bin: string;
+  version: string;
+}
+
+export interface ReexecOptions {
+  /** Off for the MCP door, which never re-executes another CLI. */
+  enabled: boolean;
+  env: NodeJS.ProcessEnv;
+  /** This CLI's own package directory; defaults to ownPackageDir(). */
+  selfDir?: string;
+  /** This CLI's own version; defaults to ownVersion(). */
+  selfVersion?: string;
+}
+
+/**
+ * The app's own installed @getforma/cli, if the shell door should hand over to
+ * it: re-execution is enabled, this process is not already a re-executed child,
+ * the app's CLI is a different version, and it is not this very package.
+ */
+export function planReexec(project: Project, opts: ReexecOptions): ReexecPlan | null {
+  if (!opts.enabled || opts.env[REEXEC_ENV]) return null;
+  const dir = path.join(project.npmDir, 'node_modules', '@getforma', 'cli');
+  const pkg = readJson(path.join(dir, 'package.json'));
+  if (pkg?.name !== '@getforma/cli' || typeof pkg.version !== 'string') return null;
+  if (pkg.version === (opts.selfVersion ?? ownVersion())) return null;
+  let realDir: string;
+  let realSelf: string;
+  try {
+    realDir = realpathSync.native(dir);
+    realSelf = realpathSync.native(opts.selfDir ?? ownPackageDir());
+  } catch {
+    return null;
+  }
+  if (realDir === realSelf) return null;
+  const binField = pkg.bin;
+  const rel =
+    typeof binField === 'string'
+      ? binField
+      : binField !== null && typeof binField === 'object' && typeof (binField as Record<string, unknown>).forma === 'string'
+        ? ((binField as Record<string, unknown>).forma as string)
+        : 'bin/forma.js';
+  let bin: string;
+  try {
+    bin = realpathSync.native(path.resolve(realDir, rel));
+  } catch {
+    return null;
+  }
+  const inside = path.relative(realDir, bin);
+  if (inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside) || !isFile(bin)) return null;
+  return { bin, version: pkg.version };
+}
+
+/** Runs the app's CLI with the same arguments and returns its exit status. */
+export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessEnv, cwd: string): number {
+  const result = spawnSync(process.execPath, [plan.bin, ...argv], {
+    cwd,
+    stdio: 'inherit',
+    env: { ...env, [REEXEC_ENV]: '1' },
+  });
+  if (result.error) throw result.error;
+  if (typeof result.status === 'number') return result.status;
+  return 1;
+}

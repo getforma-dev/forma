@@ -66,6 +66,59 @@ package (a Rust keyword such as `fn`, `test`, a build directory name such as
 name before writing anything, and refuses to write into a path that already
 exists.
 
+### For agents and scripts
+
+With no terminal on stdin (an agent, CI, a pipe), the CLI never prompts. If the
+project name or `--template` is missing it exits with code 2 and names the
+missing inputs, so pass both:
+
+```bash
+npx @getforma/create-app my-app --template minimal --json
+```
+
+`--json` prints exactly one JSON object to stdout; the human-readable text goes
+to stderr. It works with `--dry-run`, which lists the files it would create.
+
+```json
+{
+  "schema": "forma-create-app/1",
+  "dir": "/abs/path/my-app",
+  "template": "minimal",
+  "versions": {
+    "createApp": "3.2.0",
+    "npm": { "@getforma/build": "3.2.0", "@getforma/compiler": "3.2.0", "@getforma/core": "3.2.0" },
+    "crates": { "forma-ir": "3.2.0", "forma-ir-derive": "3.2.0", "forma-server": "3.2.0" }
+  },
+  "files": [".github/workflows/build.yml", ".gitignore", "Cargo.lock", "..."],
+  "next": [
+    { "cwd": "/abs/path/my-app/admin", "command": "npm ci" },
+    { "cwd": "/abs/path/my-app/admin", "command": "npm run build" },
+    { "cwd": "/abs/path/my-app", "command": "cargo run" }
+  ]
+}
+```
+
+`versions` holds the locked versions the template ships; `files` is every file
+in the project except `.git/`, sorted; `next` is what to run, in order, each in
+its absolute `cwd`. A refusal (a bad name, an unknown template, an existing
+path) exits 1 and prints nothing on stdout.
+
+The same scaffolder is a library. `createApp()` never prompts or prints, and
+returns the object above; a refusal rejects with a `CreateAppError` whose
+`code` is `INVALID_NAME`, `INVALID_TEMPLATE`, `TEMPLATE_MISSING` or
+`DESTINATION_EXISTS`, with nothing written:
+
+```ts
+import { createApp } from '@getforma/create-app';
+
+const result = await createApp({ name: 'my-app', template: 'minimal', cwd: '/some/dir' });
+```
+
+Options: `name`, `template`, `cwd` (default `process.cwd()`), `dryRun`,
+`packageManager` (`npm`, `pnpm`, `yarn` or `bun`; the `next` commands follow
+it) and `log` (progress lines for a person). Like the CLI, it runs `git init`
+and an initial commit when git can.
+
 ## Templates
 
 | Template | Rendering | Description |

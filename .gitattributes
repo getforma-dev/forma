@@ -272,3 +272,19 @@ scripts/fixtures/release-contracts-3.0.0.json -text
 # original bytes, including upstream license whitespace and test-log endings.
 docs/design/router/research/** -text -whitespace
 docs/design/router/evidence/*.log -text -whitespace
+
+# pagePropsRust goldens (FORMA-386) are compared byte for byte by the compiler suite.
+crates/forma-ir/tests/fixtures/generated-props/* text eol=lf
+# FORMA-374: the forma launcher keeps LF on Windows checkouts, since a CRLF
+# shebang line breaks `env` on Unix (FORMA-164), and the agents-block templates
+# keep the bytes scripts/check-block.mjs measures.
+packages/cli/bin/forma.js text eol=lf
+packages/cli/templates/** text eol=lf
+# FORMA-374 F1: every text file under packages/cli keeps LF on Windows; a CRLF
+# shebang in scripts/check-block.mjs broke its vitest import. One line per
+# pattern, since gitattributes has no brace expansion.
+packages/cli/**/*.mjs text eol=lf
+packages/cli/**/*.js text eol=lf
+packages/cli/**/*.ts text eol=lf
+packages/cli/**/*.json text eol=lf
+packages/cli/**/*.md text eol=lf

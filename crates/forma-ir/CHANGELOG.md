@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- FORMA-386: add `tests/generated_props.rs`, which compiles `@getforma/compiler` `pagePropsRust` goldens with the real `PageProps` derive and binds them to their TypeScript schemas. Test only; no library change.
+
 Current source prepares **3.2.0-rc.3**, which is not yet published. Stable
 3.1.0 remains available; the coordinated [3.2.0-rc.2 prerelease](https://github.com/getforma-dev/forma/releases/tag/v3.2.0-rc.2)
 is published. The development notes below retain their earlier scope; the RC3

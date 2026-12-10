@@ -102,8 +102,12 @@ producer and scope rather than presenting it as a fresh run.
 
 Preserve historical contracts, source snapshots and verification evidence in the
 indexed archives; some are executable test inputs. Internal work boards, quota
-notes and agent handoffs belong outside the source checkout. Preserve existing
-records before relocating them and update active links without rewriting old
+notes and agent handoffs belong outside the source checkout. User-facing agent
+files are product files and may live in the repository: the agents block template
+and knowledge bundle in `packages/cli`, and the `AGENTS.md`, `CLAUDE.md` and client
+MCP configs that create-app templates or `@getforma/cli` write into apps.
+Maintainer material (handoffs, boards, quota notes, personal skills) still stays
+outside. Preserve existing records before relocating them and update active links without rewriting old
 release manifests or Git history. See [documentation placement](docs/REPOSITORY-LAYOUT.md).
 
 ## Workspaces and lockfiles

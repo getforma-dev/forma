@@ -2,6 +2,8 @@
 
 The current [server-renderable subset and build diagnostic catalogue](../packages/compiler/docs/subset.md) live with the compiler. Native handler and browser runtime diagnostics remain below.
 
+The text for every Rust code (BIND, LOAD, MANIFEST, RENDER, HEAD and FRAME) is in [diagnostics-rust.json](diagnostics-rust.json): a change that adds, changes or retires a Rust code changes its row in the same commit, and `scripts/diagnostics-json.test.mjs` fails until the file's codes equal the code literals in `crates/*/src`. `node scripts/diagnostics-json.mjs [--ref <tag>] [--check]` joins it with the compiler's BUILD catalogue and the `FORMA_E_*` codes below into one JSON for `forma explain` and the site's diagnostics page; that output is generated, not committed.
+
 The [pre-FORMA-101 build catalogue](archive/FORMA-101-strict-subset/docs/DIAGNOSTICS.md) preserves the superseded warning-only and placeholder behavior.
 
 ## Declared handler diagnostics (FORMA-102)
