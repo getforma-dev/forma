@@ -11,10 +11,9 @@
 // server-rendered build. What cannot be read statically
 // is named in `unread`.
 
-import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
-import type { Project } from './project.js';
+import { notReadInfo, readContained, type Project } from './project.js';
 
 export interface BuildEntryPoint {
   /** As written in build.ts, relative to the build.ts directory. */
@@ -47,6 +46,12 @@ export interface BuildConfig {
   outputDir?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
+  /**
+   * Set when build.ts exists but was not read (BB-002): its real path is
+   * outside the root, it is not a regular file, or it is larger than
+   * BUILD_FILE_CAP. The info line says which; the config is otherwise empty.
+   */
+  notRead?: string;
 }
 
 /** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
@@ -299,11 +304,30 @@ export function buildFilePath(project: Project): string {
   return path.join(project.npmDir, 'build.ts');
 }
 
-/** Reads the app's build.ts, or returns null when it has none. */
+/** The most of build.ts the CLI reads (BB-002); the templates' are under 1 KB. */
+export const BUILD_FILE_CAP = 1_048_576;
+
+/**
+ * Reads the app's build.ts, or returns null when it has none. A build.ts that
+ * resolves outside the app root, is not a regular file or is over
+ * BUILD_FILE_CAP is not read: the config is empty and `notRead` says why.
+ */
 export function readBuildConfig(project: Project): BuildConfig | null {
   const file = buildFilePath(project);
-  if (!existsSync(file)) return null;
-  return parseBuildConfig(readFileSync(file, 'utf8'), file);
+  const read = readContained(project.root, file, BUILD_FILE_CAP);
+  if (read.ok) return parseBuildConfig(read.text, file);
+  if (read.why === 'missing') return null;
+  const label = project.mode === 'stack' ? 'admin/build.ts' : 'build.ts';
+  return {
+    file,
+    ssrMode: 'off',
+    entryPoints: [],
+    ssrEntryPoints: {},
+    navigationGroups: [],
+    routes: {},
+    unread: [],
+    notRead: notReadInfo(label, read.why),
+  };
 }
 
 /**

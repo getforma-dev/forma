@@ -5,6 +5,13 @@
 - BB-001: a working folder that was deleted no longer crashes every command
   with a Node stack. `--version`, `docs` and `explain` answer; commands that
   need an app refuse `CLI-003` (exit 3) naming the missing working folder.
+- BB-002: `info`, `check` and `verify` read `admin/build.ts` and `Cargo.lock`
+  only when the real path is inside the app root, the file is a regular file
+  and it is within a size cap (1 MiB and 16 MiB); otherwise an info line says
+  it was not read and why. The lint pass and the compiler layer skip an entry
+  that is not a regular file (a FIFO or device) with an info line. A link out
+  of the root, `/dev/zero` or a FIFO no longer leaks foreign data, exhausts
+  memory or hangs the command.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

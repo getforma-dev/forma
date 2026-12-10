@@ -310,9 +310,11 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       data.message = report.message;
     }
     const config = readBuildConfig(project);
+    if (!config && report.info?.length) data.info = report.info.map((line) => cap(line, MESSAGE_CAP));
     if (config) {
       const pathCtx: PathContext = { root: project.root };
-      const info: string[] = [];
+      const info: string[] = [...(report.info ?? [])];
+      if (config.notRead) info.push(config.notRead);
       for (const key of config.unread) info.push(`build.ts: ${key} is not a literal info can read without running build.ts; it was skipped`);
       const manifest = readManifest(project, pathCtx);
       info.push(...manifest.info);

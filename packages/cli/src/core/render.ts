@@ -145,6 +145,11 @@ export function skippedEntryInfo(page: string, entry: string, ctx: PathContext):
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is outside the app root`;
 }
 
+/** The info line for a page whose entry exists but is not a regular file (a FIFO, a device): never read (BB-002). */
+export function notRegularEntryInfo(page: string, entry: string, ctx: PathContext): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is not a regular file`;
+}
+
 /** A quoted message: stripped, paths relativized, a doubled code collapsed, capped. */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
   return cap(collapseDoubledCode(relativizeText(stripUnsafe(text), ctx)), max);

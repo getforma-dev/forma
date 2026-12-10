@@ -36,8 +36,8 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { CliRefusal } from './codes.js';
 import type { BuildConfig } from './entries.js';
-import { containedPath, type Project } from './project.js';
-import { isInsideRel, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import { containedPath, existsNotRegular, readRegular, type Project } from './project.js';
+import { isInsideRel, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
@@ -495,13 +495,14 @@ export function reactiveReadMessage(f: ReactiveReadFinding, where: string): stri
 
 const fileCache = new Map<string, { source: string; analysis: FileAnalysis }>();
 
+/** The most of one source file the lint pass reads (BB-002). */
+export const LINT_FILE_CAP = 4 * 1024 * 1024;
+
 function analyzeCached(file: string): FileAnalysis | null {
-  let source: string;
-  try {
-    source = readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
+  // Regular files only, capped: a FIFO or device never blocks or fills memory (BB-002).
+  const read = readRegular(file, LINT_FILE_CAP);
+  if (!read.ok) return null;
+  const source = read.text;
   const cached = fileCache.get(file);
   if (cached && cached.source === source) return cached.analysis;
   const analysis = analyzeFile(source, file);
@@ -592,16 +593,24 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
     return layer;
   }
+  if (config.notRead) {
+    layer.info.push(`lint layer n/a: ${config.notRead}`);
+    return layer;
+  }
   const base = path.dirname(config.file);
   const contained = (page: string, file: string): boolean => {
     try {
       containedPath(project.root, file);
-      return true;
     } catch (err) {
       if (!(err instanceof CliRefusal)) throw err;
       layer.info.push(skippedEntryInfo(page, file, ctx));
       return false;
     }
+    if (existsNotRegular(file)) {
+      layer.info.push(notRegularEntryInfo(page, file, ctx));
+      return false;
+    }
+    return true;
   };
   const ssrBuild = config.ssrMode !== 'off';
   // Every entry file and SSR entry file build.ts declares, with its page.

@@ -23,11 +23,12 @@ import { docPointer } from '../core/docs.js';
 import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, findProject, type Project } from '../core/project.js';
+import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
 import {
   checkText,
   isInsideRel,
   renderCheck,
+  notRegularEntryInfo,
   skippedEntryInfo,
   type CatalogueLookup,
   type CheckData,
@@ -84,17 +85,28 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
     return layer;
   }
+  if (config.notRead) {
+    layer.info.push(`compiler layer n/a: ${config.notRead}`);
+    return layer;
+  }
   for (const key of config.unread) layer.info.push(`build.ts: ${key} is not a literal the check can read without running build.ts; it was skipped`);
   const entries: SsrEntry[] = [];
   for (const entry of ssrEntries(config)) {
     try {
       containedPath(project.root, entry.entry);
       containedPath(project.root, entry.client);
-      entries.push(entry);
     } catch (err) {
       if (!(err instanceof CliRefusal)) throw err;
       layer.info.push(skippedEntryInfo(entry.page, entry.entry, ctx));
+      continue;
     }
+    // A FIFO or device at an entry would hang the compiler's read (BB-002).
+    const odd = [entry.entry, entry.client].find(existsNotRegular);
+    if (odd !== undefined) {
+      layer.info.push(notRegularEntryInfo(entry.page, odd, ctx));
+      continue;
+    }
+    entries.push(entry);
   }
   if (entries.length === 0) {
     layer.info.push('compiler layer n/a: build.ts declares no server-rendered entry');
@@ -160,7 +172,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       versions: report.versions,
       layers: { compiler: compiler.state, lint: lint.state, types: types.state },
       // A page skipped for its path is named once, whichever layer met it first.
-      info: [...new Set([...compiler.info, ...lint.info, ...types.info])],
+      info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info])],
       diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics],
       cursor: args.cursor ?? 0,
       ctx: pathCtx,

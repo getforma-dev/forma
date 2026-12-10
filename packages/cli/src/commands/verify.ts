@@ -412,7 +412,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    const st: RunState = { diagnostics: [], info: [], steps: {}, next: [] };
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });

@@ -158,6 +158,9 @@ export const PLANTS = Object.freeze({
   'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
   // A hand-edited build.ts that no longer parses.
   'hand-edited-build-ts': (fx) => fx.write('admin/build.ts', "import { build } from '@getforma/build';\nawait build({ entryPoints: [ { entry: \n"),
+  // BB-002: a build.ts over the CLI's read cap (1 MiB) is not read; info and
+  // check name it, and nothing hangs or fills memory.
+  'build-ts-oversized': (fx) => fx.write('admin/build.ts', `// ${'x'.repeat(78)}\n`.repeat(14_000)),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -750,6 +753,18 @@ const adversarial = [
       json: { ...CHECK_JSON, equal: { total: 0, 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
       text: ['does not parse', 'skipped'],
     },
+  },
+
+  // BB-002: an oversized build.ts is named, not read.
+  {
+    id: 'hand-edited/info/build-ts-oversized',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'build-ts-oversized',
+    expect: { exit: 0, json: { ...INFO_JSON, contains: { info: ['admin/build.ts was not read: it is larger than the CLI reads'] } } },
+  },
+  {
+    id: 'hand-edited/check/build-ts-oversized',
+    app: 'minimal', door: 'cli-text', launch: 'npx', command: 'check', args: ['--no-types'], plant: 'build-ts-oversized',
+    expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
 
   // Version mismatch: CLI-001, exit 3, with the exact next line.

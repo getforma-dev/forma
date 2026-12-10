@@ -5,7 +5,7 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 
@@ -174,4 +174,85 @@ export function containedPath(root: string, target: string): string {
     throw new CliRefusal('CLI-002', `Path is outside the app root: ${target}`, []);
   }
   return real;
+}
+
+/** Why a bounded read returned no text (BB-002). */
+export type NotRead = 'missing' | 'outside' | 'not-file' | 'too-large' | 'unreadable';
+
+export type BoundedRead = { ok: true; text: string } | { ok: false; why: NotRead };
+
+// O_NONBLOCK makes opening a FIFO return at once instead of waiting for a
+// writer; Windows has no such flag and no FIFOs to open.
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+
+/**
+ * The UTF-8 text of `file` when it is a regular file of at most `cap` bytes.
+ * The file is opened once and checked through its descriptor, so a FIFO, a
+ * device or a file that grows past the cap is never read whole and never
+ * blocks. No containment: see readContained.
+ */
+export function readRegular(file: string, cap: number): BoundedRead {
+  let fd: number;
+  try {
+    fd = openSync(file, OPEN_FLAGS);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, why: 'missing' };
+    // ENXIO: a socket; anything else (EACCES, ELOOP) is unreadable.
+    return { ok: false, why: code === 'ENXIO' ? 'not-file' : 'unreadable' };
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { ok: false, why: 'not-file' };
+    if (st.size > cap) return { ok: false, why: 'too-large' };
+    const buf = Buffer.alloc(cap + 1);
+    let got = 0;
+    for (;;) {
+      const n = readSync(fd, buf, got, buf.length - got, null);
+      if (n === 0) break;
+      got += n;
+      if (got > cap) return { ok: false, why: 'too-large' };
+    }
+    return { ok: true, text: buf.toString('utf8', 0, got) };
+  } catch {
+    return { ok: false, why: 'unreadable' };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * readRegular for a file the CLI reads on its own account (build.ts,
+ * Cargo.lock): its real path must lie inside `root` (plan §4), else 'outside'.
+ */
+export function readContained(root: string, file: string, cap: number): BoundedRead {
+  let real: string;
+  try {
+    real = containedPath(root, file);
+  } catch (err) {
+    if (err instanceof CliRefusal) return { ok: false, why: 'outside' };
+    throw err;
+  }
+  return readRegular(real, cap);
+}
+
+const NOT_READ_REASON: Record<Exclude<NotRead, 'missing'>, string> = {
+  outside: 'its real path is outside the app root',
+  'not-file': 'it is not a regular file',
+  'too-large': 'it is larger than the CLI reads',
+  unreadable: 'it could not be read',
+};
+
+/** The info line for a file the CLI did not read: `<label> was not read: <why>`. */
+export function notReadInfo(label: string, why: Exclude<NotRead, 'missing'>): string {
+  return `${label} was not read: ${NOT_READ_REASON[why]}`;
+}
+
+/** True when `file` exists and is not a regular file (a FIFO, device, socket or directory). Never opens it. */
+export function existsNotRegular(file: string): boolean {
+  try {
+    return !statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
