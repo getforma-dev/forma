@@ -17,11 +17,14 @@
 // - the app binary is the `executable` of the root package's bin artifact, so a
 //   custom target dir and Windows' `.exe` need no guessing.
 
+import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
+import { readRegular } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
-import { stripUnsafe } from './render.js';
+import { isInsideRel, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
+import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 
 export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
@@ -86,6 +89,217 @@ function sameFile(a: string | undefined, b: string): boolean {
   if (!a) return false;
   const norm = (p: string) => path.resolve(p).replace(/\\/g, '/').replace(/^\/private(?=\/)/, '');
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+/** The most of one dep-info file read. */
+const DEP_INFO_CAP = 16 * 1024 * 1024;
+/** The most of one Cargo.toml read, of the crate folders looked at, and of the folders walked under one crate's src/. */
+const CARGO_TOML_CAP = 1_048_576;
+const PATH_CRATES = 64;
+const SRC_DIRS = 256;
+
+/**
+ * The artifact a cargo dep-info file (target/debug/<name>.d) is for: the path
+ * before the first ": " of its first line, a space in it written "\ ". Null
+ * when the text is not of that form.
+ */
+export function depInfoTarget(text: string): string | null {
+  const line = text.split(/\r?\n/, 1)[0];
+  const end = /:(?: |$)/.exec(line);
+  if (!end || end.index === 0) return null;
+  return line.slice(0, end.index).replace(/\\ /g, ' ');
+}
+
+/**
+ * The folder the named artifacts in `debugDir` (a target/debug) were built
+ * in, when that is another folder than `debugDir` itself; else null (BB-034).
+ * cargo writes each artifact's absolute path into its dep-info file when it
+ * builds it, and a target/ that was copied or moved with its app still names
+ * the folder it came from: cargo calls such a binary fresh, and a debug build
+ * of rust-embed reads the dist of the folder compiled into it. Read BEFORE
+ * cargo runs: a build rewrites the dep-info of a binary it left alone.
+ *
+ * Only `<name>.d` of `artifacts` is read (crateArtifacts: the targets of the
+ * crates verify would clean, D65a). Any other dep-info in the folder may be
+ * one cargo no longer rewrites (a bin that was removed or renamed, a crate
+ * the cargo step does not build), and reading it would make every later run
+ * clean again. Null too when nothing can be told (no target yet, relative
+ * paths from build.dep-info-basedir).
+ */
+export function builtElsewhere(debugDir: string, artifacts: readonly string[]): string | null {
+  let here: string;
+  try {
+    here = realpathSync.native(debugDir);
+  } catch {
+    return null;
+  }
+  for (const name of new Set(artifacts)) {
+    const read = readRegular(path.join(debugDir, `${name}.d`), DEP_INFO_CAP);
+    if (!read.ok) continue;
+    const target = depInfoTarget(read.text);
+    if (target === null || !path.isAbsolute(target)) continue;
+    const dir = path.dirname(target);
+    let real = dir;
+    try {
+      real = realpathSync.native(dir);
+    } catch {
+      // The folder it was built in is gone (the app was moved): its own spelling stands.
+    }
+    if (!sameFile(real, here)) return dir;
+  }
+  return null;
+}
+
+/** The body of each `[name]` or `[[name]]` table of a Cargo.toml, up to the next table header. */
+function tomlTables(toml: string, header: string): string[] {
+  const escaped = header.replace(/[[\]]/g, '\\$&');
+  const re = new RegExp(`^[ \\t]*${escaped}[ \\t]*(?:#.*)?\\r?$([\\s\\S]*?)(?=^[ \\t]*\\[|(?![\\s\\S]))`, 'gm');
+  return [...toml.matchAll(re)].map((m) => m[1]);
+}
+
+/** A `key = "value"` of one table, or null. */
+function tomlString(table: string | undefined, key: string): string | null {
+  return (table && new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*"([^"]+)"`, 'm').exec(table)?.[1]) || null;
+}
+
+function tomlFalse(table: string | undefined, key: string): boolean {
+  return Boolean(table && new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*false\\b`, 'm').test(table));
+}
+
+/**
+ * The dep-info names (target/debug/<name>.d) of the targets of the crate in
+ * `dir`, as its Cargo.toml and src/ say: each [[bin]], the bins src/main.rs
+ * and src/bin/ make (src/main.rs unless a [[bin]] took that file; none when
+ * autobins is off) and the lib.
+ * These are files `cargo clean -p <crate>` removes and a build of the crate
+ * writes again, so a clean followed by a build leaves none that names another
+ * folder. A name with no file in target/debug is no harm: it is not read.
+ */
+export function crateArtifacts(dir: string, cargoToml: string): string[] {
+  const name = crateName(cargoToml);
+  if (name === null) return [];
+  const pkg = tomlTables(cargoToml, '[package]')[0];
+  const bins = tomlTables(cargoToml, '[[bin]]').map((t) => ({ name: tomlString(t, 'name'), path: tomlString(t, 'path') }));
+  const out = bins.flatMap((b) => (b.name ? [b.name] : []));
+  const mainTaken = bins.some((b) => b.path !== null && path.normalize(b.path) === path.join('src', 'main.rs'));
+  if (!tomlFalse(pkg, 'autobins')) {
+    if (!mainTaken && existsSync(path.join(dir, 'src', 'main.rs'))) out.push(name);
+    try {
+      for (const e of readdirSync(path.join(dir, 'src', 'bin'), { withFileTypes: true }).slice(0, PATH_CRATES)) {
+        if (e.isFile() && e.name.endsWith('.rs')) out.push(e.name.slice(0, -3));
+        else if (e.isDirectory() && existsSync(path.join(dir, 'src', 'bin', e.name, 'main.rs'))) out.push(e.name);
+      }
+    } catch {
+      // No src/bin: no bin there.
+    }
+  }
+  const lib = tomlTables(cargoToml, '[lib]')[0];
+  if (lib !== undefined || (!tomlFalse(pkg, 'autolib') && existsSync(path.join(dir, 'src', 'lib.rs')))) {
+    out.push(`lib${(tomlString(lib, 'name') ?? name).replace(/-/g, '_')}`);
+  }
+  return out;
+}
+
+/**
+ * Whether a Rust file under `<dir>/src` holds a `#[folder = ...]` attribute
+ * (rust-embed's). A plain walk, not the `mod` chain: a crate's lib.rs, bins
+ * and modules alike. Links are not followed. True as well when the walk
+ * passed its bounds before it could tell: cleaning one crate more costs a
+ * rebuild, missing one leaves a binary that reads another folder.
+ */
+function holdsEmbed(dir: string): boolean {
+  const queue = [path.join(dir, 'src')];
+  let files = 0;
+  let dirs = 0;
+  while (queue.length) {
+    const current = queue.shift() as string;
+    if (++dirs > SRC_DIRS) return true;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const file = path.join(current, e.name);
+      if (e.isDirectory()) {
+        queue.push(file);
+      } else if (e.isFile() && e.name.endsWith('.rs')) {
+        if (++files > RUST_FILES_CAP) return true;
+        const read = readRegular(file, RUST_FILE_CAP);
+        if (!read.ok) continue;
+        try {
+          if (embedFoldersIn(read.text, file).length > 0) return true;
+        } catch {
+          // Not readable as Rust: nothing to say about this file.
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export interface EmbedCrate {
+  /** The package name, as `cargo clean -p` takes it. */
+  name: string;
+  dir: string;
+  /** crateArtifacts of it. */
+  artifacts: string[];
+}
+
+/**
+ * The crates inside the app root, other than the root's own, that hold an
+ * embed struct (D65a): the `[workspace] members` of the root Cargo.toml (a
+ * trailing `/*` is listed; any other pattern is not read) and every
+ * `path = "..."` in it that is a folder with a Cargo.toml (a path
+ * dependency). Their `#[folder = "..."]` keeps the absolute path of the
+ * folder they were compiled in, as the root crate's does, so a target/ that
+ * was built in another folder needs them rebuilt too. A crate outside the
+ * root did not move with the app and is left alone.
+ */
+export function embedCrates(root: string, cargoToml: string): EmbedCrate[] {
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(root);
+  } catch {
+    return [];
+  }
+  const named: string[] = [];
+  const members = /^[ \t]*members[ \t]*=[ \t]*\[([^\]]*)\]/m.exec(tomlTables(cargoToml, '[workspace]')[0] ?? '');
+  for (const m of (members?.[1] ?? '').matchAll(/"([^"]+)"/g)) {
+    const rel = m[1];
+    if (/\/\*$/.test(rel) && !/[*?[]/.test(rel.slice(0, -2))) {
+      try {
+        for (const e of readdirSync(path.resolve(realRoot, rel.slice(0, -2)), { withFileTypes: true })) {
+          if (e.isDirectory()) named.push(path.join(rel.slice(0, -2), e.name));
+        }
+      } catch {
+        // No such folder: no member there.
+      }
+    } else if (!/[*?[]/.test(rel)) {
+      named.push(rel);
+    }
+  }
+  for (const m of cargoToml.matchAll(/\bpath[ \t]*=[ \t]*"([^"]+)"/g)) named.push(m[1]);
+
+  const out: EmbedCrate[] = [];
+  const seen = new Set<string>();
+  for (const rel of named.slice(0, PATH_CRATES)) {
+    let dir: string;
+    try {
+      dir = realpathSync.native(path.resolve(realRoot, rel));
+    } catch {
+      continue;
+    }
+    const inRoot = path.relative(realRoot, dir);
+    if (inRoot === '' || !isInsideRel(inRoot) || seen.has(dir)) continue;
+    seen.add(dir);
+    const toml = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
+    const name = toml.ok ? crateName(toml.text) : null;
+    if (!toml.ok || name === null || out.some((c) => c.name === name) || !holdsEmbed(dir)) continue;
+    out.push({ name, dir, artifacts: crateArtifacts(dir, toml.text) });
+  }
+  return out;
 }
 
 /** Parses cargo's JSON stdout and its stderr into the verify outcome. */

@@ -33,7 +33,12 @@ The server speaks stdio only: it opens no socket and no listener, and never
 re-executes another CLI (if the bin's version is not the one installed in
 `admin/node_modules/@getforma/cli`, it refuses at startup with `CLI-001`). It
 resolves the app's compiler, esbuild and typescript once per session and every
-call reuses them, with TypeScript's warm program. `forma mcp --docs-only`
+call reuses them, with TypeScript's warm program. One esbuild service serves
+the session's calls and is never stopped under another call's build: it stops
+when the session closes and no call holds it, and earlier only when a `check`
+call abandons a bundle at its deadline or meets a service that died (at once
+when no other call holds the service, otherwise when the last one lets go);
+the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
 `check` and `info` stay listed and answer `CLI-005` with the shell line that
 runs them.

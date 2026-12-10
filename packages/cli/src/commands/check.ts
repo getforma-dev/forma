@@ -24,7 +24,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
+import { checkEntries, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
@@ -32,7 +32,7 @@ import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConf
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
+import { containedPath, existsNotRegular, findProject, leaveLaunchFolder, type Project } from '../core/project.js';
 import {
   checkText,
   guardBoundInfo,
@@ -42,6 +42,9 @@ import {
   skippedEntryInfo,
   type CatalogueEntry,
   skippedPageInfo,
+  stalledPageInfo,
+  machinePageInfo,
+  unbuiltPageInfo,
   unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
@@ -155,12 +158,33 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     return layer;
   }
   const esbuild = await toolchain.esbuild(project.npmDir);
+  // Pages whose bundle did not finish by its deadline (BB-030).
+  let stalled = 0;
   try {
-    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
-      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+    layer.diagnostics = await checkEntries(
+      compiler,
+      esbuild,
+      entries,
+      project.npmDir,
+      (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+      {
+        onStalled: (page, ms) => {
+          stalled++;
+          layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
+        },
+        onMachine: (page, errno) => {
+          stalled++;
+          layer.info.push(machinePageInfo(page, errno));
+        },
+      },
     );
   } finally {
     await esbuild.stop?.();
+  }
+  if (stalled === entries.length) {
+    // As above: entries that were all skipped are not a layer that ran.
+    layer.info.push('compiler layer n/a: every server-rendered entry was skipped');
+    return layer;
   }
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
@@ -223,6 +247,10 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
   caps: { writes: false, execs: false },
   async run(args, ctx) {
     const project = findProject(ctx.cwd);
+    // Before the app's esbuild is loaded: it starts its service in the folder
+    // the process is in at that moment, and the launch folder may not stay
+    // (BB-031). Every path below is resolved against ctx.cwd, the string.
+    if (ctx.ownsProcess) leaveLaunchFolder(project.npmDir);
     const report = readVersions(project, ctx.cliVersion);
     assertVersionsMatch(report);
     // The log is read first: a refused input stops the check before any layer runs.

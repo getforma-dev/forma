@@ -39,12 +39,12 @@
 // each such file is named in one info line.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, type Project } from './project.js';
+import { notReadInfo, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
@@ -162,8 +162,9 @@ function errorName(err: unknown): string {
 /** A hash of the file's content, or null when it cannot be read (or must not be: BB-022). */
 function stamp(fileName: string): string | null {
   try {
-    if (oddFile(fileName, TYPES_FILE_CAP) !== null) return null;
-    return createHash('sha256').update(readFileSync(fileName)).digest('base64');
+    // One descriptor (BB-032): the size is checked on the file that is read.
+    const read = readRegular(fileName, TYPES_FILE_CAP);
+    return read.ok ? createHash('sha256').update(read.text).digest('base64') : null;
   } catch {
     return null;
   }

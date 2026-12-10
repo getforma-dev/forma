@@ -38,7 +38,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, typ
 import { z } from 'zod';
 import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, readJsonFile } from './core/project.js';
+import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
@@ -242,7 +242,11 @@ export function createMcpServer(opts: McpServerOptions): Server {
     { capabilities: { tools: {} }, instructions: instructionsFor([...byTool.keys()], docsOnly) },
   );
   // The session's esbuild service stops when the session closes, after the
-  // last call holding it (D57); never in the middle of another call's build.
+  // last call holding it; never in the middle of another call's build. Before
+  // that, only a call that abandoned its own build (a deadline passed, or the
+  // service died) stops it: at once when no other call holds it, else at the
+  // last release, and the next call starts a new one (D57 as D65d updates it;
+  // toolchain.ts).
   server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
@@ -319,6 +323,12 @@ export interface ServeResult {
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
   assertOwnInstall(root, opts.cliVersion);
+  // The server serves <root> whatever folder the client started it in (D37),
+  // so it does not stay there: the client's folder may be removed while the
+  // session lives, and the app's esbuild starts its service in the folder the
+  // process is in when it is loaded (BB-031). Only the real stdio process
+  // moves; a test's own transport leaves its process alone.
+  if (opts.transport === undefined) leaveLaunchFolder(path.join(root, ...BIN_UNDER_ROOT.slice(0, 1)));
   const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
   const closed = new Promise<void>((resolve) => {
     const closeSession = server.onclose;

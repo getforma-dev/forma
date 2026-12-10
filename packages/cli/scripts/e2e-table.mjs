@@ -209,10 +209,33 @@ export const PLANTS = Object.freeze({
         },
         // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
         'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
+        // BB-030: a FIFO at a Yarn PnP manifest, which esbuild's resolver looks
+        // for in every folder above an entry. The walk names it at once.
+        'fifo-pnp-manifest': (fx) => fx.fifo('admin/.pnp.cjs'),
+        // BB-030: a FIFO only esbuild's resolver reaches, through a tsconfig
+        // paths alias to a folder (it reads the folder's package.json). No
+        // walk of relative imports finds it: the entry's deadline answers.
+        'fifo-behind-paths-alias': (fx) => {
+          fx.replace('admin/tsconfig.json', '"compilerOptions": {', '"compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@x/*": ["src/x/*"] },');
+          fx.replace('admin/src/home/app.tsx', /^/, 'import "@x/dir";\n');
+          // The folder first: fifo() makes no folders, and write()'s undo removes this one.
+          fx.write('admin/src/x/dir/.e2e-keep', '');
+          fx.fifo('admin/src/x/dir/package.json');
+        },
       }),
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
   ...(CAN_BE_DENIED ? { 'app-root-read-only': (fx) => fx.readOnly('') } : {}),
+  // BB-035: the app root can be written, .claude/ cannot: the skill folder
+  // cannot be made, after AGENTS.md and CLAUDE.md could be. Gated as above.
+  ...(CAN_BE_DENIED
+    ? {
+        'claude-folder-read-only': (fx) => {
+          fx.write('.claude/.e2e-keep', '');
+          fx.readOnly('.claude');
+        },
+      }
+    : {}),
   // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
@@ -221,6 +244,8 @@ export const PLANTS = Object.freeze({
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
     fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
+  // BB-033: build.ts writes admin/out while src/main.rs still embeds admin/dist.
+  'output-dir-not-embedded': (fx) => fx.replace('admin/build.ts', "outputDir: 'dist'", "outputDir: 'out'"),
   // BB-017: admin/package.json saved with a UTF-8 byte order mark, as npm accepts.
   'admin-package-json-bom': (fx) => fx.replace('admin/package.json', /^(?!\uFEFF)/, '\uFEFF'),
   // BB-018: admin/package.json declares a range whose floor is 3.1; 3.2.0 is installed.
@@ -242,6 +267,8 @@ export const PLANTS = Object.freeze({
   // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
   'agents-stamp-shell-source': (fx) =>
     fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
+  // BB-032: an AGENTS.md over the cap forma reads (4 MiB). It is never read.
+  'agents-md-oversized': (fx) => fx.write('AGENTS.md', `# big\n${`${'x'.repeat(79)}\n`.repeat(53_000)}`),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -664,6 +691,28 @@ main.push(
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
+  // BB-032: an AGENTS.md over the read cap. --check answers it as stale
+  // without reading it; the write door refuses before it writes anything.
+  {
+    id: 'minimal/agents/check/oversized',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.detail': 'larger than forma reads', 'files.0.written': false } },
+      files: { absent: ['CLAUDE.md'] },
+    },
+  },
+  {
+    id: 'minimal/agents/oversized/CLI-004',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-004' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
+      files: { absent: ['CLAUDE.md'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   {
     // BB-018: the installed core (3.2.0) decides, not the declared range's floor.
     id: 'minimal/agents/core-range-3.1',
@@ -996,6 +1045,19 @@ const adversarial = [
   },
 
   {
+    // BB-033: the build's manifest lands in admin/out, the binary embeds
+    // admin/dist: not done, and neither cargo nor the server runs.
+    id: 'hand-edited/verify/output-dir-not-embedded',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'output-dir-not-embedded', cleanup: ['admin/out'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-007'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.build': 'ok', 'steps.dist': 'failed' } },
+      text: ['build.ts writes admin/out, but src/main.rs embeds admin/dist; the server would serve an earlier build'],
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
+  {
     // BB-017: a BOM before admin/package.json is not "no build script" (CLI-003).
     id: 'hand-edited/verify/admin-package-json-bom',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'admin-package-json-bom',
@@ -1080,6 +1142,31 @@ const adversarial = [
             },
           },
         },
+        // BB-030: files esbuild's resolver reads on its own. A name the walk
+        // knows is answered at once; one it cannot know costs the page its
+        // deadline, and the other page is still checked on a new service.
+        {
+          id: 'fifo/check/pnp-manifest',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types'], plant: 'fifo-pnp-manifest',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: { ...CHECK_JSON, equal: { 'layers.compiler': 'n/a' }, contains: { info: ['page home skipped: admin/.pnp.cjs, which its build reads, is not a regular file'] } },
+          },
+        },
+        {
+          id: 'fifo/check/behind-paths-alias',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types'], plant: 'fifo-behind-paths-alias',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: {
+              ...CHECK_JSON,
+              equal: { 'layers.compiler': 'ran' },
+              contains: { info: ['page home skipped: its bundle did not finish in 6 s; a file its build reads may not be a regular file'] },
+            },
+          },
+        },
       ]),
   // D61, D62(c): CLI-019 where forma cannot write. A folder without write
   // permission stops neither Windows nor root, so the row is left out there.
@@ -1093,6 +1180,19 @@ const adversarial = [
             codes: ['CLI-019'],
             json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
             files: { absent: ['AGENTS.md'] },
+            forbid: [NO_ABS_PATH],
+          },
+        },
+        // BB-035: a target that cannot be written refuses before any file
+        // changed: AGENTS.md and CLAUDE.md are not left half the job.
+        {
+          id: 'permission/agents/read-only-claude-folder',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'claude', '--skill'], cleanup: AGENTS_FILES, plant: 'claude-folder-read-only',
+          expect: {
+            exit: 3,
+            codes: ['CLI-019'],
+            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write .claude/skills/forma-stack/'] } },
+            files: { absent: ['AGENTS.md', 'CLAUDE.md'] },
             forbid: [NO_ABS_PATH],
           },
         },

@@ -44,7 +44,9 @@ import {
   browserRoutesForSsrPages,
   buildScript,
   distMode,
+  distLink,
   manifestFile,
+  outputFolder,
   mergeFindings,
   npmEnvironmentFailure,
   parseBuildOutput,
@@ -54,14 +56,17 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
+import { builtElsewhere, CARGO_ARGS, crateArtifacts, crateName, embedCrates, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
+  cap,
   CHECK_NEXT,
   displayPath,
+  quote,
   renderCatalogue,
+  stripUnsafe,
   renderVerify,
   verifyText,
   type CatalogueEntry,
@@ -102,6 +107,8 @@ export const VERIFY_NEXT = Object.freeze({
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
   ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
+  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
+  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
   stale: 'Inputs changed while verify ran: run forma verify full again',
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
@@ -109,6 +116,8 @@ export const VERIFY_NEXT = Object.freeze({
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
+  /** The target folder came from another app folder and could not be cleaned (BB-034). */
+  cleanTarget: 'cargo clean in the app root, then forma verify full',
 });
 
 function catalogueFor(coreVersion: string): CatalogueLookup {
@@ -315,6 +324,127 @@ function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: Ru
   return browser.length === 0;
 }
 
+/**
+ * The dist step's second half, for an app with a server (BB-033): the folder
+ * this run's build wrote must be the folder the binary embeds, or the server
+ * would be bound and probed against what an earlier build left elsewhere.
+ * When the Rust sources name no folder the scan can tie to the build, one
+ * info line says so and the run goes on as before.
+ */
+function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
+  const link = distLink(project, config);
+  if (link.state === 'same') return true;
+  const ctx = { root: project.root };
+  if (link.state === 'unknown') {
+    st.info.push(
+      `dist: no #[folder = "..."] in the Rust sources names ${displayPath(outputFolder(project, config), ctx)}, so verify could not tie the build's output to the folder the server embeds`,
+    );
+    return true;
+  }
+  st.steps.dist = 'failed';
+  st.diagnostics.push(
+    cliFinding(
+      'CLI-007',
+      'build',
+      `build.ts writes ${displayPath(link.built, ctx)}, but ${displayPath(link.file, ctx)} embeds ${displayPath(link.embedded, ctx)}; the server would serve an earlier build`,
+      { file: link.file, line: link.line },
+    ),
+  );
+  st.next.push(VERIFY_NEXT.oneDist);
+  return false;
+}
+
+/** The root package's name, which names its binary; null when Cargo.toml gives none. */
+function rootCrate(project: Project): string | null {
+  try {
+    const toml = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    return toml.ok ? crateName(toml.text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The target folder cargo uses for this app, as far as the environment says; a `build.target-dir` in a cargo config is not read. */
+export function targetFolder(project: Project, env: NodeJS.ProcessEnv): string {
+  return path.resolve(project.root, env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR || 'target');
+}
+
+/**
+ * What a target/ built in another folder needs (BB-034, D65a): the crates to
+ * clean, the root's own first and then each crate inside the root that holds
+ * an embed struct, and the dep-info names of their targets, the only ones the
+ * check reads. Null when Cargo.toml names no package: nothing can be told.
+ */
+function cleanPlan(project: Project): { crates: string[]; artifacts: string[] } | null {
+  let toml: string;
+  try {
+    const read = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    if (!read.ok) return null;
+    toml = read.text;
+  } catch {
+    return null;
+  }
+  const root = crateName(toml);
+  if (root === null) return null;
+  const members = embedCrates(project.root, toml).filter((m) => m.name !== root);
+  return {
+    crates: [root, ...members.map((m) => m.name)],
+    artifacts: [...crateArtifacts(project.root, toml), ...members.flatMap((m) => m.artifacts)],
+  };
+}
+
+/**
+ * Before cargo runs (BB-034): a target/ that was built in another folder (the
+ * app was copied with its file times, or moved) holds a binary cargo calls
+ * fresh and that reads the OTHER folder's dist. verify cleans the app crate's
+ * own artifacts and those of each crate in the root that holds an embed
+ * struct (`cargo clean -p <crate> ...`, under target/ only, where verify
+ * already writes: plan §10 A2, D65a), so the cargo step rebuilds them here
+ * and the bind and pages steps meet this folder's dist. Only the dep-info of
+ * those crates' targets is read: the clean removes it and the build writes it
+ * again, so the next run finds nothing and does not clean a second time. When
+ * cargo refuses a crate by name, the whole target is cleaned instead. False
+ * when the clean failed: the cargo step is failed, because the binary cannot
+ * be trusted.
+ */
+async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+  const plan = cleanPlan(project);
+  if (plan === null) return true;
+  const from = builtElsewhere(path.join(targetFolder(project, env), 'debug'), plan.artifacts);
+  if (from === null) return true;
+  const clean = (args: string[]) => session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+  let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
+  let r = await clean(args);
+  if (!r.error && r.code !== 0 && plan.crates.length > 1) {
+    // A crate cargo does not know by that name (not in the build's graph): everything, then.
+    args = ['clean', '--locked'];
+    r = await clean(args);
+  }
+  const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
+  if (r.error) {
+    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+    throw r.error;
+  }
+  // The app folder it came from, by name only: target/debug's grandparent.
+  const origin = quote(cap(stripUnsafe(path.basename(path.dirname(path.dirname(from)))), 80));
+  if (r.code !== 0) {
+    st.steps.cargo = 'failed';
+    st.diagnostics.push({
+      layer: 'rust',
+      code: VERIFY_CARGO_FAILED,
+      severity: 'error',
+      file: '',
+      line: 0,
+      column: 0,
+      message: `target/ was built in another folder (${origin}), so its binary reads that folder's dist, and ${shown} failed; the binary was not rebuilt here`,
+    });
+    st.next.push(VERIFY_NEXT.cleanTarget);
+    return false;
+  }
+  st.info.push(`cargo: target/ was built in another folder (${origin}), so its binary read that folder's dist; ran ${shown} to rebuild it here`);
+  return true;
+}
+
 async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<string | null> {
   let lockNoted = false;
   let reaping: Promise<void> = Promise.resolve();
@@ -350,13 +480,8 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.steps.cargo = 'failed';
     return null;
   }
-  let crate: string | null = null;
-  try {
-    const toml = readRegular(path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
-    if (toml.ok) crate = crateName(toml.text);
-  } catch {
-    // The crate name only breaks a tie between bins.
-  }
+  // The crate name only breaks a tie between bins.
+  const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal);
   if (outcome.environment) {
     st.steps.cargo = 'failed';
@@ -470,6 +595,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
+    // An outputDir verify cannot read without running build.ts: it looks in dist, and says so (BB-033).
+    if (config?.unread.includes('outputDir')) {
+      st.info.push('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
+    }
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
@@ -510,12 +639,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           manifest = readManifest(manifestPath);
           return built;
         },
-        dist: () => distLevel(manifest, config, st),
+        dist: () => distLevel(manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
         },
-        cargo: () => cargoLevel(project, session, env, st),
+        cargo: async () => ((await ownTarget(project, session, env, st)) ? cargoLevel(project, session, env, st) : null),
         serve: async (exe) => {
           await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';

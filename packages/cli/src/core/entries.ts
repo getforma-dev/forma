@@ -328,6 +328,8 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   } else if (groups !== undefined) config.unread.push('navigationGroups');
 
   if (typeof value.outputDir === 'string') config.outputDir = value.outputDir;
+  // Not a literal: the commands fall back to dist, and say so (BB-033).
+  else if (value.outputDir !== undefined) config.unread.push('outputDir');
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
 
   const routes = value.routes;

@@ -70,6 +70,15 @@ export interface LoadedEsbuild {
   file: string;
   build: EsbuildBuild;
   stop?: () => unknown;
+  /**
+   * Says a build this handle started will never settle (its deadline passed,
+   * BB-030) or that the service died (BB-031): the service is stopped, which
+   * kills its child, and the next build() starts a new one. A session's handle
+   * stops it at once when it is the only holder, and otherwise when the last
+   * other call releases the service (D57 as D65d updates it, toolchain.ts);
+   * where it is absent (the shell door's one run) stop() does the same.
+   */
+  abandon?: () => unknown;
 }
 
 /** A finding that is not a compiler code: the entry could not be bundled at all. */
@@ -311,6 +320,41 @@ function isCopyOf(d: RawDiagnostic, f: RawDiagnostic): boolean {
   return d.message.trim() !== '' && f.message.trim() === d.message.trim();
 }
 
+/**
+ * The machine's state leading an esbuild error, not the page's: a handle it
+ * ran out of (EMFILE: this process; ENFILE: the system), or a path longer
+ * than it allows (ENAMETOOLONG: the same app in a shorter folder builds).
+ */
+const MACHINE_STATE = /^\s*(EMFILE|ENFILE|ENAMETOOLONG)\b/;
+
+/**
+ * Whether a rejection of esbuild.build says nothing about the page (BB-031):
+ * it carries no errors[] and no compiler code. esbuild rejects a build whose
+ * sources are wrong with errors[]; a bare Error is its service that could not
+ * start or died ('The service was stopped: spawn ... ENOENT', 'The service is
+ * no longer running: write EPIPE'). That is the environment (CLI-003), never
+ * CHECK-001, which D43 keeps for an entry that could not be compiled.
+ */
+function serviceFailure(err: unknown): boolean {
+  if (err === null || typeof err !== 'object') return true;
+  const errors = (err as { errors?: unknown }).errors;
+  if (Array.isArray(errors) && errors.length) return false;
+  const code = (err as { code?: unknown }).code;
+  return !(typeof code === 'string' && /^BUILD-\d{3}$/.test(code));
+}
+
+/** The refusal for a build service that failed; names an errno when the error has one, never a path. */
+function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
+  const text = err instanceof Error ? err.message : String(err);
+  const errno = /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+  return new CliRefusal(
+    'CLI-003',
+    `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
+    ['npm ci'],
+    { dir: npmDir },
+  );
+}
+
 /** Errors carried by a rejected esbuild.build (or by any thrown error). */
 function thrownMessages(err: unknown): EsbuildMessage[] {
   if (err !== null && typeof err === 'object') {
@@ -326,6 +370,46 @@ function thrownMessages(err: unknown): EsbuildMessage[] {
 /** Told of a file esbuild was about to load that the load guard refused (BB-022). */
 export type OnUnread = (page: string, file: string, why: OddWhy) => void;
 
+// The bound on esbuild's own reads (BB-030). esbuild's resolver opens files no
+// plugin sees and no list can name in full: package.json, tsconfig.json,
+// jsconfig.json and the Yarn PnP manifests in the working folder and in EVERY
+// folder above it, up to the file system's root. One of them that is a FIFO
+// blocks esbuild's child for good, and the build's promise never settles. Node's
+// event loop stays free, so a timer bounds it: each entry's build gets a
+// deadline, and a build that passes it is abandoned (the service is stopped,
+// which kills the blocked child) and its page skipped with an info line.
+/** How long one entry's bundle may take: a real one takes well under a second. */
+export const ENTRY_DEADLINE_MS = 6_000;
+/** The same, once a bundle of this run has passed its deadline: what blocked it usually blocks the next page too. */
+export const ENTRY_DEADLINE_AFTER_STALL_MS = 2_000;
+/** After this many bundles of one run passed their deadline, the pages left are skipped unbuilt, so check answers in bounded time whatever the page count. */
+export const MAX_STALLED_ENTRIES = 3;
+
+/**
+ * Told of a page whose bundle was abandoned. `ms` is the deadline it passed,
+ * or null for a page that was not built because MAX_STALLED_ENTRIES earlier
+ * bundles of the run had passed theirs.
+ */
+export type OnStalled = (page: string, ms: number | null) => void;
+
+/** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG); BB-031. */
+export type OnMachine = (page: string, errno: string) => void;
+
+export interface EntryBounds {
+  /** This entry's deadline; ENTRY_DEADLINE_MS when absent. */
+  deadlineMs?: number;
+  onStalled?: OnStalled;
+  onMachine?: OnMachine;
+}
+
+export interface RunBounds {
+  deadlineMs?: number;
+  afterStallMs?: number;
+  maxStalled?: number;
+  onStalled?: OnStalled;
+  onMachine?: OnMachine;
+}
+
 /** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
 function fromLoadGuard(m: EsbuildMessage): boolean {
   return m.pluginName === LOAD_GUARD || String(m.text ?? '').startsWith(`${LOAD_GUARD}:`);
@@ -336,7 +420,9 @@ function fromLoadGuard(m: EsbuildMessage): boolean {
  * Returns every finding, the earlier ones kept when the walk throws. A file
  * esbuild resolves that is not a regular file, or is over the source cap, is
  * never loaded (source-guard.ts): `onUnread` is told, and the page's bundle
- * stops there.
+ * stops there. A bundle that does not finish by its deadline is abandoned
+ * (BB-030): `bounds.onStalled` is told, the esbuild service is stopped, and the
+ * page has no findings.
  */
 export async function checkEntry(
   compiler: LoadedCompiler,
@@ -344,7 +430,9 @@ export async function checkEntry(
   entry: SsrEntry,
   npmDir: string,
   onUnread?: OnUnread,
+  bounds: EntryBounds = {},
 ): Promise<RawDiagnostic[]> {
+  const deadlineMs = bounds.deadlineMs ?? ENTRY_DEADLINE_MS;
   const unread = new Map<string, OddFile>();
   const guard = loadGuardPlugin((odd) => unread.set(odd.file, odd));
   const reported: CompilerDiagnostic[] = [];
@@ -369,28 +457,69 @@ export async function checkEntry(
     found.push(d);
   };
   let thrown: unknown = null;
+  let stalled = false;
   await quietly(async () => {
+    // The build's own promise: it settles here whatever happens, so a late
+    // rejection after the deadline is nobody's unhandled rejection.
+    const built = (async () => {
+      try {
+        await esbuild.build({
+          absWorkingDir: npmDir,
+          entryPoints: [entry.entry],
+          bundle: true,
+          write: false,
+          packages: 'external',
+          outdir: outDir,
+          format: 'esm',
+          target: 'es2022',
+          jsx: 'transform',
+          jsxFactory: 'h',
+          jsxFragment: 'Fragment',
+          logLevel: 'silent',
+          // The guard first: esbuild asks onLoad callbacks in this order.
+          plugins: [guard, plugin],
+        });
+      } catch (err) {
+        thrown = err;
+      }
+      return 'built' as const;
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'stalled'>((resolve) => {
+      timer = setTimeout(() => resolve('stalled'), deadlineMs);
+    });
     try {
-      await esbuild.build({
-        absWorkingDir: npmDir,
-        entryPoints: [entry.entry],
-        bundle: true,
-        write: false,
-        packages: 'external',
-        outdir: outDir,
-        format: 'esm',
-        target: 'es2022',
-        jsx: 'transform',
-        jsxFactory: 'h',
-        jsxFragment: 'Fragment',
-        logLevel: 'silent',
-        // The guard first: esbuild asks onLoad callbacks in this order.
-        plugins: [guard, plugin],
-      });
-    } catch (err) {
-      thrown = err;
+      stalled = (await Promise.race([built, deadline])) === 'stalled';
+    } finally {
+      clearTimeout(timer);
     }
   });
+  if (stalled) {
+    // Stopping the service kills its child, the one blocked on the read. What
+    // the page reported so far is dropped with it: a half-built page has no
+    // trustworthy findings.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    bounds.onStalled?.(entry.page, deadlineMs);
+    return [];
+  }
+  if (thrown !== null && serviceFailure(thrown)) {
+    // The service is dead: every later build would get the same answer, so it
+    // is given up (a session starts a new one on its next call) and the
+    // command refuses. Nothing here is a finding against the page.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    throw serviceRefusal(thrown, npmDir);
+  }
+  if (thrown !== null) {
+    // The machine's state, not the page's: the page is skipped with an info
+    // line, as the types layer does with what it cannot run.
+    const errno = thrownMessages(thrown)
+      .map((m) => MACHINE_STATE.exec(String(m.text ?? ''))?.[1])
+      .find((e) => e !== undefined);
+    if (errno !== undefined) {
+      bounds.onMachine?.(entry.page, errno);
+      return [];
+    }
+  }
   for (const d of reported) add(fromCompiler(d, entry.page));
   if (thrown !== null) {
     for (const m of thrownMessages(thrown)) {
@@ -408,18 +537,38 @@ export async function checkEntry(
   return found;
 }
 
-/** Runs every entry and dedupes across pages (a shared component reports once). */
+/**
+ * Runs every entry and dedupes across pages (a shared component reports once).
+ * The first bundle that passes its deadline shortens the deadline of the pages
+ * after it, and after MAX_STALLED_ENTRIES of them the rest are not built, so
+ * the run is bounded whatever the page count (BB-030).
+ */
 export async function checkEntries(
   compiler: LoadedCompiler,
   esbuild: LoadedEsbuild,
   entries: SsrEntry[],
   npmDir: string,
   onUnread?: OnUnread,
+  bounds: RunBounds = {},
 ): Promise<RawDiagnostic[]> {
   const out: RawDiagnostic[] = [];
   const seen = new Set<string>();
+  const maxStalled = bounds.maxStalled ?? MAX_STALLED_ENTRIES;
+  let stalled = 0;
   for (const entry of entries) {
-    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread)) {
+    if (stalled >= maxStalled) {
+      bounds.onStalled?.(entry.page, null);
+      continue;
+    }
+    const entryBounds: EntryBounds = {
+      deadlineMs: stalled === 0 ? (bounds.deadlineMs ?? ENTRY_DEADLINE_MS) : (bounds.afterStallMs ?? ENTRY_DEADLINE_AFTER_STALL_MS),
+      onStalled: (page, ms) => {
+        stalled++;
+        bounds.onStalled?.(page, ms);
+      },
+      ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
+    };
+    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds)) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);

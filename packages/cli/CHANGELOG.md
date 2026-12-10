@@ -2,6 +2,73 @@
 
 ## [Unreleased]
 
+- `forma agents` writes its files in two phases (BB-035): every changing file
+  is first staged as a temp file beside its target, its folders made, and only
+  when all are staged is each renamed into place. A target that cannot be
+  written (`agents --client claude --skill` with a read-only `.claude/`) now
+  refuses with `CLI-019` before any file changed, where it had already written
+  `AGENTS.md` and `CLAUDE.md`; the temp files and the folders the run made are
+  removed. `forma explain CLI-019`'s "Nothing was half-written" is true of it.
+  A rename that still fails after staging names the files already written.
+  `forma new --agents`: a refusal of the agent files says the app folder was
+  created and that none of them was written.
+- `forma verify full` no longer trusts a binary that was built in another
+  folder (BB-034). A `target/` copied with its app and its file times (`cp
+  -a`, `rsync -a`, Finder Duplicate) or moved with it holds a binary cargo
+  calls fresh and that reads the ORIGINAL folder's dist. Before the cargo
+  step verify reads, in `target/debug`, the dep-info of the app crate's own
+  targets; when it names another folder verify runs `cargo clean -p <crate>`
+  (the app crate's own artifacts, under `target/` only), says so in an info
+  line, and the cargo step rebuilds the binary here. A copy with a real
+  `BIND-101` now reports it; a renamed app is done after the rebuild instead
+  of `VERIFY-003`. Any other dep-info file there is not read (D65a): one that
+  cargo no longer rewrites (a bin that was removed or renamed) would make
+  every later run clean again. A crate inside the app root that holds an
+  embed struct (`#[folder = "..."]` in a workspace member or a path
+  dependency) is cleaned with the app crate (`-p <crate> -p <member>`), and
+  its dep-info is read too; when cargo refuses a crate by that name the whole
+  target is cleaned.
+- `forma verify full` ties the folder the build wrote to the folder the
+  binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
+  of the frontend than the `#[folder = "..."]` in the Rust sources, the dist
+  step fails with `CLI-007` (`build.ts writes admin/out, but src/main.rs
+  embeds admin/dist; the server would serve an earlier build`), exit 2, not
+  done, before cargo or the server runs. When the sources name no such folder
+  verify says so in one info line and goes on. `forma info` reads the built
+  modes from the same folder (`outputDir`, no longer always `admin/dist`) and
+  names the mismatch; an `outputDir` that is not a literal is named unread.
+- `forma agents` and `forma agents --check` read `AGENTS.md`, `CLAUDE.md`, a
+  client config and each skill file through one descriptor with a 4 MiB cap
+  (BB-032), instead of whole. Under `--check` a file over the cap is listed
+  as stale (`larger than forma reads`), exit 2; the write door refuses with
+  `CLI-004` before it writes anything; a skill copy over the cap is a differing
+  copy (`CLI-009`). A folder on the way that cannot be searched refuses with
+  `CLI-019` and the root-relative path, where it was an uncoded internal error
+  with an absolute path. The Rust scan and the types layer's file stamp use
+  the same bounded read.
+- `forma check` no longer depends on the folder it was launched in (BB-031).
+  The shell command moves into the app's npm folder before it loads the app's
+  esbuild, and `forma mcp` does so at startup, so a launch folder that is
+  removed meanwhile cannot make esbuild's service fail to start (a false
+  `CHECK-001` on every page) or its sync call wait for good. A build service
+  that still fails is the environment, not a finding: `CLI-003`, exit 3, next
+  `npm ci`, and an MCP session starts a new service on its next call. A bundle
+  that runs out of file handles (`EMFILE`, `ENFILE`), or meets a path longer
+  than the machine allows (`ENAMETOOLONG`), skips its page with an info line.
+  `CLI-003` also answers the app's own CLI, or create-app under
+  `forma new`, that cannot be started because the working folder went.
+- `forma check` answers when a file esbuild reads on its own account is a FIFO
+  or never ends (BB-030): each page's bundle has a deadline (6 s; 2 s once one
+  bundle of the run has passed its own, and after three the pages left are not
+  built). A bundle that passes it is abandoned, esbuild's service is stopped
+  and started again for the next page, and the page is skipped with an info
+  line (`page home skipped: its bundle did not finish in 6 s; ...`), exit 0,
+  never a finding. In an MCP session the stop is at once when no other call
+  holds the service, and otherwise waits for the last running call to let go;
+  the next call starts a new service (D57 as D65d updates it). The walk before the build now
+  also names, at once, a Yarn PnP manifest (`.pnp.cjs`, `.pnp.js`,
+  `.pnp.data.json`), the `package.json` of a folder an entry imports, and a
+  `tsconfig.json` extended from a package.
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the
@@ -133,7 +200,8 @@
   `explain` and `docs` only and loads no compiler, TypeScript or app code;
   `check` and `info` stay listed and answer `CLI-005` with the shell line that
   runs them. A session keeps one esbuild service and stops it only when the
-  session closes and no call holds it (D57), so concurrent `check` calls no
+  session closes and no call holds it (D57; since BB-030 also when a call
+  abandons a bundle at its deadline, D65d), so concurrent `check` calls no
   longer hang; the shell door still stops it after its one run. Tests, in
   memory and as a stdio child in both modes, patch Node's socket, listener and
   request entry points (`net`, `http`, `https`, `http2`, `tls`, `dgram`,

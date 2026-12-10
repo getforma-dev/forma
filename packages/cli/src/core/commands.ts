@@ -29,6 +29,13 @@ export interface CommandContext {
    * session's, resolved once (src/core/toolchain.ts).
    */
   toolchain?: Toolchain;
+  /**
+   * Set by the shell door when this run is the process itself (bin/forma.js,
+   * not a test or the MCP door calling in): the command may move the process
+   * out of the folder it was launched in (BB-031, project.ts leaveLaunchFolder).
+   * `cwd` above stays the launch folder, as a string, for path arguments.
+   */
+  ownsProcess?: boolean;
   /** The shell door's stdin, for `forma check --log -`; the MCP door has none (its stdin is the protocol). */
   stdin?: () => NodeJS.ReadableStream;
 }
