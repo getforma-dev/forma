@@ -285,21 +285,21 @@ export interface ServeOptions {
   transport?: Transport;
 }
 
+/** The console methods that write to stdout: dir writes there directly, not through log. */
+const STDOUT_METHODS = ['log', 'info', 'debug', 'dir', 'dirxml', 'table'] as const;
+
 /**
- * Sends console.log, info and debug to stderr (warn and error go there
- * already) and returns the function that gives them back. In an MCP session
- * stdout is the JSON-RPC channel: a stray console line there would corrupt it.
+ * Sends every stdout-bound console method (log, info, debug, dir, dirxml and
+ * table; warn, error and trace go to stderr already) to stderr and returns the
+ * function that gives them back. In an MCP session stdout is the JSON-RPC
+ * channel: a stray console line there would corrupt it.
  */
 export function routeConsoleToStderr(): () => void {
   const toStderr = new Console({ stdout: process.stderr, stderr: process.stderr });
-  const saved = { log: console.log, info: console.info, debug: console.debug };
-  console.log = toStderr.log.bind(toStderr);
-  console.info = toStderr.info.bind(toStderr);
-  console.debug = toStderr.debug.bind(toStderr);
+  const saved = STDOUT_METHODS.map((m) => [m, console[m]] as const);
+  for (const m of STDOUT_METHODS) (console as unknown as Record<string, unknown>)[m] = toStderr[m].bind(toStderr);
   return () => {
-    console.log = saved.log;
-    console.info = saved.info;
-    console.debug = saved.debug;
+    for (const [m, fn] of saved) (console as unknown as Record<string, unknown>)[m] = fn;
   };
 }
 

@@ -27,7 +27,9 @@
 // the root (an import, a declaration), but a file whose real path is outside
 // the app root is never type-checked and never reported. A source file there
 // (not a declaration file) gets one info line naming it as
-// `<outside-root>/<basename>`, as the compiler layer names a skipped entry.
+// `<outside-root>/<basename>`, as the compiler layer names a skipped entry,
+// unless it sits under a node_modules path segment (a hoisted or linked
+// package): that one is skipped without a line.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -226,6 +228,11 @@ function outsideRoot(root: string): (file: string) => string | null {
   };
 }
 
+/** Whether a path has a node_modules segment. */
+function inNodeModules(file: string): boolean {
+  return file.split(/[\\/]/).includes('node_modules');
+}
+
 function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript | null, onSession: (key: string) => void): TypesLayer {
   const layer: TypesLayer = { state: 'n/a', info: [], diagnostics: [] };
   const npmDir = project.npmDir;
@@ -259,10 +266,17 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const configErrors = [...(read.error ? [read.error] : []), ...parsed.errors];
   const outside = outsideRoot(project.root);
   const skipped = new Set<string>();
-  const skip = (real: string) => skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
+  // A package under node_modules (hoisted or linked out of the root) is skipped
+  // without a line, so such packages cannot flood the answer. TypeScript names
+  // a linked package's file by its real path, so a file it loaded as an
+  // external library counts too.
+  const skip = (file: string, real: string) => {
+    if (inNodeModules(file) || inNodeModules(real)) return;
+    skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
+  };
   const rootNames = parsed.fileNames.filter((f) => {
     const real = outside(f);
-    if (real !== null) skip(real);
+    if (real !== null) skip(f, real);
     return real === null;
   });
   s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
@@ -271,7 +285,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   for (const sf of b.getProgram().getSourceFiles()) {
     const real = outside(sf.fileName);
     if (real === null) inside.push(sf);
-    else if (!sf.isDeclarationFile) skip(real);
+    else if (!sf.isDeclarationFile && !b.getProgram().isSourceFileFromExternalLibrary(sf)) skip(sf.fileName, real);
   }
   const all = [
     ...b.getConfigFileParsingDiagnostics(),

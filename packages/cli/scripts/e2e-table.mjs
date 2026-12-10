@@ -502,7 +502,7 @@ main.push(
     expect: {
       exit: 2,
       codes: ['CLI-009'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-009' } },
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-009' }, contains: { message: ['.claude/skills/forma-stack/SKILL.md differs from the forma-stack skill this CLI ships'] } },
       files: { absent: ['AGENTS.md', 'CLAUDE.md'], contains: { '.claude/skills/forma-stack/SKILL.md': ['# my own forma-stack skill'] } },
       forbid: [NO_ABS_PATH],
     },
@@ -510,7 +510,7 @@ main.push(
   {
     id: 'dashboard/agents/CLI-017',
     app: 'dashboard', door: 'cli-text', launch: 'npx', command: 'agents', args: [], plant: 'agents-md-symlink', cleanup: AGENTS_FILES,
-    expect: { exit: 2, codes: ['CLI-017'], text: ['AGENTS.md'], files: { contains: { 'AGENTS.md': ['# AGENTS.md outside the app'] } }, forbid: [NO_ABS_PATH] },
+    expect: { exit: 2, codes: ['CLI-017'], text: ['AGENTS.md is a symlink; forma writes no file through a link'], files: { contains: { 'AGENTS.md': ['# AGENTS.md outside the app'] } }, forbid: [NO_ABS_PATH] },
   },
   // forma new (#250): from the packed tarball in an empty folder, the app and
   // the claude agent files, next[] in loop (a)'s order ending with verify full.
@@ -545,7 +545,7 @@ main.push(
   {
     id: 'cli-host/new/CLI-018',
     app: 'cli-host', door: 'cli-text', launch: 'node', command: 'new', args: ['taken', '--template', 'minimal'], plant: 'new-target-exists',
-    expect: { exit: 2, codes: ['CLI-018'], text: ['next: Pick another name'], files: { present: ['taken/README.md'], absent: ['taken/admin', 'taken/AGENTS.md'] } },
+    expect: { exit: 2, codes: ['CLI-018'], text: ['taken already exists here; forma new creates only a new folder', 'next: Pick another name'], files: { present: ['taken/README.md'], absent: ['taken/admin', 'taken/AGENTS.md'] } },
   },
   // The mcp door: one clean call per tool, structuredContent leading with done and next (D40).
   {

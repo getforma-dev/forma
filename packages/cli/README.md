@@ -157,7 +157,7 @@ next line to run.
 | `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
 | `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
 | `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
-| `CLI-009` | 2 | Differing forma-stack entry in a client config | Merge the forma-stack entry by hand |
+| `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
 | `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |

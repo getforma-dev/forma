@@ -42,7 +42,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-006': { meaning: 'Timeout (default 540 s)', exit: 3, next: 'Re-run the command in the background' },
   'CLI-007': { meaning: 'Stale or browser-mode dist for an SSR page', exit: 2, next: 'Run the SSR build' },
   'CLI-008': { meaning: 'Server listened off loopback', exit: 2, next: 'Fix the bind in src/main.rs' },
-  'CLI-009': { meaning: 'Differing forma-stack entry in a client config', exit: 2, next: 'Merge the forma-stack entry by hand' },
+  'CLI-009': { meaning: 'Differing forma-stack entry in a client config, or a differing skill copy', exit: 2, next: 'Merge the forma-stack entry by hand' },
   'CLI-010': { meaning: 'cargo or npm network or permission failure', exit: 3, next: 'cargo fetch --locked (with network approval)' },
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },

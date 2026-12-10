@@ -2,18 +2,19 @@
 // never reach it (wave 7 integration, C1). quietly() (src/core/compiler.ts)
 // silences the console around the compiler; two calls that overlap (two check
 // calls in one MCP session) must leave it silenced until the last one ends,
-// and then give the console back as it was. serveStdio routes console.log,
-// info and debug to stderr for the session (routeConsoleToStderr).
+// and then give the console back as it was. serveStdio routes every
+// stdout-bound console method (log, info, debug, dir, dirxml, table) to stderr
+// for the session (routeConsoleToStderr).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { quietly } from '../src/core/compiler.js';
 import { routeConsoleToStderr } from '../src/mcp.js';
 
-const METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+const METHODS = ['log', 'info', 'warn', 'error', 'debug', 'dir', 'dirxml', 'table'] as const;
 const saved = METHODS.map((m) => console[m]);
 
 afterEach(() => {
-  METHODS.forEach((m, i) => (console[m] = saved[i]));
+  METHODS.forEach((m, i) => ((console as unknown as Record<string, unknown>)[m] = saved[i]));
   vi.restoreAllMocks();
 });
 
@@ -90,5 +91,32 @@ describe('routeConsoleToStderr()', () => {
     expect(outWrites).toEqual([]);
     expect(errWrites).toEqual(['one\n', 'two\n', 'three\n']);
     expect({ log: console.log, info: console.info, debug: console.debug }).toEqual(before);
+  });
+
+  it('sends console.dir and console.table to stderr, never stdout, and restores all six methods', () => {
+    const outWrites: string[] = [];
+    const errWrites: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      outWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stdout.write);
+    vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      errWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    const names = ['log', 'info', 'debug', 'dir', 'dirxml', 'table'] as const;
+    const before = names.map((m) => console[m]);
+    const restore = routeConsoleToStderr();
+    console.dir({ dir: 'four' });
+    console.dirxml('five');
+    console.table([{ table: 'six' }]);
+    restore();
+    vi.restoreAllMocks();
+    expect(outWrites).toEqual([]);
+    const err = errWrites.join('');
+    expect(err).toContain("dir: 'four'");
+    expect(err).toContain('five');
+    expect(err).toContain('six');
+    expect(names.map((m) => console[m])).toEqual(before);
   });
 });
