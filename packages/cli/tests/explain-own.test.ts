@@ -16,6 +16,8 @@ import { tempDir } from './fixtures.js';
 const bundle = loadBundle('3.2.0');
 const EXPECTED = [
   ...Array.from({ length: 19 }, (_, i) => `CLI-${String(i + 1).padStart(3, '0')}`),
+  // BB-054: the compiler layer's own code, which forma check emits (D43, D50).
+  'CHECK-001',
   'CHECK-101',
   'CHECK-102',
   'CHECK-103',
