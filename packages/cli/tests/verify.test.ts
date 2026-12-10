@@ -2,6 +2,7 @@
 // (plan steps 2.1-2.2). `npm test -- verify` selects this file; the real runs on
 // scaffolded templates are in tests/slow/verify-templates.test.ts.
 
+import { chmodSync, renameSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -589,9 +590,9 @@ describe('verify review round 2 (FX-242)', () => {
     let n = 0;
     expect(writePidfile(file, { ...old, owner: 3 }, (from, to) => {
       if (n++ < 2) throw eperm();
-      writePidfile(to, { ...old, owner: 3 });
-      void from;
+      renameSync(from, to);
     })).toBe(true);
+    expect(n).toBe(3);
     expect(readPidfile(file)?.owner).toBe(3);
   });
 
@@ -685,7 +686,7 @@ describe('verify review round 2 (FX-242)', () => {
     const dir = tempDir();
     const exe = path.join(dir, 'server.mjs');
     write(exe, `#!${process.execPath}\nconsole.log('FORMA_LISTENING http://[::1]@example.com/');\nsetInterval(() => {}, 1000);\n`);
-    (await import('node:fs')).chmodSync(exe, 0o755);
+    chmodSync(exe, 0o755);
     const s = new ProcessSession({ pidfile: path.join(dir, 'verify.pid'), deadline: Date.now() + 20_000, watchdog: false, forwardSignals: false });
     await s.start();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');

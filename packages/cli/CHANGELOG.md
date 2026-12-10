@@ -87,3 +87,19 @@
   itself. The lifecycle tests run on Windows too (timeout, `close()`, the
   kill-parent watchdog through `taskkill`, the pidfile reap and the PID-reuse
   guards); only signal forwarding is POSIX-only.
+- verify review fixes, round 2 (PR #242): the owner check fails closed: a
+  live owner pid whose command or start time cannot be read (ps or PowerShell
+  failed, no ps) counts as alive, so the second run is refused with `CLI-013`
+  and no group of a live run is ever stopped; `CLI-013`'s next line adds the
+  way out for a reused pid (delete `target/forma-cli/verify.pid`). Reap and
+  claim run under a start lock (`target/forma-cli/verify.pid.lock`, exclusive
+  create, judged stale by the same identity rule), and a pidfile is deleted
+  only when it still holds what was read, so two runs starting together never
+  both claim. Linux reads the identity from `/proc` (no ps needed). The
+  `FORMA_LISTENING` line is parsed as a URL and must be http with no userinfo
+  on 127.0.0.1, localhost or [::1]; the probes go to its origin
+  (`http://[::1]@example.com/` is `CLI-008`, with no request). npm or cargo
+  ended by a signal verify did not send is the new `CLI-014` (exit 3, D51).
+  `spawn()` refuses from the moment a signal arrives, and a busy pidfile
+  rename on Windows is retried for at most 200 ms and never throws from a
+  child's close handler.
