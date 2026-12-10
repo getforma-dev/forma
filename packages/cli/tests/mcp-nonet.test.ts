@@ -5,7 +5,8 @@
 // --docs-only mode, and every tool is called on a minimal app: nothing throws
 // from the patch, and no server or UDP socket is among the active handles.
 // The bundle holds the SDK's stdio server path only: no http, SSE or
-// streamable-HTTP server code, and no import of a network module.
+// streamable-HTTP server code, and no import of a network module but verify's
+// loopback serve probe (#242), which no MCP tool runs.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
@@ -239,18 +240,34 @@ describe('mcp-nonet: only the SDK’s stdio server path is bundled', () => {
     }
   });
 
-  it('no file in dist imports a network module', () => {
+  // forma verify (#242) starts the app's server and probes it on loopback, so
+  // its serve probe (src/core/serve-probe.ts) imports `connect` from net. That
+  // one import is allowed, in the chunk that holds the probe and nowhere else:
+  // verify is not an MCP tool, and the runtime tests above show the MCP door
+  // makes no attempt and opens no listener.
+  const PROBE_NET_IMPORT = /^import \{ connect \} from "net";$/m;
+
+  it('no file in dist imports a network module, but for the verify serve probe’s loopback connect', () => {
     const NET = /^(?:node:)?(?:http|https|http2|net|tls|dgram)$/;
+    let probes = 0;
     for (const file of files) {
       const src = readFileSync(path.join(dist, file), 'utf8');
+      const holdsProbe = src.includes('\n// src/core/serve-probe.ts\n');
+      const scanned = holdsProbe ? src.replace(PROBE_NET_IMPORT, '') : src;
+      if (holdsProbe) {
+        expect(file, 'the serve probe stays out of the MCP chunk').not.toBe(chunk);
+        expect(src, file).toMatch(PROBE_NET_IMPORT);
+        probes++;
+      }
       const specifiers = [
-        ...[...src.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gm)].map((m) => m[1]),
-        ...[...src.matchAll(/^import\s*["']([^"']+)["']/gm)].map((m) => m[1]),
-        ...[...src.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
-        ...[...src.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
+        ...[...scanned.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gm)].map((m) => m[1]),
+        ...[...scanned.matchAll(/^import\s*["']([^"']+)["']/gm)].map((m) => m[1]),
+        ...[...scanned.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
+        ...[...scanned.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
       ];
       expect(specifiers.length, file).toBeGreaterThan(0);
       for (const s of specifiers) expect(s, file).not.toMatch(NET);
     }
+    expect(probes).toBe(1);
   });
 });
