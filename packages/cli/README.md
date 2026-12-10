@@ -33,6 +33,37 @@ and that path fixes the root.
 |---|---|---|---|
 | `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
 
+`forma agents [--client claude|codex|claude-desktop] [--skill] [--check]`
+(step 3.2) writes the Forma rules block into `AGENTS.md` at the app root,
+between `<!-- BEGIN:forma-agent-rules 3.2.0 cli=<version> -->` and
+`<!-- END:forma-agent-rules -->`, rendered from `templates/agents-block.md`;
+every byte outside the markers stays as it was, and a second run writes
+nothing. `CLAUDE.md` gains one `@AGENTS.md` line when it has none. Only a
+named client gets files: `--client claude` merges the `forma-stack` server
+into `.mcp.json` at the root (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`)
+and in `admin/` (`node node_modules/@getforma/cli/bin/forma.js mcp`), keeping
+every other server, and prints the approve-and-restart step; `codex` and
+`claude-desktop` keep their MCP config at user level, so forma prints an
+opt-in entry with the absolute path of this app's bin and writes none. No
+approval, trust or autostart setting is ever written. `--skill` copies the
+bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+`--check` writes nothing and exits 2 when a file is missing or stale. It runs
+nothing.
+
+`forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
+(step 3.3) runs the exact `@getforma/create-app@3.2.0` this package depends on,
+as `process.execPath` with an argv array, no shell and no prompts; create-app
+copies the template and makes the app's first git commit within 60 s
+(`CLI-006`). With `--agents` it then writes that client's agent files, left
+for your next commit. The answer is `{dir, files[], next[]}`.
+
+| Code | Exit | Meaning | Next |
+|---|---|---|---|
+| `CLI-004` | 2 | `AGENTS.md` holds more than one BEGIN/END marker pair | Keep one pair, then re-run |
+| `CLI-009` | 2 | A different `forma-stack` entry (or skill copy) is already there | Merge by hand |
+| `CLI-017` | 2 | A target is a symlink, sits under one, or has more than one hard link | Check the named file |
+| `CLI-018` | 2 | `forma new`: the folder already exists (left untouched) | Pick another name |
+
 `forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
@@ -99,6 +130,7 @@ npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the T
 npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
 npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
 npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
+npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
 npm run test:slow                      # forma check and forma mcp on scaffolded 3.2.0 templates (needs the registry), tarball size
 node scripts/check-block.mjs           # the 3.2.1 agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page

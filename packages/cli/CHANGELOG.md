@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+- `forma agents [--client c] [--skill] [--check]` (step 3.2): the managed block
+  in `AGENTS.md` between its markers (bytes outside untouched, a second run a
+  no-op, `CLI-004` on more than one marker pair), one `@AGENTS.md` line in
+  `CLAUDE.md`, and files for a named client only: `--client claude` merges the
+  `forma-stack` key into `.mcp.json` at the root and in `admin/` (D39),
+  `CLI-009` on a differing entry with nothing written; `codex` and
+  `claude-desktop` get a printed opt-in entry with the absolute bin path (D53).
+  `--skill` copies the bundled skill to `.claude/skills/forma-stack/`.
+  `--check` writes nothing and exits 2 when missing or stale. Every write is a
+  temp file plus a rename; a symlink on the way or a target with more than one
+  hard link is refused with the new `CLI-017`. The package now ships `skills/`.
+- `forma new <name> --template t [--agents c]` (step 3.3): runs the exact
+  `@getforma/create-app@3.2.0` (a new exact dependency; shrinkwrap gains it and
+  `prompts` 2.4.2, `kleur` 3.0.3, `sisteransi` 1.0.5, all MIT) through
+  `process.execPath`, no shell, no prompts, 60 s for it and its git commit
+  (`CLI-006`, process group killed); an existing folder is refused with the
+  new `CLI-018` and left untouched; with `--agents` the agent files follow,
+  uncommitted. The answer is `{dir, files[], next[]}` in loop (a)'s order.
+
 - `forma info` shows the app's shape (plan step 1.7): `pages[]` with name,
   route, `mode_declared` (from `admin/build.ts`), `mode_built` (from
   `admin/dist/manifest.json`: `ssr`, `browser` when a route has mode browser or
