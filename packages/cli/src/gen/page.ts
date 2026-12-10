@@ -19,7 +19,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, UsageError } from '../core/codes.js';
-import { readSafe } from '../core/safe-write.js';
+import { readSafe, safeTarget } from '../core/safe-write.js';
 import { ANCHORS, blockEnd, entryIndent, indentOf, matches, type Anchor, type AnchorMiss } from './anchors.js';
 import { applyInsertions, unifiedDiff, type FileChange, type Insertion } from './diff.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
@@ -49,11 +49,13 @@ const RESERVED_NAMES = new Set([
   'as', 'async', 'await', 'box', 'break', 'const', 'continue', 'crate', 'do', 'dyn', 'else', 'enum', 'extern', 'false',
   'final', 'fn', 'for', 'gen', 'if', 'impl', 'in', 'let', 'loop', 'macro', 'match', 'mod', 'move', 'mut', 'priv', 'pub',
   'ref', 'return', 'self', 'static', 'struct', 'super', 'trait', 'true', 'try', 'type', 'typeof', 'unsafe', 'unsized',
-  'use', 'virtual', 'where', 'while', 'yield', 'abstract', 'become', 'override',
+  'use', 'virtual', 'where', 'while', 'yield', 'abstract', 'become', 'override', 'union', 'macro_rules', 'raw', 'safe',
   'main', 'favicon', 'render', 'branch', 'state', 'app', 'pages', 'manifest', 'navigation', 'shell', 'assets', 'listener',
   'port', 'route', 'ctx', 'rendered', 'page', 'error', 'errors',
 ]);
 const HELP = ['forma add page --help'];
+/** The most of src/main.rs or admin/build.ts the generator reads. */
+export const SOURCE_CAP = 1024 * 1024;
 const ADD_LAYOUT = 'forma docs recipes/add-layout';
 const BROWSER_PAGE = 'forma docs recipes/browser-page';
 
@@ -80,12 +82,94 @@ export function validateRequest(req: PageRequest): void {
 }
 
 function dependsOnRouter(root: string): boolean {
+  // readSafe follows no link (CLI-017 on one); a missing or unreadable file is no dependency.
+  const text = readSafe(root, 'admin/package.json');
+  if (text === null) return false;
   try {
-    const pkg = JSON.parse(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
+    const pkg = JSON.parse(text) as Record<string, Record<string, string> | undefined>;
     return ['dependencies', 'devDependencies'].some((f) => pkg[f] !== undefined && Object.hasOwn(pkg[f]!, '@getforma/router'));
   } catch {
     return false;
   }
+}
+
+/** readSafe with a size cap: a file over SOURCE_CAP is CLI-004 (it is not read, so no anchor can be placed). */
+function readCapped(root: string, rel: string): string | null {
+  const abs = safeTarget(root, rel);
+  let size: number;
+  try {
+    size = lstatSync(abs).size;
+  } catch {
+    return null;
+  }
+  if (size > SOURCE_CAP) {
+    throw new CliRefusal('CLI-004', `${rel} is larger than 1 MiB (${size} bytes); forma add page reads at most 1 MiB of it, found no anchor and wrote nothing`, [
+      'Add the page by hand: forma docs recipes/add-page',
+    ]);
+  }
+  return readSafe(root, rel);
+}
+
+/** Whether a text uses CRLF line endings (most of its line breaks are CRLF). */
+export function isCrlf(text: string): boolean {
+  const crlf = text.match(/\r\n/g)?.length ?? 0;
+  return crlf > 0 && crlf * 2 >= (text.match(/\n/g)?.length ?? 0);
+}
+
+/**
+ * The names the `use` declarations of a Rust source bring into scope: each
+ * leaf of a use tree, an `as` alias instead of its path, a `self` leaf as the
+ * module it names. `as _` and globs bring no name.
+ */
+export function useNames(source: string): Map<string, string> {
+  const names = new Map<string, string>();
+  const statements = source.match(/^[ \t]*(?:pub(?:\([^)\n]*\))?\s+)?use\s+[^;]*;/gm) ?? [];
+  for (const statement of statements) {
+    const shown = statement.trim().replace(/\s+/g, ' ');
+    const body = statement.replace(/\/\/[^\n]*/g, '').replace(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+/, '');
+    const tokens = body.match(/(?:r#)?[A-Za-z_][A-Za-z0-9_]*|::|[{},*]/g) ?? [];
+    const prefixes: (string | undefined)[] = [];
+    let last: string | undefined;
+    let pending = false;
+    const emit = (name: string | undefined) => {
+      if (name !== undefined && name !== '_' && !names.has(name.replace(/^r#/, ''))) names.set(name.replace(/^r#/, ''), shown);
+    };
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]!;
+      if (t === '::' || t === '*') {
+        pending = false;
+      } else if (t === '{') {
+        prefixes.push(last);
+        last = undefined;
+        pending = false;
+      } else if (t === ',' || t === '}') {
+        if (pending) emit(last);
+        pending = false;
+        last = undefined;
+        if (t === '}') prefixes.pop();
+      } else if (t === 'as') {
+        emit(tokens[i + 1]);
+        i++;
+        pending = false;
+      } else {
+        last = t === 'self' ? prefixes.at(-1) : t;
+        pending = true;
+      }
+    }
+    if (pending) emit(last);
+  }
+  return names;
+}
+
+/** The items src/main.rs declares at any depth (fn, const, static, struct, enum, type, mod, trait, union, macro), by name. */
+function itemNames(source: string): Map<string, string> {
+  const names = new Map<string, string>();
+  const items = /\b(fn|const|static|struct|enum|type|mod|trait|union)\s+(?:mut\s+)?((?:r#)?[A-Za-z_][A-Za-z0-9_]*)|\bmacro_rules!\s*([A-Za-z_][A-Za-z0-9_]*)/g;
+  for (const m of source.matchAll(items)) {
+    const name = (m[2] ?? m[3]!).replace(/^r#/, '');
+    if (!names.has(name)) names.set(name, m[3] !== undefined ? `macro_rules! ${name}` : `${m[1]} ${name}`);
+  }
+  return names;
 }
 
 /** The page file. */
@@ -267,6 +351,8 @@ function collisions(req: PageRequest, main: string, build: string, stateBlock: s
   const checks: [boolean, string][] = [
     [new RegExp(`\\bstruct ${props}\\b`).test(main), `src/main.rs already declares struct ${props}`],
     [new RegExp(`\\bfn ${req.name}\\s*[<(]`).test(main), `src/main.rs already has a fn ${req.name}`],
+    [useNames(main).has(req.name), `the page name ${req.name} clashes with ${req.name}, which src/main.rs imports (${useNames(main).get(req.name)})`],
+    [itemNames(main).has(req.name), `the page name ${req.name} clashes with the item ${itemNames(main).get(req.name)} in src/main.rs`],
     [new RegExp(`\\b${req.name}_page\\b`).test(main), `src/main.rs already uses ${req.name}_page`],
     [new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(stateBlock), `AppState already has a field ${req.name}`],
     [main.includes(`.route(${JSON.stringify(req.route)},`), `src/main.rs already routes ${req.route}`],
@@ -285,8 +371,8 @@ export function planPage(root: string, req: PageRequest): PagePlan {
   validateRequest(req);
   const buildRel = 'admin/build.ts';
   const mainRel = 'src/main.rs';
-  const build = readSafe(root, buildRel);
-  const main = readSafe(root, mainRel);
+  const build = readCapped(root, buildRel);
+  const main = readCapped(root, mainRel);
   if (build === null || main === null) {
     throw new CliRefusal('CLI-003', `forma add page needs ${build === null ? buildRel : mainRel}, as create-app makes it`);
   }
@@ -352,10 +438,15 @@ export function planPage(root: string, req: PageRequest): PagePlan {
   ];
   const changes: FileChange[] = [
     { path: pageRel, before: null, after: pageSource(req.name, props.fields, req.island) },
-    { path: buildRel, before: build, after: applyInsertions(build, buildIns) },
-    { path: mainRel, before: main, after: applyInsertions(main, mainIns) },
+    { path: buildRel, before: build, after: applyInsertions(build, withEol(buildIns, isCrlf(build))) },
+    { path: mainRel, before: main, after: applyInsertions(main, withEol(mainIns, isCrlf(main))) },
   ];
   return { shape, changes, diff: changes.map(unifiedDiff).join('') };
+}
+
+/** The inserted lines end as the file's own lines do: a CRLF file gets CRLF lines. */
+function withEol(insertions: readonly Insertion[], crlf: boolean): Insertion[] {
+  return crlf ? insertions.map((ins) => ({ at: ins.at, lines: ins.lines.map((l) => `${l}\r`) })) : [...insertions];
 }
 
 function existsSafe(root: string, rel: string): boolean {

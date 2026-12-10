@@ -12,11 +12,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { run } from '../src/cli.js';
-import { addCommand, type AddData } from '../src/commands/scaffold.js';
+import { addCommand, addSeams, type AddData } from '../src/commands/scaffold.js';
 import { createAppBin } from '../src/commands/new.js';
 import { CliRefusal, UsageError } from '../src/core/codes.js';
 import { COMMANDS } from '../src/core/commands.js';
 import { ownVersion } from '../src/core/versions.js';
+import { useNames } from '../src/gen/page.js';
 import { planProps } from '../src/gen/props-map.js';
 import { makeTsOnly, tempDir } from './fixtures.js';
 
@@ -103,7 +104,8 @@ describe('forma add page: golden diffs, byte-stable, nothing written without --w
     const root = scaffold('minimal');
     const twin = scaffold('minimal');
     const dry = await forma(twin, ['add', 'page', 'settings', '--route', '/settings']);
-    const apply = spawnSync('git', ['apply', '-'], { cwd: twin, input: dry.out, encoding: 'utf8' });
+    // autocrlf off: git on a Windows runner would write the new file with CRLF; the CLI writes LF.
+    const apply = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply', '-'], { cwd: twin, input: dry.out, encoding: 'utf8' });
     expect(apply.status, apply.stderr).toBe(0);
     const wet = add(root, { write: true });
     expect(wet.exit).toBe(0);
@@ -180,6 +182,16 @@ describe('forma add page: refusals', () => {
     expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
   });
 
+  it.skipIf(!linkOk)('reads admin/package.json without following a link (CLI-017)', () => {
+    const root = scaffold('dashboard');
+    const real = path.join(root, 'admin/package.real.json');
+    writeFileSync(real, read(root, 'admin/package.json'));
+    rmSync(path.join(root, 'admin/package.json'));
+    symlinkSync(real, path.join(root, 'admin/package.json'));
+    const err = refusal(() => add(root)) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-017', expect.stringContaining('admin/package.json')]);
+  });
+
   it('a name or route the app already uses is a usage error; a TS-only package is CLI-003', () => {
     const root = scaffold('minimal');
     expect(refusal(() => add(root, { route: '/about' })).message).toBe('src/main.rs already routes /about; pick another page name or --route');
@@ -242,12 +254,139 @@ describe('forma add page: props mapping (D31, F9 emitter)', () => {
   });
 
   it('the vendored emitter and schema types are the compiler’s own (F9), byte for byte', () => {
-    const compiler = readFileSync(path.join(COMPILER, 'props-rust.ts'), 'utf8');
-    const vendored = readFileSync(path.join(GEN, 'props-rust.ts'), 'utf8');
+    // A Windows checkout may give either file CRLF; the bytes compared are the LF text.
+    const compiler = readFileSync(path.join(COMPILER, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const vendored = readFileSync(path.join(GEN, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(vendored).toBe(compiler.replace("import type { PropsSchema, SchemaType } from './fmir-payload';", "import type { PropsSchema, SchemaType } from './schema.js';"));
-    const payload = readFileSync(path.join(COMPILER, 'fmir-payload.ts'), 'utf8');
+    const payload = readFileSync(path.join(COMPILER, 'fmir-payload.ts'), 'utf8').replace(/\r\n/g, '\n');
     const types = /export type SchemaType =[\s\S]*?export type PropsSchema = [^\n]*\n/.exec(payload)![0];
-    expect(readFileSync(path.join(GEN, 'schema.ts'), 'utf8')).toContain(types);
+    expect(readFileSync(path.join(GEN, 'schema.ts'), 'utf8').replace(/\r\n/g, '\n')).toContain(types);
+  });
+});
+
+describe('forma add page: reserved names (D60)', () => {
+  it('refuses a name main.rs imports, a Rust keyword, or an item main.rs declares, naming the clash', () => {
+    const minimal = scaffold('minimal');
+    const before = snapshot(minimal);
+    expect(refusal(() => add(minimal, { name: 'get', route: '/get', write: true })).message).toBe(
+      'the page name get clashes with get, which src/main.rs imports (use axum::{ extract::State, http::{header, StatusCode}, response::{IntoResponse, Response}, routing::get, Router, };); pick another page name or --route',
+    );
+    for (const name of ['load_ir_modules', 'render_browser_shell']) {
+      expect(refusal(() => add(minimal, { name, route: '/x' })).message).toMatch(new RegExp(`^the page name ${name} clashes with ${name}, which src/main.rs imports \\(use forma_server::`));
+    }
+    expect(refusal(() => add(scaffold('native-router'), { name: 'load_ir_modules', route: '/x' })).message).toMatch(/clashes with load_ir_modules, which src\/main.rs imports/);
+    for (const name of ['match', 'loop', 'union']) expect(refusal(() => add(minimal, { name, route: '/x' })).message).toMatch(/is a Rust keyword/);
+    expect(snapshot(minimal)).toEqual(before);
+    expect(existsSync(path.join(minimal, 'admin/src/get'))).toBe(false);
+    // An item main.rs declares, at any depth.
+    writeFileSync(path.join(minimal, 'src/main.rs'), `${read(minimal, 'src/main.rs')}\nconst limits: u32 = 1;\nmod helpers {}\n`);
+    expect(refusal(() => add(minimal, { name: 'limits', route: '/limits' })).message).toBe(
+      'the page name limits clashes with the item const limits in src/main.rs; pick another page name or --route',
+    );
+    expect(refusal(() => add(minimal, { name: 'helpers', route: '/helpers' })).message).toMatch(/clashes with the item mod helpers/);
+    // A module on a use path is not imported: routing and forma_server stay free.
+    expect(add(minimal, { name: 'routing', route: '/routing' }).exit).toBe(0);
+  });
+
+  it('reads use trees: nested braces, aliases, self, globs and pub use', () => {
+    const names = useNames(
+      ['use a::{b::{c, d as e}, f::{self, g}, h::*};', 'pub use x::y as _;', 'pub(crate) use std::io;', 'use r#try::r#match;', '// use not::this;', 'let used = 1;'].join('\n'),
+    );
+    expect([...names.keys()].sort()).toEqual(['c', 'e', 'f', 'g', 'io', 'match']);
+  });
+});
+
+describe('forma add page: --write order, shown diff, line endings and read caps (D60, A3)', () => {
+  it('writes main.rs, then build.ts, then the page file; a failed third write names the two written', () => {
+    const root = scaffold('minimal');
+    const order: string[] = [];
+    const real = addSeams.write;
+    addSeams.write = (r, rel, text) => {
+      order.push(rel);
+      if (order.length === 3) throw new Error('disk full');
+      real(r, rel, text);
+    };
+    try {
+      expect(() => add(root, { write: true })).toThrow(
+        'writing admin/src/settings/app.tsx failed (disk full); already written: src/main.rs, admin/build.ts; restore them (git checkout) before a re-run',
+      );
+    } finally {
+      addSeams.write = real;
+    }
+    expect(order).toEqual(['src/main.rs', 'admin/build.ts', 'admin/src/settings/app.tsx']);
+    expect(read(root, 'src/main.rs')).toContain('async fn settings(');
+    expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+  });
+
+  it('a failed first write says nothing was written, through the text door too', async () => {
+    const root = scaffold('minimal');
+    const before = snapshot(root);
+    const real = addSeams.write;
+    addSeams.write = () => {
+      throw new Error('read-only file system');
+    };
+    try {
+      const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--write']);
+      expect(text.exit).toBe(1);
+      expect(text.err).toBe('forma: internal error: writing src/main.rs failed (read-only file system); nothing was written before it\n');
+    } finally {
+      addSeams.write = real;
+    }
+    expect(snapshot(root)).toEqual(before);
+  });
+
+  it('shows bidi, C1, tag and bare CR characters from project lines as placeholders with one info line; --write keeps the true bytes', async () => {
+    const root = scaffold('minimal');
+    const odd = '// note \u202e\u2066 \u0085 \u{e0041} a\rb \x1b[31m';
+    const main = read(root, 'src/main.rs').replace('struct AppState {\n', `${odd}\nstruct AppState {\n`);
+    writeFileSync(path.join(root, 'src/main.rs'), main);
+    const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings']);
+    expect(text.exit, text.err).toBe(0);
+    expect(text.out).toContain(' // note <U+202E><U+2066> <U+0085> <U+E0041> a<U+000D>b <U+001B>[31m\n');
+    expect(text.out).not.toMatch(/[\u202e\u2066\u0085\u{e0041}\x1b]|\r/u);
+    const info = text.out.split('\n').filter((l) => l.startsWith('info: '));
+    expect(info).toEqual(['info: the diff shows 6 characters from project lines (controls, bidi, tags, a bare CR) as <U+XXXX>; --write applies the true bytes']);
+    expect(text.out.endsWith(`${info[0]}\n`)).toBe(true);
+    const json = JSON.parse((await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--json'])).out) as AddData;
+    expect(json.diff).toContain(' // note <U+202E><U+2066> <U+0085> <U+E0041> a<U+000D>b <U+001B>[31m\n');
+    expect(json.info).toEqual([info[0]!.slice('info: '.length)]);
+    const wet = add(root, { write: true });
+    expect(wet.data.written).toBe(true);
+    expect(read(root, 'src/main.rs')).toContain(`${odd}\npub struct SettingsProps {}`.replace('pub struct', '/// TypeScript: admin/src/settings/app.tsx SettingsProps\n#[derive(Debug, Clone, PartialEq, PageProps)]\npub struct'));
+  });
+
+  it('a clean diff has no info line', () => {
+    const data = add(scaffold('native-router')).data;
+    expect(data.info).toEqual([]);
+  });
+
+  it('keeps CRLF line endings in a CRLF main.rs and build.ts, and the diff applies', async () => {
+    const root = scaffold('minimal');
+    for (const rel of ['src/main.rs', 'admin/build.ts']) writeFileSync(path.join(root, rel), read(root, rel).replace(/\n/g, '\r\n'));
+    const dry = await forma(root, ['add', 'page', 'settings', '--route', '/settings']);
+    expect(dry.exit, dry.err).toBe(0);
+    expect(dry.out).not.toContain('<U+');
+    const apply = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply', '--check', '-'], { cwd: root, input: dry.out, encoding: 'utf8' });
+    expect(apply.status, apply.stderr).toBe(0);
+    expect(add(root, { write: true }).exit).toBe(0);
+    for (const rel of ['src/main.rs', 'admin/build.ts']) {
+      const after = read(root, rel);
+      expect(after, rel).toContain('settings');
+      expect(after.replace(/\r\n/g, ''), rel).not.toContain('\n');
+    }
+    expect(read(root, 'admin/src/settings/app.tsx')).not.toContain('\r');
+  });
+
+  it('refuses a main.rs or build.ts over 1 MiB with CLI-004, reading none of it', () => {
+    for (const rel of ['src/main.rs', 'admin/build.ts']) {
+      const root = scaffold('minimal');
+      writeFileSync(path.join(root, rel), `${read(root, rel)}\n//${'x'.repeat(1024 * 1024)}\n`);
+      const err = refusal(() => add(root, { write: true })) as CliRefusal;
+      expect(err.code).toBe('CLI-004');
+      expect(err.message).toMatch(new RegExp(`^${rel.replace('.', '\\.')} is larger than 1 MiB \\(\\d+ bytes\\); forma add page reads at most 1 MiB of it, found no anchor and wrote nothing$`));
+      expect(err.next).toEqual(['Add the page by hand: forma docs recipes/add-page']);
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+    }
   });
 });
 

@@ -91,8 +91,14 @@ a link). Each edit site is one anchor line from the 3.2.0 templates; a
 missing or repeated anchor is `CLI-004`, with the snippet to place by hand. On
 native-router the page is a standalone page outside the navigation layout; a
 page inside a router layout (`--layout`, or any dashboard page) is `CLI-012`.
-An existing page folder is `CLI-018`; a name or route already in use is a
-usage error. It runs nothing.
+An existing page folder is `CLI-018`; a name or route already in use, a name
+`src/main.rs` imports in its `use` lines, a Rust keyword or an item `main.rs`
+declares is a usage error. `--write` writes `src/main.rs`, then
+`admin/build.ts`, then the page file, and a failed write names the files
+already written. The shown diff replaces bidi, C1, tag and bare CR characters
+from project lines with `<U+XXXX>` and adds one `info` line; `--write` applies
+the true bytes. Inserted lines follow a CRLF file's endings; a `main.rs` or
+`build.ts` over 1 MiB is `CLI-004`. It runs nothing.
 
 `forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads

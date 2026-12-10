@@ -12,6 +12,14 @@
   page inside a router layout (`--layout`, the dashboard's browser router) is
   `CLI-012`. The command table's specs may take more than one positional
   (`positionals`), and a refusal's text prints a `snippet` it carries.
+  A page name that clashes with a name `src/main.rs` imports in its `use`
+  lines, a Rust keyword or an item it declares is a usage error (D60).
+  `--write` writes `src/main.rs`, then `admin/build.ts`, then the page file
+  (D60); a failed write names the files already written. The shown diff (text
+  and JSON) replaces bidi, C1, tag and bare CR characters from project lines
+  with `<U+XXXX>` and adds one `info` line (A3); `--write` applies the true
+  bytes. A CRLF `main.rs` or `build.ts` gets CRLF lines; either file over
+  1 MiB is `CLI-004`; `admin/package.json` is read without following a link.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
