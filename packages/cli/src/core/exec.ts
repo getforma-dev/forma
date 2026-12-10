@@ -451,9 +451,18 @@ export function readPidfile(file: string, text?: string): PidFile | null {
   if (data === null || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d.schema !== 'forma-cli-pids/1' || !Array.isArray(d.groups)) return null;
+  // Only a full identity is a record this CLI wrote (PidRecord requires
+  // `started`; Linux ticks and boot come as a pair). Anything less is never
+  // reaped: fail closed (BB-004, D54), and the file is still unlinked.
   const groups = d.groups.filter(
     (g): g is PidRecord =>
-      g !== null && typeof g === 'object' && Number.isInteger((g as PidRecord).pgid) && typeof (g as PidRecord).command === 'string',
+      g !== null &&
+      typeof g === 'object' &&
+      Number.isInteger((g as PidRecord).pgid) &&
+      typeof (g as PidRecord).command === 'string' &&
+      finite((g as PidRecord).started) &&
+      ((g as PidRecord).ticks === undefined) === ((g as PidRecord).boot === undefined) &&
+      ((g as PidRecord).ticks === undefined || (finite((g as PidRecord).ticks) && typeof (g as PidRecord).boot === 'string')),
   );
   return { schema: 'forma-cli-pids/1', ...ownerOf(d), groups };
 }
@@ -481,7 +490,10 @@ export function writePidfile(
 ): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data)}\n`);
+  // A temp left by a crashed run of this pid is ours to replace; 'wx' then
+  // never follows a link planted at the temp name (BB-003).
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, `${JSON.stringify(data)}\n`, { flag: 'wx' });
   for (let attempt = 0; ; attempt++) {
     try {
       rename(tmp, file);
@@ -504,7 +516,7 @@ export function writePidfile(
 function createExclusive(file: string, text: string): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.claim`;
-  writeFileSync(tmp, text);
+  writeFileSync(tmp, text, { flag: 'wx' });
   try {
     linkSync(tmp, file);
     return true;

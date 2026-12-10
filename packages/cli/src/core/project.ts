@@ -5,9 +5,10 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
+import { parseJson } from './json.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -31,12 +32,9 @@ function isFile(p: string): boolean {
 }
 
 function dependsOnCore(packageJson: string): boolean {
-  let pkg: unknown;
-  try {
-    pkg = JSON.parse(readFileSync(packageJson, 'utf8'));
-  } catch {
-    return false;
-  }
+  const read = readJsonFile(packageJson);
+  if (!read.ok) return false;
+  const pkg = read.value;
   if (pkg === null || typeof pkg !== 'object') return false;
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     const deps = (pkg as Record<string, unknown>)[field];
@@ -56,8 +54,43 @@ function ancestors(start: string): string[] {
   }
 }
 
+/**
+ * Stands in for the working directory when process.cwd() fails because the
+ * folder was deleted (BB-001). findProject and realWorkingDir refuse it with
+ * CLI-003, so commands that need no folder (--version, docs, explain) answer.
+ */
+export const MISSING_CWD = '\0forma:working-folder-missing';
+
+/** process.cwd(), or MISSING_CWD when the working folder no longer exists. */
+export function currentDir(): string {
+  try {
+    return process.cwd();
+  } catch {
+    return MISSING_CWD;
+  }
+}
+
+function missingCwd(next: string[], message = 'No Forma app found: the working folder no longer exists'): CliRefusal {
+  return new CliRefusal('CLI-003', message, next);
+}
+
+/**
+ * The real path of the working folder `cwd`; CLI-003 when it is gone.
+ * `message` is for a command that needs the folder but no app in it (forma
+ * new): it says what the command wanted there.
+ */
+export function realWorkingDir(cwd: string, next: string[], message?: string): string {
+  if (cwd === MISSING_CWD) throw missingCwd(next, message);
+  try {
+    return realpathSync.native(cwd);
+  } catch {
+    throw missingCwd(next, message);
+  }
+}
+
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
+  if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
   let start: string;
   try {
     start = realpathSync.native(cwd);
@@ -143,4 +176,124 @@ export function containedPath(root: string, target: string): string {
     throw new CliRefusal('CLI-002', `Path is outside the app root: ${target}`, []);
   }
   return real;
+}
+
+/** Why a bounded read returned no text (BB-002). */
+export type NotRead = 'missing' | 'outside' | 'not-file' | 'too-large' | 'unreadable';
+
+export type BoundedRead = { ok: true; text: string } | { ok: false; why: NotRead };
+
+// O_NONBLOCK makes opening a FIFO return at once instead of waiting for a
+// writer; Windows has no such flag and no FIFOs to open.
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+
+/**
+ * The UTF-8 text of `file` when it is a regular file of at most `cap` bytes.
+ * The file is opened once and checked through its descriptor, so a FIFO, a
+ * device or a file that grows past the cap is never read whole and never
+ * blocks. No containment: see readContained.
+ */
+export function readRegular(file: string, cap: number): BoundedRead {
+  let fd: number;
+  try {
+    fd = openSync(file, OPEN_FLAGS);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, why: 'missing' };
+    // ENXIO: a socket; anything else (EACCES, ELOOP) is unreadable.
+    return { ok: false, why: code === 'ENXIO' ? 'not-file' : 'unreadable' };
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { ok: false, why: 'not-file' };
+    if (st.size > cap) return { ok: false, why: 'too-large' };
+    // Sized from the file, not the cap (a 16 MiB cap would otherwise cost
+    // 16 MiB for a 2 KiB Cargo.lock); one byte over, so a full read ends on
+    // n === 0. A file that grew after the fstat gets more room, never past
+    // the cap.
+    let buf = Buffer.alloc(st.size + 1);
+    let got = 0;
+    for (;;) {
+      if (got === buf.length) {
+        const bigger = Buffer.alloc(Math.min(cap + 1, Math.max(buf.length * 2, 4096)));
+        buf.copy(bigger, 0, 0, got);
+        buf = bigger;
+      }
+      const n = readSync(fd, buf, got, buf.length - got, null);
+      if (n === 0) break;
+      got += n;
+      if (got > cap) return { ok: false, why: 'too-large' };
+    }
+    return { ok: true, text: buf.toString('utf8', 0, got) };
+  } catch {
+    return { ok: false, why: 'unreadable' };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * readRegular for a file the CLI reads on its own account (build.ts,
+ * Cargo.lock): its real path must lie inside `root` (plan §4), else 'outside'.
+ */
+export function readContained(root: string, file: string, cap: number): BoundedRead {
+  let real: string;
+  try {
+    real = containedPath(root, file);
+  } catch (err) {
+    if (err instanceof CliRefusal) return { ok: false, why: 'outside' };
+    throw err;
+  }
+  return readRegular(real, cap);
+}
+
+/**
+ * The most of a JSON or config file the CLI reads on its own account
+ * (BB-026): a package.json, Cargo.toml. npm's own are a few KB.
+ */
+export const CONFIG_FILE_CAP = 4 * 1024 * 1024;
+
+export type JsonRead = { ok: true; value: unknown } | { ok: false; why: NotRead | 'not-json'; error?: string };
+
+/**
+ * The parsed JSON of `file` (a leading BOM dropped, as parseJson does), read
+ * through readRegular: only when it is a regular file of at most `cap` bytes.
+ * Every JSON file the CLI reads under the app or its node_modules comes
+ * through here (BB-026), so a FIFO, a device or a huge file at a package.json
+ * is "not read" with a reason, never a hang. No containment: see readContained.
+ */
+export function readJsonFile(file: string, cap: number = CONFIG_FILE_CAP): JsonRead {
+  const read = readRegular(file, cap);
+  if (!read.ok) return read;
+  try {
+    return { ok: true, value: parseJson(read.text) };
+  } catch (err) {
+    return { ok: false, why: 'not-json', error: err instanceof Error ? err.message.split('\n')[0] : 'it is not JSON' };
+  }
+}
+
+const NOT_READ_REASON: Record<Exclude<NotRead, 'missing'>, string> = {
+  outside: 'its real path is outside the app root',
+  'not-file': 'it is not a regular file',
+  'too-large': 'it is larger than the CLI reads',
+  unreadable: 'it could not be read',
+};
+
+/** Why a file that exists was not read, as the end of a sentence: `it is not a regular file`. */
+export function notReadReason(why: Exclude<NotRead, 'missing'>): string {
+  return NOT_READ_REASON[why];
+}
+
+/** The info line for a file the CLI did not read: `<label> was not read: <why>`. */
+export function notReadInfo(label: string, why: Exclude<NotRead, 'missing'>): string {
+  return `${label} was not read: ${NOT_READ_REASON[why]}`;
+}
+
+/** True when `file` exists and is not a regular file (a FIFO, device, socket or directory). Never opens it. */
+export function existsNotRegular(file: string): boolean {
+  try {
+    return !statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }

@@ -71,10 +71,12 @@ Their refusals: `CLI-004` when `AGENTS.md` holds more than one BEGIN/END
 marker pair (keep one pair, then re-run); `CLI-009` when a different
 `forma-stack` entry (or skill copy) is already there (merge by hand);
 `CLI-017` when a target is a symlink, sits under one, or has more than one
-hard link; and `CLI-018` when `forma new`'s folder already exists (it is left
-untouched). Every code is in the table below.
+hard link; `CLI-018` when `forma new`'s folder already exists (it is left
+untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
+with no read permission) or the folder or file cannot be written (permission
+denied or a read-only file system). Every code is in the table below.
 
-`forma check [--no-types] [--cursor N]` (steps 1.2-1.5) is built in
+`forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
 `admin/build.ts` without running it and reports three layers, in this order:
 
@@ -84,7 +86,9 @@ untouched). Every code is in the table below.
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
   entry and the modules it imports; `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`;
+  missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
+  entries are not a plain literal, so the check could not find the pages
+  without running it and points to `forma verify build`;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it.
@@ -95,8 +99,29 @@ compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
 a types layer that fails (a `typescript` without the JS API, an exception
 inside TypeScript), and the compiler and lint findings are kept.
 
+`forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
+server startup log the agent captured (the app binary's stderr, or both streams
+as `2>&1` writes them). Its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines
+become findings through verify's parser (`src/core/bind-parse.ts`), so
+`forma verify full` and `forma check --log` give the same findings for the same
+lines, a BIND finding with its route, props path and both locations (`ts` and
+`rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
+inside the app root (`CLI-002` otherwise), `-` reads stdin (the MCP `check`
+tool takes a path only), at most 1 MiB is read (a longer log is cut at its last
+whole line, with an info line), invalid UTF-8 becomes U+FFFD, lines without a
+code are never echoed, and nothing in it runs.
+
+No layer opens a file that is not a regular file (a FIFO, a device) or is
+over its size cap, so `check` always answers (`src/core/source-guard.ts`). A
+page whose entry, a module it imports, or a `tsconfig.json`, `jsconfig.json`
+or `package.json` between it and the app root is such a file is skipped with
+one info line (the cap is 4 MiB a file); anything else esbuild would load is
+refused the same way. A `tsconfig.json` like that makes the types layer `n/a`,
+and TypeScript sees any other such file (over 16 MiB there) as missing, named
+in one info line.
+
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
-and warnings (`CHECK-102`, a non-strict compiler note, a TypeScript warning)
+and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
 are listed, but the check exits 0 with `ok: true` (`done` stays false).
 
 `forma info` lists each page `admin/build.ts` declares: its route, the mode
@@ -135,6 +160,12 @@ runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive
 create) for the whole run, and a second one while the first is alive (or may
 be: its identity cannot be read) is refused with `CLI-013` (exit 3) and
 touches nothing of the first; a lock whose owner is dead is broken and taken.
+Its lock and pidfile go under the safe-write controls: a `target/` or
+`target/forma-cli/` that is a symlink is refused with `CLI-017` (exit 2)
+before anything is written, even when the link points inside the app root.
+An app whose `target/` is a link (to another disk, say) cannot run
+`forma verify` until `target/` is a real folder. Where verify cannot create
+its files (a read-only app root) it refuses `CLI-019` (exit 3).
 It requests only paths on the server's own loopback origin, taken from a
 `FORMA_LISTENING` URL that must be plain http on 127.0.0.1, localhost or
 [::1] (localhost is probed as 127.0.0.1, then [::1], never resolved).
@@ -167,6 +198,7 @@ next line to run.
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
+| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
 RENDER or rustc) as a `VERIFY` finding, exit 2:

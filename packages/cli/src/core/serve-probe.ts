@@ -27,11 +27,10 @@ import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
 import type { RawVerifyDiagnostic } from './render.js';
+import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
-export const VERIFY_SERVER_EXITED = 'VERIFY-003';
-export const VERIFY_PAGE_STATUS = 'VERIFY-004';
-export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
+export { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED };
 /** How long the binary may take to print FORMA_LISTENING (spike 0.2: 330-620 ms). */
 export const LISTEN_TIMEOUT_MS = 30_000;
 export const GET_TIMEOUT_MS = 10_000;

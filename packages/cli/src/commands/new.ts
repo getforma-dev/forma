@@ -10,14 +10,15 @@
 // user's next one. An existing <name> is refused with CLI-018 and not touched.
 
 import { spawn } from 'node:child_process';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
+import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
+import { readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
@@ -56,11 +57,23 @@ export interface NewData {
   next: string[];
 }
 
+/**
+ * CLI-019 for a folder forma new cannot create `name` in (D61). The code's
+ * meaning already says "Permission denied", so only a read-only file system
+ * is named in the message.
+ */
+function cannotCreate(name: string, errno: string): CliRefusal {
+  const why = errno === 'EROFS' ? ' (read-only file system)' : '';
+  return new CliRefusal('CLI-019', `forma new cannot create ${name}/ in this folder${why}`);
+}
+
 /** The real path of create-app's bin, refusing anything but the pinned version. */
 export function createAppBin(): string {
   const require = createRequire(import.meta.url);
   const pkgFile = require.resolve('@getforma/create-app/package.json');
-  const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { version?: string; bin?: Record<string, string> | string };
+  const read = readJsonFile(pkgFile);
+  if (!read.ok || read.value === null || typeof read.value !== 'object') throw new Error("@getforma/create-app's package.json could not be read");
+  const pkg = read.value as { version?: string; bin?: Record<string, string> | string };
   if (pkg.version !== CREATE_APP_VERSION) {
     throw new Error(`@getforma/create-app ${String(pkg.version)} is installed; this CLI runs exactly ${CREATE_APP_VERSION}`);
   }
@@ -181,12 +194,26 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
     if (execDisabled(ctx.env ?? process.env)) {
       throw new CliRefusal('CLI-005', `forma new runs create-app and git, and ${NO_EXEC_ENV} is set`);
     }
-    const cwd = realpathSync.native(ctx.cwd);
+    // forma new needs no app, only a folder to create one in: the name is a
+    // folder name, never a path, so a working folder that is gone is refused
+    // in new's own words (CLI-003, the environment).
+    const cwd = realWorkingDir(
+      ctx.cwd,
+      [`cd into a folder that exists, then re-run forma new ${name} --template ${template}`],
+      `forma new creates ${name}/ in the working folder, and the working folder no longer exists`,
+    );
     const dest = path.join(cwd, name);
     if (exists(dest)) {
       throw new CliRefusal('CLI-018', `${name} already exists here; forma new creates only a new folder and left it as it was`, [
         `Pick another name: forma new <name> --template ${template}`,
       ]);
+    }
+    // D61 (BB-005): a folder forma cannot write to is the environment, CLI-019.
+    try {
+      accessSync(cwd, constants.W_OK);
+    } catch (err) {
+      if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
+      throw err;
     }
     const ran = await runCreateApp(createAppBin(), name, template, cwd);
     if (ran.timedOut) {
@@ -197,6 +224,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       );
     }
     if (ran.status !== 0) {
+      // create-app's own permission failure (a folder made read-only after the
+      // check, a read-only mount): CLI-019, never a stray stderr line (D61).
+      const errno = /\b(EACCES|EPERM|EROFS)\b/.exec(ran.stderr)?.[1];
+      if (errno !== undefined && PERMISSION_ERRNOS.has(errno)) throw cannotCreate(name, errno);
       const last = stripUnsafe(ran.stderr.split('\n').filter((l) => l.trim() !== '').pop() ?? '');
       const how = ran.signal ? `was stopped by ${ran.signal}` : `exited with status ${String(ran.status)}`;
       throw new Error(`create-app ${how}${last ? `: ${cap(last, 200)}` : ''}`);

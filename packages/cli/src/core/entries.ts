@@ -11,10 +11,9 @@
 // server-rendered build. What cannot be read statically
 // is named in `unread`.
 
-import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
-import type { Project } from './project.js';
+import { notReadInfo, readContained, type Project } from './project.js';
 
 export interface BuildEntryPoint {
   /** As written in build.ts, relative to the build.ts directory. */
@@ -47,7 +46,26 @@ export interface BuildConfig {
   outputDir?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
+  /**
+   * Set when build.ts exists but was not read (BB-002): its real path is
+   * outside the root, it is not a regular file, or it is larger than
+   * BUILD_FILE_CAP. The info line says which; the config is otherwise empty.
+   */
+  notRead?: string;
+  /** Where and why build.ts does not parse (then `unread` holds PARSE_FAILURE). */
+  parseError?: { line: number; column: number; message: string };
+  /** Where build.ts names its entries: the `entryPoints` key, else the build call (for CHECK-103). */
+  entriesAt?: { line: number; column: number };
 }
+
+/** The `unread` key of a build.ts that does not parse. */
+export const PARSE_FAILURE = 'build.ts (does not parse)';
+
+/** The `unread` keys that hold the entries: when one is unread, the SSR entries are not known. */
+const ENTRY_KEYS = ['build call', 'entryPoints', 'entryPoints[]', 'ssrEntryPoints'];
+
+/** The `unread` keys that hold the pages themselves: when one is unread, a page was not found. */
+const PAGE_KEYS = ['build call', 'entryPoints', 'entryPoints[]'];
 
 /** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
 export interface SsrEntry {
@@ -179,6 +197,24 @@ function stringRecord(v: Value): Record<string, string> | null {
   return out;
 }
 
+function startOf(node: Node): { line: number; column: number } | undefined {
+  const start = node?.loc?.start;
+  return start ? { line: start.line, column: start.column + 1 } : undefined;
+}
+
+/** The `entryPoints` key of the build options, when they are an object literal (or a const bound to one). */
+function entryPointsKey(options: Node, scope: Scope): Node {
+  let node = options;
+  for (let hops = 0; node && hops < 8; hops++) {
+    if (node.type === 'Identifier') node = scope.consts.get(node.name);
+    else if (node.type === 'ParenthesizedExpression' || node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression') node = node.expression;
+    else break;
+  }
+  if (node?.type !== 'ObjectExpression') return null;
+  const prop = node.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === 'entryPoints');
+  return prop?.key ?? null;
+}
+
 /** Reads a build.ts source. `file` is used only to report where it came from. */
 export function parseBuildConfig(source: string, file: string): BuildConfig {
   const config: BuildConfig = {
@@ -193,8 +229,15 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
-  } catch {
-    config.unread.push('build.ts (does not parse)');
+  } catch (err) {
+    config.unread.push(PARSE_FAILURE);
+    const loc = (err as { loc?: { line?: unknown; column?: unknown } }).loc;
+    const raw = err instanceof Error ? err.message : String(err);
+    config.parseError = {
+      line: typeof loc?.line === 'number' ? loc.line : 0,
+      column: typeof loc?.column === 'number' ? loc.column + 1 : 0,
+      message: raw.replace(/\s*\(\d+:\d+\)\s*$/, '').split('\n')[0],
+    };
     return config;
   }
   const scope: Scope = { consts: new Map(), resolving: new Set() };
@@ -227,9 +270,12 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
       callee.property.name === 'build';
     if ((named || member) && node.arguments[0]) {
       options = node.arguments[0];
+      config.entriesAt = startOf(node);
       break;
     }
   }
+  const entriesKey = entryPointsKey(options, scope);
+  if (entriesKey) config.entriesAt = startOf(entriesKey);
   if (!options) {
     config.unread.push('build call');
     return config;
@@ -299,11 +345,30 @@ export function buildFilePath(project: Project): string {
   return path.join(project.npmDir, 'build.ts');
 }
 
-/** Reads the app's build.ts, or returns null when it has none. */
+/** The most of build.ts the CLI reads (BB-002); the templates' are under 1 KB. */
+export const BUILD_FILE_CAP = 1_048_576;
+
+/**
+ * Reads the app's build.ts, or returns null when it has none. A build.ts that
+ * resolves outside the app root, is not a regular file or is over
+ * BUILD_FILE_CAP is not read: the config is empty and `notRead` says why.
+ */
 export function readBuildConfig(project: Project): BuildConfig | null {
   const file = buildFilePath(project);
-  if (!existsSync(file)) return null;
-  return parseBuildConfig(readFileSync(file, 'utf8'), file);
+  const read = readContained(project.root, file, BUILD_FILE_CAP);
+  if (read.ok) return parseBuildConfig(read.text, file);
+  if (read.why === 'missing') return null;
+  const label = project.mode === 'stack' ? 'admin/build.ts' : 'build.ts';
+  return {
+    file,
+    ssrMode: 'off',
+    entryPoints: [],
+    ssrEntryPoints: {},
+    navigationGroups: [],
+    routes: {},
+    unread: [],
+    notRead: notReadInfo(label, read.why),
+  };
 }
 
 /**
@@ -323,4 +388,41 @@ export function ssrEntries(config: BuildConfig): SsrEntry[] {
       client: path.resolve(base, e.entry),
       navigationOwner: owners.has(e.page),
     }));
+}
+
+/**
+ * One info line per key of build.ts that `who` (check, info) could not read
+ * statically; a parse failure names Babel's line:col and message.
+ */
+export function unreadInfo(config: BuildConfig, who: string): string[] {
+  return config.unread.map((key) => {
+    if (key === PARSE_FAILURE) {
+      const e = config.parseError;
+      const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
+      return `${PARSE_FAILURE}${at}${e?.message ? `: ${e.message}` : ''}; ${who} skipped its entries`;
+    }
+    return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
+  });
+}
+
+/**
+ * Why the SSR entries of build.ts are not known without running it (BB-016),
+ * or null when they were read (an empty list then means there are none).
+ */
+export function entriesUnknown(config: BuildConfig): string | null {
+  if (config.unread.includes(PARSE_FAILURE)) return 'build.ts does not parse';
+  if (config.ssrMode === 'off' && !config.unread.includes('build call')) return null;
+  const keys = config.unread.filter((k) => ENTRY_KEYS.includes(k));
+  if (!keys.length) return null;
+  return `build.ts names its entries in a form the check cannot read without running it (${[...new Set(keys)].join(', ')})`;
+}
+
+/**
+ * The unread keys that hold pages (D62b, CHECK-103): not empty when build.ts
+ * parses but check could not find every page without running it. A build.ts
+ * that does not parse is not this case: nothing in it was read.
+ */
+export function pagesUnread(config: BuildConfig): string[] {
+  if (config.unread.includes(PARSE_FAILURE)) return [];
+  return [...new Set(config.unread.filter((k) => PAGE_KEYS.includes(k)))];
 }

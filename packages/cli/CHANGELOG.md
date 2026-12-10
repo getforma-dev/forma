@@ -2,6 +2,125 @@
 
 ## [Unreleased]
 
+- `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
+  log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
+  findings of layer `log`, through `verify full`'s parser, so both give the
+  same findings for the same lines (a BIND finding with `route`, `prop_path`,
+  `ts` and `rust`). A file must be inside the app root (`CLI-002`); `-` reads
+  stdin; at most 1 MiB is read, cut at the last whole line with an info line;
+  invalid UTF-8 is replaced. The MCP `check` tool takes the same `log` input,
+  a path inside the root. The server parser also reads MANIFEST, HEAD and
+  FRAME lines and coded lines outside the BIND/LOAD forms, for `verify full`
+  too. With no newline in the first 1 MiB, the cut ends on a whole UTF-8
+  character.
+- Every log-parsing pattern runs in linear time (D60): the tracing field strip
+  (exponential on a crafted line of quoted fields), the tracing message and
+  the coded-line fallback (quadratic before a U+2028), and the outside-root
+  path rewrite of a message (quadratic on `=/` runs; at most 64 directories
+  now).
+- `verify full`: a server that stops at start on a MANIFEST code gets a
+  rebuild-the-frontend next line, and on a FRAME-1xx code its catalogue fix,
+  instead of the one-page props line.
+- `forma explain` answers the CLI's own codes (D50): `CLI-001` to `CLI-018`
+  (meaning, exit status, next line), `CHECK-101` and `CHECK-102`, and
+  `VERIFY-001` to `VERIFY-005`, in the `forma-explain/1` shape, with the
+  explain entry itself as the doc pointer (`doc.path` null). A TypeScript code
+  stays a usage refusal whose next line says TypeScript owns it.
+- `forma explain CLI-019` and `forma explain CHECK-103` answer too, each
+  within 1,500 characters: `CLI-019` with D62(c)'s meaning (permission denied
+  on a read or a write, exit 3, with the commands that meet it), `CHECK-103`
+  as D62(b)'s note (pages not found without running build.ts, exit 0).
+- Usage refusals render what they echo (BB-008): an unknown command or flag,
+  a stray argument and an unknown `explain` code are stripped, capped at 80
+  characters and quoted, and every usage message is stripped and capped at
+  300 again where it is printed, on the CLI (text and `--json`) and over MCP.
+- Versions read from the project are validated before any use (BB-009): an
+  installed `package.json` or `Cargo.lock` version that is not strict semver
+  (at most 64 characters) never matches this CLI, is shown stripped, capped at
+  40 and quoted in `info` and `CLI-001`, and gives only the compatibility
+  table's next lines. Every refusal message is stripped where it is printed,
+  so no line break in quoted text can forge a `next:` line. `info` and the
+  `CLI-001` refusal list `versions.*` and `message` in `untrusted_fields`.
+- `info` renders the app root (BB-010): stripped in the JSON and MCP answer,
+  stripped, capped and quoted in the text form, and listed as `root` in
+  `untrusted_fields`.
+- Stripped project text is quoted in the text form too (BB-011): a
+  hand-edited stamp in `agents --check`'s stale detail (unless it is a stamp
+  this CLI writes, of strict semver versions) and the tool name in the MCP
+  `unknown tool` refusal, so no `$(` or backtick reaches the text bare.
+- `forma --json` with no command prints a `forma-refusal/1` usage refusal
+  (`code: null`, `kind: "usage"`, next `forma --help`) on stdout with exit 2
+  (BB-012); without `--json` the help still goes to stderr with exit 2.
+- `forma mcp` no longer lives on with a dead session (BB-013): a message over
+  the 10 MiB read buffer (now named as `MAX_FRAME_BYTES` and passed to the
+  SDK's stdio transport) or any other transport or server error is one line
+  on stderr, never stdout; when the session closes, stdin is destroyed so the
+  process exits, with status 1 when the session ended on an error rather than
+  on the client's end of stdin.
+- BB-001: a working folder that was deleted no longer crashes every command
+  with a Node stack. `--version`, `docs` and `explain` answer; commands that
+  need an app refuse `CLI-003` (exit 3) naming the missing working folder.
+- BB-002: `info`, `check` and `verify` read `admin/build.ts` and `Cargo.lock`
+  only when the real path is inside the app root, the file is a regular file
+  and it is within a size cap (1 MiB and 16 MiB); otherwise an info line says
+  it was not read and why. The lint pass and the compiler layer skip an entry
+  that is not a regular file (a FIFO or device) with an info line. A link out
+  of the root, `/dev/zero` or a FIFO no longer leaks foreign data, exhausts
+  memory or hangs the command.
+- BB-003: `forma verify` checks `target/` and `target/forma-cli/` with the
+  safe-write controls before it claims its lock: a symlink on the way refuses
+  `CLI-017` (exit 2) and nothing is written through it. The pidfile and claim
+  temp files are created exclusively, so a link planted at a temp name is not
+  followed.
+- BB-004: `forma verify` reaps a process group left in its pidfile only when
+  the record carries a full identity (command and start time, and on Linux
+  both start ticks and boot id). A record without one, which this CLI never
+  writes, is ignored, so an unrelated process group named in a hand-written
+  pidfile is never signalled.
+- BB-005 (D61, D62c): new code `CLI-019`, "Permission denied (cannot read or
+  write here)", exit 3, next "Fix the file's permissions, or pick a folder you
+  can write to".
+  `forma new` in a folder it cannot write to (EACCES, EPERM or EROFS, checked
+  before create-app runs, or reported by create-app itself) refuses `CLI-019`
+  instead of an uncoded internal error carrying a stray stderr line.
+- BB-006 (D61): every safe-write (`forma agents`, and `forma new --agents`)
+  that fails with EACCES, EPERM or EROFS refuses `CLI-019` (exit 3), naming
+  the target file (`AGENTS.md`) rather than its internal temp file.
+- BB-022: `forma check` no longer hangs on a FIFO (or reads a device or an
+  oversized file) that is not an entry. Before the app's compiler, esbuild or
+  TypeScript can read it, a file that is not a regular file or is over the
+  cap is found with `stat`: a page whose imported module, or a
+  `tsconfig.json`, `jsconfig.json` or `package.json` on the way to the app
+  root, is such a file is skipped with an info line (4 MiB a file); an esbuild
+  `onLoad` guard refuses anything else esbuild would load; a `tsconfig.json`
+  like that makes the types layer `n/a`, and TypeScript's host sees any other
+  such file (over 16 MiB) as missing, with one info line each.
+- BB-023 (D62c): `forma verify` on an app root (or a `target/forma-cli/`) it
+  cannot write to refuses `CLI-019` (exit 3) naming `target/forma-cli/`,
+  instead of an uncoded `EACCES ... mkdir` failure with exit 1.
+- BB-024 (D62c): `CLI-019` covers reads too. `forma agents` with an
+  `AGENTS.md` (or another file it merges) it cannot read refuses `CLI-019`
+  naming the file, instead of an uncoded `internal error: EACCES ... open`.
+- BB-026: `check`, `check --no-types` and `info` no longer hang on a FIFO at
+  `admin/node_modules/@getforma/core/package.json`. Every JSON or config file
+  the CLI reads of its own accord under the app or its `node_modules` now goes
+  through the bounded read (`readJsonFile` over `readRegular`: regular files
+  only, with a cap): the installed `@getforma/*`, esbuild and
+  `@getforma/create-app` `package.json` files, the app's `package.json`,
+  `admin/dist/manifest.json` and the build's diagnostics report (64 MiB),
+  `Cargo.toml`, and `build.ts` when the lint pass reads it again. (verify's own
+  pidfile and lock keep their read in `exec.ts`: BB-003's check refuses
+  `CLI-017` before it when either is not a regular file.) A required
+  `package.json` that is not a regular file refuses `CLI-003` (exit 3) naming
+  it ("was not read: it is not a regular file"); an optional one is an info
+  line. A `typescript/package.json` like that, which Node's own resolver would
+  read, makes the types layer `n/a` with an info line.
+- Round 1 integration, small items: `forma verify` stamps the manifest
+  through the bounded read (a FIFO or device at `dist/manifest.json` is "no
+  manifest"); `CHECK-103` for a build.ts with no build call is located at
+  `build.ts:1:1`, not `0:0`; a page whose build reads more than 5,000 files
+  gets an info line saying the files past the first 5,000 were not looked at
+  before the compiler runs.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
@@ -300,3 +419,52 @@
   mcp-door row and a `CLI-015` refusal row, which the coverage guard now asks
   for. The Stack apps share one `CARGO_TARGET_DIR` under the work directory,
   and the summary records the `verify full` time per app.
+- BB-015: `forma verify` proves that this run's build wrote admin/dist. A
+  build script that exits 0 without writing `dist/manifest.json` in this run
+  is `CLI-007` (layer build, steps.dist failed), so verify full no longer says
+  done on an earlier build's dist. "In this run" means the manifest changed
+  since verify looked at it just before the script ran (mtime, size or a hash
+  of its bytes; a manifest that was not there counts), never the wall clock
+  alone, so 2 s mtimes or a remote file system's clock give no false
+  `CLI-007`. Where the file system keeps sub-second mtimes, a dist written a
+  moment before the run does not pass for this run's. Where it keeps whole
+  seconds only, a rewrite of the same bytes inside one tick leaves the
+  manifest's stamp as it was, so an unchanged manifest whose mtime is within
+  2 s of the script's start is taken as written: there, a dist written in the
+  2 s before the run can still pass. With no manifest at all the message says
+  so.
+- BB-016: when `forma check` cannot read build.ts's entries without running
+  it (a non-literal entry, or a build.ts that does not parse), the compiler
+  layer says it could not run and why, instead of claiming build.ts declares
+  no server-rendered entry. A build.ts that does not parse is named with
+  Babel's line:col and message, in `check` and `info`. New lint code
+  `CHECK-103` (D62b), in the lint catalogue: a build.ts that parses but whose
+  entries are not a plain literal is a note (exit 0) located where build.ts
+  names its entries, saying the check could not find the pages statically
+  and pointing to `forma verify build`.
+- BB-017: every JSON file the CLI reads goes through one helper
+  (`src/core/json.ts`) that drops a leading UTF-8 byte order mark, so a
+  package.json saved with a BOM no longer gives a false `CLI-003` in verify,
+  discovery, the version gate or agents. A package.json that does not parse
+  is named as such instead of "has no build:ssr or build script".
+- BB-018: `forma agents` gates on the `@getforma/core` installed in
+  admin/node_modules, as every other command does; the declared pin decides
+  only before `npm ci`. A `^3.1.0` range with 3.2.0 installed is no longer
+  refused with `CLI-001`.
+- BB-019: a missing Cargo.lock (cargo's "cannot create the lock file ...
+  because --locked was passed") is `CLI-011`, exit 3, saying the lock is
+  missing, instead of a `VERIFY-002` Rust finding.
+- BB-020: `CHECK-001` for an SSR entry esbuild cannot read (missing,
+  unreadable) is located at the entry, page-level, instead of inside
+  admin/node_modules/esbuild; a real place in the app's sources is kept.
+  Outside Windows a backslash in a message path stays as written, so
+  `src\home\app.tsx` is no longer shown as the existing `src/home/app.tsx`.
+- BB-021: one cursor rule (`src/core/cursor.ts`, `src/core/number-flag.ts`). A number flag on the
+  command line must be a plain decimal: a blank, hex, exponent, signed or
+  padded `--cursor` (or `--timeout`) is a usage refusal, exit 2. In `info`
+  and `check`, a cursor past the end gives an empty page with an info line
+  that says so and names the total, instead of "showing pages 3-2 of 2" or a
+  silent empty page; the line ends "run forma info for the first page".
+  `forma docs` keeps refusing a line outside the document or section (D62a:
+  its cursor is a line in one document, not a place in a list). Digits past
+  2^53 - 1 are refused as "too large", not as "not a whole number".

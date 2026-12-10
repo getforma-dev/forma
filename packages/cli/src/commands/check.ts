@@ -3,13 +3,19 @@
 // - compiler: the app's SSR entries, read from build.ts without running it,
 //   through the app's own compiler and esbuild (D36);
 // - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
-//   every entry and the modules it imports, and CHECK-102 (a mounted SSR page
-//   missing from ssrEntryPoints), src/core/lint.ts;
+//   every entry and the modules it imports, CHECK-102 (a mounted SSR page
+//   missing from ssrEntryPoints) and CHECK-103 (entries that are not a plain
+//   literal, so the pages were not found statically, D62b), src/core/lint.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
-//   long-lived process (src/core/types.ts); --no-types skips it.
+//   long-lived process (src/core/types.ts); --no-types skips it;
+// - log, with --log <file|->: a captured server log's BIND, LOAD, RENDER,
+//   MANIFEST, HEAD and FRAME lines, through verify's parser (bind-parse.ts), so
+//   the findings are verify full's for the same lines, with both locations
+//   (step 2.4, D59). The input rules are src/core/log-input.ts's; nothing in
+//   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
 // install (CLI-003).
 
@@ -20,15 +26,23 @@ import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
-import { readBuildConfig, ssrEntries, type SsrEntry } from '../core/entries.js';
+import { manifestFile, readManifest } from '../core/build-report.js';
+import { parseServerLog } from '../core/bind-parse.js';
+import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
+import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
-import { containedPath, findProject, type Project } from '../core/project.js';
+import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
 import {
   checkText,
+  guardBoundInfo,
   isInsideRel,
   renderCheck,
+  notRegularEntryInfo,
   skippedEntryInfo,
+  type CatalogueEntry,
+  skippedPageInfo,
+  unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
   type DocLookup,
@@ -36,6 +50,7 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
@@ -44,6 +59,7 @@ const input = z
   .object({
     cursor: z.number().int().min(0).optional().describe('Show findings from this position (a truncated answer names it)'),
     noTypes: z.boolean().optional().describe('Skip the TypeScript layer'),
+    log: z.string().min(1).max(4096).optional().describe("A captured server log inside the app root ('-' reads stdin in the shell): its coded lines join as layer log"),
   })
   .strict();
 
@@ -84,20 +100,52 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
     return layer;
   }
-  for (const key of config.unread) layer.info.push(`build.ts: ${key} is not a literal the check can read without running build.ts; it was skipped`);
+  if (config.notRead) {
+    layer.info.push(`compiler layer n/a: ${config.notRead}`);
+    return layer;
+  }
+  layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
-  for (const entry of ssrEntries(config)) {
+  const declared = ssrEntries(config);
+  for (const entry of declared) {
     try {
       containedPath(project.root, entry.entry);
       containedPath(project.root, entry.client);
-      entries.push(entry);
     } catch (err) {
       if (!(err instanceof CliRefusal)) throw err;
       layer.info.push(skippedEntryInfo(entry.page, entry.entry, ctx));
+      continue;
     }
+    // A FIFO or device at an entry would hang the compiler's read (BB-002).
+    const odd = [entry.entry, entry.client].find(existsNotRegular);
+    if (odd !== undefined) {
+      layer.info.push(notRegularEntryInfo(entry.page, odd, ctx));
+      continue;
+    }
+    // The same for what the compiler and esbuild read from the entry on: a
+    // module it imports, a tsconfig.json on the way (BB-022).
+    let bound: number | null = null;
+    const walk = { onBound: (max: number) => void (bound = max) };
+    const unreadable = oddSourceFrom(entry.entry, project.root, walk) ?? (entry.client !== entry.entry ? oddSourceFrom(entry.client, project.root, walk) : null);
+    // The walk is bounded; a page that passes the bound says so.
+    if (bound !== null) layer.info.push(guardBoundInfo(entry.page, bound));
+    if (unreadable !== null) {
+      layer.info.push(skippedPageInfo(entry.page, unreadable.file, ODD_REASON[unreadable.why], ctx));
+      continue;
+    }
+    entries.push(entry);
   }
   if (entries.length === 0) {
-    layer.info.push('compiler layer n/a: build.ts declares no server-rendered entry');
+    // Entries that were read and all skipped are not "no entries" (BB-002,
+    // BB-022), and neither are entries that could not be read (BB-016).
+    const unknown = entriesUnknown(config);
+    layer.info.push(
+      declared.length > 0
+        ? 'compiler layer n/a: every server-rendered entry was skipped'
+        : unknown
+          ? `compiler layer n/a: it could not run, because ${unknown}; forma verify build runs the real build`
+          : 'compiler layer n/a: build.ts declares no server-rendered entry',
+    );
     return layer;
   }
   // Imported only now that there is a page to check.
@@ -108,7 +156,9 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   const esbuild = await toolchain.esbuild(project.npmDir);
   try {
-    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir);
+    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
+      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+    );
   } finally {
     await esbuild.stop?.();
   }
@@ -117,18 +167,50 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   return layer;
 }
 
-/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
-function docLookup(coreVersion: string): DocLookup {
-  let bundle: Bundle | null = null;
+function bundleFor(coreVersion: string): Bundle | null {
   try {
-    bundle = loadBundle(coreVersion);
+    return loadBundle(coreVersion);
   } catch {
-    bundle = null;
+    return null;
   }
+}
+
+/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
+function docLookup(bundle: Bundle | null): DocLookup {
   return (code) => {
     const pointer = bundle ? docPointer(bundle, code) : null;
     return pointer ? { path: pointer.path, lines: pointer.lines } : null;
   };
+}
+
+interface LogLayer {
+  info: string[];
+  diagnostics: RawDiagnostic[];
+}
+
+/**
+ * The log layer: the log read by the input rules, its coded lines parsed as
+ * verify full parses the server's output, each a finding of layer log. An
+ * error stays an error (exit 2); a warning (BIND-201) is a note (D45).
+ */
+export function logLayer(project: Project, config: BuildConfig | null, { text, info }: LogText): LogLayer {
+  const manifest = readManifest(manifestFile(project, config));
+  const found = parseServerLog(text, { manifest, config, root: project.root });
+  const diagnostics: RawDiagnostic[] = found.map((d) => ({
+    layer: 'log',
+    code: d.code,
+    strict: d.severity === 'error',
+    page: d.page ?? '',
+    file: d.file,
+    line: d.line,
+    column: d.column,
+    message: d.message,
+    ...(d.route !== undefined ? { route: d.route } : {}),
+    ...(d.prop_path !== undefined ? { prop_path: d.prop_path } : {}),
+    ...(d.ts !== undefined ? { ts: d.ts } : {}),
+    ...(d.rust !== undefined ? { rust: d.rust } : {}),
+  }));
+  return { info, diagnostics };
 }
 
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
@@ -143,6 +225,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const project = findProject(ctx.cwd);
     const report = readVersions(project, ctx.cliVersion);
     assertVersionsMatch(report);
+    // The log is read first: a refused input stops the check before any layer runs.
+    const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
     const toolchain = ctx.toolchain ?? freshToolchain;
@@ -154,18 +238,22 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const types = args.noTypes
       ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
       : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+    const log = logText ? logLayer(project, config, logText) : null;
+    const bundle = bundleFor(report.versions.core);
+    // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
+    const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
     const catalogue: CatalogueLookup = (code) =>
-      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null);
+      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
     const data = renderCheck({
       versions: report.versions,
-      layers: { compiler: compiler.state, lint: lint.state, types: types.state },
+      layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
       // A page skipped for its path is named once, whichever layer met it first.
-      info: [...new Set([...compiler.info, ...lint.info, ...types.info])],
-      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics],
+      info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
       cursor: args.cursor ?? 0,
       ctx: pathCtx,
       catalogue,
-      docs: docLookup(report.versions.core),
+      docs: docLookup(bundle),
     });
     return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },

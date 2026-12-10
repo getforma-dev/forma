@@ -24,8 +24,9 @@ export const mcpCommand: CommandSpec<typeof input, null> = {
   ownsStdio: true,
   async run(args, ctx) {
     const { serveStdio } = await import('../mcp.js');
-    await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });
-    return { exit: EXIT.ok, data: null };
+    // A session that ended on a transport error, not the client's end of stdin, is a tool failure.
+    const { error } = await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });
+    return { exit: error === null ? EXIT.ok : EXIT.failure, data: null };
   },
   text: () => '',
 };

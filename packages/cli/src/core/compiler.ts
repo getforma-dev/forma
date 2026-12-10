@@ -22,13 +22,15 @@
 // the classes are not exported) is added. Findings are deduped on
 // [code, file, line, column, message], as the plugin does.
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
+import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
+import { readJsonFile } from './project.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -44,6 +46,7 @@ interface CompilerDiagnostic {
 interface EsbuildMessage {
   id?: string;
   text?: string;
+  pluginName?: string;
   location?: { file?: string; line?: number; column?: number } | null;
 }
 
@@ -80,12 +83,9 @@ export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.fr
 });
 
 function readPackageJson(dir: string): Record<string, unknown> | null {
-  try {
-    const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    return pkg !== null && typeof pkg === 'object' ? (pkg as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  // Through the bounded read (BB-026): the package.json of a tool under the app's node_modules.
+  const read = readJsonFile(path.join(dir, 'package.json'));
+  return read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
 }
 
 /** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed. */
@@ -269,17 +269,34 @@ function fromCompiler(d: CompilerDiagnostic, page: string): RawDiagnostic {
   return out;
 }
 
+/** A Node file-system error code leading a message: esbuild or a plugin could not read a file. */
+const FS_ERROR = /^\s*(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|ELOOP|EMFILE|ENAMETOOLONG)\b/;
+
+/**
+ * Whether esbuild's location for an error is not the app's: a place inside
+ * node_modules (esbuild builds it from the JS stack of an fs error thrown
+ * while loading the entry, BB-020) or any place for an fs error.
+ */
+function foreignLocation(file: string, text: string): boolean {
+  return FS_ERROR.test(text) || file.split(/[\\/]/).includes('node_modules');
+}
+
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
-function fromEsbuild(m: EsbuildMessage, page: string, npmDir: string): RawDiagnostic {
+function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
   const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
-  const loc = m.location ?? null;
-  const file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  let loc = m.location ?? null;
+  let file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  if (!coded && foreignLocation(file, text)) {
+    // Not the app's place: the finding belongs to the entry itself, page-level.
+    loc = null;
+    file = entry.entry;
+  }
   return {
     layer: 'compiler',
     code: coded ?? BUNDLE_FAILURE,
     strict: true,
-    page,
+    page: entry.page,
     file,
     line: Number(loc?.line) || 0,
     column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
@@ -306,16 +323,30 @@ function thrownMessages(err: unknown): EsbuildMessage[] {
   return [{ text: String(err) }];
 }
 
+/** Told of a file esbuild was about to load that the load guard refused (BB-022). */
+export type OnUnread = (page: string, file: string, why: OddWhy) => void;
+
+/** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
+function fromLoadGuard(m: EsbuildMessage): boolean {
+  return m.pluginName === LOAD_GUARD || String(m.text ?? '').startsWith(`${LOAD_GUARD}:`);
+}
+
 /**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
- * Returns every finding, the earlier ones kept when the walk throws.
+ * Returns every finding, the earlier ones kept when the walk throws. A file
+ * esbuild resolves that is not a regular file, or is over the source cap, is
+ * never loaded (source-guard.ts): `onUnread` is told, and the page's bundle
+ * stops there.
  */
 export async function checkEntry(
   compiler: LoadedCompiler,
   esbuild: LoadedEsbuild,
   entry: SsrEntry,
   npmDir: string,
+  onUnread?: OnUnread,
 ): Promise<RawDiagnostic[]> {
+  const unread = new Map<string, OddFile>();
+  const guard = loadGuardPlugin((odd) => unread.set(odd.file, odd));
   const reported: CompilerDiagnostic[] = [];
   // write:false, so nothing lands here; the plugin only names its .ir output after it.
   const outDir = path.join(os.tmpdir(), 'forma-check-never-written');
@@ -353,7 +384,8 @@ export async function checkEntry(
         jsxFactory: 'h',
         jsxFragment: 'Fragment',
         logLevel: 'silent',
-        plugins: [plugin],
+        // The guard first: esbuild asks onLoad callbacks in this order.
+        plugins: [guard, plugin],
       });
     } catch (err) {
       thrown = err;
@@ -362,7 +394,8 @@ export async function checkEntry(
   for (const d of reported) add(fromCompiler(d, entry.page));
   if (thrown !== null) {
     for (const m of thrownMessages(thrown)) {
-      const d = fromEsbuild(m, entry.page, npmDir);
+      if (fromLoadGuard(m)) continue;
+      const d = fromEsbuild(m, entry, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's
       // copy of it adds nothing: the same code at the same line, or, for a copy
       // with no location, the same code and message. A page-level error the
@@ -371,6 +404,7 @@ export async function checkEntry(
       add(d);
     }
   }
+  for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
 }
 
@@ -380,11 +414,12 @@ export async function checkEntries(
   esbuild: LoadedEsbuild,
   entries: SsrEntry[],
   npmDir: string,
+  onUnread?: OnUnread,
 ): Promise<RawDiagnostic[]> {
   const out: RawDiagnostic[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
-    for (const d of await checkEntry(compiler, esbuild, entry, npmDir)) {
+    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread)) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);

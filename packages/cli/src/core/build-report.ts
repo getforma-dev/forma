@@ -17,11 +17,11 @@
 // - esbuild's `<file>:<l>:<c>: ERROR: message` lines, as VERIFY-001.
 // A failed build with none of these gives one VERIFY-001 with its error line.
 
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { BuildConfig } from './entries.js';
 import { ssrEntries } from './entries.js';
-import type { Project } from './project.js';
+import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { stripUnsafe } from './render.js';
 
@@ -121,6 +121,9 @@ export function parseBuildOutput(text: string, failed: boolean, base: string): R
   return found;
 }
 
+/** The most of a JSON file the build wrote (its manifest, its diagnostics report) that the CLI reads: the manifest embeds the IR. */
+export const DIST_JSON_CAP = 64 * 1024 * 1024;
+
 /**
  * The diagnostics JSON a build wrote (`{version, strict, diagnostics[]}`), when
  * it is newer than `since`; null when absent, older or unreadable.
@@ -128,7 +131,9 @@ export function parseBuildOutput(text: string, failed: boolean, base: string): R
 export function readDiagnosticsJson(file: string, since: number): RawVerifyDiagnostic[] | null {
   try {
     if (statSync(file).mtimeMs + 1000 < since) return null;
-    const doc = JSON.parse(readFileSync(file, 'utf8')) as { diagnostics?: unknown };
+    const read = readJsonFile(file, DIST_JSON_CAP);
+    if (!read.ok) return null;
+    const doc = read.value as { diagnostics?: unknown };
     if (!Array.isArray(doc.diagnostics)) return null;
     const out: RawVerifyDiagnostic[] = [];
     for (const d of doc.diagnostics) {
@@ -180,7 +185,9 @@ export function manifestFile(project: Project, config: BuildConfig | null): stri
 
 export function readManifest(file: string): Manifest | null {
   try {
-    const m = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const read = readJsonFile(file, DIST_JSON_CAP);
+    if (!read.ok) return null;
+    const m = read.value as Record<string, unknown>;
     const routes = m.routes !== null && typeof m.routes === 'object' ? (m.routes as Record<string, ManifestRoute>) : {};
     const aliases = m.aliases !== null && typeof m.aliases === 'object' ? (m.aliases as Record<string, string>) : {};
     return { routes, aliases };

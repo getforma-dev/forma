@@ -6,9 +6,10 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
-import { findProject } from './core/project.js';
+import { parseNumberFlag } from './core/number-flag.js';
+import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
-import { toJson } from './core/render.js';
+import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
 // The built command table, for scripts/e2e.mjs's coverage guard: every command
@@ -30,6 +31,8 @@ export interface RunOptions {
   reexec?: boolean;
   stdout?: Writer;
   stderr?: Writer;
+  /** Read only by a command given '-' for a file (forma check --log -); process.stdin when absent, touched only then. */
+  stdin?: NodeJS.ReadableStream;
 }
 
 type FlagKind = 'boolean' | 'string' | 'number' | 'enum';
@@ -104,13 +107,13 @@ export function parseArgv(argv: string[]): Parsed {
     if (arg === '--json') parsed.json = true;
     else if (GLOBAL_HELP.includes(arg)) parsed.help = true;
     else if (arg === '--version') parsed.version = true;
-    else if (arg.startsWith('-')) throw new UsageError(`unknown flag ${arg}`, ['forma --help']);
+    else if (arg.startsWith('-')) throw new UsageError(`unknown flag ${quoteArg(arg)}`, ['forma --help']);
     else break;
   }
   if (i >= argv.length) return parsed;
   const name = argv[i++];
   const spec = findCommand(name);
-  if (!spec) throw new UsageError(`unknown command ${name}`, ['forma --help']);
+  if (!spec) throw new UsageError(`unknown command ${quoteArg(name)}`, ['forma --help']);
   parsed.command = name;
   const rest = parseCommandFlags(spec, argv.slice(i));
   parsed.raw = rest.raw;
@@ -144,9 +147,9 @@ export function parseCommandFlags(
       continue;
     }
     if (!arg.startsWith('-')) {
-      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${arg}`, [`forma ${name} --help`]);
+      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
       if (Object.hasOwn(parsed.raw, spec.positional)) {
-        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${arg}`, [`forma ${name} --help`]);
+        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${quoteArg(arg)}`, [`forma ${name} --help`]);
       }
       parsed.raw[spec.positional] = arg;
       continue;
@@ -154,7 +157,7 @@ export function parseCommandFlags(
     const eq = arg.indexOf('=');
     const flagName = eq === -1 ? arg : arg.slice(0, eq);
     const flag = flags.get(flagName);
-    if (!flag) throw new UsageError(`unknown flag ${flagName} for forma ${name}`, [`forma ${name} --help`]);
+    if (!flag) throw new UsageError(`unknown flag ${quoteArg(flagName)} for forma ${name}`, [`forma ${name} --help`]);
     if (Object.hasOwn(parsed.raw, flag.key)) throw new UsageError(`flag ${flagName} given twice`, [`forma ${name} --help`]);
     if (flag.kind === 'boolean') {
       if (eq !== -1) throw new UsageError(`flag ${flagName} takes no value`, [`forma ${name} --help`]);
@@ -171,7 +174,7 @@ export function parseCommandFlags(
       value = nextArg;
       i++;
     }
-    parsed.raw[flag.key] = flag.kind === 'number' ? Number(value) : value;
+    parsed.raw[flag.key] = flag.kind === 'number' ? parseNumberFlag(name, flag.key, value) : value;
   }
   return parsed;
 }
@@ -207,7 +210,9 @@ function helpText(spec?: AnyCommandSpec): string {
  * process.argv; tests call it with their own streams.
  */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
-  const cwd = opts.cwd ?? process.cwd();
+  // A deleted working folder makes process.cwd() throw; MISSING_CWD stands in
+  // and the commands that need a folder refuse it with CLI-003 (BB-001).
+  const cwd = opts.cwd ?? currentDir();
   const env = opts.env ?? process.env;
   const stdout = opts.stdout ?? process.stdout;
   const stderr = opts.stderr ?? process.stderr;
@@ -237,6 +242,8 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
         stdout.write(`${text}\n`);
         return EXIT.ok;
       }
+      // No command: under --json a usage refusal on stdout, like any other.
+      if (parsed.json) throw new UsageError('no command given', ['forma --help']);
       stderr.write(`${text}\n`);
       return EXIT.refused;
     }
@@ -248,7 +255,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       }
       throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion, env });
+    const result = await spec.run(checked.data, { cwd, cliVersion, env, ...(spec.ownsStdio ? {} : { stdin: () => opts.stdin ?? process.stdin }) });
     // A command that owns stdin and stdout (the MCP server) has printed all it prints.
     if (spec.ownsStdio) return result.exit;
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);

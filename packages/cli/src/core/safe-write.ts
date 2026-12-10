@@ -7,7 +7,7 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { CliRefusal } from './codes.js';
+import { CliRefusal, isPermissionError } from './codes.js';
 
 function lstatOrNull(p: string): Stats | null {
   try {
@@ -37,9 +37,11 @@ function segments(rel: string): string[] {
  * The absolute path of `rel` (root-relative, `/`-separated) under the real
  * directory `root`, after checking that no existing directory on the way is a
  * symlink, that the target is not a symlink, a directory or a file with more
- * than one hard link. Refuses with CLI-017.
+ * than one hard link (unless `allowHardLinks`: verify's lock and pidfile are
+ * each briefly hard-linked to a claim file while a claim is made). Refuses
+ * with CLI-017.
  */
-export function safeTarget(root: string, rel: string): string {
+export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: boolean } = {}): string {
   const parts = segments(rel);
   let dir = root;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -55,15 +57,25 @@ export function safeTarget(root: string, rel: string): string {
   if (st !== null) {
     if (st.isSymbolicLink()) throw unsafe(rel, 'is a symlink');
     if (!st.isFile()) throw unsafe(rel, 'is not a regular file');
-    if (st.nlink > 1) throw unsafe(rel, `has ${st.nlink} hard links`);
+    if (st.nlink > 1 && !opts.allowHardLinks) throw unsafe(rel, `has ${st.nlink} hard links`);
   }
   return abs;
 }
 
-/** The text of `rel` under `root`, or null when it does not exist; checked as safeTarget. */
+/**
+ * The text of `rel` under `root`, or null when it does not exist; checked as
+ * safeTarget. A file that cannot be read (EACCES, EPERM) refuses CLI-019,
+ * naming it (BB-024, D62c).
+ */
 export function readSafe(root: string, rel: string): string | null {
   const abs = safeTarget(root, rel);
-  return lstatOrNull(abs) === null ? null : readFileSync(abs, 'utf8');
+  if (lstatOrNull(abs) === null) return null;
+  try {
+    return readFileSync(abs, 'utf8');
+  } catch (err) {
+    if (!isPermissionError(err)) throw err;
+    throw new CliRefusal('CLI-019', `forma cannot read ${rel}`);
+  }
 }
 
 /**
@@ -74,7 +86,11 @@ export function readSafe(root: string, rel: string): string | null {
 export function writeSafe(root: string, rel: string, text: string): void {
   const abs = safeTarget(root, rel);
   const dir = path.dirname(abs);
-  mkdirSync(dir, { recursive: true });
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    throw cannotWrite(rel, err);
+  }
   // mkdir may have created directories; check the way again before writing.
   safeTarget(root, rel);
   const before = lstatOrNull(abs);
@@ -85,6 +101,18 @@ export function writeSafe(root: string, rel: string, text: string): void {
     renameSync(tmp, abs);
   } catch (err) {
     rmSync(tmp, { force: true });
-    throw err;
+    throw cannotWrite(rel, err);
   }
+}
+
+/**
+ * D61 (BB-006): a permission failure (EACCES, EPERM, EROFS) becomes CLI-019,
+ * exit 3, naming the target and never the temp file; anything else is
+ * rethrown as it was.
+ */
+function cannotWrite(rel: string, err: unknown): unknown {
+  if (!isPermissionError(err)) return err;
+  // The code's meaning already says "Permission denied": name only a read-only file system.
+  const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
+  return new CliRefusal('CLI-019', `forma cannot write ${rel} or its folder${why}`);
 }

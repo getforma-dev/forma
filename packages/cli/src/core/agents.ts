@@ -23,9 +23,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, stripUnsafe } from './render.js';
+import { cap, quote, stripUnsafe } from './render.js';
 import { readSafe, writeSafe } from './safe-write.js';
-import { majorMinor, nextLinesFor, ownPackageDir } from './versions.js';
+import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
+import { parseJson } from './json.js';
+import { readJsonFile } from './project.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -94,6 +96,20 @@ export function renderBlock(cliVersion: string, templateText?: string): string {
   return lines.join('\n');
 }
 
+/** A stamp as this CLI writes it: `<forma version> cli=<cli version>`, or `<forma version> v0`. */
+const STAMP = /^(\S+) (?:cli=(\S+)|v0)$/;
+
+/**
+ * A stamp read from AGENTS.md as the doors show it: a well-formed stamp of
+ * strict semver versions as is, anything else stripped, capped and quoted,
+ * so no `$(` or backtick in it reaches the text form bare.
+ */
+function shownStamp(stamp: string): string {
+  const m = STAMP.exec(stamp);
+  if (m && STRICT_SEMVER.test(m[1]) && (m[2] === undefined || STRICT_SEMVER.test(m[2]))) return stamp;
+  return quote(cap(stripUnsafe(stamp), 60));
+}
+
 /** `3.2.0 cli=3.2.1` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
@@ -160,7 +176,7 @@ export function mergeBlock(existing: string | null, block: string): Merge {
   if (region === block) return { text: existing, state: 'current' };
   const oldStamp = stampOf(begins[0].text);
   const newStamp = stampOf(block.split('\n')[0]);
-  const detail = oldStamp !== newStamp ? `stamped ${cap(stripUnsafe(oldStamp), 60)}, this CLI writes ${newStamp}` : 'text differs';
+  const detail = oldStamp !== newStamp ? `stamped ${shownStamp(oldStamp)}, this CLI writes ${newStamp}` : 'text differs';
   return { text: `${existing.slice(0, from)}${withEol}${existing.slice(to)}`, state: 'stale', detail };
 }
 
@@ -238,7 +254,7 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(existing);
+    parsed = parseJson(existing);
   } catch {
     throw mergeConflict(rel, 'is not valid JSON', entry);
   }
@@ -333,14 +349,21 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
 // Version gate
 // ---------------------------------------------------------------------------
 
-/** The Forma minor that admin/package.json declares for @getforma/core, or null. */
+/**
+ * The Forma minor of the @getforma/core installed in admin/node_modules, or
+ * null when none is installed (BB-018: the installed version decides, as
+ * plan §4 versions.ts does for every command).
+ */
+function installedMinor(root: string): string | null {
+  const read = readJsonFile(path.join(root, 'admin', 'node_modules', '@getforma', 'core', 'package.json'));
+  const pkg = read.ok ? read.value : null;
+  return isPlainObject(pkg) && typeof pkg.version === 'string' ? (majorMinor(pkg.version) ?? pkg.version) : null;
+}
+
+/** The Forma minor that admin/package.json declares for @getforma/core, or null (the gate before npm ci). */
 function declaredMinor(root: string): string | null {
-  let pkg: unknown;
-  try {
-    pkg = JSON.parse(readFileSync(path.join(root, 'admin', 'package.json'), 'utf8'));
-  } catch {
-    return null;
-  }
+  const read = readJsonFile(path.join(root, 'admin', 'package.json'));
+  const pkg = read.ok ? read.value : null;
   if (!isPlainObject(pkg)) return null;
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];
@@ -365,12 +388,14 @@ interface Change {
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
-  const appMinor = declaredMinor(root);
+  const installed = installedMinor(root);
+  const appMinor = installed ?? declaredMinor(root);
   if (appMinor !== null && appMinor !== cliMinor) {
+    const where = installed !== null ? `admin/node_modules has @getforma/core ${appMinor}` : `admin/package.json pins @getforma/core ${appMinor}.x`;
     throw new CliRefusal(
       'CLI-001',
-      `admin/package.json pins @getforma/core ${appMinor}.x; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-      nextLinesFor(appMinor),
+      `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
+      nextLinesFor(majorMinor(`${appMinor}.0`) ?? null),
     );
   }
   const block = renderBlock(opts.cliVersion);

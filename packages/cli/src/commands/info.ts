@@ -9,16 +9,17 @@
 // and the Rust is scanned as text (rust-scan.ts). What cannot be read is
 // 'unknown' or 'missing', never a guess.
 
-import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { readBuildConfig, type BuildConfig } from '../core/entries.js';
-import { containedPath, findProject, type Project, type ProjectMode } from '../core/project.js';
+import { pastTheEnd } from '../core/cursor.js';
+import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
+import { containedPath, findProject, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
-import { readVersions, type Versions } from '../core/versions.js';
+import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
+import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
 export type BuiltMode = 'ssr' | 'browser' | 'missing';
@@ -96,12 +97,14 @@ export interface InfoData {
 
 /** The fields of a forma-info/1 answer that quote project text. */
 export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
+  'root',
   'pages[].name',
   'pages[].route',
   'pages[].entry',
   'pages[].rust_struct',
   'navigation_groups[]',
   'info[]',
+  ...VERSION_UNTRUSTED_FIELDS,
 ]);
 
 /** Most pages, fields per struct, owners and outlets per group, groups and info lines an answer carries. */
@@ -156,18 +159,13 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
     if (!(err instanceof CliRefusal)) throw err;
     return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
   }
-  let text: string;
-  try {
-    const st = statSync(real);
-    if (!st.isFile()) return { routes: null, info: [] };
-    if (st.size > MANIFEST_CAP) return { routes: null, info: [`${shown} is larger than the CLI reads; built modes were not read`] };
-    text = readFileSync(real, 'utf8');
-  } catch {
-    return { routes: null, info: [] };
-  }
+  // One descriptor, regular files only, capped (BB-026): nothing between a stat and the read.
+  const read = readRegular(real, MANIFEST_CAP);
+  if (!read.ok) return { routes: null, info: read.why === 'too-large' ? [`${shown} is larger than the CLI reads; built modes were not read`] : [] };
+  const text = read.text;
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = parseJson(text);
   } catch {
     return { routes: null, info: [`${shown} is not valid JSON; built modes were not read`] };
   }
@@ -190,7 +188,8 @@ export function readManifest(project: Project, ctx: PathContext): Manifest {
 /** The SSR build line for CLI-007: the app's build:ssr script when it has one. */
 export function ssrBuildLine(project: Project): string {
   try {
-    const pkg: unknown = JSON.parse(readFileSync(path.join(project.npmDir, 'package.json'), 'utf8'));
+    const read = readJsonFile(path.join(project.npmDir, 'package.json'));
+    const pkg: unknown = read.ok ? read.value : null;
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
       return project.mode === 'stack' ? 'npm --prefix admin run build:ssr (the SSR build)' : 'npm run build:ssr (the SSR build)';
     }
@@ -299,7 +298,8 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
     const report = readVersions(project, ctx.cliVersion);
     const data: InfoData = {
       schema: 'forma-info/1',
-      root: project.root,
+      // The root is a directory name the user chose: stripped, still absolute (plan §5).
+      root: stripUnsafe(project.root),
       mode: project.mode,
       versions: report.versions,
       match: report.match,
@@ -310,10 +310,12 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       data.message = report.message;
     }
     const config = readBuildConfig(project);
+    if (!config && report.info?.length) data.info = report.info.map((line) => cap(line, MESSAGE_CAP));
     if (config) {
       const pathCtx: PathContext = { root: project.root };
-      const info: string[] = [];
-      for (const key of config.unread) info.push(`build.ts: ${key} is not a literal info can read without running build.ts; it was skipped`);
+      const info: string[] = [...(report.info ?? [])];
+      if (config.notRead) info.push(config.notRead);
+      info.push(...unreadInfo(config, 'info'));
       const manifest = readManifest(project, pathCtx);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
@@ -349,6 +351,8 @@ export function fitInfo(
 ): void {
   const total = shape.pages.length;
   const start = Math.min(Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0, total);
+  // BB-021: a cursor past the end is an empty page that says so, never "pages 3-2".
+  const past = pastTheEnd(Number.isSafeInteger(cursor) ? cursor : 0, total, 'page', 'info');
   const baseNext = [...data.next];
   let pages = shape.pages.slice(start, start + INFO_CAPS.pages);
   let groups = shape.navigation_groups;
@@ -362,7 +366,8 @@ export function fitInfo(
     const groupsLeft = shape.navigation_groups.length - groups.length;
     if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (fields !== null) lines.push(`page ${pages[0]?.name ?? ''}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
-    if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
+    if (past) lines.push(past);
+    else if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
     let all = [...lines, ...info];
     const infoCut = all.length > INFO_CAPS.info;
     if (infoCut) all = [...all.slice(0, INFO_CAPS.info - 1), `${all.length - INFO_CAPS.info + 1} more info lines were left out`];
@@ -386,15 +391,15 @@ export function fitInfo(
 /** The text form of a forma-info/1 answer; it starts with the untrusted banner when it quotes project text. */
 export function infoText(data: InfoData): string {
   const versions = LABELS.filter(([key]) => data.versions[key] !== undefined)
-    .map(([key, label]) => `${label} ${data.versions[key]}`)
+    .map(([key, label]) => `${label} ${quote(data.versions[key] ?? '')}`)
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
-  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${data.root}`, `versions: ${versions}`);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripUnsafe(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
   if (data.match) {
     lines.push('match: yes');
   } else {
-    lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${data.message}`);
+    lines.push(`match: no (CLI-001 ${CODES['CLI-001'].meaning}): ${stripUnsafe(data.message ?? '')}`);
   }
   if (data.pages) {
     const total = data.pages_total ?? data.pages.length;
