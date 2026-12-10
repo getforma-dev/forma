@@ -480,3 +480,13 @@
   `CLI-004` before any write (next: save it as UTF-8), also under `--check`.
   A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
   skill copy is compared byte for byte.
+- Bug bash round 2 (BB-051): a `build.ts` option the reader cannot read is no
+  longer dropped without a word. An unknown spread (an import, a call,
+  `a || b`, `a ?? b`, `cond ? imported : {}`), a computed key it cannot name
+  or a computed method in the `build({...})` options leaves the keys before it
+  unknown: without `entryPoints` written after it, check gives the `CHECK-103`
+  note (exit 0) and info its "build call is not a literal" line, instead of
+  "declares no server-rendered entry" and "pages: 0". A literal written after
+  the spread still wins. A method named like an option makes that option
+  unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
+  object, a dropped member or a value that is not a literal names its key.

@@ -222,6 +222,10 @@ export const PLANTS = Object.freeze({
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
     fx.replace('admin/build.ts', "{ entry: 'src/home/app.tsx', outfile: 'home.js' }", "{ entry: ['src/home/app.tsx'][0], outfile: 'home.js' }"),
+  // BB-051: the options end with a spread the check cannot read without
+  // running build.ts (a call), which may override every key before it.
+  'build-ts-unknown-spread': (fx) =>
+    fx.replace('admin/build.ts', "...(process.argv.includes('--watch') ? { watch: true } : {}),", "...(process.argv.includes('--watch') ? { watch: true } : {}),\n  ...(JSON.parse('{}') as object),"),
   // BB-015: build:ssr exits 0 without writing admin/dist, so the dist there
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
@@ -986,6 +990,19 @@ const adversarial = [
       findings: ['admin/build.ts:7:3 CHECK-103'],
       json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'diagnostics.0.layer': 'lint', 'diagnostics.0.severity': 'note' } },
       text: ['check could not find the pages statically', 'forma verify build'],
+    },
+  },
+  {
+    // BB-051: an unknown spread after the literal entries is the same note,
+    // never "no findings": the entries may be overridden.
+    id: 'hand-edited/check/build-ts-unknown-spread',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'build-ts-unknown-spread',
+    expect: {
+      exit: 0,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:7:3 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'diagnostics.0.layer': 'lint', 'diagnostics.0.severity': 'note', 'layers.compiler': 'ran' } },
+      text: ['check could not find the pages statically', '(build call)'],
     },
   },
 
