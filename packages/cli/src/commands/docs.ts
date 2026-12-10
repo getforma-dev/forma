@@ -101,6 +101,24 @@ function requireIndex(bundle: Bundle) {
 
 const shown = (s: string) => quote(cap(stripUnsafe(s), 60));
 
+/**
+ * The recipes list as a target (BB-058), in every spelling a document's slug
+ * may take: `recipes`, `recipes/`, `recipes.md`, each with or without
+ * `#anchor`. Null when `target` names something else; else the anchor asked
+ * for (`''` when none).
+ */
+export function recipesListTarget(target: string): { anchor: string } | null {
+  const text = target.trim();
+  const hash = text.indexOf('#');
+  const slug = (hash === -1 ? text : text.slice(0, hash)).trim().replace(/\/$/, '').replace(/\.md$/, '');
+  return slug === RECIPES_TARGET ? { anchor: hash === -1 ? '' : text.slice(hash + 1).trim() } : null;
+}
+
+/** The list is one answer: it has no sections to name and no pages to continue. CLI-016, next the list itself. */
+function recipesListOnly(what: string): CliRefusal {
+  return new CliRefusal('CLI-016', `the recipes list has no ${what}; forma docs ${RECIPES_TARGET} lists every recipe in one answer`, [`forma docs ${RECIPES_TARGET}`]);
+}
+
 // ---------------------------------------------------------------------------
 // Index
 // ---------------------------------------------------------------------------
@@ -137,9 +155,12 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
   const m = TARGET.exec(target.trim());
   const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
+    // The list is not a document: a caller that asks for a part of it is told so (BB-058).
+    const list = recipesListTarget(target);
+    if (list !== null) throw recipesListOnly(list.anchor === '' ? 'pages' : `sections (${shown(`#${list.anchor}`)})`);
     const slug = target.split('#')[0];
-    const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
-    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
+    const index = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [index]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };
@@ -315,7 +336,10 @@ export const docsCommand: CommandSpec<typeof input, DocsData> = {
     const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
     if (args.search !== undefined) return { exit: EXIT.ok, data: docsSearch(bundle, args.search) };
     if (args.target === undefined) return { exit: EXIT.ok, data: docsIndexAnswer(bundle) };
-    if (args.target.trim().replace(/\/$/, '') === RECIPES_TARGET && args.cursor === undefined) {
+    const list = recipesListTarget(args.target);
+    if (list !== null) {
+      if (list.anchor !== '') throw recipesListOnly(`sections (${shown(`#${list.anchor}`)})`);
+      if (args.cursor !== undefined) throw recipesListOnly(`pages (--cursor ${args.cursor})`);
       return { exit: EXIT.ok, data: recipesIndexAnswer(bundle) };
     }
     return { exit: EXIT.ok, data: docsPage(bundle, args.target, args.cursor) };

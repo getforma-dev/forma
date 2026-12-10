@@ -528,3 +528,8 @@
   default, which cannot clear it). The same for `forma mcp` started in a
   folder that is not the app root, and `forma verify` without npm gets a next
   line where it had none.
+- Bug bash round 2 (BB-058): `forma docs recipes#<anchor>` and `forma docs
+  recipes --cursor <n>` refuse with `CLI-016` as "the recipes list has no
+  sections" (or pages) and the next line `forma docs recipes`, instead of "no
+  document recipes" and `forma docs`. `recipes.md` and `recipes#` are the
+  list, like `recipes` and `recipes/`.

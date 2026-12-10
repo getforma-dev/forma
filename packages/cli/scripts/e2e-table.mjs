@@ -652,6 +652,18 @@ main.push(
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'docs', args: ['diagnostics#nope'],
     expect: { exit: 2, codes: ['CLI-016'], text: ['next: forma docs diagnostics'] },
   },
+  {
+    // BB-058: the recipes list is a known target; it has no sections, and the
+    // next line is the list, never "no document recipes" and a step back.
+    id: 'minimal/docs/CLI-016-recipes-anchor',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'docs', args: ['recipes#nope'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-016'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-016', 'next.0': 'forma docs recipes' }, contains: { message: ['the recipes list has no sections'] } },
+      forbid: ['no document'],
+    },
+  },
   // forma agents (#250): per Stack app, the block and the CLAUDE.md import,
   // and no .mcp.json while the MCP door is off (D56). A TS-only package
   // refuses (#250's proposal 7, D57).
