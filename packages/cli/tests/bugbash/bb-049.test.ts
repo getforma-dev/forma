@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { UsageError } from '../../src/core/codes.js';
 import { parseNumberFlag } from '../../src/core/number-flag.js';
+import { quoteArg, quoteExact } from '../../src/core/render.js';
 import { makeCheckApp } from '../check-fixtures.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 
@@ -118,5 +119,119 @@ describe('BB-049: the class, an echo that stays true to a padded value', () => {
     const padded = await runIn(root, ['docs', ' nope ']);
     expect(padded.exit).toBe(2);
     expect(padded.err).toContain('no document nope in');
+  });
+});
+
+// The review of #260 (FX-R2-B2): two members of the class were still open.
+describe('BB-049 (review): a slug padded before # is not told that the plain slug is missing', () => {
+  it("docs 'core-api #signals' never says 'no document core-api'", async () => {
+    const root = makeStack(tempDir());
+    expect((await runIn(root, ['docs', 'core-api'])).exit).toBe(0);
+    for (const target of ['core-api #signals', 'core-api #', ' core-api #signals ']) {
+      const r = await runIn(root, ['docs', target]);
+      expect(r.exit).toBe(2);
+      expect(r.err).not.toMatch(/no document core-api in/);
+      expect(r.err).toContain('no document "core-api " in the Forma');
+      expect(r.err).toContain('a slug holds no space');
+      const json = await runIn(root, ['docs', target, '--json']);
+      expect(JSON.parse(json.out).message).toContain('no document "core-api " in the Forma');
+    }
+    // A slug with nothing odd in it keeps the short sentence.
+    const plain = await runIn(root, ['docs', 'nope#signals']);
+    expect(plain.err).toContain('no document nope in the Forma');
+    expect(plain.err).not.toContain('a slug holds no space');
+  });
+});
+
+describe('BB-049 (review): a value that holds an invisible character is never echoed as the plain value', () => {
+  const ZW = '​';
+  const MARK = '<U+200B>';
+
+  it('quoteExact and quoteArg show each invisible character as <U+XXXX>, and keep the spaces', () => {
+    for (const q of [quoteExact, quoteArg]) {
+      expect(q(`server.log${ZW}`)).toBe('"server.log<U+200B>"');
+      expect(q('a‮b')).toBe('"a<U+202E>b"');
+      expect(q('2\u001b[31m')).toBe('"2<U+001B>[31m"');
+      expect(q('x\u{e0041}')).toBe('"x<U+E0041>"');
+      expect(q('a\u0000b\u009bc')).toBe('"a<U+0000>b<U+009B>c"');
+      expect(q(' info')).toBe('" info"');
+      expect(q('a  b')).toBe('"a  b"');
+      expect(q('a\nb')).toBe('"a b"');
+      expect(q('plain-value_1.log')).toBe('plain-value_1.log');
+      // Nothing a reader cannot see is left in the echo.
+      expect(q(`a${ZW}‮\u001b\u{e0041}\u0007b`)).toMatch(/^[\x20-\x7e]+$/);
+    }
+  });
+
+  it("check --log 'server.log<U+200B>' does not say 'no log file server.log' while server.log is there", async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'server.log'), 'nothing coded\n');
+    for (const json of [false, true]) {
+      const r = await runIn(root, ['check', '--no-types', '--log', `server.log${ZW}`, ...(json ? ['--json'] : [])]);
+      expect(r.exit).toBe(2);
+      const message = json ? (JSON.parse(r.out).message as string) : r.err.split('\n')[0];
+      expect(message).not.toMatch(/no log file server\.log$/);
+      expect(message).toMatch(/no log file "server\.log<U\+200B>"$/);
+      expect(r.out + r.err).not.toContain(ZW);
+    }
+  });
+
+  for (const [argv, key, value] of [
+    [['info', '--cursor'], 'cursor', '2'],
+    [['check', '--cursor'], 'cursor', '2'],
+    [['verify', 'build', '--timeout'], 'timeout', '5'],
+  ] as Array<[string[], string, string]>) {
+    it(`forma ${argv.join(' ')} '${value}<U+200B>' shows the character it cannot print`, async () => {
+      const r = await runIn(makeStack(tempDir()), [...argv, `${value}${ZW}`]);
+      expect(r.exit).toBe(2);
+      expect(r.err.split('\n')[0]).toBe(`forma: invalid ${key}: "${value}${MARK}" is not a whole number (0, 1, 2 ...)`);
+      expect(r.err).not.toContain(`"${value}" is not a whole number`);
+      const json = await runIn(makeStack(tempDir()), [...argv, `${value}${ZW}`, '--json']);
+      expect(JSON.parse(json.out).message).toBe(`invalid ${key}: "${value}${MARK}" is not a whole number (0, 1, 2 ...)`);
+    });
+  }
+
+  it('a number flag with an escape, a bidi control or a tag character names it', () => {
+    expect(flagError('2\u001b[31m')).toBe('invalid cursor: "2<U+001B>[31m" is not a whole number (0, 1, 2 ...)');
+    expect(flagError('2‮')).toBe('invalid cursor: "2<U+202E>" is not a whole number (0, 1, 2 ...)');
+    expect(flagError('\u{e0032}2')).toBe('invalid cursor: "<U+E0032>2" is not a whole number (0, 1, 2 ...)');
+    // A space and an invisible character: not "spaces around the number" alone.
+    expect(flagError(` 2${ZW}`)).toBe('invalid cursor: " 2<U+200B>" is not a whole number (0, 1, 2 ...)');
+  });
+
+  it('docs: a slug or anchor with an invisible character is not echoed as the plain one', async () => {
+    const root = makeStack(tempDir());
+    const slug = await runIn(root, ['docs', `core-api${ZW}`]);
+    expect(slug.exit).toBe(2);
+    expect(slug.err).not.toMatch(/no document core-api in/);
+    expect(slug.err).toContain(`no document "core-api${MARK}" in the Forma`);
+    const anchor = await runIn(root, ['docs', `routing#a${ZW}b`]);
+    expect(anchor.exit).toBe(2);
+    expect(anchor.err).not.toMatch(/no section #ab in/);
+    expect(anchor.err).toContain(`no section "#a${MARK}b" in routing`);
+  });
+
+  it('explain: a known code with an invisible character is not called an unknown code under its plain name', async () => {
+    const root = makeStack(tempDir());
+    expect((await runIn(root, ['explain', 'BUILD-610'])).exit).toBe(0);
+    const r = await runIn(root, ['explain', `BUILD-610${ZW}`]);
+    expect(r.exit).toBe(2);
+    expect(r.err).not.toContain('unknown code "BUILD-610" in');
+    expect(r.err).toContain(`unknown code "BUILD-610${MARK}" in`);
+  });
+
+  it('an unknown command, flag or argument is echoed as given: padding kept, invisible characters shown', async () => {
+    const root = makeStack(tempDir());
+    const command = await runIn(root, [`info${ZW}`]);
+    expect(command.exit).toBe(2);
+    expect(command.err.split('\n')[0]).toBe(`forma: unknown command "info${MARK}"`);
+    const padded = await runIn(root, [' info']);
+    expect(padded.err.split('\n')[0]).toBe('forma: unknown command " info"');
+    const flag = await runIn(root, ['info', `--json${ZW}`]);
+    expect(flag.exit).toBe(2);
+    expect(flag.err.split('\n')[0]).toBe(`forma: unknown flag "--json${MARK}" for forma info`);
+    const extra = await runIn(root, ['info', `x${ZW}`]);
+    expect(extra.exit).toBe(2);
+    expect(extra.err.split('\n')[0]).toBe(`forma: forma info takes no argument "x${MARK}"`);
   });
 });
