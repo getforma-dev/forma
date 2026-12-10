@@ -48,14 +48,22 @@ jobs:
   check:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # MEASURED locally at the rehearsal (FORMA-113; see the ticket's log for
     # the number); the Rust half alone measured 2.1m in forma's CI with its
     # cache, the e2e lanes 2m in forma-tools'. 25 bounds a cold cache on a slow
     # runner; the two browser install steps are bounded on their own.
     timeout-minutes: 25
+    # FORMA-372's diagnostics test has a v3.2.0 case that needs the release
+    # tag, which the shallow checkout does not bring. The variable tells that
+    # test the tag is expected here; nothing reads it before that test lands
+    # (FORMA-391).
+    env:
+      FORMA_DIAGNOSTICS_REQUIRE_TAG: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the v3.2.0 release tag
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -223,7 +231,7 @@ jobs:
   toolchains:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       node-versions: ${{ steps.matrix.outputs.node_versions }}
@@ -239,7 +247,7 @@ jobs:
     needs: toolchains
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # MEASURED in the four repositories' CI: `npm ci` 30-60s, the builds and
     # unit suites under a minute each. 15 bounds a slow runner.
     timeout-minutes: 15
@@ -322,7 +330,7 @@ jobs:
   test-32bit:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: check
     # MEASURED: 5.3m in forma's CI (run #16, healthy runner). 20 is ~4x.
     timeout-minutes: 20
@@ -348,7 +356,7 @@ jobs:
   test-release:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: check
     # MEASURED: 34s in forma's CI on a cold key. 20 leaves room for a slow runner.
     timeout-minutes: 20
@@ -375,7 +383,7 @@ jobs:
   msrv:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: check
     # MEASURED: 3.5m in forma's CI for `msrv (forma-server)` (run #16). 15 is ~4x.
     timeout-minutes: 15
@@ -413,7 +421,7 @@ jobs:
   deny:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # A cold locked cargo-deny install compiles the tool; later runs cache it.
     # Advisory data must be fetched successfully on every run.
     timeout-minutes: 25
@@ -444,7 +452,7 @@ jobs:
   patch-is-live:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # `cargo tree` resolves the graph without building it. MEASURED: <5s warm
     # locally; cold it is dominated by the registry index fetch.
     timeout-minutes: 10
@@ -483,7 +491,7 @@ jobs:
   release-workflow:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # MEASURED locally: actionlint and shellcheck under 1s over these
     # workflows, the lint and its self-test under 1s, the artefact tests about
     # 1s; the actionlint download is 2.4 MB. 5 bounds a slow download.
@@ -551,7 +559,7 @@ jobs:
   candidate-pack:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       record-sha256: ${{ steps.pack.outputs.record-sha256 }}
@@ -645,7 +653,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -745,7 +753,7 @@ jobs:
   preflight:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       ready: ${{ steps.check.outputs.ready }}
@@ -769,7 +777,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

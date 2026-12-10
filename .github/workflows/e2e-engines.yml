@@ -38,7 +38,7 @@ env:
 jobs:
   e2e:
     name: e2e (${{ matrix.browser }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # MEASURED in formajs's CI (FORMA-027, cold browser cache): whole job 55s
     # chromium, 1m6s firefox, 1m19s webkit. The two install steps below are
     # bounded on their own, with one retry each (at most 11 and 5 minutes); 20
@@ -207,7 +207,7 @@ jobs:
   # per release). A difference, error, refusal or added exception blocks release.
   parity:
     name: parity (${{ matrix.browser }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # MEASURED locally: step 1 at 10 states (28 modules, 118 states) in 91 s in
     # Firefox and 12 s in WebKit; the builds and installs dominate the rest.
     timeout-minutes: 25

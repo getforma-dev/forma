@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       started-at: ${{ steps.ci.outputs.started-at }}
@@ -85,7 +85,7 @@ jobs:
     needs: check
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       record-sha256: ${{ steps.record.outputs.record-sha256 }}
@@ -125,7 +125,7 @@ jobs:
     needs: [check, pack]
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       report-sha256: ${{ steps.record.outputs.report-sha256 }}
@@ -267,7 +267,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

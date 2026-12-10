@@ -16,7 +16,7 @@ jobs:
   qualify:
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The local bounded pilot projects >16 minutes for the campaign alone.
     # Allow a cold Rust/browser setup and a slower hosted runner as well.
     timeout-minutes: 60
