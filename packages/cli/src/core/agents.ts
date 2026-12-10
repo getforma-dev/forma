@@ -24,7 +24,7 @@ import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { cap, quote, stripUnsafe } from './render.js';
-import { readSafe, writeSafe } from './safe-write.js';
+import { readSafe, SAFE_READ_CAP, TOO_LARGE, writeSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, STRICT_SEMVER } from './versions.js';
 import { parseJson } from './json.js';
 import { readJsonFile } from './project.js';
@@ -382,6 +382,9 @@ interface Change {
   merge: Merge;
 }
 
+/** Why --check calls a file over the read cap stale. */
+export const TOO_LARGE_DETAIL = 'larger than forma reads';
+
 /**
  * Plans every file for `root` (a real Forma Stack root) and, unless `check`,
  * writes the ones that change. Every refusal happens before the first write.
@@ -399,13 +402,21 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     );
   }
   const block = renderBlock(opts.cliVersion);
-  const changes: Change[] = [
-    { rel: 'AGENTS.md', merge: mergeBlock(readSafe(root, 'AGENTS.md'), block) },
-    { rel: 'CLAUDE.md', merge: mergeImport(readSafe(root, 'CLAUDE.md')) },
-  ];
+  // A file over the read cap is never read (BB-032). --check answers it as
+  // stale; the write door refuses before the first write, since nothing can
+  // be merged into a file that was not read.
+  const merged = (rel: string, merge: (existing: string | null) => Merge): Change => {
+    const existing = readSafe(root, rel);
+    if (existing !== TOO_LARGE) return { rel, merge: merge(existing) };
+    if (opts.check) return { rel, merge: { text: '', state: 'stale', detail: TOO_LARGE_DETAIL } };
+    throw new CliRefusal('CLI-004', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
+      `Shorten ${rel} (or move it aside), then re-run`,
+    ]);
+  };
+  const changes: Change[] = [merged('AGENTS.md', (existing) => mergeBlock(existing, block)), merged('CLAUDE.md', mergeImport)];
   const client = opts.client;
   if (client === 'claude' && mcpDoor()) {
-    for (const { rel, entry } of claudeEntries()) changes.push({ rel, merge: mergeMcpJson(readSafe(root, rel), rel, entry) });
+    for (const { rel, entry } of claudeEntries()) changes.push(merged(rel, (existing) => mergeMcpJson(existing, rel, entry)));
   }
   const steps: string[] = [];
   const next: string[] = [];
@@ -415,6 +426,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       steps.push(`--skill: ${client} has no project skill folder, so no skill was copied.`);
     } else {
       for (const file of skillFiles(dest)) {
+        // A copy over the read cap is not the shipped one: it differs (CLI-009 below).
         const existing = readSafe(root, file.rel);
         if (existing === null) changes.push({ rel: file.rel, merge: { text: file.text, state: 'missing' } });
         else if (existing === file.text) changes.push({ rel: file.rel, merge: { text: existing, state: 'current' } });

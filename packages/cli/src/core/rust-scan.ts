@@ -11,7 +11,8 @@
 // spaces, so a `bind::<T>("x")` inside a comment or a string is never read.
 // Literal values and type text are then sliced from the original source.
 
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
+import { readRegular } from './project.js';
 import path from 'node:path';
 import { isInsideRel } from './render.js';
 
@@ -450,11 +451,11 @@ export function scanRustSource(src: string, file: string): FileScan {
   return out;
 }
 
+/** A Rust source through one descriptor (BB-032): no stat first and a read by path after, so a file swapped in between is not read past the cap, and a FIFO never blocks. */
 function readSmall(file: string): string {
-  const st = statSync(file);
-  if (!st.isFile()) throw new Error('not a file');
-  if (st.size > RUST_FILE_CAP) throw new Error('too large');
-  return readFileSync(file, 'utf8');
+  const read = readRegular(file, RUST_FILE_CAP);
+  if (!read.ok) throw new Error(read.why);
+  return read.text;
 }
 
 /** The file a `mod name;` in `from` names, inside the root, or null. */

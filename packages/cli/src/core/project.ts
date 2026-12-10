@@ -211,12 +211,13 @@ const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
  * The UTF-8 text of `file` when it is a regular file of at most `cap` bytes.
  * The file is opened once and checked through its descriptor, so a FIFO, a
  * device or a file that grows past the cap is never read whole and never
- * blocks. No containment: see readContained.
+ * blocks. No containment: see readContained. `extraFlags` adds open flags (the
+ * safe read's O_NOFOLLOW: a link at the last segment is then 'unreadable').
  */
-export function readRegular(file: string, cap: number): BoundedRead {
+export function readRegular(file: string, cap: number, extraFlags = 0): BoundedRead {
   let fd: number;
   try {
-    fd = openSync(file, OPEN_FLAGS);
+    fd = openSync(file, OPEN_FLAGS | extraFlags);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, why: 'missing' };

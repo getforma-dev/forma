@@ -253,6 +253,8 @@ export const PLANTS = Object.freeze({
   // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
   'agents-stamp-shell-source': (fx) =>
     fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
+  // BB-032: an AGENTS.md over the cap forma reads (4 MiB). It is never read.
+  'agents-md-oversized': (fx) => fx.write('AGENTS.md', `# big\n${`${'x'.repeat(79)}\n`.repeat(53_000)}`),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -673,6 +675,28 @@ main.push(
       exit: 2,
       json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'npx --offline --no-install @getforma/cli agents' } },
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
+    },
+  },
+  // BB-032: an AGENTS.md over the read cap. --check answers it as stale
+  // without reading it; the write door refuses before it writes anything.
+  {
+    id: 'minimal/agents/check/oversized',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.detail': 'larger than forma reads', 'files.0.written': false } },
+      files: { absent: ['CLAUDE.md'] },
+    },
+  },
+  {
+    id: 'minimal/agents/oversized/CLI-004',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-004' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
+      files: { absent: ['CLAUDE.md'] },
+      forbid: [NO_ABS_PATH],
     },
   },
   {
