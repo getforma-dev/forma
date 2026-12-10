@@ -451,9 +451,18 @@ export function readPidfile(file: string, text?: string): PidFile | null {
   if (data === null || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d.schema !== 'forma-cli-pids/1' || !Array.isArray(d.groups)) return null;
+  // Only a full identity is a record this CLI wrote (PidRecord requires
+  // `started`; Linux ticks and boot come as a pair). Anything less is never
+  // reaped: fail closed (BB-004, D54), and the file is still unlinked.
   const groups = d.groups.filter(
     (g): g is PidRecord =>
-      g !== null && typeof g === 'object' && Number.isInteger((g as PidRecord).pgid) && typeof (g as PidRecord).command === 'string',
+      g !== null &&
+      typeof g === 'object' &&
+      Number.isInteger((g as PidRecord).pgid) &&
+      typeof (g as PidRecord).command === 'string' &&
+      finite((g as PidRecord).started) &&
+      ((g as PidRecord).ticks === undefined) === ((g as PidRecord).boot === undefined) &&
+      ((g as PidRecord).ticks === undefined || (finite((g as PidRecord).ticks) && typeof (g as PidRecord).boot === 'string')),
   );
   return { schema: 'forma-cli-pids/1', ...ownerOf(d), groups };
 }

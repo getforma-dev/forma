@@ -17,6 +17,11 @@
   `CLI-017` (exit 2) and nothing is written through it. The pidfile and claim
   temp files are created exclusively, so a link planted at a temp name is not
   followed.
+- BB-004: `forma verify` reaps a process group left in its pidfile only when
+  the record carries a full identity (command and start time, and on Linux
+  both start ticks and boot id). A record without one, which this CLI never
+  writes, is ignored, so an unrelated process group named in a hand-written
+  pidfile is never signalled.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
