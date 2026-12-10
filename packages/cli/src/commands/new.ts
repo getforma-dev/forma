@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
+import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { fileLine, outcomeTail } from './agents.js';
@@ -176,8 +177,9 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
         [`forma new my-app --template ${template}`],
       );
     }
-    if (process.env.FORMA_CLI_NO_EXEC === '1') {
-      throw new CliRefusal('CLI-005', 'forma new runs create-app and git, and FORMA_CLI_NO_EXEC=1 is set');
+    // The same switch as forma verify's (exec.ts): any value but empty, 0 or false.
+    if (execDisabled(ctx.env ?? process.env)) {
+      throw new CliRefusal('CLI-005', `forma new runs create-app and git, and ${NO_EXEC_ENV} is set`);
     }
     const cwd = realpathSync.native(ctx.cwd);
     const dest = path.join(cwd, name);

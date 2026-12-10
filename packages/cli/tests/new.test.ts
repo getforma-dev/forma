@@ -147,6 +147,11 @@ describe('forma new', () => {
     } finally {
       delete process.env.FORMA_CLI_NO_EXEC;
     }
+    // The same switch as forma verify's: any value but empty, 0 or false, from the command's env.
+    for (const value of ['true', 'yes']) {
+      const env = { ...process.env, FORMA_CLI_NO_EXEC: value };
+      expect(((await refusal(newCommand.run({ name: 'ok', template: 'minimal' }, { cwd, cliVersion: CLI, env }))) as CliRefusal).code).toBe('CLI-005');
+    }
     expect(spy).not.toHaveBeenCalled();
     expect(readdirSync(cwd)).toEqual([]);
   });

@@ -436,12 +436,12 @@ describe('exec helpers', () => {
 });
 
 describe('forma verify, the command', () => {
-  it('is the only command that executes, and has no MCP tool', () => {
+  it('executes (as only new also does), and has no MCP tool', () => {
     const verify = findCommand('verify')!;
     expect(verify.caps).toEqual({ writes: true, execs: true });
     expect(verify.mcpTool).toBeUndefined();
     expect(verify.positional).toBe('level');
-    expect(COMMANDS.filter((c) => c.caps.execs).map((c) => c.name)).toEqual(['verify']);
+    expect(COMMANDS.filter((c) => c.caps.execs).map((c) => c.name)).toEqual(['verify', 'new']);
     expect(commandTableProblems(COMMANDS)).toEqual([]);
   });
 

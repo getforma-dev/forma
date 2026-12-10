@@ -44,12 +44,14 @@ function reach(entry: string): Set<string> {
 }
 
 describe('exec guard', () => {
-  it('only exec.ts and versions.ts (the hand-over) import node:child_process', () => {
+  it('only exec.ts, versions.ts (the hand-over) and new.ts (create-app) import node:child_process', () => {
     const importers = sourceFiles(SRC)
       .filter((f) => imports(f).includes('node:child_process'))
       .map((f) => path.relative(SRC, f).split(path.sep).join('/'))
       .sort();
-    expect(importers).toEqual(['core/exec.ts', 'core/versions.ts']);
+    // forma new (#250) runs the pinned create-app in its own process group with
+    // its own 60 s bound: there is no app yet for exec.ts's pidfile.
+    expect(importers).toEqual(['commands/new.ts', 'core/exec.ts', 'core/versions.ts']);
   });
 
   it('check, info and explain never reach exec.ts', () => {
