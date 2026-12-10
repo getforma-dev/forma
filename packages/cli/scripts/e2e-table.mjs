@@ -37,6 +37,8 @@
 //   in the output, and one JSON value on stdout for the json door.
 
 const WIN = process.platform === 'win32';
+/** Whether a directory without write permission stops this user: not on Windows, not for root. */
+const CAN_BE_DENIED = !WIN && typeof process.getuid === 'function' && process.getuid() !== 0;
 
 /** The apps. `fixture` apps exist only for the adversarial group. */
 export const APPS = Object.freeze({
@@ -168,6 +170,16 @@ export const PLANTS = Object.freeze({
     fx.write('target/forma-cli/.e2e-keep', '');
     fx.linkOutside('target/forma-cli', {});
   },
+  // BB-022: a FIFO where the home entry imports a module. The compiler reads
+  // an entry's relative imports itself, and would block on it for good.
+  'fifo-imported-module': (fx) => {
+    fx.replace('admin/src/home/app.tsx', /^/, "import './dep';\n");
+    fx.fifo('admin/src/home/dep.ts');
+  },
+  // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
+  'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
+  // BB-006, D61: the app root without write permission.
+  'app-root-read-only': (fx) => fx.readOnly(''),
   // The about page's directory is a link to a directory outside the app,
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
@@ -784,6 +796,52 @@ const adversarial = [
     app: 'minimal', door: 'cli-text', launch: 'npx', command: 'check', args: ['--no-types'], plant: 'build-ts-oversized',
     expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
+
+  // BB-022: check answers on a FIFO that is not an entry, on the real compiler,
+  // esbuild and TypeScript. Windows has no FIFOs.
+  ...(WIN
+    ? []
+    : [
+        {
+          id: 'fifo/check/imported-module',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types'], plant: 'fifo-imported-module',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: { ...CHECK_JSON, equal: { 'layers.compiler': 'ran' }, contains: { info: ['page home skipped: admin/src/home/dep.ts, which its build reads, is not a regular file'] } },
+          },
+        },
+        {
+          id: 'fifo/check/tsconfig',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'fifo-tsconfig',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: {
+              ...CHECK_JSON,
+              equal: { 'layers.compiler': 'n/a', 'layers.types': 'n/a' },
+              contains: { info: ['page home skipped: admin/tsconfig.json, which its build reads, is not a regular file', 'types layer n/a: tsconfig.json was not read: it is not a regular file'] },
+            },
+          },
+        },
+      ]),
+  // D61, D62(c): CLI-019 where forma cannot write. A folder without write
+  // permission stops neither Windows nor root, so the row is left out there.
+  ...(CAN_BE_DENIED
+    ? [
+        {
+          id: 'permission/agents/read-only-root',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], cleanup: AGENTS_FILES, plant: 'app-root-read-only',
+          expect: {
+            exit: 3,
+            codes: ['CLI-019'],
+            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
+            files: { absent: ['AGENTS.md'] },
+            forbid: [NO_ABS_PATH],
+          },
+        },
+      ]
+    : []),
 
   // Version mismatch: CLI-001, exit 3, with the exact next line.
   {
