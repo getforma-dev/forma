@@ -30,6 +30,9 @@
 - BB-006 (D61): every safe-write (`forma agents`, and `forma new --agents`)
   that fails with EACCES, EPERM or EROFS refuses `CLI-019` (exit 3), naming
   the target file (`AGENTS.md`) rather than its internal temp file.
+- BB-023 (D62c): `forma verify` on an app root (or a `target/forma-cli/`) it
+  cannot write to refuses `CLI-019` (exit 3) naming `target/forma-cli/`,
+  instead of an uncoded `EACCES ... mkdir` failure with exit 1.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

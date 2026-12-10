@@ -34,7 +34,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, CODES, EXIT, type CliCode, type ExitCode } from '../core/codes.js';
+import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
@@ -435,6 +435,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       try {
         reaped = await session.start();
       } catch (err) {
+        // The lock and the pidfile could not be created under target/forma-cli
+        // (a read-only app root or folder): the environment, CLI-019 (BB-023, D62c).
+        if (isPermissionError(err)) {
+          const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
+          throw new CliRefusal('CLI-019', `forma verify cannot create its lock and pidfile in ${path.posix.dirname(PIDFILE_REL)}/${why}`);
+        }
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
