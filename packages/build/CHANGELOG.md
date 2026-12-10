@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- FORMA-385: browser-mode (`ssr: false`) entries are now checked for **BUILD-304**, a signal read once in a reactive position (`{count()}` instead of `{() => count()}`), whenever the optional `@getforma/compiler` is installed. The compiler's `analyzeReactiveReadsFrom` walks each such entry and the modules it reaches through relative imports; a finding is a strict error reported at its file, line and column with the SSR pages' diagnostics, so publication is refused the same way. Without the compiler the check is skipped and the build proceeds as before.
+- FORMA-385: browser-mode (`ssr: false`) entries are now checked for **BUILD-304**, a signal read once in a reactive position (`{count()}` instead of `{() => count()}`), whenever the optional `@getforma/compiler` is installed. The compiler's `analyzeReactiveReadsFrom` walks each such entry and the modules it reaches through relative imports; a finding is a strict error reported at its file, line and column with the SSR pages' diagnostics, so publication is refused the same way. It judges only a signal whose setter is bound, or a memo that reads one (D44); a setter-less signal is never reported. Without the compiler the check is skipped and the build proceeds as before.
 
 - FORMA-232: add explicit version-1 application gzip budgets, per-metric warnings/errors and exact route overrides. Preserve shipped default ceilings and force the unchanged framework policy during qualification. Reports keep default conformance visible beside effective policy, and retain rejected-build measurements outside the asset directory. No-JavaScript and correctness/security refusals remain mandatory.
 
