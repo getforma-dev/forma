@@ -12,6 +12,7 @@ import { parseNumberFlag } from '../../src/core/number-flag.js';
 import { quoteArg, quoteExact } from '../../src/core/render.js';
 import { makeCheckApp } from '../check-fixtures.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
+import { call, connect, textOf } from '../mcp-client.js';
 
 /** The schema library's phrasing: none of it may reach a door. */
 const LIBRARY_WORDS = /Too small|Too big|Invalid input|Invalid option|expected (string|number|boolean|int|one of)|received|>=|<=/;
@@ -39,7 +40,6 @@ describe('BB-049: a padded number flag is echoed with its padding', () => {
     [' 2', '" 2"'],
     ['3 ', '"3 "'],
     ['  4  ', '"  4  "'],
-    ['5\t', '"5 "'],
   ]) {
     it(`${JSON.stringify(value)} is shown as ${echo} and told it has spaces around it`, () => {
       const message = flagError(value);
@@ -156,7 +156,8 @@ describe('BB-049 (review): a value that holds an invisible character is never ec
       expect(q('a\u0000b\u009bc')).toBe('"a<U+0000>b<U+009B>c"');
       expect(q(' info')).toBe('" info"');
       expect(q('a  b')).toBe('"a  b"');
-      expect(q('a\nb')).toBe('"a b"');
+      // A line break is named like the rest (the second review): never a plain space.
+      expect(q('a\nb')).toBe('"a<U+000A>b"');
       expect(q('plain-value_1.log')).toBe('plain-value_1.log');
       // Nothing a reader cannot see is left in the echo.
       expect(q(`a${ZW}‮\u001b\u{e0041}\u0007b`)).toMatch(/^[\x20-\x7e]+$/);
@@ -233,5 +234,106 @@ describe('BB-049 (review): a value that holds an invisible character is never ec
     const extra = await runIn(root, ['info', `x${ZW}`]);
     expect(extra.exit).toBe(2);
     expect(extra.err.split('\n')[0]).toBe(`forma: forma info takes no argument "x${MARK}"`);
+  });
+});
+
+// The second review of #260 (FX-R2-B2b): a blank that is not U+0020 is a
+// visible character, so the strip leaves it, and the echo held it raw:
+// `check --log 'my<U+00A0>log.txt'` beside a `my log.txt` answered
+// `no log file "my log.txt"`, the name of the file that is there. An echo
+// names every space look-alike (the space separators other than the plain
+// space, the blank braille pattern) and a tab or line break, as it names
+// what cannot be seen. Only U+0020 is echoed as a space.
+describe('BB-049 (review 2): a space look-alike is never echoed as a plain space', () => {
+  const NBSP = ' ';
+  const LOOKALIKES: Array<[string, string]> = [
+    [' ', '<U+00A0>'],
+    [' ', '<U+1680>'],
+    [' ', '<U+2000>'],
+    [' ', '<U+2007>'],
+    [' ', '<U+2009>'],
+    [' ', '<U+200A>'],
+    [' ', '<U+202F>'],
+    [' ', '<U+205F>'],
+    ['　', '<U+3000>'],
+    ['⠀', '<U+2800>'],
+    ['​', '<U+200B>'],
+    ['\t', '<U+0009>'],
+    ['\n', '<U+000A>'],
+    ['\r', '<U+000D>'],
+    ['\u0085', '<U+0085>'],
+    [' ', '<U+2028>'],
+    [' ', '<U+2029>'],
+  ];
+
+  it('quoteExact and quoteArg name each look-alike, and keep the plain space', () => {
+    for (const q of [quoteExact, quoteArg]) {
+      for (const [ch, name] of LOOKALIKES) {
+        expect(q(`my${ch}log.txt`), name).toBe(`"my${name}log.txt"`);
+        expect(q(`my${ch}log.txt`), name).not.toBe('"my log.txt"');
+      }
+      expect(q('my log.txt')).toBe('"my log.txt"');
+      expect(q(' a  b ')).toBe('" a  b "');
+      // Nothing but printable ASCII is left of a value made of blanks.
+      expect(q(LOOKALIKES.map(([ch]) => `a${ch}`).join(''), 400)).toMatch(/^[\x20-\x7e]+$/);
+    }
+  });
+
+  for (const [ch, name] of LOOKALIKES.filter(([c]) => [' ', ' ', ' ', '　', '​', '\t'].includes(c))) {
+    it(`check --log 'my${name}log.txt' does not say 'no log file "my log.txt"' while my log.txt is there`, async () => {
+      const root = makeCheckApp(tempDir());
+      write(path.join(root, 'my log.txt'), 'nothing coded\n');
+      for (const json of [false, true]) {
+        const r = await runIn(root, ['check', '--no-types', '--log', `my${ch}log.txt`, ...(json ? ['--json'] : [])]);
+        expect(r.exit).toBe(2);
+        const message = json ? (JSON.parse(r.out).message as string) : r.err.split('\n')[0];
+        expect(message.endsWith(`no log file "my${name}log.txt"`), message).toBe(true);
+        expect(message).not.toContain('my log.txt');
+        expect(r.out + r.err).not.toContain(ch);
+      }
+    });
+  }
+
+  it('the MCP door names the look-alike in a log path too', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'my log.txt'), 'nothing coded\n');
+    const client = await connect(root);
+    for (const [ch, name] of LOOKALIKES.slice(0, 2)) {
+      const result = await call(client, 'check', { log: `my${ch}log.txt`, noTypes: true });
+      expect(result.isError).toBe(true);
+      const head = textOf(result).split('\n')[0];
+      expect(head.endsWith(`no log file "my${name}log.txt"`), head).toBe(true);
+      expect(textOf(result)).not.toContain(ch);
+      expect((result.structuredContent as { message: string }).message).toBe(`no log file "my${name}log.txt"`);
+    }
+  });
+
+  it('a number flag with a look-alike beside the digits names it, and does not call it a space', async () => {
+    expect(flagError(`2${NBSP}`)).toBe('invalid cursor: "2<U+00A0>" is not a whole number (0, 1, 2 ...)');
+    expect(flagError('　2')).toBe('invalid cursor: "<U+3000>2" is not a whole number (0, 1, 2 ...)');
+    expect(flagError('2\t')).toBe('invalid cursor: "2<U+0009>" is not a whole number (0, 1, 2 ...)');
+    // The plain space is still told as padding.
+    expect(flagError(' 2')).toBe('invalid cursor: " 2" has spaces around the number; pass plain digits');
+    const r = await runIn(makeStack(tempDir()), ['verify', 'build', '--timeout', `5${NBSP}`]);
+    expect(r.exit).toBe(2);
+    expect(r.err.split('\n')[0]).toBe('forma: invalid timeout: "5<U+00A0>" is not a whole number (0, 1, 2 ...)');
+  });
+
+  it('a target, a command or a flag with a look-alike is echoed with its name', async () => {
+    const root = makeStack(tempDir());
+    const slug = await runIn(root, ['docs', `core${NBSP}api`]);
+    expect(slug.exit).toBe(2);
+    expect(slug.err).toContain('no document "core<U+00A0>api" in the Forma');
+    const anchor = await runIn(root, ['docs', 'routing#a b']);
+    expect(anchor.exit).toBe(2);
+    expect(anchor.err).toContain('"#a<U+202F>b"');
+    const code = await runIn(root, ['explain', `BUILD${NBSP}610`]);
+    expect(code.exit).toBe(2);
+    expect(code.err).toContain('<U+00A0>');
+    const command = await runIn(root, [`info${NBSP}x`]);
+    expect(command.err.split('\n')[0]).toBe('forma: unknown command "info<U+00A0>x"');
+    const flag = await runIn(root, ['info', '--json ']);
+    expect(flag.err.split('\n')[0]).toBe('forma: unknown flag "--json<U+2007>" for forma info');
+    for (const r of [slug, anchor, code, command, flag]) expect(r.out + r.err).not.toMatch(/[   ]/);
   });
 });
