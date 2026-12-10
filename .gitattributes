@@ -272,3 +272,9 @@ scripts/fixtures/release-contracts-3.0.0.json -text
 # original bytes, including upstream license whitespace and test-log endings.
 docs/design/router/research/** -text -whitespace
 docs/design/router/evidence/*.log -text -whitespace
+
+# FORMA-374: the forma launcher keeps LF on Windows checkouts, since a CRLF
+# shebang line breaks `env` on Unix (FORMA-164), and the agents-block templates
+# keep the bytes scripts/check-block.mjs measures.
+packages/cli/bin/forma.js text eol=lf
+packages/cli/templates/** text eol=lf

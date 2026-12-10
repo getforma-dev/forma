@@ -1,0 +1,35 @@
+{
+  "$comment": "Docs slugs the agents block may name: the 24 documents of getforma.dev content/docs/manifest-3.2.json (sourceSha below), then routing (docs/ROUTING.md) and router-readme (packages/router/README.md), which the CLI bundles from 3.2.1. scripts/check-block.mjs reads this list.",
+  "version": "3.2",
+  "sourceSha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+  "manifest": [
+    "minimal-template",
+    "rendering-modes",
+    "core-api",
+    "coming-from-react",
+    "html-runtime",
+    "islands",
+    "island-state",
+    "declared-props",
+    "server",
+    "rust-overview",
+    "ir",
+    "derive",
+    "build",
+    "compiler",
+    "native-subset",
+    "diagnostics",
+    "content-security-policy",
+    "trusted-types",
+    "security",
+    "stability",
+    "compatibility",
+    "fmir-format",
+    "parity",
+    "ownership"
+  ],
+  "bundled": [
+    "routing",
+    "router-readme"
+  ]
+}
