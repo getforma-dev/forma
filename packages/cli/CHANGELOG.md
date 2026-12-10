@@ -482,3 +482,10 @@
   call, and every other error of the read (a name or path too long, an
   invalid argument) names the path as given and the error's code token. It
   was an internal error with Node's text and the absolute path.
+- BB-039: `forma check`'s line for the next page carries the flags of the run
+  that printed it: `forma check --no-types --log server.log --cursor 40`
+  instead of `forma check --cursor 40`, which read no log and answered "no
+  findings". A log from stdin, or a path that is not a plain relative token,
+  never enters a next line: the line is then "Run the same forma check --log
+  command again with --cursor 40". With `--log`, the past-the-end info line
+  names the same flags for the first page.
