@@ -58,6 +58,22 @@ describe('BB-056: the declared-range gate (nothing installed)', () => {
     });
   }
 
+  // Round 2 review (nit): an npm: alias of @getforma/core itself carries a
+  // range like any other; it was "unknown" and passed.
+  it('an npm: alias of @getforma/core is read by its range; an alias of another package stays unknown', () => {
+    for (const spec of ['npm:@getforma/core@3.1.0', 'npm:@getforma/core@~3.1', ' npm:@getforma/core@3.1.x ']) {
+      const refusal = gate(app(spec, null));
+      expect(refusal?.code, spec).toBe('CLI-001');
+      expect(refusal?.message, spec).toContain('admin/package.json pins @getforma/core 3.1.x');
+      expect(refusal?.next[0], spec).toBe(UPGRADE_GUIDE_LINE);
+    }
+    for (const spec of ['npm:@getforma/core@^3.1.0', 'npm:@getforma/core@3.2.0', 'npm:@getforma/core', 'npm:@getforma/core@latest', 'npm:@other/core@3.1.0', 'npm:@getforma/core-fork@3.1.0']) {
+      expect(gate(app(spec, null)), spec).toBeNull();
+    }
+    // The installed version stays the first authority.
+    expect(gate(app('npm:@getforma/core@3.1.0', '3.2.0'))).toBeNull();
+  });
+
   it('a range confined to one minor says "pins <minor>.x"; a wider one that misses names the range', () => {
     expect(gate(app('~3.1', null))?.message).toContain('admin/package.json pins @getforma/core 3.1.x');
     expect(gate(app('3.3.0', null))?.message).toContain('admin/package.json pins @getforma/core 3.3.x');
