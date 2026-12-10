@@ -63,8 +63,9 @@
   built). A bundle that passes it is abandoned, esbuild's service is stopped
   and started again for the next page, and the page is skipped with an info
   line (`page home skipped: its bundle did not finish in 6 s; ...`), exit 0,
-  never a finding. In an MCP session the stop waits for other running calls
-  (D57) and the next call starts a new service. The walk before the build now
+  never a finding. In an MCP session the stop is at once when no other call
+  holds the service, and otherwise waits for the last running call to let go;
+  the next call starts a new service (D57 as D65d updates it). The walk before the build now
   also names, at once, a Yarn PnP manifest (`.pnp.cjs`, `.pnp.js`,
   `.pnp.data.json`), the `package.json` of a folder an entry imports, and a
   `tsconfig.json` extended from a package.
@@ -199,7 +200,8 @@
   `explain` and `docs` only and loads no compiler, TypeScript or app code;
   `check` and `info` stay listed and answer `CLI-005` with the shell line that
   runs them. A session keeps one esbuild service and stops it only when the
-  session closes and no call holds it (D57), so concurrent `check` calls no
+  session closes and no call holds it (D57; since BB-030 also when a call
+  abandons a bundle at its deadline, D65d), so concurrent `check` calls no
   longer hang; the shell door still stops it after its one run. Tests, in
   memory and as a stdio child in both modes, patch Node's socket, listener and
   request entry points (`net`, `http`, `https`, `http2`, `tls`, `dgram`,

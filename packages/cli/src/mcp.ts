@@ -242,7 +242,11 @@ export function createMcpServer(opts: McpServerOptions): Server {
     { capabilities: { tools: {} }, instructions: instructionsFor([...byTool.keys()], docsOnly) },
   );
   // The session's esbuild service stops when the session closes, after the
-  // last call holding it (D57); never in the middle of another call's build.
+  // last call holding it; never in the middle of another call's build. Before
+  // that, only a call that abandoned its own build (a deadline passed, or the
+  // service died) stops it: at once when no other call holds it, else at the
+  // last release, and the next call starts a new one (D57 as D65d updates it;
+  // toolchain.ts).
   server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {

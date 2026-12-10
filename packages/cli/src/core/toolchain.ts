@@ -10,22 +10,26 @@
 // is missing, broken or outside node_modules is looked up again on the next
 // call, so `npm ci` in the middle of a session needs no restart.
 //
-// esbuild (D57): one esbuild module, and so one esbuild service, serves every
-// call of a session, and the SDK runs tool calls concurrently. esbuild's stop()
-// abandons every build in flight (its promise never settles), so a session
-// never stops the service while a call holds it. Each esbuild() handle is a
-// reference: its stop() only releases it. close() marks the session closing and
-// stops the service once no handle is held, now or when the last one is
-// released. The shell door's freshToolchain hands out the module's own stop(),
-// which ends its one run.
+// esbuild (D57, as D65d updates it): one esbuild module, and so one esbuild
+// service at a time, serves the calls of a session, and the SDK runs tool
+// calls concurrently. esbuild's stop() abandons every build in flight (its
+// promise never settles), so a session never stops the service while ANOTHER
+// call holds it. Each esbuild() handle is a reference: its stop() only
+// releases it. The service is stopped in three cases: the session closed and
+// no handle is held (now, or when the last one is released); a call abandoned
+// a build and holds the only handle (at once); a call abandoned a build while
+// others held the service (when the last of them releases it). After the last
+// two the next call's build starts a new service. The shell door's
+// freshToolchain hands out the module's own stop(), which ends its one run.
 //
 // A service that must go (BB-030, BB-031): a build that passed its deadline
 // never settles and holds a blocked child, and a service whose child died
 // answers every later build with the same error. The call that met it says so
 // with its handle's abandon(). The module stays loaded (Node keeps one per
 // file), its service is stopped, and esbuild starts a new one by itself on the
-// next build(). D57 still holds: the stop waits until no OTHER call holds the
-// service, so no other call's build is abandoned by it.
+// next build(). The stop is at once when the abandoning call is the only
+// holder, else at the last release (D65d): no other call's build is abandoned
+// by it.
 
 import { compilerReportsReactiveReads, loadCompiler, loadEsbuild, type LoadedCompiler, type LoadedEsbuild } from './compiler.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';

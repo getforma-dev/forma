@@ -74,8 +74,9 @@ export interface LoadedEsbuild {
    * Says a build this handle started will never settle (its deadline passed,
    * BB-030) or that the service died (BB-031): the service is stopped, which
    * kills its child, and the next build() starts a new one. A session's handle
-   * waits for the other calls that hold the service (D57, toolchain.ts); where
-   * it is absent (the shell door's one run) stop() does the same.
+   * stops it at once when it is the only holder, and otherwise when the last
+   * other call releases the service (D57 as D65d updates it, toolchain.ts);
+   * where it is absent (the shell door's one run) stop() does the same.
    */
   abandon?: () => unknown;
 }
