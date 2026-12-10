@@ -15,12 +15,13 @@ const check = (text: string, isV0 = false) =>
   checkBlock(text, { v0: isV0, slugs: isV0 ? slugsJson.site : slugsJson.bundle, cliVersion });
 
 describe('agents block checker', () => {
-  it('lists the 24 site manifest slugs plus routing for the site, and those plus router-readme for the bundle', () => {
-    expect(slugsJson.site).toHaveLength(25);
-    expect(new Set(slugsJson.site).size).toBe(25);
-    expect(slugsJson.site.at(-1)).toBe('routing');
+  it('lists the 24 site manifest slugs plus routing and agents for the site, and the site slugs without agents plus router-readme for the bundle', () => {
+    expect(slugsJson.site).toHaveLength(26);
+    expect(new Set(slugsJson.site).size).toBe(26);
+    expect(slugsJson.site.at(-1)).toBe('agents');
     expect(slugsJson.site).not.toContain('router-readme');
-    expect(slugsJson.bundle).toEqual([...slugsJson.site, 'router-readme']);
+    expect(slugsJson.bundle).not.toContain('agents');
+    expect(slugsJson.bundle).toEqual([...slugsJson.site.filter((s: string) => s !== 'agents'), 'router-readme']);
   });
 
   it('passes the 3.2.1 block at the size Appendix A measured, and the v0 block', () => {
