@@ -199,6 +199,24 @@ describe('ingest: every log regex runs in linear time (D60)', () => {
       expect(ms(() => { for (let i = 0; i < 50; i++) renderMessage(text, ctx); })).toBeLessThan(500);
     }
   });
+
+  it('renders a 1 MiB coded line in under 100 ms: the head is cut before paths are relativized', () => {
+    const ctx = { root: '/srv/app', aliases: [] };
+    for (const unit of ['=/a', '=/a.b.c', ' /srv/app/src/x.ts']) {
+      const text = `FRAME-104 ${unit.repeat(Math.ceil((1024 * 1024) / unit.length))}`;
+      renderMessage(text, ctx);
+      let out = '';
+      expect(ms(() => (out = renderMessage(text, ctx)))).toBeLessThan(100);
+      expect(Array.from(out).length).toBeLessThanOrEqual(300);
+      expect(out.endsWith('…')).toBe(true);
+    }
+    // Space-separated paths keep their words; a token running past the head is dropped whole.
+    expect(renderMessage(`FRAME-104 ${' /srv/app/src/x.ts'.repeat(70_000)}`, ctx)).toMatch(/^FRAME-104 src\/x\.ts src\/x\.ts /);
+    expect(renderMessage(`FRAME-104 ${'=/a'.repeat(400_000)}`, ctx)).toBe('FRAME-104…');
+    // A path across the head's end is never shown half-relativized.
+    const long = `FRAME-104 ${'w '.repeat(599)}/srv/app/src/very/long/path/file.ts`;
+    expect(renderMessage(long, ctx)).not.toContain('/srv');
+  });
 });
 
 describe('ingest: forma check --log', () => {

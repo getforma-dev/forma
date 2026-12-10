@@ -148,9 +148,29 @@ export function skippedEntryInfo(page: string, entry: string, ctx: PathContext):
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is outside the app root`;
 }
 
-/** A quoted message: stripped, paths relativized, a doubled code collapsed, capped. */
+/**
+ * The head of a stripped text kept for relativizing: 4 × max UTF-16 units, so
+ * a 1 MiB log line costs no more than a short one (relativizing only shortens
+ * paths, so the head holds every character the capped answer can show). A cut
+ * text ends at its last space, so no path is cut in two (a cut path matches
+ * neither the root nor the outside-root form and would show as written): a
+ * token that runs past the head is dropped whole.
+ */
+function renderHead(text: string, max: number): string {
+  const keep = 4 * max;
+  if (text.length <= keep) return text;
+  const head = text.slice(0, keep);
+  const space = head.lastIndexOf(' ');
+  return space > 0 ? head.slice(0, space) : head.replace(/[\ud800-\udbff]$/, '');
+}
+
+/** A quoted message: stripped, cut to a bounded head, paths relativized, a doubled code collapsed, capped. */
 export function renderMessage(text: string, ctx: PathContext, max = MESSAGE_CAP): string {
-  return cap(collapseDoubledCode(relativizeText(stripUnsafe(text), ctx)), max);
+  const stripped = stripUnsafe(text);
+  const head = renderHead(stripped, max);
+  const body = collapseDoubledCode(relativizeText(head, ctx));
+  // A cut head shows that it was cut, even when it relativized to under max.
+  return cap(head.length < stripped.length ? `${body}…` : body, max);
 }
 
 /** A catalogue text (title, why, fix): a constant of the installed compiler or this CLI. */
