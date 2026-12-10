@@ -20,6 +20,13 @@
 // and the lint layer dropped the entry with no line. A log file of mode 000
 // was a usage refusal (exit 2). Each is CLI-019 (exit 3) where the caller
 // refuses, and "permission was denied on its path" where it gives a line.
+//
+// Round 5 (review of #261 at c6f85b20, S1): outside wins once it is known. A
+// denial met when the path has already left the root (a folder beside the
+// app that forma may not enter, /var/root, a link inside the root to such a
+// folder) is "outside the app root" (CLI-002, exit 2), as before round 4.
+// "Denied" (CLI-019, exit 3) is only a denial met while the path, as resolved
+// so far, is still inside the root.
 
 import { chmodSync, closeSync, ftruncateSync, mkdirSync, openSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -521,4 +528,127 @@ describe('BB-029: forma check --log refuses a log it will not read with the true
       });
     });
   }
+});
+
+describe('BB-029: a denial met outside the root is "outside" (CLI-002), not "denied" (CLI-019)', () => {
+  const refusal = (run: () => unknown): [string | null, string, string] => {
+    try {
+      run();
+    } catch (err) {
+      if (err instanceof CliRefusal) return [err.code, (err as CliRefusal & { why?: string }).why ?? '', err.message];
+      throw err;
+    }
+    return [null, 'not refused', ''];
+  };
+
+  /**
+   * An app, and beside it a folder that holds a log and a folder with a log.
+   * Inside the app: `outlink`, a link to the folder beside it, and
+   * `deeplink.log`, a link to the log two folders down.
+   */
+  function appBesideAFolder(): { root: string; beside: string } {
+    const base = tempDir();
+    const root = makeCheckApp(path.join(base, 'app'));
+    const beside = path.join(base, 'outlocked');
+    write(path.join(beside, 'x.log'), 'x\n');
+    write(path.join(beside, 'sub', 'x.log'), 'x\n');
+    symlinkSync(beside, path.join(root, 'outlink'));
+    symlinkSync(path.join(beside, 'sub', 'x.log'), path.join(root, 'deeplink.log'));
+    return { root, beside };
+  }
+
+  // The denial is met below `outlocked`, which is outside the root: as
+  // written (the first two), or as resolved so far (the links; the last one
+  // comes back inside as written, and what `sub` is could not be seen).
+  for (const target of ['<absolute>', '../outlocked/x.log', 'outlink/x.log', 'deeplink.log', 'outlink/sub/../../app/Cargo.toml']) {
+    it.skipIf(NO_MODE_000)(`the containment check, ${target}: outside`, async () => {
+      const { root, beside } = appBesideAFolder();
+      const given = target === '<absolute>' ? path.join(beside, 'x.log') : target;
+      await locked(beside, () => {
+        expect(refusal(() => containedPath(root, given))).toEqual(['CLI-002', 'outside', `Path is outside the app root: ${given}`]);
+      });
+    });
+  }
+
+  // The folder that denies is inside the root, and the path as written leaves
+  // the root past it: outside.
+  it.skipIf(NO_MODE_000)('the containment check, a path that leaves the root as written, past a folder inside it that forma may not enter: outside', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'sub', 'x.ts'), '');
+    await locked(path.join(root, 'locked'), () => {
+      const given = 'locked/sub/../../../x.ts';
+      expect(refusal(() => containedPath(root, given))).toEqual(['CLI-002', 'outside', `Path is outside the app root: ${given}`]);
+    });
+  });
+
+  // Denied stays denied while the path is inside the root, as written and as resolved.
+  it.skipIf(NO_MODE_000)('the containment check, a path that stays inside the root past a folder forma may not enter: denied', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'sub', 'x.ts'), '');
+    symlinkSync(path.join(root, 'locked', 'sub'), path.join(root, 'inlink'));
+    await locked(path.join(root, 'locked'), () => {
+      for (const given of ['locked/x.ts', 'locked/sub/../x.ts', 'inlink/x.ts']) {
+        expect(refusal(() => containedPath(root, given))).toEqual([
+          'CLI-019',
+          'denied',
+          `forma cannot follow the path ${given}: permission was denied on its path`,
+        ]);
+      }
+    });
+  });
+
+  const checkLog = async (root: string, log: string): Promise<{ exit: number; answer: unknown }> => {
+    let out = '';
+    const exit = await run(['check', '--log', log, '--no-types', '--json'], {
+      cwd: root,
+      env: { ...process.env },
+      reexec: false,
+      stdout: { write: (s: string) => (out += s) },
+      stderr: { write: () => true },
+    });
+    return { exit, answer: JSON.parse(out) };
+  };
+
+  // The review's inputs, as a shell runs them: each was CLI-002 on main.
+  for (const [log, named] of [
+    ['<absolute>', '"<outside-root>/x.log"'],
+    ['../outlocked/x.log', '../outlocked/x.log'],
+    ['outlink/x.log', 'outlink/x.log'],
+    ['deeplink.log', 'deeplink.log'],
+  ] as const) {
+    it.skipIf(NO_MODE_000)(`forma check --log ${log}, below a folder outside the root that forma may not enter: CLI-002, exit 2`, async () => {
+      const { root, beside } = appBesideAFolder();
+      const { exit, answer } = await locked(beside, () => checkLog(root, log === '<absolute>' ? path.join(beside, 'x.log') : log));
+      expect(exit).toBe(2);
+      expect(answer).toMatchObject({ ok: false, code: 'CLI-002', message: `the log file ${named} is outside the app root` });
+    });
+  }
+
+  // /var/root is root's home on macOS (mode 700). Where there is no such
+  // folder the path is still outside the root.
+  it.skipIf(NO_MODE_000)('forma check --log /var/root/x.log: CLI-002, exit 2', async () => {
+    const { exit, answer } = await checkLog(makeCheckApp(tempDir()), '/var/root/x.log');
+    expect(exit).toBe(2);
+    expect(answer).toMatchObject({ ok: false, code: 'CLI-002', message: 'the log file "<outside-root>/x.log" is outside the app root' });
+  });
+
+  it.skipIf(NO_MODE_000)('forma check --log under a folder inside the root that forma may not enter stays CLI-019, exit 3', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'locked', 'server.log'), 'x\n');
+    const { exit, answer } = await locked(path.join(root, 'locked'), () => checkLog(root, 'locked/server.log'));
+    expect(exit).toBe(3);
+    expect(answer).toMatchObject({ ok: false, code: 'CLI-019', message: 'forma cannot read the log file locked/server.log: permission was denied on its path' });
+  });
+
+  // info's manifest follows the same check: admin/dist as a link to a folder
+  // outside the root that forma may not enter is outside.
+  it.skipIf(NO_MODE_000)('forma info, admin/dist is a link to a folder outside the root that forma may not enter: outside', async () => {
+    const root = stackApp();
+    const elsewhere = tempDir();
+    write(path.join(elsewhere, 'manifest.json'), '{}');
+    symlinkSync(elsewhere, path.join(root, 'admin', 'dist'));
+    await locked(elsewhere, () => {
+      expect(info(root)).toEqual(['admin/dist/manifest.json is outside the app root; built modes were not read']);
+    });
+  });
 });
