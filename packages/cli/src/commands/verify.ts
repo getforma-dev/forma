@@ -44,7 +44,9 @@ import {
   browserRoutesForSsrPages,
   buildScript,
   distMode,
+  distLink,
   manifestFile,
+  outputFolder,
   mergeFindings,
   npmEnvironmentFailure,
   parseBuildOutput,
@@ -102,6 +104,8 @@ export const VERIFY_NEXT = Object.freeze({
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
   ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
+  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
+  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
   stale: 'Inputs changed while verify ran: run forma verify full again',
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
@@ -315,6 +319,36 @@ function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: Ru
   return browser.length === 0;
 }
 
+/**
+ * The dist step's second half, for an app with a server (BB-033): the folder
+ * this run's build wrote must be the folder the binary embeds, or the server
+ * would be bound and probed against what an earlier build left elsewhere.
+ * When the Rust sources name no folder the scan can tie to the build, one
+ * info line says so and the run goes on as before.
+ */
+function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
+  const link = distLink(project, config);
+  if (link.state === 'same') return true;
+  const ctx = { root: project.root };
+  if (link.state === 'unknown') {
+    st.info.push(
+      `dist: no #[folder = "..."] in the Rust sources names ${displayPath(outputFolder(project, config), ctx)}, so verify could not tie the build's output to the folder the server embeds`,
+    );
+    return true;
+  }
+  st.steps.dist = 'failed';
+  st.diagnostics.push(
+    cliFinding(
+      'CLI-007',
+      'build',
+      `build.ts writes ${displayPath(link.built, ctx)}, but ${displayPath(link.file, ctx)} embeds ${displayPath(link.embedded, ctx)}; the server would serve an earlier build`,
+      { file: link.file, line: link.line },
+    ),
+  );
+  st.next.push(VERIFY_NEXT.oneDist);
+  return false;
+}
+
 async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<string | null> {
   let lockNoted = false;
   let reaping: Promise<void> = Promise.resolve();
@@ -470,6 +504,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
+    // An outputDir verify cannot read without running build.ts: it looks in dist, and says so (BB-033).
+    if (config?.unread.includes('outputDir')) {
+      st.info.push('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
+    }
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     const before = snapshotInputs(project.root, skip);
@@ -510,7 +548,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           manifest = readManifest(manifestPath);
           return built;
         },
-        dist: () => distLevel(manifest, config, st),
+        dist: () => distLevel(manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');

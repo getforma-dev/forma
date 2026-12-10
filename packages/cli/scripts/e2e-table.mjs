@@ -232,6 +232,8 @@ export const PLANTS = Object.freeze({
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
     fx.editJson('admin/package.json', (pkg) => ({ ...pkg, scripts: { ...pkg.scripts, 'build:ssr': 'node -e 0' } })),
+  // BB-033: build.ts writes admin/out while src/main.rs still embeds admin/dist.
+  'output-dir-not-embedded': (fx) => fx.replace('admin/build.ts', "outputDir: 'dist'", "outputDir: 'out'"),
   // BB-017: admin/package.json saved with a UTF-8 byte order mark, as npm accepts.
   'admin-package-json-bom': (fx) => fx.replace('admin/package.json', /^(?!\uFEFF)/, '\uFEFF'),
   // BB-018: admin/package.json declares a range whose floor is 3.1; 3.2.0 is installed.
@@ -1030,6 +1032,19 @@ const adversarial = [
     timeoutMs: VERIFY_TIMEOUT_MS,
   },
 
+  {
+    // BB-033: the build's manifest lands in admin/out, the binary embeds
+    // admin/dist: not done, and neither cargo nor the server runs.
+    id: 'hand-edited/verify/output-dir-not-embedded',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'verify', args: VERIFY_ARGS, plant: 'output-dir-not-embedded', cleanup: ['admin/out'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-007'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, 'steps.build': 'ok', 'steps.dist': 'failed' } },
+      text: ['build.ts writes admin/out, but src/main.rs embeds admin/dist; the server would serve an earlier build'],
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  },
   {
     // BB-017: a BOM before admin/package.json is not "no build script" (CLI-003).
     id: 'hand-edited/verify/admin-package-json-bom',

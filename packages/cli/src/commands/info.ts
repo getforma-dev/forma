@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
+import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, findProject, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
@@ -148,9 +149,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Reads admin/dist/manifest.json (outputDir 'dist' beside build.ts); routes is null when there is none. */
-export function readManifest(project: Project, ctx: PathContext): Manifest {
-  const file = path.join(project.npmDir, 'dist', 'manifest.json');
+/**
+ * Reads the build's manifest, <npm dir>/<outputDir or dist>/manifest.json: the
+ * folder verify reads too (BB-033, build-report.ts manifestFile). routes is
+ * null when there is none.
+ */
+export function readManifest(project: Project, ctx: PathContext, config: BuildConfig | null = null): Manifest {
+  const file = manifestFile(project, config);
   const shown = displayPath(file, ctx);
   let real: string;
   try {
@@ -316,10 +321,15 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
       info.push(...unreadInfo(config, 'info'));
-      const manifest = readManifest(project, pathCtx);
+      const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
       if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
+      // The built modes above are the build's folder; the server serves the one it embeds (BB-033).
+      const link = scan ? distLink(project, config, scan) : null;
+      if (link?.state === 'differs') {
+        info.push(`build.ts writes ${displayPath(link.built, pathCtx)}, but ${displayPath(link.file, pathCtx)} embeds ${displayPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
+      }
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
       const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project)] : [];

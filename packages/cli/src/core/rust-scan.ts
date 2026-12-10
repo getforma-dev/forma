@@ -541,6 +541,47 @@ export function scanRust(root: string): RustScan {
   return scan;
 }
 
+export interface RustEmbedFolder {
+  /** The attribute's value when it is a string literal, else null. */
+  folder: string | null;
+  file: string;
+  line: number;
+}
+
+/** Every `#[folder = ...]` attribute in one Rust source (rust-embed's: the folder a struct embeds). */
+export function embedFoldersIn(src: string, file: string): RustEmbedFolder[] {
+  const blank = blankRust(src);
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
+  const out: RustEmbedFolder[] = [];
+  for (const m of blank.matchAll(/#\s*\[\s*folder\s*=/g)) {
+    const open = blank.indexOf('[', m.index);
+    const close = matchClose(blank, open);
+    if (close < 0) continue;
+    // The value is read from the source itself: blankRust emptied the literal.
+    const value = src.slice(m.index + m[0].length, close);
+    out.push({ folder: stringLiteral(value), file, line: lineAt(starts, m.index) });
+  }
+  return out;
+}
+
+/**
+ * The `#[folder = ...]` attributes of every file the scan read (BB-033): the
+ * folders the binary embeds, as written (relative to Cargo.toml's folder).
+ * Files are read again through the bounded read; one that changed is skipped.
+ */
+export function embedFolders(scan: RustScan): RustEmbedFolder[] {
+  const out: RustEmbedFolder[] = [];
+  for (const file of scan.files) {
+    try {
+      out.push(...embedFoldersIn(readSmall(file), file));
+    } catch {
+      // Unreadable now: the caller treats what is missing as unknown.
+    }
+  }
+  return out;
+}
+
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
 export type PageStruct = { name: string; file: string | null; line: number | null; fields: RustField[] | 'unknown' } | null | 'unknown';
 

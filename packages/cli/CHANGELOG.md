@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- `forma verify full` ties the folder the build wrote to the folder the
+  binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
+  of the frontend than the `#[folder = "..."]` in the Rust sources, the dist
+  step fails with `CLI-007` (`build.ts writes admin/out, but src/main.rs
+  embeds admin/dist; the server would serve an earlier build`), exit 2, not
+  done, before cargo or the server runs. When the sources name no such folder
+  verify says so in one info line and goes on. `forma info` reads the built
+  modes from the same folder (`outputDir`, no longer always `admin/dist`) and
+  names the mismatch; an `outputDir` that is not a literal is named unread.
 - `forma agents` and `forma agents --check` read `AGENTS.md`, `CLAUDE.md`, a
   client config and each skill file through one descriptor with a 4 MiB cap
   (BB-032), instead of whole. Under `--check` a file over the cap is listed
