@@ -6,8 +6,8 @@
 // the fast suite's stand-in (check-fixtures.ts); the real one runs in
 // scripts/e2e-table.mjs.
 
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { makeStack, tempDir, write } from '../fixtures.js';
 
 export const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 export const POSIX = process.platform !== 'win32';
+const PKG = fileURLToPath(new URL('../..', import.meta.url));
 
 const OWN_ESBUILD = path.dirname(createRequire(import.meta.url).resolve('esbuild/package.json'));
 
@@ -74,4 +75,77 @@ export function killAll(pids: number[]): void {
       // Already gone.
     }
   }
+}
+
+/**
+ * Installs this package's built CLI at `<root>/admin/node_modules/@getforma/cli`
+ * (a copy, so the bin's real path is under the app, as `forma mcp` requires;
+ * its runtime dependencies are links to this package's). Returns the bin.
+ */
+export function installOwnCli(root: string): string {
+  const nm = path.join(root, 'admin', 'node_modules');
+  const cli = path.join(nm, '@getforma', 'cli');
+  for (const part of ['package.json', 'bin', 'dist', 'knowledge']) cpSync(path.join(PKG, part), path.join(cli, part), { recursive: true });
+  for (const dep of ['zod', '@babel/parser']) {
+    mkdirSync(path.dirname(path.join(nm, dep)), { recursive: true });
+    symlinkSync(path.join(PKG, 'node_modules', dep), path.join(nm, dep), 'junction');
+  }
+  return path.join(cli, 'bin', 'forma.js');
+}
+
+export interface McpChild {
+  child: ChildProcess;
+  /** Sends a request and resolves with its response, or rejects after `ms`. */
+  request(method: string, params: unknown, ms?: number): Promise<{ result?: Record<string, unknown>; error?: unknown }>;
+  notify(method: string): void;
+  close(): Promise<void>;
+}
+
+/** `forma mcp` as a stdio child started in `cwd`, already initialized. */
+export async function mcpChild(bin: string, cwd: string): Promise<McpChild> {
+  const child = spawn(process.execPath, [bin, 'mcp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  const waiting = new Map<number, (message: { result?: Record<string, unknown>; error?: unknown }) => void>();
+  let buffer = '';
+  let nextId = 1;
+  child.stdin!.on('error', () => {});
+  child.stdout!.on('data', (chunk: Buffer) => {
+    buffer += chunk.toString('utf8');
+    for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) {
+      const message = JSON.parse(buffer.slice(0, i)) as { id?: number; result?: Record<string, unknown>; error?: unknown };
+      buffer = buffer.slice(i + 1);
+      if (typeof message.id === 'number') waiting.get(message.id)?.(message);
+    }
+  });
+  const send = (message: unknown) => void child.stdin!.write(`${JSON.stringify(message)}\n`);
+  const session: McpChild = {
+    child,
+    request(method, params, ms = 20_000) {
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no answer to ${method} within ${ms} ms`)), ms);
+        waiting.set(id, (message) => {
+          clearTimeout(timer);
+          resolve(message);
+        });
+        send({ jsonrpc: '2.0', id, method, params });
+      });
+    },
+    notify: (method) => send({ jsonrpc: '2.0', method }),
+    async close() {
+      child.stdin!.end();
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          resolve();
+        }, 2_000);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
+  };
+  await session.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'forma-cli-test', version: '0' } });
+  session.notify('notifications/initialized');
+  return session;
 }
