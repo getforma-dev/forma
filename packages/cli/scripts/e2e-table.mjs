@@ -906,6 +906,18 @@ const adversarial = [
     expect: { exit: 2, text: ['invalid cursor', 'next: forma check --help'] },
   },
   {
+    // BB-021: one cursor rule. A non-decimal cursor is a usage refusal ...
+    id: 'bad-input/info/hex-cursor',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'info', args: ['--cursor', '0x10'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['invalid cursor', 'not a whole number'] },
+  },
+  {
+    // ... and a cursor past the end is an empty page that says so, with the total.
+    id: 'bad-input/check/past-end-cursor',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: ['--cursor', '999'],
+    expect: { exit: 0, findings: [], text: ['info: cursor 999 is past the end: 0 findings in all'] },
+  },
+  {
     id: 'bad-input/explain/missing-argument',
     app: 'native-router', door: 'cli-text', launch: 'node', command: 'explain', args: [],
     expect: { exit: 2, text: ['needs a CODE argument'] },

@@ -326,3 +326,10 @@
   admin/node_modules/esbuild; a real place in the app's sources is kept.
   Outside Windows a backslash in a message path stays as written, so
   `src\home\app.tsx` is no longer shown as the existing `src/home/app.tsx`.
+- BB-021: one cursor rule (`src/core/cursor.ts`). A number flag on the
+  command line must be a plain decimal: a blank, hex, exponent, signed or
+  padded `--cursor` (or `--timeout`) is a usage refusal, exit 2. In `info`
+  and `check`, a cursor past the end gives an empty page with an info line
+  that says so and names the total, instead of "showing pages 3-2 of 2" or a
+  silent empty page. `forma docs` keeps refusing a line outside the document
+  or section.

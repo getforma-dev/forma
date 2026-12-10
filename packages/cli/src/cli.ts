@@ -6,6 +6,7 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { parseNumberFlag } from './core/cursor.js';
 import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
 import { toJson } from './core/render.js';
@@ -171,7 +172,7 @@ export function parseCommandFlags(
       value = nextArg;
       i++;
     }
-    parsed.raw[flag.key] = flag.kind === 'number' ? Number(value) : value;
+    parsed.raw[flag.key] = flag.kind === 'number' ? parseNumberFlag(name, flag.key, value) : value;
   }
   return parsed;
 }
