@@ -73,7 +73,8 @@ const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // - TRACING_HEAD starts only at the start of a word that opens with a date,
 //   and reads that word, the level and the target: at most three words a try.
 // tracing's default timer prints an RFC 3339 time; a line with another timer
-// is known as a tracing line only without a prefix (TRACING, TRACING_ANY).
+// (uptime()'s `0.123456s`, a time of day) is known as a tracing line only
+// without a prefix, by TRACING_ANY, and cutCapturePrefix leaves it whole.
 const PROPS_HEAD = /(?<![\w-])(?:BIND|RENDER)-\d{3} route /;
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
 const TRACING_HEAD = /(?<!\S)\d{4}-\d{2}-\d{2}T\S*\s+(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+[\w:]+:\s/;
@@ -98,8 +99,13 @@ export interface BindFinding {
  * still a tracing line, and a props line whose message quotes anything is
  * still a props line. A line in no fixed form keeps its prefix: the coded
  * fallback finds a code anywhere in it.
+ * A line that already is a tracing line (TRACING_ANY: one word, a level, a
+ * target) has no prefix, whatever its timer prints: it is read by its level,
+ * as it was before there was a cut, so a props or load form inside its
+ * message never takes its head away. TRACING_ANY is anchored and linear.
  */
 export function cutCapturePrefix(line: string): string {
+  if (TRACING_ANY.test(line)) return line;
   let at = -1;
   for (const head of HEADS) {
     const i = line.search(head);
