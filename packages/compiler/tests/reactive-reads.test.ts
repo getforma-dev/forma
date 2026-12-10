@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { analyzeReactiveReads, analyzeReactiveReadsFrom } from '../src/reactive-reads';
 import { collectDiagnostics, diagnosticEntry } from '../src/diagnostics';
@@ -144,7 +144,7 @@ describe('analyzeReactiveReadsFrom', () => {
       writeFileSync(join(dir, 'components', 'index.ts'), "export { Card } from './Card';\n");
       writeFileSync(join(dir, 'components', 'Card.tsx'), `${HEAD}const [n] = createSignal(1);\nexport const Card = () => <p>{n()}</p>;\n`);
       writeFileSync(join(dir, 'lazy.tsx'), `${HEAD}const [m] = createSignal(1);\nexport default function () { return <p title={m()} />; }\n`);
-      const found = analyzeReactiveReadsFrom(join(dir, 'app.tsx')).map((d) => `${d.file.slice(dir.length + 1)}:${d.line}:${d.column}`);
+      const found = analyzeReactiveReadsFrom(join(dir, 'app.tsx')).map((d) => `${relative(dir, d.file).split(sep).join('/')}:${d.line}:${d.column}`);
       expect(found.sort()).toEqual(['components/Card.tsx:3:31', 'lazy.tsx:3:47']);
     } finally {
       rmSync(dir, { recursive: true, force: true });

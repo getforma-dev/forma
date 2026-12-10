@@ -11,6 +11,7 @@
 import { applySizeBudgets, SizeBudgetError, sizeBudgetWarnings, sizePolicyFromEnvironment, validateSizeBudgets, validateResolvedSizeBudgets } from './size-budgets.js';
 import { validateNavigation, navigationOptions, navigationFilename, validateNavigationProduct, navigationExecutableGuard } from './navigation.js';
 import {jsxNamespaceFallback} from './jsx-namespace.js';
+import { checkBrowserReactiveReads } from './reactive-reads.js';
 import * as esbuild from 'esbuild';
 import { generateManifest } from './manifest.js';
 import { BUILD_WRITER_VERSION, checkProjectCompatibility, requireCompatibleCompiler, resolveAppName } from './compatibility.js';
@@ -787,6 +788,17 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       onDiagnostics: collector.onDiagnostics,
       ...(config.watch && strict ? { strict: true } : {}),
     };
+
+    // ── BUILD-304 on browser-mode entries (FORMA-385, D32) ──────────────
+    // The SSR walk checks server-rendered pages; this checks every `ssr: false`
+    // entry when the optional compiler is installed, and is skipped silently
+    // when it is not. Production refuses on the findings below, with the SSR
+    // pages' diagnostics; watch mode reports them once, at start.
+    // Verified by: packages/build/tests/reactive-reads.test.ts
+    if (typeof compiler?.analyzeReactiveReadsFrom === 'function') {
+      const reads = checkBrowserReactiveReads(config, compiler.analyzeReactiveReadsFrom, collector);
+      if (config.watch) for (const d of reads) console.warn(`${d.code}: ${d.file}:${d.line}:${d.column} ${d.message}`);
+    }
 
     if (config.ssr) {
       console.log('SSR mode enabled — emitting IR files');

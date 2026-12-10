@@ -4,14 +4,18 @@
  * A Forma component runs once. `<p>{count()}</p>` calls the getter while the
  * component builds its tree, so the paragraph holds the first value and never
  * changes; `<p>{() => count()}</p>` hands core a function it re-runs in an
- * effect. Agents with React habits write the first form all the time, and a
- * browser-mode (`ssr: false`) build used to publish it without a word.
+ * effect. Agents with React habits write the first form all the time.
  *
  * The SSR walk reports through the page's collector (esbuild-ssr-plugin.ts).
  * {@link analyzeReactiveReadsFrom} is the same analysis for a browser-mode
- * (`ssr: false`) entry, for `@getforma/build` to run once it is a package
- * export. It parses the authored source (no JSX lowering, no IR), so positions
- * are the author's.
+ * (`ssr: false`) entry: `@getforma/build` runs it on every such entry whenever
+ * the compiler is installed, so browser builds are checked too. It parses the
+ * authored source (no JSX lowering, no IR), so positions are the author's.
+ *
+ * A component that a parent's function child renders
+ * (`{() => tab() === 'a' ? <Panel /> : null}`) is still judged (D33): core
+ * calls it inside that effect, so its text does change, but only because the
+ * parent recreates the component's DOM on every change.
  *
  * No false positives is the contract, so every condition below is a proof,
  * and anything not proved is left alone:
