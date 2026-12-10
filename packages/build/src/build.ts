@@ -1134,12 +1134,13 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     const diagnostics = [...collector.all(), ...(duplicateCore ? [duplicateCore] : [])];
     if (config.diagnosticsJson) {
       const written = writeDiagnosticsJson(config.diagnosticsJson, strict, diagnostics);
-      console.log(`   SSR diagnostics written: ${written} (${diagnostics.length})`);
+      const browserFound = diagnostics.some((d) => collector.browserPages().has(d.page));
+      console.log(`   ${browserFound ? 'Diagnostics' : 'SSR diagnostics'} written: ${written} (${diagnostics.length})`);
     }
     // Every entry has completed. Report all source diagnostics before a
     // bundler failure so strict-only publication never hides later pages.
     const errors = collector.errors();
-    if (errors.length > 0) throw strictFailure(errors);
+    if (errors.length > 0) throw strictFailure(errors, collector.browserPages());
     if (buildFailures.length) throw buildFailures[0];
     if (firstPassFailure) throw firstPassFailure;
 

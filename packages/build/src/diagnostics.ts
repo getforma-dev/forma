@@ -70,10 +70,30 @@ export class DiagnosticsCollector {
 
   constructor(_strict: boolean, private readonly pageOrder: readonly string[] = []) {}
 
+  private readonly browser = new Set<string>();
+
   /** The SSR plugin's `onDiagnostics` callback. */
   readonly onDiagnostics = (diagnostics: CompilerDiagnostic[], page: string): void => {
     this.byPage.set(page, diagnostics.map((d) => this.toBuildDiagnostic(d, page)));
   };
+
+  /**
+   * A browser-mode (`ssr: false`) entry's diagnostics (FORMA-385, D32). The
+   * page is remembered as browser-mode, so the refusal's headline does not ask
+   * it to be server-renderable, and a finding the SSR walk also reports on a
+   * server-rendered page (same code, file, line and column) is listed once,
+   * under that page.
+   * Verified by: packages/build/tests/reactive-reads-polish.test.ts
+   */
+  onBrowserDiagnostics(diagnostics: CompilerDiagnostic[], page: string): void {
+    this.browser.add(page);
+    this.onDiagnostics(diagnostics, page);
+  }
+
+  /** The pages whose diagnostics came from the browser-mode pass. */
+  browserPages(): ReadonlySet<string> {
+    return this.browser;
+  }
 
   /** A diagnostic the build itself reports, not a page's. */
   addBuildLevel(diagnostic: CompilerDiagnostic): void {
@@ -87,7 +107,12 @@ export class DiagnosticsCollector {
       return i === -1 ? this.pageOrder.length : i;
     };
     const pages = [...this.byPage.keys()].sort((a, b) => rank(a) - rank(b));
-    return [...this.buildLevel, ...pages.flatMap((page) => this.byPage.get(page)!)];
+    const key = (d: BuildDiagnostic) => `${d.code} ${d.file}:${d.line}:${d.column}`;
+    const onSsrPages = new Set(pages.filter((page) => !this.browser.has(page)).flatMap((page) => this.byPage.get(page)!.map(key)));
+    return [...this.buildLevel, ...pages.flatMap((page) => {
+      const list = this.byPage.get(page)!;
+      return this.browser.has(page) ? list.filter((d) => d.line === 0 || !onSsrPages.has(key(d))) : list;
+    })];
   }
 
   /** The diagnostics that refuse publication. */
@@ -310,11 +335,27 @@ export function formatBuildDiagnostic(d: BuildDiagnostic): string {
   return `${where}  ${d.code}  ${d.message}\n    why: ${d.why}\n    fix: ${d.fix}`;
 }
 
-/** The aggregate publication refusal: every error, then the catalogue. */
-export function strictFailure(errors: BuildDiagnostic[]): Error & { diagnostics: BuildDiagnostic[] } {
-  const count = errors.length === 1 ? '1 SSR diagnostic is an error' : `${errors.length} SSR diagnostics are errors`;
+/**
+ * The aggregate publication refusal: every error, then the catalogue. The
+ * headline names what is refused: SSR pages must be in the server-renderable
+ * subset, browser-mode (`ssr: false`) entries need not be (FORMA-385, D32), so
+ * an error from `browserPages` is never told to become server-renderable.
+ * Verified by: packages/build/tests/reactive-reads-polish.test.ts
+ */
+export function strictFailure(
+  errors: BuildDiagnostic[],
+  browserPages: ReadonlySet<string> = new Set(),
+): Error & { diagnostics: BuildDiagnostic[] } {
+  const errorsOf = (n: number, kind: string) => (n === 1 ? `1 ${kind}diagnostic is an error` : `${n} ${kind}diagnostics are errors`);
+  const browser = errors.filter((d) => browserPages.has(d.page)).length;
+  const ssr = errors.length - browser;
+  const headline = browser === 0
+    ? `${errorsOf(errors.length, 'SSR ')}; 3.0 requires the published server-renderable subset`
+    : ssr === 0
+      ? `${errorsOf(browser, 'browser-mode ')} in an ssr: false entry, which renders in the browser alone and need not be server-renderable; fix each one below`
+      : `${errorsOf(errors.length, '')}: ${ssr} SSR, on server-rendered pages, which 3.0 requires to be in the published server-renderable subset, and ${browser} browser-mode, in ssr: false entries, which need not be`;
   const error = new Error(
-    `@getforma/build: ${count}; 3.0 requires the published server-renderable subset:\n`
+    `@getforma/build: ${headline}:\n`
     + errors.map(formatBuildDiagnostic).join('\n')
     + `\nEach code, with its fix: ${CATALOGUE_URL}`,
   ) as Error & { diagnostics: BuildDiagnostic[] };

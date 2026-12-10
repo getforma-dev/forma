@@ -59,7 +59,11 @@ const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
 const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
-/** A bound on one entry's module graph; an app past it is still checked up to it. */
+/**
+ * A bound on one entry's module graph; an app past it is still checked up to
+ * it, and the rest is not checked, without a note (documented in subset.md's
+ * BUILD-304 section: a note would need a new catalogue code).
+ */
 const MAX_GRAPH_FILES = 5000;
 
 /** One finding, located in the authored source (1-based line and column). */
