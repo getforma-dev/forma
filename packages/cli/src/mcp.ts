@@ -40,7 +40,7 @@ import { CliRefusal, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject } from './core/project.js';
 import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
-import { cap, stripUnsafe } from './core/render.js';
+import { cap, quoteArg, stripUnsafe } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -253,7 +253,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
     const spec = byTool.get(name);
     try {
       if (!spec) {
-        throw new UsageError(`unknown tool ${cap(stripUnsafe(name), 80)}`, [`call one of: ${[...byTool.keys()].join(', ')}`]);
+        throw new UsageError(`unknown tool ${quoteArg(name)}`, [`call one of: ${[...byTool.keys()].join(', ')}`]);
       }
       const checked = spec.input.safeParse(args);
       if (!checked.success) {

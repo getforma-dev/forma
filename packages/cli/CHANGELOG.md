@@ -16,6 +16,10 @@
 - `info` renders the app root (BB-010): stripped in the JSON and MCP answer,
   stripped, capped and quoted in the text form, and listed as `root` in
   `untrusted_fields`.
+- Stripped project text is quoted in the text form too (BB-011): a
+  hand-edited stamp in `agents --check`'s stale detail (unless it is a stamp
+  this CLI writes, of strict semver versions) and the tool name in the MCP
+  `unknown tool` refusal, so no `$(` or backtick reaches the text bare.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by

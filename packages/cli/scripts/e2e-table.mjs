@@ -168,6 +168,9 @@ export const PLANTS = Object.freeze({
   'entry-outside-root': (fx) => fx.linkOutside('admin/src/about', { 'app.tsx': MAP_PROP_APP, 'page.tsx': MAP_PROP_PAGE }),
   // forma agents (#250): the managed block edited by hand, so --check finds it stale.
   'agents-block-hand-edit': (fx) => fx.replace('AGENTS.md', '## 3. Loop', '## 3. Loop (edited by hand)'),
+  // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
+  'agents-stamp-shell-source': (fx) =>
+    fx.replace('AGENTS.md', /(<!-- BEGIN:forma-agent-rules )[^\n]*-->/, (_, head) => `${head}3.1.0$(touch e2e-pwned) cli=\`id\` -->`),
   // A forma-stack skill copy that differs from the one this CLI ships (CLI-009).
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
@@ -820,6 +823,13 @@ const adversarial = [
     id: 'injected/explain/shell-source',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'explain', args: ['$(touch e2e-pwned)`touch e2e-pwned-2`;touch e2e-pwned-3'],
     expect: { exit: 2, json: USAGE_JSON, absent: ['e2e-pwned', 'e2e-pwned-2', 'e2e-pwned-3'] },
+  },
+
+  {
+    // BB-011: the stale detail quotes a hand-edited stamp; `$(` and the backtick are escaped.
+    id: 'injected/agents/check/stamp',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-stamp-shell-source', cleanup: AGENTS_FILES,
+    expect: { exit: 2, text: ['stamped "3.1.0\\u0024(touch e2e-pwned) cli=\\u0060id\\u0060"'], absent: ['e2e-pwned'] },
   },
 
   // Bad input.
