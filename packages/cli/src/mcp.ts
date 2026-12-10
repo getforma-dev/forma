@@ -151,8 +151,8 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
   );
 }
 
-/** A version assertOwnInstall may echo into a next line: semver, no shell metacharacters. */
-export const STRICT_SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+/** A version assertOwnInstall may echo into a next line: semver, no shell metacharacters, at most 64 characters. */
+export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /**
  * Refuses with CLI-001 unless this CLI is the one installed at
@@ -315,18 +315,23 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
       resolve();
     };
   });
-  // Only the real stdio path owns stdout; a test's own transport leaves the console alone.
+  // Only the real stdio path owns stdin and stdout; a test's own transport
+  // leaves the console and process.stdin alone.
   const stdio = opts.transport === undefined;
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
   const end = () => void server.close();
   try {
     await server.connect(opts.transport ?? new StdioServerTransport());
-    process.stdin.once('end', end);
-    process.stdin.once('close', end);
+    if (stdio) {
+      process.stdin.once('end', end);
+      process.stdin.once('close', end);
+    }
     await closed;
   } finally {
-    process.stdin.off('end', end);
-    process.stdin.off('close', end);
+    if (stdio) {
+      process.stdin.off('end', end);
+      process.stdin.off('close', end);
+    }
     restoreConsole();
   }
 }

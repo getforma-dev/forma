@@ -23,7 +23,7 @@ import * as typesModule from '../src/core/types.js';
 import { ownVersion } from '../src/core/versions.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { sessionToolchain } from '../src/core/toolchain.js';
-import { assertOwnInstall, BIN_UNDER_ROOT, instructionsFor, serveStdio, shellLineFor } from '../src/mcp.js';
+import { assertOwnInstall, BIN_UNDER_ROOT, instructionsFor, serveStdio, shellLineFor, STRICT_SEMVER } from '../src/mcp.js';
 import { FAKE_ESBUILD, installFakeToolchain, makeCheckApp } from './check-fixtures.js';
 import { makeStack, tempDir, write } from './fixtures.js';
 import { call, connect, textOf } from './mcp-client.js';
@@ -287,6 +287,43 @@ describe('mcp-flags: no re-exec', () => {
     const version = '3.2.0-rc.1+build.7';
     write(path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json'), JSON.stringify({ name: '@getforma/cli', version }));
     expect(() => assertOwnInstall(root, '3.2.1')).toThrow(expect.objectContaining({ code: 'CLI-001', next: [`npm i -D -E @getforma/cli@${version}`] }));
+  });
+
+  it('a version longer than 64 characters is never echoed (wave 7 integration, C2)', () => {
+    const at64 = `3.2.0-${'a'.repeat(58)}`;
+    const at65 = `3.2.0-${'a'.repeat(59)}`;
+    expect([at64.length, at65.length]).toEqual([64, 65]);
+    expect(STRICT_SEMVER.test(at64)).toBe(true);
+    expect(STRICT_SEMVER.test(at65)).toBe(false);
+    const root = makeStack(tempDir());
+    write(path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json'), JSON.stringify({ name: '@getforma/cli', version: at65 }));
+    let refusal: { code?: string; message?: string; next?: string[] } = {};
+    try {
+      assertOwnInstall(root, '3.2.1');
+    } catch (err) {
+      refusal = err as typeof refusal;
+    }
+    expect(refusal.code).toBe('CLI-001');
+    expect(refusal.message).not.toContain(at65);
+    expect(refusal.next?.join(' ')).not.toContain(at65);
+  });
+
+  it('over a test transport, serveStdio leaves process.stdin’s listeners and the console alone (C2)', async () => {
+    const root = makeStack(tempDir());
+    write(path.join(root, ...BIN_UNDER_ROOT.slice(0, -2), 'package.json'), JSON.stringify({ name: '@getforma/cli', version: '3.2.1' }));
+    const bin = path.join(root, ...BIN_UNDER_ROOT);
+    write(bin, '// fake\n');
+    const ends = process.stdin.listenerCount('end');
+    const closes = process.stdin.listenerCount('close');
+    const log = console.log;
+    const [transport, peer] = InMemoryTransport.createLinkedPair();
+    const serving = serveStdio({ cliVersion: '3.2.1', bin, transport });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect([process.stdin.listenerCount('end'), process.stdin.listenerCount('close')]).toEqual([ends, closes]);
+    expect(console.log).toBe(log);
+    await peer.close();
+    await within(serving, 2_000, 'serveStdio');
+    expect([process.stdin.listenerCount('end'), process.stdin.listenerCount('close')]).toEqual([ends, closes]);
   });
 
   it('an unreadable installed CLI refuses too, with the install line for this CLI’s minor', () => {
