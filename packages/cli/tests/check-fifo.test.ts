@@ -164,6 +164,22 @@ describe('check never opens a file that is not a regular file (BB-022)', () => {
     }
   }, TEST_MS);
 
+  // The types layer itself, on the real TypeScript (this package's, installed
+  // in the fixture): its host is asked for the FIFO and answers "missing".
+  it.skipIf(!POSIX)('a FIFO at a module an entry imports: the types layer runs on the real TypeScript and answers, naming the file', () => {
+    const root = app({ types: true });
+    mkfifo(path.join(root, 'admin', 'src', 'home', 'dep.ts'));
+    const r = check(root, []);
+    expect(r.signal).toBeNull();
+    expect([0, 2]).toContain(r.exit);
+    expect(r.body!.layers.types).toBe('ran');
+    expect(r.body!.info).toContain('types layer skipped admin/src/home/dep.ts: it is not a regular file');
+    // TypeScript was told the module is missing, so the import is its finding.
+    expect(r.body!.diagnostics.map((d) => d.code)).toContain('TS2307');
+    // The compiler layer skipped the page for the same file.
+    expect(r.body!.info.some((l) => l.startsWith('page home skipped') && l.includes('admin/src/home/dep.ts'))).toBe(true);
+  }, TEST_MS);
+
   it.skipIf(!POSIX)('a FIFO at admin/tsconfig.json: check answers, with an info line from the compiler layer', () => {
     const root = app();
     mkfifo(path.join(root, 'admin', 'tsconfig.json'));

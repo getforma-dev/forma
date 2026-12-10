@@ -35,6 +35,7 @@ import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
 import { containedPath, existsNotRegular, findProject, type Project } from '../core/project.js';
 import {
   checkText,
+  guardBoundInfo,
   isInsideRel,
   renderCheck,
   notRegularEntryInfo,
@@ -123,7 +124,11 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     }
     // The same for what the compiler and esbuild read from the entry on: a
     // module it imports, a tsconfig.json on the way (BB-022).
-    const unreadable = oddSourceFrom(entry.entry, project.root) ?? (entry.client !== entry.entry ? oddSourceFrom(entry.client, project.root) : null);
+    let bound: number | null = null;
+    const walk = { onBound: (max: number) => void (bound = max) };
+    const unreadable = oddSourceFrom(entry.entry, project.root, walk) ?? (entry.client !== entry.entry ? oddSourceFrom(entry.client, project.root, walk) : null);
+    // The walk is bounded; a page that passes the bound says so.
+    if (bound !== null) layer.info.push(guardBoundInfo(entry.page, bound));
     if (unreadable !== null) {
       layer.info.push(skippedPageInfo(entry.page, unreadable.file, ODD_REASON[unreadable.why], ctx));
       continue;

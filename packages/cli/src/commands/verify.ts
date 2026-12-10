@@ -32,7 +32,7 @@
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
@@ -40,6 +40,7 @@ import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
+  DIST_JSON_CAP,
   browserRoutesForSsrPages,
   buildScript,
   distMode,
@@ -201,12 +202,18 @@ export interface FileStamp {
   hash: string;
 }
 
-/** The stamp of `file` as it is now, or null when it is missing or cannot be read. */
+/**
+ * The stamp of `file` as it is now, or null when it is missing or was not
+ * read. The manifest is read through the bounded read (regular files only, at
+ * most DIST_JSON_CAP, as readManifest reads it), so a FIFO or a device at its
+ * name is "no manifest", never a read that blocks. The hash is of its text.
+ */
 export function fileStamp(file: string): FileStamp | null {
+  const read = readRegular(file, DIST_JSON_CAP);
+  if (!read.ok) return null;
   try {
-    const bytes = readFileSync(file);
     const s = statSync(file);
-    return { mtimeMs: s.mtimeMs, size: s.size, hash: createHash('sha256').update(bytes).digest('hex') };
+    return { mtimeMs: s.mtimeMs, size: s.size, hash: createHash('sha256').update(read.text).digest('hex') };
   } catch {
     return null;
   }

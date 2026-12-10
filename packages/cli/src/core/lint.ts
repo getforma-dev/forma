@@ -656,8 +656,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       strict: false,
       page: '',
       file: config.file,
-      line: config.entriesAt?.line ?? 0,
-      column: config.entriesAt?.column ?? 0,
+      // No build call at all: the finding is on the file, at its first character.
+      line: config.entriesAt?.line ?? 1,
+      column: config.entriesAt?.column ?? 1,
       message: `check could not find the pages statically: build.ts names its entries in a form it cannot read without running build.ts (${unreadKeys.join(', ')}), so the pages it could not read were not checked; forma verify build runs the real build`,
     });
   }

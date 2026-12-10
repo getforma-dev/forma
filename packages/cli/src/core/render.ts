@@ -160,6 +160,14 @@ export function skippedPageInfo(page: string, file: string, reason: string, ctx:
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: ${quote(displayPath(file, ctx))}, which its build reads, ${reason}`;
 }
 
+/**
+ * The info line for a page whose build reads more files than the check looks
+ * at before the compiler runs (source-guard.ts's GUARD_MAX_FILES).
+ */
+export function guardBoundInfo(page: string, max: number): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
+}
+
 /** The info line for one file of a page that esbuild was kept from loading (BB-022). */
 export function unreadFileInfo(page: string, file: string, reason: string, ctx: PathContext): string {
   return `page ${quote(cap(stripUnsafe(page), 80))}: ${quote(displayPath(file, ctx))} was not read: it ${reason}`;

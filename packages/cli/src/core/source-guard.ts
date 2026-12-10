@@ -27,7 +27,7 @@ export const SOURCE_FILE_CAP = 4 * 1024 * 1024;
 /** The most of one tsconfig.json the walk reads to follow `extends`. */
 const CONFIG_FILE_CAP = 1_048_576;
 /** Bound on the files one entry's walk visits. */
-const GUARD_MAX_FILES = 5000;
+export const GUARD_MAX_FILES = 5000;
 const EXTENDS_DEPTH = 8;
 
 export type OddWhy = 'not-file' | 'too-large';
@@ -138,12 +138,21 @@ function oddConfigAbove(dir: string, root: string, checked: Set<string>): OddFil
  * regular file or is over SOURCE_FILE_CAP, or null. `root` is the real app
  * root: a file whose real path is outside it is checked but not read here
  * (plan §10 A1), so the walk does not go on through it.
+ * The walk visits at most `maxFiles` files (GUARD_MAX_FILES); when it stops
+ * there with files still to look at, `onBound` is called with the bound.
  */
-export function oddSourceFrom(entry: string, root: string): OddFile | null {
+export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: number; onBound?: (max: number) => void } = {}): OddFile | null {
+  const max = opts.maxFiles ?? GUARD_MAX_FILES;
   const seen = new Set<string>();
   const dirs = new Set<string>();
   const queue = [entry];
-  while (queue.length > 0 && seen.size < GUARD_MAX_FILES) {
+  while (queue.length > 0) {
+    if (seen.size >= max) {
+      // The walk stops here; the caller says so (an info line), because the
+      // files past the bound were not looked at.
+      if (queue.some((file) => !seen.has(file))) opts.onBound?.(max);
+      break;
+    }
     const file = queue.shift()!;
     if (seen.has(file)) continue;
     seen.add(file);

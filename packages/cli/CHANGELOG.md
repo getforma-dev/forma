@@ -115,6 +115,12 @@
   it ("was not read: it is not a regular file"); an optional one is an info
   line. A `typescript/package.json` like that, which Node's own resolver would
   read, makes the types layer `n/a` with an info line.
+- Round 1 integration, small items: `forma verify` stamps the manifest
+  through the bounded read (a FIFO or device at `dist/manifest.json` is "no
+  manifest"); `CHECK-103` for a build.ts with no build call is located at
+  `build.ts:1:1`, not `0:0`; a page whose build reads more than 5,000 files
+  gets an info line saying the files past the first 5,000 were not looked at
+  before the compiler runs.
 - `forma mcp` binding (plan step 5.2): the app's `@getforma/compiler`, esbuild
   and `typescript` are resolved once per server session under
   `<root>/admin/node_modules` (realpath containment as before) and reused by
@@ -420,8 +426,13 @@
   since verify looked at it just before the script ran (mtime, size or a hash
   of its bytes; a manifest that was not there counts), never the wall clock
   alone, so 2 s mtimes or a remote file system's clock give no false
-  `CLI-007`, and a dist written a moment before the run does not pass for
-  this run's. With no manifest at all the message says so.
+  `CLI-007`. Where the file system keeps sub-second mtimes, a dist written a
+  moment before the run does not pass for this run's. Where it keeps whole
+  seconds only, a rewrite of the same bytes inside one tick leaves the
+  manifest's stamp as it was, so an unchanged manifest whose mtime is within
+  2 s of the script's start is taken as written: there, a dist written in the
+  2 s before the run can still pass. With no manifest at all the message says
+  so.
 - BB-016: when `forma check` cannot read build.ts's entries without running
   it (a non-literal entry, or a build.ts that does not parse), the compiler
   layer says it could not run and why, instead of claiming build.ts declares
