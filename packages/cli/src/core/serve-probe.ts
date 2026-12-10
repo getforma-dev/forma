@@ -10,7 +10,11 @@
 // routes and get no GET. The navigation Accept goes only to routes with a
 // navigation entry.
 //
-// Loopback only: a route is requested only when it is a local path (exactly one
+// Loopback only: the listen line is parsed as a URL and accepted only when it
+// is http:, has no username or password, and its hostname is 127.0.0.1,
+// localhost or [::1]; the GETs go to that URL's origin, never to text taken
+// from the line ('http://[::1]@example.com/' has the host example.com, and is
+// CLI-008 with no request). A route is requested only when it is a local path (exactly one
 // leading '/', no backslash, no whitespace or control character), and only when
 // the URL it resolves to has the server's own origin. A manifest route such as
 // '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
@@ -41,6 +45,25 @@ export function isLoopback(addr: string): boolean {
   const host = addr.startsWith('[') ? addr.slice(1, addr.indexOf(']')) : addr.replace(/:\d+$/, '');
   if (host === 'localhost' || host === '::1') return true;
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || /^::ffff:127\./i.test(host);
+}
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * The origin to probe for the URL a FORMA_LISTENING line printed, or null when
+ * it is not plain http on a loopback host (CLI-008): it must parse as a URL,
+ * use http:, carry no username or password, and have the hostname 127.0.0.1,
+ * localhost or [::1] (as the URL parser normalizes it).
+ */
+export function listenOrigin(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' || url.username !== '' || url.password !== '') return null;
+  return LOOPBACK_HOSTNAMES.has(url.hostname) ? url.origin : null;
 }
 
 export interface ProbeRoute {
@@ -157,12 +180,21 @@ export async function serveAndProbe(
     }
     const m = LISTENING.exec(listenLine ?? '')!;
     result.url = m[1];
-    result.loopback = isLoopback(m[2]);
-    if (!result.loopback) {
-      result.findings.push({ layer: 'serve', code: 'CLI-008', severity: 'error', file: '', line: 0, column: 0, message: `the server listened on ${m[2]}, not on loopback` });
+    const origin = listenOrigin(m[1]);
+    result.loopback = origin !== null;
+    if (origin === null) {
+      result.findings.push({
+        layer: 'serve',
+        code: 'CLI-008',
+        severity: 'error',
+        file: '',
+        line: 0,
+        column: 0,
+        message: `the server listened on ${m[2]}, which is not plain http on 127.0.0.1, localhost or [::1]`,
+      });
       return result;
     }
-    const probed = await probePages(result.url, manifest, session);
+    const probed = await probePages(origin, manifest, session);
     result.findings.push(...probed.findings);
     result.pages = probed.pages;
     // Let a RENDER line logged for the last request reach the pipe.

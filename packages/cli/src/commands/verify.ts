@@ -22,9 +22,13 @@
 // One verify per app at a time: a second run while the first is alive is
 // refused with CLI-013 before it starts or stops anything.
 //
+// A build step (npm or cargo) ended by a signal verify did not send (the OOM
+// killer, a kill from outside) is CLI-014 (decision D51), never a code finding;
+// a signal verify forwarded keeps the abort path.
+//
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
-// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013 (and
-// the version and install refusals).
+// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
+// CLI-014 (and the version and install refusals).
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -121,6 +125,11 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
     fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
   },
+  'CLI-014': {
+    title: CODES['CLI-014'].meaning,
+    why: 'npm or cargo ended by a signal that verify did not send: the out-of-memory killer, or a kill from another process. Nothing is known about the code yet.',
+    fix: 'Free memory or stop other builds (CARGO_BUILD_JOBS lowers cargo\'s peak), then run forma verify full again.',
+  },
   'CLI-011': {
     title: CODES['CLI-011'].meaning,
     why: 'Cargo.toml asks for dependencies that Cargo.lock does not record, and verify builds with --locked.',
@@ -139,7 +148,9 @@ export const VERIFY_NEXT = Object.freeze({
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
-  busy: (pid: number) => `Wait for forma verify (pid ${pid}) to finish, then run forma verify again`,
+  busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
+    `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
+  signalled: CODES['CLI-014'].next as string,
 });
 
 function catalogueFor(coreVersion: string): CatalogueLookup {
@@ -214,6 +225,11 @@ interface RunState {
   next: string[];
 }
 
+/** A child ended by a signal that this session neither forwarded nor sent at a timeout (D51, CLI-014). */
+export function stoppedFromOutside(r: { signal: NodeJS.Signals | null }, session: Pick<ProcessSession, 'abortedBy'>): r is { signal: NodeJS.Signals } {
+  return r.signal !== null && session.abortedBy === null;
+}
+
 function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: Partial<RawVerifyDiagnostic> = {}): RawVerifyDiagnostic {
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
@@ -230,6 +246,12 @@ async function buildLevel(project: Project, config: BuildConfig | null, session:
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
   if (r.error) throw r.error;
+  if (stoppedFromOutside(r, session)) {
+    st.steps.build = 'failed';
+    st.diagnostics.push(cliFinding('CLI-014', 'build', `npm run ${script} was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
+    st.next.push(VERIFY_NEXT.signalled);
+    return false;
+  }
   const failed = r.code !== 0;
   const findings = parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir);
   if (config?.diagnosticsJson) {
@@ -290,6 +312,17 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (r.error) {
     if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
     throw r.error;
+  }
+  if (stoppedFromOutside(r, session)) {
+    st.steps.cargo = 'failed';
+    st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo build was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
+    st.next.push(VERIFY_NEXT.signalled);
+    return null;
+  }
+  if (r.signal && session.abortedBy) {
+    // verify forwarded this signal: the abort path reports it, and nothing else runs.
+    st.steps.cargo = 'failed';
+    return null;
   }
   let crate: string | null = null;
   try {
@@ -391,24 +424,27 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       } catch (err) {
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
-        throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds target/forma-cli/verify.pid`, [VERIFY_NEXT.busy(err.owner)], { pid: err.owner });
+        const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
+        throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
       }
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
-      const built = await buildLevel(project, config, session, env, st);
-      manifest = readManifest(manifestPath);
-      if (level === 'full' && built && live()) {
-        if (project.mode === 'ts-only') {
+      complete = await runLevels(level, project.mode === 'ts-only', live, {
+        build: async () => {
+          const built = await buildLevel(project, config, session, env, st);
+          manifest = readManifest(manifestPath);
+          return built;
+        },
+        dist: () => distLevel(manifest, config, st),
+        tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
-          complete = distLevel(manifest, config, st);
-        } else if (distLevel(manifest, config, st)) {
-          const exe = live() ? await cargoLevel(project, session, env, st) : null;
-          if (exe && live()) {
-            await serveLevel(project, config, manifest, exe, session, env, st);
-            complete = st.steps.bind === 'ok' && st.steps.pages === 'ok';
-          }
-        }
-      }
+        },
+        cargo: () => cargoLevel(project, session, env, st),
+        serve: async (exe) => {
+          await serveLevel(project, config, manifest, exe, session, env, st);
+          return st.steps.bind === 'ok' && st.steps.pages === 'ok';
+        },
+      });
     } catch (err) {
       if (!(err instanceof ExecTimeout)) throw err;
       const layer: VerifyLayer = err.label.startsWith('cargo') ? 'rust' : err.label.startsWith('npm') ? 'build' : 'serve';
@@ -449,6 +485,33 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
   },
   text: verifyText,
 };
+
+/** The levels of one run, as runLevels calls them. */
+export interface Levels {
+  build(): Promise<boolean>;
+  dist(): boolean;
+  tsOnly(): void;
+  cargo(): Promise<string | null>;
+  serve(executable: string): Promise<boolean>;
+}
+
+/**
+ * The order of the levels, stopping at the first that fails, and before any
+ * level once `live()` is false (a forwarded signal stopped the session: no
+ * further step starts). True when every level of `full` ran and passed.
+ */
+export async function runLevels(level: 'build' | 'full', tsOnly: boolean, live: () => boolean, levels: Levels): Promise<boolean> {
+  const built = await levels.build();
+  if (level !== 'full' || !built || !live()) return false;
+  if (tsOnly) {
+    levels.tsOnly();
+    return levels.dist();
+  }
+  if (!levels.dist() || !live()) return false;
+  const exe = await levels.cargo();
+  if (!exe || !live()) return false;
+  return levels.serve(exe);
+}
 
 /** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0. */
 export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode {

@@ -22,9 +22,10 @@ import { COMMANDS, commandTableProblems, findCommand } from '../src/core/command
 import { parseBuildConfig } from '../src/core/entries.js';
 import { CODES } from '../src/core/codes.js';
 import { execDisabled, killTree, npmCliPath, processCommand, processStartTime, sameCommand, sameProcess, sameStart, taskkillArgs } from '../src/core/exec.js';
+import { ownerAlive, ProcessSession, procCommand, procStartTime, readIdentity, readPidfile, writePidfile, type PidFile } from '../src/core/exec.js';
 import { renderVerify, toJson, verifyText, type RawVerifyDiagnostic } from '../src/core/render.js';
-import { isLocalRoute, isLoopback, probePages, probeRoutes, probeUrl, serveEnv } from '../src/core/serve-probe.js';
-import { exitFor, inputsChanged, snapshotInputs, VERIFY_CATALOGUE } from '../src/commands/verify.js';
+import { isLocalRoute, isLoopback, listenOrigin, probePages, probeRoutes, probeUrl, serveAndProbe, serveEnv } from '../src/core/serve-probe.js';
+import { exitFor, inputsChanged, runLevels, snapshotInputs, stoppedFromOutside, VERIFY_CATALOGUE, VERIFY_NEXT, type Levels } from '../src/commands/verify.js';
 import { tempDir, write } from './fixtures.js';
 import * as C from './verify-corpus.js';
 
@@ -523,5 +524,203 @@ describe('forma verify, the command', () => {
     expect(exitFor(data, raw)).toBe(2);
     expect(exitFor({ ...data, ok: true }, [raw[0]])).toBe(0);
     expect(exitFor(data, [{ ...raw[1], code: 'CLI-010' }])).toBe(3);
+  });
+});
+
+describe('verify review round 2 (FX-242)', () => {
+  it('fails closed: a live owner whose identity cannot be read is alive; dead only when its pid is gone or its identity differs', () => {
+    // process.ppid is alive and is not this process.
+    const owner = { owner: process.ppid, ownerCommand: 'node', ownerStarted: 1_700_000_000_000 };
+    const unreadable = () => ({ command: null, started: null });
+    expect(ownerAlive(owner, process.pid, process.platform, unreadable)).toBe(true);
+    // The command reads, the start time does not: still alive.
+    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: '/usr/bin/node x.js', started: null }))).toBe(true);
+    // Read and different: dead (the pid was reused).
+    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: '/bin/zsh', started: null }))).toBe(false);
+    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: 'node', started: owner.ownerStarted - 3_600_000 }))).toBe(false);
+    expect(ownerAlive(owner, process.pid, process.platform, () => ({ command: 'node', started: owner.ownerStarted + 1_000 }))).toBe(true);
+    // A pid that is not alive is dead whatever is read.
+    expect(ownerAlive({ ...owner, owner: 2 ** 22 + 12345 }, process.pid, process.platform, unreadable)).toBe(false);
+  });
+
+  it('CLI-013 next line names the pid and a way out for a reused pid', () => {
+    expect(VERIFY_NEXT.busy(4242)).toBe(
+      'Wait for forma verify (pid 4242) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete target/forma-cli/verify.pid and run forma verify again.',
+    );
+    expect(VERIFY_NEXT.busy(4242, 'target/forma-cli/verify.pid.lock')).toMatch(/delete target\/forma-cli\/verify\.pid\.lock and run forma verify again\.$/);
+  });
+
+  it('reads a Linux identity from /proc without ps: cmdline, and field 22 of stat plus btime', () => {
+    const proc = tempDir();
+    write(path.join(proc, 'stat'), 'cpu  1 2 3\nbtime 1765000000\nprocesses 99\n');
+    // A command field with spaces and parentheses; field 22 (starttime) is 12345 ticks.
+    const fields = ['S', '1', '4242', '4242', '0', '-1', '4194560', '100', '0', '0', '0', '5', '2', '0', '0', '20', '0', '1', '0', '12345', '100000'];
+    write(path.join(proc, '4242', 'stat'), `4242 (my (odd) node) ${fields.join(' ')}\n`);
+    write(path.join(proc, '4242', 'cmdline'), '/usr/bin/cargo\0build\0--locked\0');
+    expect(procCommand(4242, proc)).toBe('/usr/bin/cargo build --locked');
+    expect(procStartTime(4242, proc)).toBe(1_765_000_000_000 + 123_450);
+    const noPs = () => ({ stdout: '', status: null as unknown as number });
+    expect(readIdentity(4242, 'linux', noPs, proc)).toEqual({ command: '/usr/bin/cargo build --locked', started: 1_765_000_123_450 });
+    // No such pid in /proc and no ps: unreadable.
+    expect(readIdentity(4243, 'linux', noPs, proc)).toEqual({ command: null, started: null });
+  });
+
+  it.skipIf(process.platform !== 'linux')('on Linux the default reader needs no ps: it reads this process through /proc', () => {
+    const id = readIdentity(process.pid, 'linux', () => ({ stdout: '', status: 1 }), '/proc');
+    expect(id.command).toContain(path.basename(process.execPath));
+    expect(Math.abs(id.started! - (Date.now() - process.uptime() * 1000))).toBeLessThan(3_000);
+  });
+
+  it('writePidfile retries a busy rename (Windows EPERM) for at most about 200 ms, then keeps the old file and does not throw', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'verify.pid');
+    const old: PidFile = { schema: 'forma-cli-pids/1', owner: 1, ownerCommand: 'node', groups: [] };
+    writePidfile(file, old);
+    const eperm = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    let calls = 0;
+    const t0 = Date.now();
+    expect(writePidfile(file, { ...old, owner: 2 }, () => {
+      calls++;
+      throw eperm();
+    })).toBe(false);
+    expect(Date.now() - t0).toBeLessThanOrEqual(400);
+    expect(calls).toBeGreaterThan(1);
+    expect(readPidfile(file)?.owner).toBe(1);
+    let n = 0;
+    expect(writePidfile(file, { ...old, owner: 3 }, (from, to) => {
+      if (n++ < 2) throw eperm();
+      writePidfile(to, { ...old, owner: 3 });
+      void from;
+    })).toBe(true);
+    expect(readPidfile(file)?.owner).toBe(3);
+  });
+
+  it('CLI-014: a build step ended by a signal verify did not send is exit 3; one verify forwarded is not CLI-014', () => {
+    expect(CODES['CLI-014']).toEqual({
+      meaning: 'A build step was stopped by a signal verify did not send (out of memory or killed)',
+      exit: 3,
+      next: 'Free memory or stop other builds, then run forma verify full again',
+    });
+    expect(stoppedFromOutside({ signal: 'SIGKILL' }, { abortedBy: null })).toBe(true);
+    expect(stoppedFromOutside({ signal: 'SIGTERM' }, { abortedBy: 'SIGTERM' })).toBe(false);
+    expect(stoppedFromOutside({ signal: null }, { abortedBy: null })).toBe(false);
+    const raw: RawVerifyDiagnostic[] = [
+      { layer: 'rust', code: 'CLI-014', severity: 'error', file: '', line: 0, column: 0, message: 'cargo build was stopped by SIGKILL, a signal verify did not send (out of memory or killed)' },
+    ];
+    const data = renderVerify({
+      level: 'full',
+      done: false,
+      next: [VERIFY_NEXT.signalled],
+      dist_mode: 'ssr',
+      stale: false,
+      versions: { cli: '3.2.1', core: '3.2.0', build: '3.2.0' },
+      steps: { build: 'ok', dist: 'ok', cargo: 'failed' },
+      info: [],
+      diagnostics: raw,
+      ctx: { root: ROOT },
+      catalogue: (code) => VERIFY_CATALOGUE[code] ?? null,
+    });
+    expect(exitFor(data, raw)).toBe(3);
+    expect(data.diagnostics[0].message).toContain('SIGKILL');
+  });
+
+  it('live() gating: after a forwarded signal no further level starts', async () => {
+    const calls: string[] = [];
+    let aborted = false;
+    const levels = (abortAfter: string): Levels => {
+      const mark = (name: string) => {
+        calls.push(name);
+        if (name === abortAfter) aborted = true;
+      };
+      return {
+        build: async () => (mark('build'), true),
+        dist: () => (mark('dist'), true),
+        tsOnly: () => mark('tsOnly'),
+        cargo: async () => (mark('cargo'), '/bin/app'),
+        serve: async () => (mark('serve'), true),
+      };
+    };
+    const live = () => !aborted;
+    expect(await runLevels('full', false, live, levels('none'))).toBe(true);
+    expect(calls).toEqual(['build', 'dist', 'cargo', 'serve']);
+    for (const [at, ran] of [
+      ['build', ['build']],
+      ['dist', ['build', 'dist']],
+      ['cargo', ['build', 'dist', 'cargo']],
+    ] as const) {
+      calls.length = 0;
+      aborted = false;
+      expect(await runLevels('full', false, live, levels(at))).toBe(false);
+      expect(calls).toEqual(ran);
+    }
+    calls.length = 0;
+    aborted = false;
+    expect(await runLevels('full', true, live, levels('build'))).toBe(false);
+    expect(calls).toEqual(['build']);
+    calls.length = 0;
+    aborted = false;
+    expect(await runLevels('build', false, live, levels('none'))).toBe(false);
+    expect(calls).toEqual(['build']);
+  });
+
+  it('parses the listen line strictly: http, no userinfo, hostname 127.0.0.1, localhost or [::1]; the origin is the probe base', () => {
+    expect(listenOrigin('http://127.0.0.1:50804')).toBe('http://127.0.0.1:50804');
+    expect(listenOrigin('http://[::1]:3000/')).toBe('http://[::1]:3000');
+    expect(listenOrigin('http://localhost:80')).toBe('http://localhost');
+    for (const text of [
+      'http://[::1]@example.com/',
+      'http://[::1]:80@example.com',
+      'http://127.0.0.1:80@example.com',
+      'http://user:pw@127.0.0.1:5000',
+      'https://127.0.0.1:5000',
+      'http://0.0.0.0:3000',
+      'http://[::1]x.example.com:80',
+      'http://127.0.0.1.example.com:80',
+    ]) {
+      expect(listenOrigin(text)).toBeNull();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('"FORMA_LISTENING http://[::1]@example.com/" gives CLI-008, and no request is made', async () => {
+    const dir = tempDir();
+    const exe = path.join(dir, 'server.mjs');
+    write(exe, `#!${process.execPath}\nconsole.log('FORMA_LISTENING http://[::1]@example.com/');\nsetInterval(() => {}, 1000);\n`);
+    (await import('node:fs')).chmodSync(exe, 0o755);
+    const s = new ProcessSession({ pidfile: path.join(dir, 'verify.pid'), deadline: Date.now() + 20_000, watchdog: false, forwardSignals: false });
+    await s.start();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const r = await serveAndProbe(s, exe, dir, process.env, { routes: { '/': {} } } as unknown as Manifest);
+      expect(r.findings.map((d) => d.code)).toEqual(['CLI-008']);
+      expect(r.loopback).toBe(false);
+      expect(r.pages).toBe(0);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+      await s.close();
+    }
+  });
+
+  it('on Windows a forwarded signal exits with 128 + the signal number instead of signalling itself', async () => {
+    const dir = tempDir();
+    const s = new ProcessSession({ pidfile: path.join(dir, 'verify.pid'), deadline: Date.now() + 5_000, platform: 'win32', watchdog: false, forwardSignals: false });
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      await s.abort('SIGHUP');
+      expect(exit).toHaveBeenCalledWith(128 + 1);
+      expect(kill.mock.calls.some(([pid]) => pid === process.pid)).toBe(false);
+    } finally {
+      exit.mockRestore();
+      kill.mockRestore();
+    }
+    const t = new ProcessSession({ pidfile: path.join(dir, 'other.pid'), deadline: Date.now() + 5_000, platform: 'win32', watchdog: false, forwardSignals: false });
+    const exit2 = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    try {
+      await t.abort('SIGINT');
+      expect(exit2).toHaveBeenCalledWith(128 + 2);
+    } finally {
+      exit2.mockRestore();
+    }
   });
 });

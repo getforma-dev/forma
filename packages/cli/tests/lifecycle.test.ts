@@ -8,16 +8,19 @@
 // a Node that strips types (24; 22 skips them).
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  acquireLock,
   ExecTimeout,
+  lockFor,
   ownerAlive,
   pidAlive,
   processStartTime,
   ProcessSession,
+  readIdentity,
   readPidfile,
   SessionBusy,
   writePidfile,
@@ -61,6 +64,50 @@ const c = s.spawn(process.execPath, ['-e', ${JSON.stringify(IDLE_TREE)}], {
 });
 setInterval(() => {}, 1000);
 `;
+
+/** A second run in its own process: tries to start a session on the pidfile, prints what happened and the owner's identity as it read it. */
+const SECOND = `
+import { ProcessSession, readIdentity } from ${JSON.stringify(pathToFileURL(EXEC_TS).href)};
+const [pidfile, owner, holdMs] = process.argv.slice(2);
+const id = readIdentity(Number(owner));
+const s = new ProcessSession({ pidfile, deadline: Date.now() + 60000, watchdog: false, forwardSignals: false });
+try {
+  const r = await s.start();
+  console.log(JSON.stringify({ claimed: true, reaped: r.reaped.map((g) => g.pgid), id }));
+  await new Promise((r) => setTimeout(r, Number(holdMs || 0)));
+  await s.close();
+} catch (e) {
+  console.log(JSON.stringify({ claimed: false, name: e.name, owner: e.owner, id }));
+}
+`;
+
+/** Several runs starting together: each spins until the shared start time, then tries to claim. */
+const RACER = `
+import { ProcessSession } from ${JSON.stringify(pathToFileURL(EXEC_TS).href)};
+const [pidfile, goAt] = process.argv.slice(2);
+while (Date.now() < Number(goAt)) {}
+const s = new ProcessSession({ pidfile, deadline: Date.now() + 60000, watchdog: false, forwardSignals: false });
+try {
+  await s.start();
+  console.log('CLAIMED');
+  await new Promise((r) => setTimeout(r, 1000));
+  await s.close();
+} catch (e) {
+  console.log('REFUSED ' + e.name);
+}
+`;
+
+async function runScript(source: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  const dir = tempDir();
+  const script = path.join(dir, 'script.mjs');
+  write(script, source);
+  const p = spawn(process.execPath, [script, ...args], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  procs.push(p);
+  let out = '';
+  p.stdout!.on('data', (d) => (out += d));
+  await new Promise((resolve) => p.on('exit', resolve));
+  return out.trim();
+}
 
 const started: number[] = [];
 const procs: ChildProcess[] = [];
@@ -203,6 +250,104 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     await next.close();
   });
 
+  it('fails closed: an owner whose identity cannot be read is alive, so the second run is refused and the live group stays', async () => {
+    const p = await startParent('watchdog');
+    const before = readFileSync(p.pidfile, 'utf8');
+    // An identity reader that fails for the owner's pid only (ps or PowerShell failing for it).
+    const failing = (pid: number) => (pid === p.parent.pid ? { command: null, started: null } : readIdentity(pid));
+    const second = new ProcessSession({ pidfile: p.pidfile, deadline: Date.now() + 10_000, watchdog: false, forwardSignals: false, identity: failing });
+    const refused = await second.start().then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(refused).toBeInstanceOf(SessionBusy);
+    expect((refused as SessionBusy).owner).toBe(p.parent.pid);
+    expect((refused as SessionBusy).file).toBe(p.pidfile);
+    await second.close();
+    expect(pidAlive(p.child) && pidAlive(p.grandchild)).toBe(true);
+    expect(readFileSync(p.pidfile, 'utf8')).toBe(before);
+    expect(existsSync(lockFor(p.pidfile))).toBe(false);
+  });
+
+  it.skipIf(!posix)('a ps that fails for the owner pid, first on PATH, gives SessionBusy in another process, and the live group stays', async () => {
+    const p = await startParent('watchdog');
+    const bin = tempDir();
+    const ps = path.join(bin, 'ps');
+    writeFileSync(ps, '#!/bin/sh\nfor a in "$@"; do [ "$a" = "$FAIL_PID" ] && exit 1; done\nPATH="$REAL_PATH" exec ps "$@"\n');
+    chmodSync(ps, 0o755);
+    const out = await runScript(SECOND, [p.pidfile, String(p.parent.pid)], {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      REAL_PATH: process.env.PATH,
+      FAIL_PID: String(p.parent.pid),
+    });
+    expect(JSON.parse(out)).toMatchObject({ claimed: false, name: 'SessionBusy', owner: p.parent.pid });
+    expect(pidAlive(p.child) && pidAlive(p.grandchild)).toBe(true);
+    expect(readPidfile(p.pidfile)?.owner).toBe(p.parent.pid);
+  });
+
+  it.skipIf(!posix)('without ps on PATH the second run is still refused (Linux reads /proc), and the live group stays', async () => {
+    const p = await startParent('watchdog');
+    const out = await runScript(SECOND, [p.pidfile, String(p.parent.pid)], { ...process.env, PATH: path.join(tempDir(), 'no-bin') });
+    const r = JSON.parse(out) as { claimed: boolean; name: string; owner: number; id: { command: string | null; started: number | null } };
+    expect(r).toMatchObject({ claimed: false, name: 'SessionBusy', owner: p.parent.pid });
+    if (process.platform === 'linux') {
+      // The identity came from /proc: there was no ps to ask.
+      expect(r.id.command).toContain(path.basename(process.execPath));
+      expect(r.id.started).toBeTypeOf('number');
+    }
+    expect(pidAlive(p.child) && pidAlive(p.grandchild)).toBe(true);
+    expect(readPidfile(p.pidfile)?.owner).toBe(p.parent.pid);
+  });
+
+  it.skipIf(!posix)('reap and claim are atomic: a stale group that ignores SIGTERM and three starters give exactly one claim, 20 trials of 20', async () => {
+    const IGNORES_TERM = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+    const trial = async () => {
+      const dir = tempDir();
+      const pidfile = path.join(dir, 'target', 'forma-cli', 'verify.pid');
+      const g = spawn(process.execPath, ['-e', IGNORES_TERM], { detached: true, stdio: 'ignore' });
+      started.push(g.pid!);
+      await new Promise((r) => setTimeout(r, 300));
+      writePidfile(pidfile, {
+        schema: 'forma-cli-pids/1',
+        owner: 2 ** 22 + 4321,
+        ownerCommand: process.execPath,
+        groups: [{ pgid: g.pid!, command: process.execPath, started: processStartTime(g.pid!)! }],
+      });
+      const goAt = String(Date.now() + 800);
+      const outs = await Promise.all([0, 1, 2].map(() => runScript(RACER, [pidfile, goAt])));
+      return { claims: outs.filter((o) => o === 'CLAIMED').length, outs, staleGone: !pidAlive(g.pid!) };
+    };
+    const results = [];
+    for (let batch = 0; batch < 4; batch++) results.push(...(await Promise.all([0, 1, 2, 3, 4].map(trial))));
+    expect(results).toHaveLength(20);
+    expect(results.map((r) => r.claims)).toEqual(Array(20).fill(1));
+    expect(results.every((r) => r.staleGone)).toBe(true);
+  }, 120_000);
+
+  it('the start lock: a live holder refuses with SessionBusy naming the lock; a dead holder\'s lock is removed and taken', async () => {
+    const p = await startParent('watchdog');
+    const dir = tempDir();
+    const lock = lockFor(path.join(dir, 'verify.pid'));
+    const holder = readPidfile(p.pidfile)!;
+    write(lock, JSON.stringify({ schema: 'forma-cli-lock/1', owner: holder.owner, ownerCommand: holder.ownerCommand, ownerStarted: holder.ownerStarted }));
+    const mine = { schema: 'forma-cli-lock/1' as const, owner: process.pid, ownerCommand: process.execPath };
+    let err: unknown = null;
+    try {
+      acquireLock(lock, mine, process.platform, (pid) => readIdentity(pid));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(SessionBusy);
+    expect(err).toMatchObject({ owner: p.parent.pid, file: lock });
+    // A lock whose owner died during its start: stale, removed, then taken.
+    write(lock, JSON.stringify({ schema: 'forma-cli-lock/1', owner: 2 ** 22 + 4321, ownerCommand: process.execPath }));
+    const release = acquireLock(lock, mine, process.platform, (pid) => readIdentity(pid));
+    expect(JSON.parse(readFileSync(lock, 'utf8'))).toMatchObject({ owner: process.pid });
+    release();
+    expect(existsSync(lock)).toBe(false);
+  });
+
   it('never kills a recorded group whose leader runs another command (PID reuse)', async () => {
     const p = await startParent('no-watchdog');
     p.parent.kill('SIGKILL');
@@ -257,8 +402,19 @@ describe('lifecycle: one session in this process', () => {
     const c = s.spawn(process.execPath, ['-e', IDLE_TREE], { cwd: dir, env: process.env, onStdoutLine: (line) => (grandchild = Number(line)) });
     started.push(c.pid);
     expect(await waitFor(() => grandchild > 0, 5000)).toBe(true);
-    // die: false, so the test process is not the one that dies of it.
-    await s.abort('SIGTERM', false);
+    // die: false, so the test process is not the one that dies of it. A spawn
+    // while abort() is still stopping the groups is refused at once (before
+    // the fix it ran, missed close()'s snapshot and was left running).
+    const aborting = s.abort('SIGTERM', false);
+    let late: number | null = null;
+    try {
+      late = s.spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: dir, env: process.env }).pid;
+      started.push(late);
+    } catch (err) {
+      expect(String(err)).toMatch(/stopped by SIGTERM/);
+    }
+    expect(late).toBeNull();
+    await aborting;
     expect(s.abortedBy).toBe('SIGTERM');
     expect(await waitFor(() => !pidAlive(c.pid) && !pidAlive(grandchild), 4000)).toBe(true);
     expect(() => s.spawn(process.execPath, ['-e', ''], { cwd: dir, env: process.env })).toThrow(/stopped by SIGTERM/);

@@ -19,7 +19,8 @@ export type CliCode =
   | 'CLI-010'
   | 'CLI-011'
   | 'CLI-012'
-  | 'CLI-013';
+  | 'CLI-013'
+  | 'CLI-014';
 
 export interface CodeInfo {
   meaning: string;
@@ -42,6 +43,11 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
   'CLI-013': { meaning: 'Another forma verify is running in this app', exit: 3, next: 'Wait for the other forma verify to finish, then re-run' },
+  'CLI-014': {
+    meaning: 'A build step was stopped by a signal verify did not send (out of memory or killed)',
+    exit: 3,
+    next: 'Free memory or stop other builds, then run forma verify full again',
+  },
 });
 
 /**
