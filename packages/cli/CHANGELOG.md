@@ -117,8 +117,25 @@
   every later run clean again. A crate inside the app root that holds an
   embed struct (`#[folder = "..."]` in a workspace member or a path
   dependency) is cleaned with the app crate (`-p <crate> -p <member>`), and
-  its dep-info is read too; when cargo refuses a crate by that name the whole
-  target is cleaned.
+  its dep-info is read too; only when cargo says a name matched no package is
+  the whole target cleaned. A clean that fails is read as a failed build is:
+  `CLI-011` for a `Cargo.lock` that is missing or out of date (exit 3, as
+  before BB-034, and `target/` is left alone), `CLI-010` for the network or a
+  permission, `CLI-014` for a signal from outside; any other failure of the
+  clean is `VERIFY-002`. The crate and bin names are read with a TOML reader
+  of the CLI's own (no new dependency): literal strings, a comment after a
+  table header, indented headers, an inline `bin = [{ ... }]` and a virtual
+  workspace root are read, a `[[bin]]` whose `path` is a file cargo would
+  find on its own (`src/bin/foo.rs`) takes that file, and a name goes into a
+  path or onto cargo's command line only when it is one cargo accepts
+  (letters, digits, `-`, `_`). The dep-info is read where cargo writes it:
+  `build.target-dir` and `build.target` of a cargo config (`.cargo/config.toml`
+  or `.cargo/config` in the app root, a folder above it or `CARGO_HOME`),
+  `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET`. When the names or that folder
+  cannot be worked out the check is skipped with an info line (`cargo: ...,
+  so verify did not check whether target/ was built in another folder`),
+  never in silence. A member crate's `src/` is walked for an embed struct
+  only after a dep-info named another folder.
 - `forma verify full` ties the folder the build wrote to the folder the
   binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
   of the frontend than the `#[folder = "..."]` in the Rust sources, the dist
@@ -144,8 +161,11 @@
   `CHECK-001` on every page) or its sync call wait for good. A build service
   that still fails is the environment, not a finding: `CLI-003`, exit 3, next
   `npm ci`, and an MCP session starts a new service on its next call. A bundle
-  that runs out of file handles (`EMFILE`, `ENFILE`), or meets a path longer
-  than the machine allows (`ENAMETOOLONG`), skips its page with an info line.
+  that runs out of file handles (`EMFILE`, `ENFILE`, also in esbuild's own
+  words: `Cannot read file "...": too many open files`, `... in system`), or
+  meets a path longer than Node allows (`ENAMETOOLONG`), skips its page with
+  an info line. An import too long for the machine that esbuild itself
+  refuses stays the page's `CHECK-001`: the app's build fails the same way.
   `CLI-003` also answers the app's own CLI, or create-app under
   `forma new`, that cannot be started because the working folder went.
 - `forma check` answers when a file esbuild reads on its own account is a FIFO

@@ -98,6 +98,59 @@ describe("B. the machine's state is not a finding against the page (BB-031)", ()
     expect(machinePageInfo('home', 'ENAMETOOLONG')).toBe('page home skipped: a path its bundle reads is longer than this machine allows (ENAMETOOLONG); shorten the path, then run forma check again');
   });
 
+  // esbuild reads most files in its own (Go) process, and says so in Go's
+  // words, not Node's (re-review of PR #262). The EMFILE texts and their
+  // locations are esbuild 0.28.1's own, taken from a build of 200 imports with
+  // `ulimit -n 9` (the JS API, its service started under that limit) and of
+  // one entry with `ulimit -n 4` (the CLI); only the paths are changed. ENFILE
+  // cannot be made on demand: its text is the same message with Go's string
+  // for that errno ("too many open files in system").
+  const failing = (errors: Array<{ text: string; location: object | null }>): LoadedEsbuild => ({
+    version: '0',
+    file: '',
+    build: async (options) => {
+      const page = path.basename(path.dirname((options.entryPoints as string[])[0]));
+      if (page === 'home') throw Object.assign(new Error(`Build failed with ${errors.length} errors`), { errors: errors.map((e) => ({ id: '', notes: [], pluginName: '', ...e })) });
+      return {};
+    },
+  });
+  const at = (line: number, name: string) => ({ column: 17, file: 'src/home/app.tsx', length: name.length + 2, line, lineText: `import { ${name} } from "./${name}";`, namespace: '', suggestion: '' });
+
+  for (const [errno, words] of [['EMFILE', 'too many open files'], ['ENFILE', 'too many open files in system']] as const) {
+    it(`esbuild's own words for ${errno} ("Cannot read file ...: ${words}"): the page is skipped with the info line, never a CHECK-001`, async () => {
+      const esbuild = failing([
+        { text: `Cannot read file "src/home/list.ts": ${words}`, location: at(3, 'list') },
+        { text: `Cannot read file "src/home/row.ts": ${words}`, location: at(4, 'row') },
+      ]);
+      const machine: Array<[string, string]> = [];
+      const found = await checkEntries(COMPILER, esbuild, [entry('home'), entry('about')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+      expect(found).toEqual([]);
+      expect(machine).toEqual([['home', errno]]);
+    });
+
+    it(`the same for a folder ("Cannot read directory ...: ${words}") and the "Could not resolve" that follows it`, async () => {
+      const esbuild = failing([
+        { text: `Cannot read directory "src/home": ${words}`, location: null },
+        { text: 'Could not resolve "/app/admin/src/home/app.tsx"', location: null },
+      ]);
+      const machine: Array<[string, string]> = [];
+      const found = await checkEntries(COMPILER, esbuild, [entry('home'), entry('about')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+      expect(found).toEqual([]);
+      expect(machine).toEqual([['home', errno]]);
+    });
+  }
+
+  it("control: a file esbuild cannot read for the page's own reason stays the page's CHECK-001, also when its name holds the words", async () => {
+    const esbuild = failing([
+      { text: 'Cannot read file "src/home/list.ts": permission denied', location: at(3, 'list') },
+      { text: 'Could not resolve "./too many open files"', location: at(4, 'row') },
+    ]);
+    const machine: Array<[string, string]> = [];
+    const found = await checkEntries(COMPILER, esbuild, [entry('home')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+    expect(found.map((d) => d.code)).toEqual([BUNDLE_FAILURE, BUNDLE_FAILURE]);
+    expect(machine).toEqual([]);
+  });
+
   it("control: a file of the page that is missing (ENOENT) stays the page's CHECK-001 (BB-020)", async () => {
     const esbuild = rejecting(() => "ENOENT: no such file or directory, open '/app/admin/src/home/app.tsx'");
     const found = await checkEntries(COMPILER, esbuild, [entry('home')], '/app/admin');

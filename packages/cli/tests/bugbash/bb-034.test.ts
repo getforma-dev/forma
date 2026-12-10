@@ -6,9 +6,7 @@
 import { mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { targetFolder } from '../../src/commands/verify.js';
-import { builtElsewhere, crateArtifacts, depInfoTarget, embedCrates } from '../../src/core/cargo.js';
-import { findProject } from '../../src/core/project.js';
+import { builtElsewhere, cargoDebugDir, crateArtifacts, depInfoTarget, embedCrates } from '../../src/core/cargo.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 
 /** A root with target/debug/app.d as cargo writes it for a binary built in `builtIn`. */
@@ -126,13 +124,13 @@ describe.skipIf(process.platform === 'win32')('the dep-info a crate owns, and th
   });
 });
 
-describe.skipIf(process.platform === 'win32')('the target folder verify looks in (BB-034)', () => {
-  it("the app's own target/, or the one the environment names", () => {
+describe.skipIf(process.platform === 'win32')('the debug folder verify looks in (BB-034)', () => {
+  it("the app's own target/debug, or the one the environment names (cargo configs: bb-034-names.test.ts)", () => {
     const root = makeStack(tempDir());
-    const project = findProject(root);
-    expect(targetFolder(project, {})).toBe(path.join(root, 'target'));
-    expect(targetFolder(project, { CARGO_TARGET_DIR: '/shared/target' })).toBe('/shared/target');
-    expect(targetFolder(project, { CARGO_TARGET_DIR: 'rel' })).toBe(path.join(root, 'rel'));
-    expect(targetFolder(project, { CARGO_BUILD_TARGET_DIR: '/b' })).toBe('/b');
+    const home = { CARGO_HOME: path.join(root, 'no-cargo-home') };
+    expect(cargoDebugDir(root, home)).toEqual({ dir: path.join(root, 'target', 'debug') });
+    expect(cargoDebugDir(root, { ...home, CARGO_TARGET_DIR: '/shared/target' })).toEqual({ dir: '/shared/target/debug' });
+    expect(cargoDebugDir(root, { ...home, CARGO_TARGET_DIR: 'rel' })).toEqual({ dir: path.join(root, 'rel', 'debug') });
+    expect(cargoDebugDir(root, { ...home, CARGO_BUILD_TARGET_DIR: '/b' })).toEqual({ dir: '/b/debug' });
   });
 });
