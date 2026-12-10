@@ -505,3 +505,8 @@
   create-app exited with status 1", exit 1, next []. A name refusal from
   create-app itself by a rule this CLI does not mirror is the same usage
   refusal; a create-app crash stays exit 1.
+- Bug bash round 2 (BB-054): `forma explain CHECK-001` answers (an SSR entry
+  that could not be compiled; forma check lists it as an error, exit 2). It
+  was "unknown code" with the next line `forma explain BUILD-101`. An unknown
+  code that starts with `CLI-`, `CHECK-` or `VERIFY-` is now sent to the
+  nearest code of that family.

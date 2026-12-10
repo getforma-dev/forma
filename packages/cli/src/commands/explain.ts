@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CODES, EXIT, UsageError, type CliCode } from '../core/codes.js';
+import { CLI_CATALOGUE } from '../core/compiler.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
@@ -132,6 +133,11 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
     const how = code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }
+  // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.
+  const compiler = CLI_CATALOGUE[code];
+  if (compiler && code.startsWith('CHECK-')) {
+    return { family: 'CHECK', title: compiler.title, why: `${compiler.why} forma check lists it as an error (exit 2).`, fix: compiler.fix };
+  }
   const verify = VERIFY_CATALOGUE[code];
   if (verify && code.startsWith('VERIFY-')) {
     return { family: 'VERIFY', title: verify.title, why: `${verify.why} forma verify reports it as an error finding (exit 2).`, fix: verify.fix };
@@ -139,10 +145,22 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   return null;
 }
 
-/** Every code the CLI defines and explains (D50). */
+/**
+ * Every code the CLI defines and explains (D50): the four tables a CLI, CHECK
+ * or VERIFY code can live in. tests/bugbash/bb-054.test.ts scans the source,
+ * so a code named anywhere else fails there.
+ */
 export function ownCodes(): string[] {
-  return [...Object.keys(CODES), ...Object.keys(LINT_CATALOGUE), ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-'))];
+  return [
+    ...Object.keys(CODES),
+    ...Object.keys(CLI_CATALOGUE).filter((c) => c.startsWith('CHECK-')),
+    ...Object.keys(LINT_CATALOGUE),
+    ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-')),
+  ];
 }
+
+/** The families of the CLI's own codes: an unknown code of one is nearest to an own code, not a bundle code. */
+const OWN_FAMILY = /^(CLI|CHECK|VERIFY)-/;
 
 const input = z
   .object({
@@ -312,9 +330,10 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   if (!row) {
     // Stripped before it is quoted: JSON escapes C0 but keeps bidi, zero-width and tag characters.
     const shown = toJson(cap(stripUnsafe(wanted), 40));
-    throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [
-      `forma explain ${nearestCode(code, codes.map((c) => c.code))}`,
-    ]);
+    // BB-054: CHECK-002 is nearest to CHECK-001, which the bundle does not hold, not to BUILD-101.
+    const family = OWN_FAMILY.exec(code)?.[0];
+    const known = family === undefined ? codes.map((c) => c.code) : ownCodes().filter((c) => c.startsWith(family));
+    throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [`forma explain ${nearestCode(code, known)}`]);
   }
   const pair = pairCandidates(bundle, row.code);
   const data: ExplainData = {

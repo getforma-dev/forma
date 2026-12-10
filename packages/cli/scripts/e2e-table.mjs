@@ -554,6 +554,18 @@ main.push(
     },
     timing: 'explain',
   },
+  // BB-054: CHECK-001, the code forma check gives an entry that could not be
+  // compiled, is explained like the CLI's other codes (D50).
+  {
+    id: 'minimal/explain/CHECK-001',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'explain', args: ['CHECK-001'],
+    expect: {
+      exit: 0,
+      codes: ['CHECK-001'],
+      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An SSR entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
+      maxChars: 1501,
+    },
+  },
   {
     id: 'minimal/explain/CHECK-101',
     app: 'minimal', door: 'cli-text', launch: 'npx', command: 'explain', args: ['check-101'],
