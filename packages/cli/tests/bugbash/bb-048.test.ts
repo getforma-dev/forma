@@ -13,8 +13,9 @@ import { infoText } from '../../src/commands/info.js';
 import { CliRefusal } from '../../src/core/codes.js';
 import { loadEsbuild } from '../../src/core/compiler.js';
 import { refusalJson } from '../../src/core/refusal.js';
-import { makeCheckApp } from '../check-fixtures.js';
-import { tempDir } from '../fixtures.js';
+import { checkText, displayPath, renderCheck, renderDiagnostic, renderVerifyDiagnostic } from '../../src/core/render.js';
+import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
+import { tempDir, write } from '../fixtures.js';
 import { call, connect } from '../mcp-client.js';
 
 const POSIX = process.platform !== 'win32';
@@ -159,5 +160,70 @@ describe("BB-048 (review 2): info's root is stripped but never folded", () => {
     const data = { ...r.data, root: '/t/my  ​app\u001b[2J/in\there ' } as unknown as Parameters<typeof infoText>[0];
     const line = infoText(data).split('\n').find((l) => / app at /.test(l)) ?? '';
     expect(line.endsWith(' app at "/t/my  app/in here "'), line).toBe(true);
+  });
+});
+
+// The third review of #260 (FX-R2-B2c): the same flaw one layer down.
+// displayPath folded, so a finding's `file` under `src/my  page/a.tsx` read
+// `src/my page/a.tsx`, another path (one that may exist).
+describe.runIf(POSIX)("BB-048 (review 3): a finding's file is stripped but never folded", () => {
+  const ctx = { root: '/t/app' };
+  const none = () => null;
+
+  it('displayPath keeps every space of a path, inside the root, relative, and outside it', () => {
+    expect(displayPath('/t/app/src/my  page/a.tsx', ctx)).toBe('src/my  page/a.tsx');
+    expect(displayPath('/t/app/src/my   own   page/a  b.tsx', ctx)).toBe('src/my   own   page/a  b.tsx');
+    expect(displayPath('src/my  page/a.tsx', ctx)).toBe('src/my  page/a.tsx');
+    expect(displayPath('/else/where/my  file.ts', ctx)).toBe('<outside-root>/my  file.ts');
+    // A name that starts or ends in a space is that name.
+    expect(displayPath('/t/app/src/ page /a.tsx ', ctx)).toBe('src/ page /a.tsx ');
+    // What cannot be seen still goes, and a tab or line break is one space.
+    expect(displayPath('/t/app/src/my\u200b  pa\u001b[2Jge/a\tb.tsx', ctx)).toBe('src/my  page/a b.tsx');
+  });
+
+  it('a check finding: file, chain[].file, ts.file and rust.file, in the JSON and in the text', () => {
+    const file = '/t/app/admin/src/my  page/a.tsx';
+    const raw = {
+      layer: 'log' as const,
+      code: 'BIND-102',
+      strict: true,
+      page: 'home',
+      file,
+      line: 3,
+      column: 1,
+      message: 'x',
+      chain: [{ component: 'A', file, line: 1, column: 1 }],
+      ts: { file, line: 3, col: 1 },
+      rust: { file: '/t/app/src/my  mod/main.rs', line: 9, col: 2 },
+    };
+    const d = renderDiagnostic(raw, ctx, none);
+    expect(d.file).toBe('admin/src/my  page/a.tsx');
+    expect(d.chain?.[0].file).toBe('admin/src/my  page/a.tsx');
+    expect(d.ts?.file).toBe('admin/src/my  page/a.tsx');
+    expect(d.rust?.file).toBe('src/my  mod/main.rs');
+    const data = renderCheck({ versions: { cli: '3.2.1', core: '3.2.0', build: '3.2.0' }, layers: { log: 'ran' }, info: [], diagnostics: [raw], cursor: 0, ctx, catalogue: none });
+    const text = checkText(data);
+    expect(text).toContain('"admin/src/my  page/a.tsx":3:1 BIND-102');
+    expect(text).toContain('  ts: "admin/src/my  page/a.tsx":3:1');
+    expect(text).toContain('  rust: "src/my  mod/main.rs":9:2');
+    expect(text).not.toContain('my page');
+  });
+
+  it('a verify finding keeps them too', () => {
+    const d = renderVerifyDiagnostic({ layer: 'build', code: 'BUILD-610', severity: 'error', file: '/t/app/admin/src/my  page/a.tsx', line: 2, column: 1, message: 'x' }, ctx, none);
+    expect(d.file).toBe('admin/src/my  page/a.tsx');
+  });
+
+  it('forma check on a page under `my  page`: the finding names the file that exists, on the shell door', async () => {
+    const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('src/about/app.tsx', 'src/my  page/app.tsx'));
+    write(path.join(root, 'admin', 'src', 'my  page', 'app.tsx'), "import { mount } from '@getforma/core';\n// throw: BUILD-610 2 1 bad props\n");
+    const r = await json(root, ['check', '--no-types']);
+    const found = (r.data.diagnostics as Array<{ code: string; file: string }>).find((d) => d.code === 'BUILD-610');
+    expect(found?.file).toBe('admin/src/my  page/app.tsx');
+    expect(existsSync(path.join(root, String(found?.file)))).toBe(true);
+    let out = '';
+    const io = { stdout: { write: (s: string) => ((out += s), true) }, stderr: { write: () => true } };
+    await run(['check', '--no-types'], { cwd: root, env: {}, reexec: false, ...io });
+    expect(out).toContain('"admin/src/my  page/app.tsx":2:1 BUILD-610');
   });
 });
