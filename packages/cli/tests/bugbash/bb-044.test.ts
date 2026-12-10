@@ -5,7 +5,10 @@
 // inside it is never named <outside-root>/<basename>.
 
 import path from 'node:path';
+import { realpathSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
 import { checkCommand } from '../../src/commands/check.js';
 import { renderMessage } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
@@ -86,5 +89,69 @@ describe.runIf(POSIX)('BB-044 (review): the root is matched before the fold', ()
     const root = '/t/my  ​app';
     expect(renderMessage(`BUILD-610 ${root}/admin/src/home/app.tsx:3:38: x`, { root })).toBe('BUILD-610 admin/src/home/app.tsx:3:38: x');
     expect(renderMessage('in file:///t/my  app/admin/x.tsx:2', { root: '/t/my  app' })).toBe('in admin/x.tsx:2');
+  });
+});
+
+// The second review of #260 (FX-R2-B2b): two more leftovers, both needing an
+// odd folder name. `check --log` trimmed a log line before it rendered it, so
+// a root that ends in a space, named last on the line, had lost its space
+// before the root was looked for. And the root was matched in its stripped
+// spelling, so a sibling folder with that very name (`myapp` beside
+// `my<U+200B>app`) read as inside the root. The root is matched while the
+// text still holds what the strip removes.
+describe.runIf(POSIX)('BB-044 (review 2): the root is matched as it is written', () => {
+  const ZW = '​';
+
+  it('a sibling whose name is the stripped spelling of the root is never taken as inside the root', () => {
+    const root = `/t/my${ZW}app`;
+    expect(renderMessage('read /t/myapp/secret.ts', { root })).toBe('read <outside-root>/secret.ts');
+    expect(renderMessage(`read ${root}/admin/a.tsx:1:2 and /t/myapp/secret.ts`, { root })).toBe('read admin/a.tsx:1:2 and <outside-root>/secret.ts');
+    expect(renderMessage('cwd is /t/myapp', { root })).toBe('cwd is /t/myapp');
+    expect(renderMessage(`cwd is ${root}`, { root })).toBe('cwd is .');
+    // A tab in the root's name, a space in the sibling's.
+    expect(renderMessage('read /t/my\tapp/admin/a.tsx, then /t/my app/secret/x.ts', { root: '/t/my\tapp' })).toBe('read admin/a.tsx, then <outside-root>/x.ts');
+    // A terminal escape in the root's name.
+    expect(renderMessage('read /t/a\u001b[2Jpp/admin/a.tsx, then /t/app/secret.ts', { root: '/t/a\u001b[2Jpp' })).toBe('read admin/a.tsx, then <outside-root>/secret.ts');
+  });
+
+  it('the other way round: a sibling that strips to the root is never taken as inside it', () => {
+    const root = '/t/myapp';
+    expect(renderMessage(`read /t/myapp/admin/a.tsx, then /t/my${ZW}app/secret.ts`, { root })).toBe('read admin/a.tsx, then <outside-root>/secret.ts');
+    expect(renderMessage('read /t/my‮app/secret.ts', { root })).toBe('read <outside-root>/secret.ts');
+    expect(renderMessage('read /t/my\tapp/secret/x.ts', { root: '/t/my app' })).toBe('read <outside-root>/x.ts');
+  });
+
+  it('a coloured text still gives up its root', () => {
+    const root = '/t/app';
+    expect(renderMessage('cwd is \u001b[1m/t/app\u001b[0m', { root })).toBe('cwd is .');
+    expect(renderMessage('\u001b[31m/t/app/admin/a.tsx\u001b[0m:1:2', { root })).toBe('admin/a.tsx:1:2');
+  });
+
+  it('check --log: a root that ends in a space, named last on a log line, is relativized', async () => {
+    const root = makeCheckApp(path.join(tempDir(), 'e', 'app '));
+    const real = realpathSync(root);
+    expect(real.endsWith('/e/app ')).toBe(true);
+    const log = [
+      `FRAME-104 cwd is ${real}`,
+      `2026-12-10T04:00:00.000000Z ERROR app::head: HEAD-103 started in ${real}`,
+      `route /x: IR file a.ir: LOAD-102 nothing under ${real}`,
+      `FRAME-204 read ${real}/admin/src/home/app.tsx `,
+      '',
+    ].join('\n');
+    let out = '';
+    await run(['check', '--log', '-', '--no-types', '--json'], {
+      cwd: root,
+      reexec: false,
+      stdout: { write: (s: string) => (out += s) },
+      stderr: { write: () => true },
+      stdin: Readable.from([Buffer.from(log)]),
+    });
+    const data = JSON.parse(out) as { diagnostics: Array<{ code: string; message: string }> };
+    const said = (code: string) => data.diagnostics.find((d) => d.code === code)?.message;
+    expect(said('FRAME-104')).toBe('cwd is .');
+    expect(said('HEAD-103')).toBe('started in .');
+    expect(said('LOAD-102')).toBe('IR file a.ir: nothing under .');
+    expect(said('FRAME-204')).toBe('read admin/src/home/app.tsx');
+    expect(out).not.toContain('/e/app');
   });
 });
