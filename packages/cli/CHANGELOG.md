@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- `forma check` answers when a file esbuild reads on its own account is a FIFO
+  or never ends (BB-030): each page's bundle has a deadline (6 s; 2 s once one
+  bundle of the run has passed its own, and after three the pages left are not
+  built). A bundle that passes it is abandoned, esbuild's service is stopped
+  and started again for the next page, and the page is skipped with an info
+  line (`page home skipped: its bundle did not finish in 6 s; ...`), exit 0,
+  never a finding. In an MCP session the stop waits for other running calls
+  (D57) and the next call starts a new service. The walk before the build now
+  also names, at once, a Yarn PnP manifest (`.pnp.cjs`, `.pnp.js`,
+  `.pnp.data.json`), the `package.json` of a folder an entry imports, and a
+  `tsconfig.json` extended from a package.
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the

@@ -168,6 +168,21 @@ export function guardBoundInfo(page: string, max: number): string {
   return `page ${quote(cap(stripUnsafe(page), 80))}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
 }
 
+/**
+ * The info line for a page whose bundle did not finish by its deadline and was
+ * abandoned (BB-030): esbuild reads files on its own account that no list
+ * names in full, up to the file system's root.
+ */
+export function stalledPageInfo(page: string, ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
+}
+
+/** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
+export function unbuiltPageInfo(page: string, stalled: number): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
+}
+
 /** The info line for one file of a page that esbuild was kept from loading (BB-022). */
 export function unreadFileInfo(page: string, file: string, reason: string, ctx: PathContext): string {
   return `page ${quote(cap(stripUnsafe(page), 80))}: ${quote(displayPath(file, ctx))} was not read: it ${reason}`;

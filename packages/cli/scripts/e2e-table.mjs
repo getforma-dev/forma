@@ -209,6 +209,17 @@ export const PLANTS = Object.freeze({
         },
         // BB-022: a FIFO at admin/tsconfig.json, which esbuild and TypeScript both read.
         'fifo-tsconfig': (fx) => fx.fifo('admin/tsconfig.json'),
+        // BB-030: a FIFO at a Yarn PnP manifest, which esbuild's resolver looks
+        // for in every folder above an entry. The walk names it at once.
+        'fifo-pnp-manifest': (fx) => fx.fifo('admin/.pnp.cjs'),
+        // BB-030: a FIFO only esbuild's resolver reaches, through a tsconfig
+        // paths alias to a folder (it reads the folder's package.json). No
+        // walk of relative imports finds it: the entry's deadline answers.
+        'fifo-behind-paths-alias': (fx) => {
+          fx.replace('admin/tsconfig.json', '"compilerOptions": {', '"compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@x/*": ["src/x/*"] },');
+          fx.replace('admin/src/home/app.tsx', /^/, 'import "@x/dir";\n');
+          fx.fifo('admin/src/x/dir/package.json');
+        },
       }),
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
@@ -1077,6 +1088,31 @@ const adversarial = [
               ...CHECK_JSON,
               equal: { 'layers.compiler': 'n/a', 'layers.types': 'n/a' },
               contains: { info: ['page home skipped: admin/tsconfig.json, which its build reads, is not a regular file', 'types layer n/a: tsconfig.json was not read: it is not a regular file'] },
+            },
+          },
+        },
+        // BB-030: files esbuild's resolver reads on its own. A name the walk
+        // knows is answered at once; one it cannot know costs the page its
+        // deadline, and the other page is still checked on a new service.
+        {
+          id: 'fifo/check/pnp-manifest',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types'], plant: 'fifo-pnp-manifest',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: { ...CHECK_JSON, equal: { 'layers.compiler': 'n/a' }, contains: { info: ['page home skipped: admin/.pnp.cjs, which its build reads, is not a regular file'] } },
+          },
+        },
+        {
+          id: 'fifo/check/behind-paths-alias',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: ['--no-types'], plant: 'fifo-behind-paths-alias',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: {
+              ...CHECK_JSON,
+              equal: { 'layers.compiler': 'ran' },
+              contains: { info: ['page home skipped: its bundle did not finish in 6 s; a file its build reads may not be a regular file'] },
             },
           },
         },

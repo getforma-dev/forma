@@ -24,7 +24,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { checkEntries, CLI_CATALOGUE, compilerInstalled, NOT_INSTALLED } from '../core/compiler.js';
+import { checkEntries, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
@@ -42,6 +42,8 @@ import {
   skippedEntryInfo,
   type CatalogueEntry,
   skippedPageInfo,
+  stalledPageInfo,
+  unbuiltPageInfo,
   unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
@@ -155,12 +157,29 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     return layer;
   }
   const esbuild = await toolchain.esbuild(project.npmDir);
+  // Pages whose bundle did not finish by its deadline (BB-030).
+  let stalled = 0;
   try {
-    layer.diagnostics = await checkEntries(compiler, esbuild, entries, project.npmDir, (page, file, why) =>
-      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+    layer.diagnostics = await checkEntries(
+      compiler,
+      esbuild,
+      entries,
+      project.npmDir,
+      (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
+      {
+        onStalled: (page, ms) => {
+          stalled++;
+          layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
+        },
+      },
     );
   } finally {
     await esbuild.stop?.();
+  }
+  if (stalled === entries.length) {
+    // As above: entries that were all skipped are not a layer that ran.
+    layer.info.push('compiler layer n/a: every server-rendered entry was skipped');
+    return layer;
   }
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
