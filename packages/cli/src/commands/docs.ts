@@ -99,7 +99,7 @@ function requireIndex(bundle: Bundle) {
   return index;
 }
 
-/** A slug or anchor as it was given, its spaces kept (BB-049). */
+/** A slug or anchor as it was given: its spaces kept, an invisible character named (BB-049). */
 const shown = (s: string) => quoteExact(s, 60);
 
 // ---------------------------------------------------------------------------
@@ -138,10 +138,14 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
   const m = TARGET.exec(target.trim());
   const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    // The slug as it was looked up: trimmed, its inner spaces kept (BB-049).
-    const slug = target.split('#')[0].trim();
-    const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
-    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
+    // The part before `#` of the target as it was looked up: trimmed at its
+    // two ends only (BB-049). A target the pattern refused was never looked
+    // up, so the space or character that made it miss stays in the echo:
+    // 'core-api #signals' is "core-api ", never the core-api that exists.
+    const slug = target.trim().split('#')[0];
+    const list = slug.trimStart().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    const why = /\s/.test(slug) ? '; a slug holds no space' : '';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs${why}`, [list]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };

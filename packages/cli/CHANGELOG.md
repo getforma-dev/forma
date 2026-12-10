@@ -11,7 +11,14 @@
   200 characters`, `it must be one of: build, full`), never by the schema
   library. A `--log` path and a docs slug or anchor are echoed with their
   spaces kept, and the doors no longer fold runs of spaces in a refusal
-  message.
+  message. From the review: `forma docs 'core-api #signals'` no longer says
+  `no document core-api` while core-api exists (it echoes `"core-api "` and
+  adds `a slug holds no space`), and a value that holds an invisible
+  character is never echoed as the plain value: every echo of a caller's
+  value (a number flag, a `--log` path, a docs slug or anchor, an explain
+  code, an unknown command, flag, argument or tool) names each such character
+  in its place (`"server.log<U+200B>"`, `"2<U+200B>" is not a whole number`)
+  and keeps the value's spaces.
 - Bug bash round 2, output safety (BB-048): every string a refusal's JSON
   detail carries is stripped and capped where the JSON is built, so the
   `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi

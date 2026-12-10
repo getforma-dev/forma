@@ -72,7 +72,9 @@ describe('BB-047: no door prints the reported code points', () => {
       const exit = await run(['explain', `AB${HIDDEN}CD`, ...(json ? ['--json'] : [])], { cwd: makeStack(tempDir()), env: {}, reexec: false, ...io });
       expect(exit).toBe(2);
       expect(out).not.toMatch(RAW);
-      expect(out).toMatch(/unknown code \\?"ABCD\\?"/);
+      // The echo names each one (BB-049): never raw, and never the plain ABCD the caller did not pass.
+      expect(out).not.toMatch(/unknown code \\?"ABCD\\?"/);
+      expect(out).toMatch(/unknown code \\?"AB<U\+180B><U\+180C>/);
     }
   });
 

@@ -70,8 +70,9 @@ export function stripUnsafeLine(text: string): string {
 /**
  * stripUnsafe without the fold and the trim: escapes and invisible characters
  * go, a line break or tab becomes a space, and every space stays where the
- * caller put it (leading, trailing, runs). For an echo that must stay true to
- * a padded value (BB-049).
+ * caller put it (leading, trailing, runs). The doors pass a whole message
+ * through it, so a value a site quoted with its padding (quoteExact) arrives
+ * as the site wrote it (BB-049).
  */
 export function stripKeepSpaces(text: string): string {
   return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '');
@@ -255,20 +256,40 @@ export function quote(text: string): string {
 /** Cap on one argv token or tool argument a usage refusal echoes. */
 export const ARG_CAP = 80;
 
-/** An argument a door echoes back (argv, a tool name): stripped, capped and quoted. */
-export function quoteArg(text: string, max = ARG_CAP): string {
-  return quote(cap(stripUnsafe(text), max));
+/** A code point by its name, `<U+200B>`: plain ASCII, so it passes every door. */
+const codePointName = (ch: string) => `<U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
+
+/**
+ * A caller's value with what a reader cannot see made visible (BB-049): each
+ * control, format, bidi or other invisible character (the set stripUnsafe
+ * removes, an escape's ESC too) becomes its name, `<U+200B>`, in its place.
+ * A line break or tab becomes a space, and every space stays where the caller
+ * put it. Nothing invisible is left, so the result is as safe to print as a
+ * stripped text, and it is never the plain value when the value was not plain.
+ */
+export function showInvisible(text: string): string {
+  return String(text).replace(SPACES, ' ').replace(INVISIBLE, codePointName);
 }
 
 /**
- * A value a refusal echoes back exactly as it was given (BB-049): stripped of
- * escapes and invisible characters but with its spaces kept, capped and
- * quoted. quoteArg trims and folds, so a padded value was echoed without the
- * padding that made it wrong ("no log file server.log" for ' server.log');
- * here the padding stays, inside a JSON string.
+ * A value a refusal echoes back as it was given (BB-049): its spaces kept,
+ * its invisible characters named (showInvisible), capped and quoted. A
+ * trimmed, folded or stripped echo made false sentences: "no log file
+ * server.log" for ' server.log' or for server.log with a zero-width space
+ * after it, "2 is not a whole number" for ' 2'. Here the padding stays,
+ * inside a JSON string, and an invisible character shows as `<U+200B>`.
  */
 export function quoteExact(text: string, max = ARG_CAP): string {
-  return quote(cap(stripKeepSpaces(text), max));
+  return quote(cap(showInvisible(text), max));
+}
+
+/**
+ * An argument a door echoes back (argv, a tool name, a path it was given):
+ * the same exact echo. A caller's value is never trimmed, folded or stripped
+ * on its way into a sentence about it ("unknown command info" for ' info').
+ */
+export function quoteArg(text: string, max = ARG_CAP): string {
+  return quoteExact(text, max);
 }
 
 // ---------------------------------------------------------------------------
