@@ -94,6 +94,10 @@ describe.skipIf(process.platform === 'win32')('the dep-info a crate owns, and th
     write(path.join(root, 'src', 'lib.rs'), '');
     expect(crateArtifacts(root, pkg('my-app'))).toEqual(['my-app', 'libmy_app']);
     expect(crateArtifacts(root, pkg('my-app', '\n[lib]\nname = "core_lib"\n\n[[bin]]\nname = "server"\npath = "src/main.rs"\n\n[[bin]]\nname = "tool"\npath = "src/tool.rs"\n'))).toEqual(['server', 'tool', 'libcore_lib']);
+    write(path.join(root, 'src', 'bin', 'seed.rs'), 'fn main() {}\n');
+    write(path.join(root, 'src', 'bin', 'worker', 'main.rs'), 'fn main() {}\n');
+    // CRLF line ends, as an editor on Windows saves them.
+    expect(crateArtifacts(root, pkg('my-app', '\n[[bin]]\nname = "server"\npath = "src/main.rs"\n').replace(/\n/g, '\r\n')).sort()).toEqual(['libmy_app', 'seed', 'server', 'worker']);
     // The bin a [[bin]] renamed, or autobins = false, is not a target any more: its old dep-info is never rewritten.
     expect(crateArtifacts(root, pkg('my-app', 'autobins = false\nautolib = false\n'))).toEqual([]);
     expect(crateArtifacts(root, 'no package here')).toEqual([]);
