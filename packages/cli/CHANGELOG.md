@@ -72,13 +72,17 @@
   behaviour is the SDK's and is unchanged (D38, D65(e), FORMA-378).
 - Bug bash round 2 (BB-044): an app root whose name the output strip changes
   (two spaces in a row, a tab, a zero-width character, a terminal escape) is
-  matched in its stripped spelling too, so a file inside it is shown
-  root-relative in `check`, `verify` and `info` messages instead of as
-  `<outside-root>/<basename>`. From the review: the root is taken out of a
-  message before its spaces are folded, so a root that ends in a space is
-  still relativized at the end of a text, and a sibling folder that differs
-  from the root only in its runs of spaces (`my app` beside `my  app`) is
-  never shown as inside it.
+  still the root, so a file inside it is shown root-relative in `check`,
+  `verify` and `info` messages instead of as `<outside-root>/<basename>`. The
+  root is matched as it is written, before the message's spaces are folded
+  and its invisible characters stripped, and never in a folded or stripped
+  spelling: a sibling folder that differs from the root only in its runs of
+  spaces (`my app` beside `my  app`) or by a character the strip removes
+  (`myapp` beside `my<U+200B>app`) is never shown as inside it. A message is
+  relativized as it is shown, with its terminal escapes removed, so a
+  coloured path is still the path. A root that ends in a space is not
+  relativized when it ends a log line: the log parsers trim the whole line
+  (a review nit, declined).
 - Bug bash round 2, output safety (BB-043): every installed version a message
   shows goes through one helper (`versionInText`: stripped, capped at 40 and
   quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
