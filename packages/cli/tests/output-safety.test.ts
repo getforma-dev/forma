@@ -129,3 +129,26 @@ describe('BB-009: versions read from the project are validated before any use', 
     expect(JSON.parse(checkJson.out).untrusted_fields).toEqual(expect.arrayContaining(['versions.*', 'message']));
   });
 });
+
+describe('BB-010: info renders the app root', () => {
+  it.skipIf(process.platform === 'win32')('strips the root in the text and JSON forms and lists root as untrusted', async () => {
+    const root = path.join(tempDir(), 'r\u001b[2J\u001b]0;pwn\u0007\u202eevil\u200b');
+    makeStack(root);
+    write(path.join(root, 'admin', 'build.ts'), BUILD_TS);
+    const text = await runIn(root, ['info']);
+    expect(text.exit).toBe(0);
+    expect(text.out).not.toMatch(RAW);
+    expect(text.out).toContain('evil');
+    const json = await runIn(root, ['info', '--json']);
+    expect(json.exit).toBe(0);
+    expect(json.out).not.toMatch(RAW);
+    const data = JSON.parse(json.out);
+    expect(data.root).not.toMatch(RAW);
+    expect(path.isAbsolute(data.root)).toBe(true);
+    expect(data.untrusted_fields).toContain('root');
+    const client = await connect(root);
+    const result = await call(client, 'info');
+    expect(textOf(result)).not.toMatch(RAW);
+    expect((result.structuredContent as { root: string }).root).not.toMatch(RAW);
+  });
+});
