@@ -10,19 +10,35 @@ import subprocess
 
 MIRRORS = Path('/etc/apt/apt-mirrors.txt')
 SOURCES = Path('/etc/apt/sources.list.d/ubuntu.sources')
-ORIGINAL = ('http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+# GitHub-hosted Ubuntu runners run on Azure or AWS (actions/runner-images #15335,
+# 2026-11-17); each cloud lists Canonical's own regional mirror at priority 1.
+CLOUD_MIRRORS = ('http://azure.archive.ubuntu.com/ubuntu/',
+                 'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/')
+
+
+def _layout(cloud_mirror):
+    return (cloud_mirror + '\tpriority:1\n'
             'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
             'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
-PREFERRED = ORIGINAL.replace('priority:1', 'priority:2', 1).replace(
-    'https://archive.ubuntu.com/ubuntu/\tpriority:2',
-    'https://archive.ubuntu.com/ubuntu/\tpriority:1', 1)
+
+
+def _prefer_archive(original):
+    return original.replace('priority:1', 'priority:2', 1).replace(
+        'https://archive.ubuntu.com/ubuntu/\tpriority:2',
+        'https://archive.ubuntu.com/ubuntu/\tpriority:1', 1)
+
+
+ORIGINALS = tuple(_layout(mirror) for mirror in CLOUD_MIRRORS)
+PREFERREDS = tuple(_prefer_archive(original) for original in ORIGINALS)
+ORIGINAL, PREFERRED = ORIGINALS[0], PREFERREDS[0]
 ACQUIRE_KEYS = ('Acquire::Retries', 'Acquire::http::Timeout', 'Acquire::https::Timeout')
 
 
 def preferred_mirrors(text):
-    if text not in (ORIGINAL, PREFERRED):
-        raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
-    return PREFERRED
+    for original, preferred in zip(ORIGINALS, PREFERREDS):
+        if text in (original, preferred):
+            return preferred
+    raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
 
 
 def validate_host(release_text, runner_environment, system, machine, github_actions):

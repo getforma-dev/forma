@@ -37,6 +37,23 @@ class MirrorPreferenceTests(unittest.TestCase):
     def test_idempotent(self):
         self.assertEqual(policy.preferred_mirrors(policy.PREFERRED), policy.PREFERRED)
 
+    def test_aws_hosted_layout_changes_only_two_priority_digits(self):
+        aws = policy.ORIGINALS[1]
+        self.assertIn('http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n', aws)
+        actual = policy.preferred_mirrors(aws)
+        self.assertEqual(actual, policy.PREFERREDS[1])
+        self.assertEqual(len(actual), len(aws))
+        self.assertEqual(len([(a, b) for a, b in zip(aws, actual) if a != b]), 2)
+        self.assertEqual(policy.preferred_mirrors(policy.PREFERREDS[1]), policy.PREFERREDS[1])
+
+    def test_mixed_or_unknown_cloud_mirrors_are_rejected(self):
+        azure, aws = policy.ORIGINALS
+        for text in [azure.splitlines(True)[0] + aws,
+                     aws.replace('us-east-2.ec2.archive', 'eu-west-1.ec2.archive'),
+                     aws.replace('http://us-east-2', 'https://us-east-2')]:
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                policy.preferred_mirrors(text)
+
     def test_unexpected_mirror_lists_are_rejected(self):
         for text in ['', policy.ORIGINAL * 2, policy.ORIGINAL.replace('priority:1', 'priority:9'),
                      policy.ORIGINAL.replace('https://archive.ubuntu.com', 'https://other.example'),
