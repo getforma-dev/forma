@@ -168,9 +168,13 @@ export function relativizeText(text: string, ctx: PathContext): string {
   return out.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
 }
 
-/** The info line for a page whose entry is outside the app root: page and path quoted. */
-export function skippedEntryInfo(page: string, entry: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is outside the app root`;
+/**
+ * The info line for a page whose entry the containment check refused: page
+ * and path quoted. `reason` is project.ts's containmentReason, the check's
+ * own (BB-029): a link that leads nowhere is not "outside the app root".
+ */
+export function skippedEntryInfo(page: string, entry: string, ctx: PathContext, reason: string = 'is outside the app root'): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} ${reason}`;
 }
 
 /**

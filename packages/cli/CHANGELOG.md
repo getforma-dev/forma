@@ -536,6 +536,26 @@
   `forma docs` keeps refusing a line outside the document or section (D62a:
   its cursor is a line in one document, not a place in a list). Digits past
   2^53 - 1 are refused as "too large", not as "not a whole number".
+- Bug bash round 2 (BB-029): `forma info` names `admin/dist/manifest.json`
+  and the reason when it exists and was not read (not a regular file, larger
+  than the CLI reads, could not be read), instead of an empty `info`. A
+  missing manifest stays silent. A link there that leads nowhere, or back to
+  itself, is named as that ("its path goes through a dangling link", "its
+  path goes through a link loop, or too many links in a row"), no longer as
+  "is outside the app root", which is kept for a path that does resolve to a
+  place outside the root (also `admin/dist` as a link to a folder outside
+  that holds no manifest). The same holds wherever forma checks that a path
+  is inside the app root before it reads it: `admin/build.ts`, `Cargo.lock`,
+  a page's entry in `forma check` (the file that is refused is the one
+  named) and `forma check --log`. A folder on the way that forma may not
+  enter, through a link or with no link at all, is "permission was denied on
+  its path" (it was read as a missing path: `forma info` said "it could not
+  be read", and `forma check` dropped a page's entry in such a folder with no
+  line); `forma check --log` refuses it with `CLI-019` (exit 3), also when the
+  log file itself may not be opened (that was `forma: internal error` with
+  exit 1 for the folder, and a usage refusal with exit 2 for the file). A
+  dangling or looping link at the log keeps `CLI-002` with its own reason.
+  `forma explain CLI-019` names `forma check --log` among its reads.
 - BB-037: a permission error on `forma check --log` is `CLI-019` (D62c),
   exit 3, with the catalogue's next line, whether the log file or a folder on
   the way to it cannot be read, on the CLI and over MCP; it was an uncoded
@@ -550,8 +570,9 @@
   call, and every other error of the read (a name or path too long, an
   invalid argument) names the path as given and the error's code token. It
   was an internal error with Node's text and the absolute path. A link loop
-  inside the root answers `CLI-002` with its own reason ("is a link loop;
-  forma reads no log through one"), not "outside the app root".
+  inside the root answers `CLI-002` with its own reason ("goes through a link
+  loop, or too many links in a row", the containment check's sentence since
+  BB-029), not "outside the app root".
 - BB-039: `forma check`'s line for the next page carries the flags of the run
   that printed it: `forma check --no-types --log server.log --cursor 40`
   instead of `forma check --cursor 40`, which read no log and answered "no
@@ -595,3 +616,88 @@
   stream and at any tracing level (D45): `BIND-201 route / props extra: ...`
   on stderr was an error, exit 2. Every new pattern runs in linear time
   (D60), with a timing test each.
+- Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
+  as bytes, so every byte outside its marker region (or before the added
+  `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
+  (Latin-1 text kept its accents as `EF BF BD` before). A file that starts
+  with a UTF-16 or UTF-32 byte order mark, or holds NUL bytes, is refused with
+  `CLI-020` before any write (next: save it as UTF-8), also under `--check`.
+  A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
+  skill copy is compared byte for byte. The region is the two markers and
+  what lies between them: white space that shares a marker's line (a UTF-8
+  byte order mark or an indent before BEGIN, spaces after END) stays, and such
+  a file with a current block is "current" under `--check` (it was "stale
+  (text differs)", and a run then dropped the byte order mark).
+- Bug bash round 2 (BB-051): a `build.ts` option the reader cannot read is no
+  longer dropped without a word. An unknown spread (an import, a call,
+  `a || b`, `a ?? b`, `cond ? imported : {}`), a computed key it cannot name
+  or a computed method in the `build({...})` options leaves the keys before it
+  unknown: without `entryPoints` written after it, check gives the `CHECK-103`
+  note (exit 0) and info its "build call is not a literal" line, instead of
+  "declares no server-rendered entry" and "pages: 0". A literal written after
+  the spread still wins. A method named like an option makes that option
+  unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
+  object, a dropped member or a value that is not a literal names its key.
+- New code `CLI-020` (D65b): "Cannot edit this file safely (not UTF-8 text,
+  or larger than forma reads)", exit 2, next "Save <file> as UTF-8 text under
+  4 MiB, then re-run". `forma agents` refuses an `AGENTS.md` or `CLAUDE.md`
+  that is UTF-16 or UTF-32 text, or holds NUL bytes, with it (BB-050), in
+  place of `CLI-004`, whose meaning is "Anchor not unique". `forma explain
+  CLI-020` answers, and the README table lists it.
+- Bug bash round 2 (BB-052): a `tsconfig.json` the types layer could not read
+  (permission denied) makes the layer n/a with one info line ("tsconfig.json
+  was not read: it could not be read"), as `tsc` stops there, instead of a
+  run on TypeScript's default options that reported about 22 errors on
+  healthy files. The same when the CLI itself withheld a config in the
+  `extends` chain (not a regular file, or over the cap): the layer is n/a and
+  names the file. A `tsconfig.json` that does not parse, and an extended
+  config TypeScript itself cannot read, still report what `tsc` reports.
+  On Windows too: there a `tsconfig.json` with a syntax error made the types
+  layer n/a ("the app's typescript threw an error"), because TypeScript was
+  given the path with backslashes; it now gets `/` separators and the syntax
+  error is the first finding, as on macOS and Linux.
+- Bug bash round 2 (BB-053): `forma new` refuses a name create-app refuses (a
+  Rust keyword such as `fn` or `self`, `test`, one of cargo's build directory
+  names, a Windows device name) as a usage refusal, exit 2, that names the
+  rule, with one next line, before create-app runs. It was "internal error:
+  create-app exited with status 1", exit 1, next []. A name refusal from
+  create-app itself by a rule this CLI does not mirror is the same usage
+  refusal; a create-app crash stays exit 1.
+- Bug bash round 2 (BB-054): `forma explain CHECK-001` answers (an SSR entry
+  that could not be compiled; forma check lists it as an error, exit 2). It
+  was "unknown code" with the next line `forma explain BUILD-101`. An unknown
+  code that starts with `CLI-`, `CHECK-` or `VERIFY-` is now sent to the
+  nearest code of that family.
+- Bug bash round 2 (BB-055): the `Cargo.lock` reader takes names and versions
+  only from `[[package]]` tables. A `[[patch.unused]]` table (cargo writes one
+  for an unused `[patch]` entry) or a `[metadata]` table naming forma-server
+  or forma-ir at another minor no longer gives a false `CLI-001`.
+- Bug bash round 2 (BB-056): before `npm ci` (no `@getforma/core` installed),
+  `forma agents` reads the range `admin/package.json` declares by one rule: a
+  range admits this CLI's minor only if it can resolve to a version of it.
+  `~3.1`, `3.1.x`, `3.1`, `>=3.1.0 <3.2.0` and `3.1.0 - 3.1.9` now refuse
+  with `CLI-001` (they passed, and the 3.2 block was written into a 3.1 app);
+  `^3.1.0`, which npm may resolve to 3.2.x, now passes (it refused). A spec
+  that is not a semver range (a tag, a git or file spec) passes as before, and
+  an installed core still decides first. An `npm:` alias of `@getforma/core`
+  itself (`npm:@getforma/core@3.1.0`) is read by its own range.
+- Bug bash round 2 (BB-057): `forma agents` in a TypeScript-only package still
+  refuses with `CLI-003`, and its next line now fits: cd to a Forma Stack app
+  root, or create one with the create-app line (it was `npm ci`, the code's
+  default, which cannot clear it). The same for `forma mcp` started in a
+  folder that is not the app root, and `forma verify` without npm gets a next
+  line where it had none.
+- Bug bash round 2 (BB-058): `forma docs recipes#<anchor>` and `forma docs
+  recipes --cursor <n>` refuse with `CLI-016` as "the recipes list has no
+  sections" (or pages) and the next line `forma docs recipes`, instead of "no
+  document recipes" and `forma docs`. `recipes.md` and `recipes#` are the
+  list, like `recipes` and `recipes/`.
+- Bug bash round 2 (BB-059): with a broken `admin/package.json` (`null`, a
+  truncated file, no read permission) `forma check` no longer says "types
+  layer n/a: typescript in the app's node_modules cannot be resolved". The
+  types layer finds typescript through typescript's own `package.json`, so it
+  runs as `tsc` would, and check, info and verify carry one info line naming
+  the app's `package.json` and why it was not read. A typescript whose own
+  `package.json` or entry file is broken is named as that, and a compiler
+  entry that cannot be resolved for a reason other than being missing names
+  the errno.

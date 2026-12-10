@@ -1,4 +1,4 @@
-// forma explain for the CLI's own codes (D50): CLI-001 to CLI-019 from
+// forma explain for the CLI's own codes (D50): CLI-001 to CLI-020 from
 // codes.ts, CHECK-101 to CHECK-103 from the lint catalogue, VERIFY-001 to
 // VERIFY-005 from verify's constants, each in forma-explain/1's shape within
 // 1,500 characters, its doc pointer the explain entry itself. A TypeScript
@@ -15,7 +15,10 @@ import { tempDir } from './fixtures.js';
 
 const bundle = loadBundle('3.2.0');
 const EXPECTED = [
-  ...Array.from({ length: 19 }, (_, i) => `CLI-${String(i + 1).padStart(3, '0')}`),
+  // CLI-020: D65(b).
+  ...Array.from({ length: 20 }, (_, i) => `CLI-${String(i + 1).padStart(3, '0')}`),
+  // BB-054: the compiler layer's own code, which forma check emits (D43, D50).
+  'CHECK-001',
   'CHECK-101',
   'CHECK-102',
   'CHECK-103',
@@ -101,7 +104,7 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(data).toMatchObject({ code: 'CLI-019', family: 'CLI', title: 'Permission denied (cannot read or write here)' });
     expect(data.title).toBe(CODES['CLI-019'].meaning);
     // Reads as well as writes (D62c), each with the command that meets it.
-    for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'exit 3']) {
+    for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'forma check --log', 'exit 3']) {
       expect(data.why, part).toContain(part);
     }
     expect(data.fix).toContain("The refusal's next line: Fix the file's permissions, or pick a folder you can write to");
@@ -136,8 +139,8 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(text.out).toContain('CHECK-103 (CHECK): Pages not found without running build.ts');
   });
 
-  it('still refuses codes nobody defines, such as CLI-020 and CHECK-201', () => {
-    for (const code of ['CLI-020', 'CHECK-104', 'CHECK-201', 'VERIFY-006']) {
+  it('still refuses codes nobody defines, such as CLI-021 and CHECK-201', () => {
+    for (const code of ['CLI-021', 'CHECK-104', 'CHECK-201', 'VERIFY-006']) {
       expect(explainOwnCode(bundle, code), code).toBeNull();
       expect(() => explainCode(bundle, code), code).toThrow(UsageError);
     }

@@ -79,7 +79,9 @@ marker pair (keep one pair, then re-run); `CLI-009` when a different
 hard link; `CLI-018` when `forma new`'s folder already exists (it is left
 untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
-denied or a read-only file system). Every code is in the table below.
+denied or a read-only file system); and `CLI-020` when `AGENTS.md` or
+`CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL
+bytes): save it as UTF-8, then re-run. Every code is in the table below.
 
 `forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads
@@ -111,7 +113,8 @@ become findings through verify's parser (`src/core/bind-parse.ts`), so
 `forma verify full` and `forma check --log` give the same findings for the same
 lines, a BIND finding with its route, props path and both locations (`ts` and
 `rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
-inside the app root (`CLI-002` otherwise), `-` reads stdin (the MCP `check`
+inside the app root (`CLI-002` otherwise; `CLI-019`, exit 3, when a permission
+denies the file or a folder on its path), `-` reads stdin (the MCP `check`
 tool takes a path only), at most 1 MiB is read (a longer log is cut at its last
 whole line, with an info line), invalid UTF-8 becomes U+FFFD, lines without a
 code are never echoed, and nothing in it runs.
@@ -204,6 +207,7 @@ next line to run.
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
 | `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
+| `CLI-020` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
 RENDER or rustc) as a `VERIFY` finding, exit 2:

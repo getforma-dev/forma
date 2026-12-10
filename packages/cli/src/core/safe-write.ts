@@ -10,7 +10,7 @@ import { chmodSync, constants, lstatSync, mkdirSync, renameSync, rmdirSync, rmSy
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { CliRefusal, isPermissionError } from './codes.js';
-import { readRegular } from './project.js';
+import { readRegularBytes } from './project.js';
 import { SOURCE_FILE_CAP } from './source-guard.js';
 
 /**
@@ -20,7 +20,7 @@ import { SOURCE_FILE_CAP } from './source-guard.js';
  */
 export const SAFE_READ_CAP = SOURCE_FILE_CAP;
 
-/** readSafe's answer for a file over the cap: it exists and was not read. */
+/** readSafeBytes's (and readSafe's) answer for a file over the cap: it exists and was not read. */
 export const TOO_LARGE: unique symbol = Symbol('too-large');
 
 /**
@@ -88,26 +88,29 @@ export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: b
 }
 
 /**
- * The text of `rel` under `root`; null when it does not exist; TOO_LARGE when
+ * The bytes of `rel` under `root`; null when it does not exist; TOO_LARGE when
  * it is over `cap` bytes (it is then not read: BB-032). Checked as safeTarget,
  * then read through one descriptor that follows no link and never blocks
- * (readRegular). A file that cannot be read refuses CLI-019, naming it
+ * (readRegularBytes). A file that cannot be read refuses CLI-019, naming it
  * (BB-024, D62c); one that stopped being a regular file refuses CLI-017.
+ * Bytes, never decoded text (BB-050): a file forma reads to write back is
+ * spliced by bytes, so no byte outside its own region goes through a lossy
+ * decode.
  */
-export function readSafe(root: string, rel: string, cap: number = SAFE_READ_CAP): string | null | typeof TOO_LARGE {
+export function readSafeBytes(root: string, rel: string, cap: number = SAFE_READ_CAP): Buffer | null | typeof TOO_LARGE {
   const abs = safeTarget(root, rel);
-  const read = readRegular(abs, cap, constants.O_NOFOLLOW ?? 0);
-  if (read.ok) return read.text;
+  const read = readRegularBytes(abs, cap, constants.O_NOFOLLOW ?? 0);
+  if (read.ok) return read.bytes;
   if (read.why === 'missing') return null;
   if (read.why === 'too-large') return TOO_LARGE;
   if (read.why === 'not-file') throw unsafe(rel, 'is not a regular file');
   throw cannotRead(rel);
 }
 
-/** One file of a staged write: its root-relative path and its whole new text. */
+/** One file of a staged write: its root-relative path and its whole new content (a string as UTF-8, or bytes as they are: BB-050). */
 export interface SafeFile {
   rel: string;
-  text: string;
+  text: string | Uint8Array;
 }
 
 /**
@@ -189,13 +192,19 @@ export function writeAllSafe(root: string, files: readonly SafeFile[]): string[]
   return written;
 }
 
+/** readSafeBytes decoded as UTF-8, for a caller that only reads. Never write this text back (BB-050). */
+export function readSafe(root: string, rel: string, cap: number = SAFE_READ_CAP): string | null | typeof TOO_LARGE {
+  const bytes = readSafeBytes(root, rel, cap);
+  return bytes === null || bytes === TOO_LARGE ? bytes : bytes.toString('utf8');
+}
+
 /**
- * Writes `text` to `rel` under `root`: checks the target (CLI-017), creates
+ * Writes `text` (a string as UTF-8, or bytes as they are) to `rel` under `root`: checks the target (CLI-017), creates
  * missing directories, writes a temp file beside the target with O_EXCL, keeps
  * an existing file's mode, and renames it over the target. One file of
  * writeAllSafe.
  */
-export function writeSafe(root: string, rel: string, text: string): void {
+export function writeSafe(root: string, rel: string, text: string | Uint8Array): void {
   writeAllSafe(root, [{ rel, text }]);
 }
 

@@ -13,7 +13,7 @@ import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, stripUnsafe } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -133,14 +133,21 @@ function compareMinor(a: string, b: string): number {
   return am !== bm ? am - bm : an - bn;
 }
 
+/** A `[[package]]` header line (spaces and a trailing comment allowed), and no other table's. */
+const PACKAGE_TABLE = /^\[\[\s*package\s*\]\]\s*(?:#.*)?$/;
+
 /**
  * Every `[[package]]` name and version in a Cargo.lock, by line: a package
- * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines follow.
+ * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines
+ * follow. Any other table (`[[patch.unused]]`, which cargo writes for an
+ * unused [patch] entry, `[metadata]`) is not a package, and its name and
+ * version keys are not read (BB-055).
  */
 export function parseCargoLock(text: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let name: string | null = null;
   let version: string | null = null;
+  let inPackage = false;
   const flush = () => {
     if (name !== null && version !== null) out.set(name, [...(out.get(name) ?? []), version]);
     name = null;
@@ -150,8 +157,10 @@ export function parseCargoLock(text: string): Map<string, string[]> {
     const line = raw.trim();
     if (line.startsWith('[')) {
       flush();
+      inPackage = PACKAGE_TABLE.test(line);
       continue;
     }
+    if (!inPackage) continue;
     const m = /^(name|version)\s*=\s*"([^"]*)"\s*$/.exec(line);
     if (m) {
       if (m[1] === 'name') name = m[2];
@@ -201,6 +210,12 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       versions[name] = shownVersion(pkg.version);
     }
   }
+  // BB-059: the app's own package.json, when it is there and is not a JSON
+  // object the CLI can read. Nothing here needs it, but what reads it later
+  // (the build script, npm, Node's resolver) does, and check and info said
+  // nothing about it.
+  const appPackage = appPackageInfo(project);
+  if (appPackage !== null) info.push(appPackage);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     const what = missing.some((n) => notRead.has(n))

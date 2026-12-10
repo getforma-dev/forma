@@ -224,7 +224,11 @@ describe.skipIf(!POSIX)('names the walk answers at once (BB-030, the better mess
 // bounded host, a package `extends` included. Alone here, with no compiler
 // installed, because the compiler layer met the file first everywhere else.
 describe.skipIf(!POSIX)('the types layer alone on a package extends that is a FIFO (BB-030)', () => {
-  it('check answers on the real TypeScript: no hang; TypeScript is told the file is missing and names it', () => {
+  // Integration with BB-052 (#261): a config in the `extends` chain that the
+  // CLI withheld makes the layer n/a, with the file named in an info line.
+  // Before, TypeScript was told the file was missing and the layer ran on
+  // part of the options, with TS6053. The bound (no hang) is BB-030's.
+  it('check answers on the real TypeScript: no hang; the layer is n/a and the file is named (BB-052)', () => {
     const root = makeStack(tempDir(), { core: '3.2.0', build: '3.2.0' });
     const admin = path.join(root, 'admin');
     cpSync(OWN_TS, path.join(admin, 'node_modules', 'typescript'), { recursive: true });
@@ -234,8 +238,10 @@ describe.skipIf(!POSIX)('the types layer alone on a package extends that is a FI
     fifoAt(path.join(admin, 'node_modules', 'sharedcfg', 'tsconfig.json'));
     const r = spawnSync(process.execPath, [BIN, 'check', '--json'], { cwd: root, env: { ...process.env, FORMA_CLI_REEXEC: '1' }, encoding: 'utf8', timeout: 20_000 });
     expect(r.signal).toBeNull();
-    const body = JSON.parse(r.stdout) as { layers: Record<string, string>; diagnostics: Array<{ code: string; message: string }> };
-    expect(body.layers).toMatchObject({ compiler: 'n/a', types: 'ran' });
-    expect(body.diagnostics.some((d) => d.code === 'TS6053' && d.message.includes('sharedcfg/tsconfig.json'))).toBe(true);
+    const body = JSON.parse(r.stdout) as { layers: Record<string, string>; info: string[]; diagnostics: Array<{ code: string; message: string }> };
+    expect(body.layers).toMatchObject({ compiler: 'n/a', types: 'n/a' });
+    expect(body.diagnostics.filter((d) => d.code.startsWith('TS'))).toEqual([]);
+    expect(body.info).toContain("types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's");
+    expect(body.info.some((line) => line.startsWith('types layer skipped ') && line.includes('sharedcfg/tsconfig.json') && line.endsWith(': it is not a regular file'))).toBe(true);
   }, 60_000);
 });

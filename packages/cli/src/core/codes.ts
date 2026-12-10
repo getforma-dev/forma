@@ -25,7 +25,8 @@ export type CliCode =
   | 'CLI-016'
   | 'CLI-017'
   | 'CLI-018'
-  | 'CLI-019';
+  | 'CLI-019'
+  | 'CLI-020';
 
 export interface CodeInfo {
   meaning: string;
@@ -72,6 +73,18 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
     meaning: 'Permission denied (cannot read or write here)',
     exit: 3,
     next: "Fix the file's permissions, or pick a folder you can write to",
+  },
+  // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
+  // that it cannot edit byte for byte.
+  // On this branch (#261) only the 'not UTF-8 text' half has a caller
+  // (agents.ts, refuseUnplaceable). The 'larger than forma reads' half is for
+  // the write door of #262 (BB-032: a file over the cap is refused, not read
+  // whole and appended to). #262 uses this entry word for word; the
+  // coordinator wires it when the two branches are integrated.
+  'CLI-020': {
+    meaning: 'Cannot edit this file safely (not UTF-8 text, or larger than forma reads)',
+    exit: 2,
+    next: 'Save <file> as UTF-8 text under 4 MiB, then re-run',
   },
 });
 

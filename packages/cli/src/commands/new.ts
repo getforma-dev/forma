@@ -26,8 +26,50 @@ import { fileLine, outcomeTail } from './agents.js';
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
 export const CREATE_APP_VERSION = '3.2.0';
 export const TEMPLATES = ['minimal', 'native-router', 'dashboard'] as const;
-/** A directory name in the working folder; create-app checks the rest (Rust keywords, reserved names). */
+/** A directory name in the working folder. */
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/**
+ * The names NAME lets through that create-app 3.2.0 refuses (BB-053), mirrored
+ * from its validateProjectName (it exports nothing): Rust keywords, cargo's
+ * build directory names, and Windows device names. `test` is its fourth rule.
+ * tests/bugbash/bb-053.test.ts compares these with the pinned create-app, so a
+ * bump that changes a list fails there.
+ */
+export const REFUSED_APP_NAMES = Object.freeze({
+  // prettier-ignore
+  rustKeywords: new Set([
+    'abstract', 'as', 'async', 'await', 'become', 'box', 'break', 'const', 'continue', 'crate', 'do', 'dyn', 'else', 'enum',
+    'extern', 'false', 'final', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'macro', 'match', 'mod', 'move', 'mut',
+    'override', 'priv', 'pub', 'ref', 'return', 'self', 'static', 'struct', 'super', 'trait', 'true', 'try', 'type', 'typeof',
+    'unsafe', 'unsized', 'use', 'virtual', 'where', 'while', 'yield',
+  ]) as ReadonlySet<string>,
+  cargoBuildDirs: new Set(['build', 'deps', 'examples', 'incremental']) as ReadonlySet<string>,
+  // prettier-ignore
+  windowsReserved: new Set([
+    'con', 'prn', 'aux', 'nul',
+    'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
+    'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
+  ]) as ReadonlySet<string>,
+});
+
+/**
+ * Why create-app would refuse `name` as an app name, or null when it would
+ * not: the rule, as the end of "the app name "<name>" ...". For a name NAME
+ * already accepts.
+ */
+export function refusedAppName(name: string): string | null {
+  if (REFUSED_APP_NAMES.rustKeywords.has(name)) return 'is a Rust keyword, which cargo refuses as a package name';
+  if (REFUSED_APP_NAMES.cargoBuildDirs.has(name)) {
+    return `is one of cargo's build directory names (${[...REFUSED_APP_NAMES.cargoBuildDirs].join(', ')}), which cargo refuses for a package with a binary`;
+  }
+  if (name === 'test') return 'is "test", which cargo refuses as a package name (it conflicts with Rust\'s built-in test library)';
+  if (REFUSED_APP_NAMES.windowsReserved.has(name)) return 'is a Windows device name (con, prn, aux, nul, com1-com9, lpt1-lpt9), which cannot be a folder name there';
+  return null;
+}
+
+/** create-app's own refusal of a name, as its last stderr line: `Project name "<name>": <rule>.` */
+const CREATE_APP_NAME_REFUSAL = /^Project name (?:"[^"]*": |required\.)/;
 
 /** The process seam: tests spy on spawn and shorten the timeout. */
 export const newSeams = {
@@ -190,6 +232,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
         [`forma new my-app --template ${template}`],
       );
     }
+    // BB-053: the names create-app refuses are refused here, before it runs, as
+    // the request they are (exit 2), with the rule.
+    const rule = refusedAppName(name);
+    if (rule !== null) throw new UsageError(`the app name "${name}" ${rule}`, [`forma new my-app --template ${template}`]);
     // The same switch as forma verify's (exec.ts): any value but empty, 0 or false.
     if (execDisabled(ctx.env ?? process.env)) {
       throw new CliRefusal('CLI-005', `forma new runs create-app and git, and ${NO_EXEC_ENV} is set`);
@@ -240,6 +286,11 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       const errno = /\b(EACCES|EPERM|EROFS)\b/.exec(ran.stderr)?.[1];
       if (errno !== undefined && PERMISSION_ERRNOS.has(errno)) throw cannotCreate(name, errno);
       const last = stripUnsafe(ran.stderr.split('\n').filter((l) => l.trim() !== '').pop() ?? '');
+      // create-app refused the name by a rule this CLI does not mirror (BB-053):
+      // still the request's fault, so a usage refusal, never an internal error.
+      if (ran.status === 1 && CREATE_APP_NAME_REFUSAL.test(last.trim())) {
+        throw new UsageError(`create-app refused the app name: ${cap(last.trim(), 200)}`, [`forma new my-app --template ${template}`]);
+      }
       const how = ran.signal ? `was stopped by ${ran.signal}` : `exited with status ${String(ran.status)}`;
       throw new Error(`create-app ${how}${last ? `: ${cap(last, 200)}` : ''}`);
     }

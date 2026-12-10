@@ -75,7 +75,7 @@ export const COMMAND_APPS = Object.freeze({
 // Plants: faults written into an app for one row and undone after it. Each
 // gets `fx`: write(rel, text), replace(rel, from, to), remove(rel), editJson(rel, fn),
 // linkOutside(relDir, files) (the directory becomes a link to a directory
-// outside the app holding `files`). Paths are relative to the app root.
+// outside the app holding `files`), unreadable(rel) (mode 000 for the row). Paths are relative to the app root.
 // ---------------------------------------------------------------------------
 
 // The slow suite's seeds (tests/slow/check-templates.test.ts).
@@ -190,6 +190,9 @@ export const PLANTS = Object.freeze({
   // A hand-edited admin/package.json that no longer parses. Discovery needs only
   // the file; the versions come from node_modules.
   'hand-edited-admin-package-json': (fx) => fx.write('admin/package.json', '{ "private": true, "dependencies": { "@getforma/core": \n'),
+  // BB-059: admin/package.json is valid JSON and not an object. Node's resolver
+  // refuses it as a package scope; typescript is installed all the same.
+  'admin-package-json-null': (fx) => fx.write('admin/package.json', 'null\n'),
   // A TypeScript-only package.json that no longer parses: nothing says it
   // depends on @getforma/core any more.
   'hand-edited-package-json': (fx) => fx.write('package.json', '{ "dependencies": { "@getforma/core": "3.2.0", \n'),
@@ -233,6 +236,11 @@ export const PLANTS = Object.freeze({
           fx.write('admin/src/x/dir/.e2e-keep', '');
           fx.fifo('admin/src/x/dir/package.json');
         },
+        // BB-029: a FIFO at admin/dist/manifest.json; info names it instead of staying silent.
+        'fifo-manifest': (fx) => {
+          fx.write('admin/dist/.e2e-keep', '');
+          fx.fifo('admin/dist/manifest.json');
+        },
       }),
   // BB-006, D61: the app root without write permission, which stops neither
   // Windows nor root.
@@ -245,12 +253,18 @@ export const PLANTS = Object.freeze({
           fx.write('.claude/.e2e-keep', '');
           fx.readOnly('.claude');
         },
+        // BB-052: admin/tsconfig.json without read permission; tsc stops at TS5083.
+        'tsconfig-unreadable': (fx) => fx.unreadable('admin/tsconfig.json'),
       }
     : {}),
   // D62b (CHECK-103): home's entry is still a valid build.ts, but not a plain
   // literal the check can read without running it.
   'build-ts-entry-not-literal': (fx) =>
     fx.replace('admin/build.ts', "{ entry: 'src/home/app.tsx', outfile: 'home.js' }", "{ entry: ['src/home/app.tsx'][0], outfile: 'home.js' }"),
+  // BB-051: the options end with a spread the check cannot read without
+  // running build.ts (a call), which may override every key before it.
+  'build-ts-unknown-spread': (fx) =>
+    fx.replace('admin/build.ts', "...(process.argv.includes('--watch') ? { watch: true } : {}),", "...(process.argv.includes('--watch') ? { watch: true } : {}),\n  ...(JSON.parse('{}') as object),"),
   // BB-015: build:ssr exits 0 without writing admin/dist, so the dist there
   // (if any) is an earlier build's.
   'build-script-writes-nothing': (fx) =>
@@ -265,6 +279,10 @@ export const PLANTS = Object.freeze({
       for (const field of ['dependencies', 'devDependencies']) if (pkg[field]?.['@getforma/core']) pkg[field]['@getforma/core'] = '^3.1.0';
       return pkg;
     }),
+  // BB-055: the table cargo writes for a [patch] entry no crate uses; it is
+  // not a package of the build, whatever version it names.
+  'cargo-lock-patch-unused': (fx) =>
+    fx.replace('Cargo.lock', /$/, '\n[[patch.unused]]\nname = "forma-server"\nversion = "3.1.0"\nsource = "git+https://example.invalid/forma#0000000"\n'),
   // BB-019: no Cargo.lock at all; verify builds with --locked.
   'cargo-lock-missing': (fx) => fx.remove('Cargo.lock'),
   // BB-020: home's SSR entry names a file that does not exist.
@@ -284,6 +302,9 @@ export const PLANTS = Object.freeze({
   'skill-copy-differs': (fx) => fx.write('.claude/skills/forma-stack/SKILL.md', '# my own forma-stack skill\n'),
   // AGENTS.md is a link to a file outside the app (CLI-017).
   'agents-md-symlink': (fx) => fx.linkFile('AGENTS.md', '# AGENTS.md outside the app\n'),
+  // BB-050: CLAUDE.md as Windows PowerShell 5.1 writes it (UTF-16LE with its
+  // byte order mark). A UTF-8 line added to it would break the file.
+  'claude-md-utf16': (fx) => fx.write('CLAUDE.md', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('# My notes\r\n', 'utf16le')])),
   // forma check --log (step 2.4, D59): a captured server log in the app root.
   'server-log-bind-101': (fx) => fx.write('server.log', BIND_101_LOG),
   // BB-040: the log as UTF-16 LE bytes.
@@ -578,6 +599,18 @@ main.push(
     },
     timing: 'explain',
   },
+  // BB-054: CHECK-001, the code forma check gives an entry that could not be
+  // compiled, is explained like the CLI's other codes (D50).
+  {
+    id: 'minimal/explain/CHECK-001',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'explain', args: ['CHECK-001'],
+    expect: {
+      exit: 0,
+      codes: ['CHECK-001'],
+      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An SSR entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
+      maxChars: 1501,
+    },
+  },
   {
     id: 'minimal/explain/CHECK-101',
     app: 'minimal', door: 'cli-text', launch: 'npx', command: 'explain', args: ['check-101'],
@@ -660,6 +693,18 @@ main.push(
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'docs', args: ['diagnostics#nope'],
     expect: { exit: 2, codes: ['CLI-016'], text: ['next: forma docs diagnostics'] },
   },
+  {
+    // BB-058: the recipes list is a known target; it has no sections, and the
+    // next line is the list, never "no document recipes" and a step back.
+    id: 'minimal/docs/CLI-016-recipes-anchor',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'docs', args: ['recipes#nope'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-016'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-016', 'next.0': 'forma docs recipes' }, contains: { message: ['the recipes list has no sections'] } },
+      forbid: ['no document'],
+    },
+  },
   // forma agents (#250): per Stack app, the block and the CLAUDE.md import,
   // and no .mcp.json while the MCP door is off (D56). A TS-only package
   // refuses (#250's proposal 7, D57).
@@ -689,6 +734,17 @@ main.push(
     id: 'ts-only/agents/CLI-003',
     app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'agents', args: [], cleanup: AGENTS_FILES,
     expect: { exit: 3, codes: ['CLI-003'], files: { absent: ['AGENTS.md', 'CLAUDE.md'] } },
+  },
+  {
+    // BB-057: the refusal's next line fits it; `npm ci` cannot make a TS-only package a Stack app.
+    id: 'ts-only/agents/CLI-003/next',
+    app: 'ts-only', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], cleanup: AGENTS_FILES,
+    expect: {
+      exit: 3,
+      codes: ['CLI-003'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': 'cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: npx -y @getforma/create-app@3.2.0 <name> --template minimal' } },
+      forbid: ['npm ci'],
+    },
   },
   {
     // --check after a run: current, exit 0, nothing written.
@@ -784,6 +840,18 @@ main.push(
     id: 'cli-host/new/CLI-018',
     app: 'cli-host', door: 'cli-text', launch: 'node', command: 'new', args: ['taken', '--template', 'minimal'], plant: 'new-target-exists',
     expect: { exit: 2, codes: ['CLI-018'], text: ['taken already exists here; forma new creates only a new folder', 'next: Pick another name'], files: { present: ['taken/README.md'], absent: ['taken/admin', 'taken/AGENTS.md'] } },
+  },
+  // BB-053: a name create-app refuses (a Rust keyword) is a usage refusal with
+  // the rule, before create-app runs; no folder is left.
+  {
+    id: 'cli-host/new/refused-name',
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['fn', '--template', 'minimal'], cleanup: ['fn'],
+    expect: {
+      exit: 2,
+      json: { ...USAGE_JSON, equal: { ...USAGE_JSON.equal, 'next.0': 'forma new my-app --template minimal' }, contains: { message: ['is a Rust keyword, which cargo refuses as a package name'] } },
+      files: { absent: ['fn'] },
+      forbid: ['internal error'],
+    },
   },
   // The mcp door: one clean call per tool, structuredContent leading with done and next (D40).
   {
@@ -1067,6 +1135,18 @@ const adversarial = [
     expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, mode: 'stack', 'versions.core': '3.2.0' } } },
   },
   {
+    // BB-059: the types layer still finds typescript, and check names the file
+    // it could not read instead of "typescript ... cannot be resolved".
+    id: 'hand-edited/check/admin-package-json-null',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'admin-package-json-null',
+    expect: {
+      exit: 0,
+      findings: [],
+      json: { ...CHECK_JSON, equal: { 'layers.types': 'ran' }, contains: { info: ['admin/package.json was not read: it is not a JSON object'] } },
+      forbid: ['cannot be resolved'],
+    },
+  },
+  {
     // A TypeScript-only package.json that does not parse no longer names @getforma/core.
     id: 'hand-edited/info/package-json',
     app: 'ts-only', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'hand-edited-package-json',
@@ -1150,6 +1230,19 @@ const adversarial = [
       text: ['check could not find the pages statically', 'forma verify build'],
     },
   },
+  {
+    // BB-051: an unknown spread after the literal entries is the same note,
+    // never "no findings": the entries may be overridden.
+    id: 'hand-edited/check/build-ts-unknown-spread',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'build-ts-unknown-spread',
+    expect: {
+      exit: 0,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:7:3 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'diagnostics.0.layer': 'lint', 'diagnostics.0.severity': 'note', 'layers.compiler': 'ran' } },
+      text: ['check could not find the pages statically', '(build call)'],
+    },
+  },
 
   {
     // BB-015: verify proves this run wrote admin/dist; a script that writes
@@ -1224,6 +1317,12 @@ const adversarial = [
       forbid: [NO_ABS_PATH],
     },
   },
+  // BB-055: a [[patch.unused]] forma-server 3.1.0 beside the build's 3.2.0 is no CLI-001.
+  {
+    id: 'hand-edited/info/cargo-lock-patch-unused',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'cargo-lock-patch-unused',
+    expect: { exit: 0, json: { ...INFO_JSON, equal: { match: true, 'versions.forma_server': '3.2.0' } } },
+  },
   // BB-002: an oversized build.ts is named, not read.
   {
     id: 'hand-edited/info/build-ts-oversized',
@@ -1236,6 +1335,18 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
 
+  // BB-050, D65(b): forma agents refuses a UTF-16 CLAUDE.md with CLI-020 before it writes anything.
+  {
+    id: 'encoding/agents/claude-md-utf16',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'claude-md-utf16', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      codes: ['CLI-020'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-020' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8 text under 4 MiB, then re-run'] } },
+      files: { absent: ['AGENTS.md'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   // BB-022: check answers on a FIFO that is not an entry, on the real compiler,
   // esbuild and TypeScript. Windows has no FIFOs.
   ...(WIN
@@ -1288,6 +1399,12 @@ const adversarial = [
             },
           },
         },
+        // BB-029: info says why it did not read the built manifest.
+        {
+          id: 'fifo/info/manifest',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'info', args: [], plant: 'fifo-manifest',
+          expect: { exit: 0, json: { ...INFO_JSON, contains: { info: ['admin/dist/manifest.json was not read: it is not a regular file; built modes were not read'] } } },
+        },
       ]),
   // D61, D62(c): CLI-019 where forma cannot write. A folder without write
   // permission stops neither Windows nor root, so the row is left out there.
@@ -1315,6 +1432,17 @@ const adversarial = [
             json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write .claude/skills/forma-stack/'] } },
             files: { absent: ['AGENTS.md', 'CLAUDE.md'] },
             forbid: [NO_ABS_PATH],
+          },
+        },
+        // BB-052: a tsconfig.json check cannot read makes the types layer n/a,
+        // never a run on default options with false errors on healthy pages.
+        {
+          id: 'permission/check/tsconfig-unreadable',
+          app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'tsconfig-unreadable',
+          expect: {
+            exit: 0,
+            findings: [],
+            json: { ...CHECK_JSON, equal: { 'layers.types': 'n/a' }, contains: { info: ['types layer n/a: tsconfig.json was not read: it could not be read'] } },
           },
         },
       ]

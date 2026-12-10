@@ -93,6 +93,21 @@ function isObject(v: Value): v is { [key: string]: Value } {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * BB-051: object literals the reader could not read whole. An unknown spread,
+ * a computed key it cannot name, or a computed method may set any key, so
+ * every key written before it is no longer known; a key written after the last
+ * such member is (later keys win). The value is the set of keys that are still
+ * known. An object that is not here was read whole.
+ */
+const OPEN = new WeakMap<object, Set<string>>();
+
+/** Whether `key` of `obj` is what build.ts gives it: set (or left out) for certain, not possibly overridden by a member the reader dropped. */
+function known(obj: { [key: string]: Value }, key: string): boolean {
+  const sure = OPEN.get(obj);
+  return sure === undefined || sure.has(key);
+}
+
 function propertyKey(prop: Node): string | null {
   if (prop.computed) return prop.key?.type === 'StringLiteral' ? prop.key.value : null;
   if (prop.key?.type === 'Identifier') return prop.key.name;
@@ -143,16 +158,34 @@ function evaluate(node: Node, scope: Scope): Value {
     }
     case 'ObjectExpression': {
       const out: { [key: string]: Value } = {};
+      // The keys known for certain once a member was dropped (BB-051); null while every member was read.
+      let sure: Set<string> | null = null;
+      const set = (key: string, value: Value) => {
+        out[key] = value;
+        sure?.add(key);
+      };
       for (const prop of node.properties) {
-        if (prop.type === 'ObjectProperty') {
-          const key = propertyKey(prop);
-          if (key !== null) out[key] = evaluate(prop.value, scope);
-        } else if (prop.type === 'SpreadElement') {
+        if (prop.type === 'SpreadElement') {
           const spread = evaluateSpread(prop.argument, scope);
-          if (isObject(spread)) Object.assign(out, spread);
+          if (spread === null) continue; // `...null` adds nothing
+          if (!isObject(spread)) {
+            sure = new Set();
+            continue;
+          }
+          const inner = OPEN.get(spread);
+          if (inner) sure = new Set();
+          for (const [key, value] of Object.entries(spread)) {
+            out[key] = value;
+            if (!inner || inner.has(key)) sure?.add(key);
+          }
+          continue;
         }
-        // Methods and getters carry no configuration the check reads.
+        const key = propertyKey(prop);
+        if (key === null) sure = new Set();
+        // A method or accessor has a value the reader cannot read; its key is known.
+        else set(key, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope) : UNKNOWN);
       }
+      if (sure) OPEN.set(out, sure);
       return out;
     }
     default:
@@ -163,7 +196,8 @@ function evaluate(node: Node, scope: Scope): Value {
 /**
  * A spread inside the build call's options. `cond ? {...} : {...}` reads the
  * first branch and `cond && {...}` the right side: the server-rendered build,
- * the one `verify full` runs.
+ * the one `verify full` runs. Any other form (`a || b`, `a ?? b`, a call, an
+ * import) is UNKNOWN, and the object that spreads it is marked in OPEN.
  */
 function evaluateSpread(node: Node, scope: Scope): Value {
   let n = node;
@@ -190,11 +224,16 @@ function* walk(root: Node): Generator<Node> {
   }
 }
 
-function stringRecord(v: Value): Record<string, string> | null {
+/** The string values of an object, and whether that is all of it (no other value, no member the reader dropped). */
+function stringRecord(v: Value): { record: Record<string, string>; whole: boolean } | null {
   if (!isObject(v)) return null;
-  const out: Record<string, string> = {};
-  for (const [k, val] of Object.entries(v)) if (typeof val === 'string') out[k] = val;
-  return out;
+  const record: Record<string, string> = {};
+  let whole = !OPEN.has(v);
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === 'string') record[k] = val;
+    else whole = false;
+  }
+  return { record, whole };
 }
 
 function startOf(node: Node): { line: number; column: number } | undefined {
@@ -286,15 +325,27 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     return config;
   }
 
+  // BB-051: a member of the options the reader dropped may hold (or override)
+  // any key. Without the pages for certain, the call itself is unread; with
+  // them, each other key it may have changed is named.
+  const pagesKnown = known(value, 'entryPoints');
+  if (!pagesKnown) config.unread.push('build call');
+  const dropped = (key: string) => pagesKnown && !known(value, key);
+  const unreadOnce = (key: string) => {
+    if (!config.unread.includes(key)) config.unread.push(key);
+  };
+
   const ssr = value.ssr;
-  if (ssr === true) config.ssrMode = 'on';
+  // An ssr flag that may be overridden is read as on, like any value that is not a literal.
+  if (!known(value, 'ssr')) config.ssrMode = 'conditional';
+  else if (ssr === true) config.ssrMode = 'on';
   else if (ssr === undefined || ssr === false) config.ssrMode = 'off';
   else config.ssrMode = 'conditional';
 
   const entries = value.entryPoints;
   if (Array.isArray(entries)) {
     for (const e of entries) {
-      if (!isObject(e) || typeof e.entry !== 'string' || typeof e.outfile !== 'string') {
+      if (!isObject(e) || typeof e.entry !== 'string' || typeof e.outfile !== 'string' || !known(e, 'entry') || !known(e, 'outfile')) {
         config.unread.push('entryPoints[]');
         continue;
       }
@@ -309,23 +360,26 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
 
   if (value.ssrEntryPoints !== undefined) {
     const rec = stringRecord(value.ssrEntryPoints);
-    if (rec) config.ssrEntryPoints = rec;
-    else config.unread.push('ssrEntryPoints');
+    if (rec) config.ssrEntryPoints = rec.record;
+    // A value that is not a string, or a member the reader dropped: the table is not all there.
+    if (!rec?.whole) config.unread.push('ssrEntryPoints');
   }
+  if (dropped('ssrEntryPoints')) unreadOnce('ssrEntryPoints');
 
   const groups = value.navigationGroups;
   if (Array.isArray(groups)) {
     for (const g of groups) {
-      if (!isObject(g) || !Array.isArray(g.owners)) {
+      if (!isObject(g) || !Array.isArray(g.owners) || !known(g, 'owners')) {
         config.unread.push('navigationGroups[]');
         continue;
       }
-      config.navigationGroups.push({
-        id: typeof g.id === 'string' ? g.id : '',
-        owners: g.owners.filter((o): o is string => typeof o === 'string'),
-      });
+      const owners = g.owners.filter((o): o is string => typeof o === 'string');
+      // An owner that is not a literal string is dropped, and said so.
+      if (owners.length !== g.owners.length) config.unread.push('navigationGroups[]');
+      config.navigationGroups.push({ id: typeof g.id === 'string' ? g.id : '', owners });
     }
   } else if (groups !== undefined) config.unread.push('navigationGroups');
+  if (dropped('navigationGroups')) unreadOnce('navigationGroups');
 
   if (typeof value.outputDir === 'string') config.outputDir = value.outputDir;
   // Not a literal: the commands fall back to dist, and say so (BB-033).
@@ -334,10 +388,17 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
 
   const routes = value.routes;
   if (isObject(routes)) {
+    if (OPEN.has(routes)) unreadOnce('routes');
     for (const [route, r] of Object.entries(routes)) {
-      config.routes[route] = isObject(r) && Array.isArray(r.js) ? r.js.filter((j): j is string => typeof j === 'string') : [];
+      const js = isObject(r) && Array.isArray(r.js) ? r.js : null;
+      const pages = js === null ? [] : js.filter((j): j is string => typeof j === 'string');
+      config.routes[route] = pages;
+      // A route that is not an object literal, or whose js is there and is not a list of literal strings.
+      const whole = isObject(r) && known(r, 'js') && (r.js === undefined || (js !== null && pages.length === js.length));
+      if (!whole) unreadOnce('routes');
     }
   } else if (routes !== undefined) config.unread.push('routes');
+  if (dropped('routes')) unreadOnce('routes');
 
   return config;
 }

@@ -114,7 +114,7 @@ describe('permission errors on reads: the rest of the class (BB-037)', () => {
         stderr: { write: (s: string) => (err += s) },
       });
       expect(exit).toBe(3);
-      expect(err).toBe(`forma: CLI-019 Permission denied (cannot read or write here): forma cannot read the log file server.log\nnext: ${CODES['CLI-019'].next}\n`);
+      expect(err).toBe(`forma: CLI-019 Permission denied (cannot read or write here): forma cannot read the log file server.log: permission was denied on its path\nnext: ${CODES['CLI-019'].next}\n`);
     } finally {
       chmodSync(log, 0o644);
     }

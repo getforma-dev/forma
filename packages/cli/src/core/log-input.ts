@@ -1,8 +1,9 @@
 // The input of `forma check --log <file|->` (step 2.4, D59): a server log the
 // agent's shell captured. A log is untrusted data (plan §10 A3), so:
 // - a file must be a regular file whose real path is inside the app root
-//   (CLI-002 otherwise), opened without following a last-moment link and
-//   without blocking on a last-moment FIFO;
+//   (CLI-002 otherwise; CLI-019 when a permission denies the path or the
+//   file), opened without following a last-moment link and without blocking
+//   on a last-moment FIFO;
 // - '-' reads stdin, and only the shell door has one (the MCP tool takes a path);
 //   a terminal stdin is refused (it would wait for an EOF);
 // - at most LOG_MAX_BYTES are read; a longer log is cut at its last whole line
@@ -21,7 +22,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'n
 import path from 'node:path';
 import { SERVER_CODE } from './bind-parse.js';
 import { CliRefusal, isPermissionError, UsageError } from './codes.js';
-import { containedPath, isLinkLoopRefusal } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, PATH_DENIED_REASON } from './project.js';
 import { cap, displayPath, quote, stripUnsafe } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
@@ -88,6 +89,11 @@ const ERROR_TOKEN = /^[A-Z][A-Z0-9_]{1,39}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x1f\x7f]/;
 
+/** A log a permission stops forma from reading (D62c): the environment, CLI-019, at the path check, the stat and the open alike (BB-029). */
+function deniedLog(given: string): CliRefusal {
+  return new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}: ${PATH_DENIED_REASON}`);
+}
+
 /**
  * The refusal for whatever stopped the read of the log file `given` (the path
  * as the user gave it, rendered). The one place a file-system error of the log
@@ -100,7 +106,7 @@ const CONTROL = /[\x00-\x1f\x7f]/;
  */
 function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
   if (err instanceof CliRefusal || err instanceof UsageError) return err;
-  if (isPermissionError(err)) return new CliRefusal('CLI-019', `forma cannot read the log file ${shown(given)}`);
+  if (isPermissionError(err)) return deniedLog(given);
   const raw = err instanceof Error ? (err as NodeJS.ErrnoException).code : undefined;
   const code = typeof raw === 'string' && ERROR_TOKEN.test(raw) ? raw : 'error';
   if (code === 'ENOENT' || code === 'ENOTDIR') return new UsageError(`no log file ${shown(given)}`, [LOG_NEXT]);
@@ -111,7 +117,10 @@ function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
 /**
  * The bytes of the log file at `src.log`, by the input rules: a path with a
  * control character is refused before any file-system call; the real path must
- * be inside the root (CLI-002; a link loop is CLI-002 too, with that reason);
+ * be inside the root (CLI-002, with the containment check's own reason:
+ * outside, a dangling link, a link loop; BB-029, BB-038), a path a permission
+ * stops the check on is CLI-019, and one it could not resolve for another
+ * errno is the usage refusal that names the errno;
  * the containment check, the stat, the open, the fstat and the read are one
  * read to the user, and every error of theirs leaves through readRefusal.
  */
@@ -122,9 +131,15 @@ function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number
   try {
     return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
   } catch (err) {
-    // A link loop resolves nowhere: it is refused with the same code, and says so (BB-038).
-    if (isLinkLoopRefusal(err)) throw new CliRefusal('CLI-002', `the log file ${shown(named)} is a link loop; forma reads no log through one`);
-    if (err instanceof CliRefusal && err.code === 'CLI-002') throw new CliRefusal('CLI-002', `the log file ${shown(named)} is outside the app root`);
+    if (err instanceof ContainmentRefusal) {
+      // The refusal names the log as the caller gave it, with the check's own
+      // reason (BB-029): only a log that resolves outside is "outside", and a
+      // link loop is a link loop (BB-038).
+      if (err.why === 'denied') throw deniedLog(named);
+      // A path the file system rejects (a name too long): the usage refusal with its errno (BB-038).
+      if (err.why === 'unresolved') throw new UsageError(`cannot read the log file ${shown(named)} (${err.errno ?? 'error'})`, [LOG_NEXT]);
+      throw new CliRefusal('CLI-002', `the log file ${shown(named)} ${containmentReason(err.why)}`);
+    }
     throw readRefusal(err, named);
   }
 }
@@ -291,9 +306,10 @@ function decodeLog(bytes: Buffer, cut: boolean): Decoded {
 
 /**
  * The text of a log, cut and decoded by the input rules. Throws CLI-002 for a
- * path outside the root, CLI-019 for a file or folder forma may not read, and
- * a usage refusal for a missing file, one that is not a regular file, '-'
- * without stdin, or bytes that are not text.
+ * path outside the root or through a link that does not resolve, CLI-019 for
+ * a log a permission stops forma from reading (a folder on its way or the
+ * file itself, BB-029), and a usage refusal for a missing file, one that is
+ * not a regular file, '-' without stdin, or bytes that are not text.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];

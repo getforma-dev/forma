@@ -40,9 +40,8 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { CliRefusal } from './codes.js';
 import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
-import { containedPath, existsNotRegular, readRegular, type Project } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, readRegular, type Project } from './project.js';
 import { isInsideRel, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
@@ -614,8 +613,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     try {
       containedPath(project.root, file);
     } catch (err) {
-      if (!(err instanceof CliRefusal)) throw err;
-      layer.info.push(skippedEntryInfo(page, file, ctx));
+      if (!(err instanceof ContainmentRefusal)) throw err;
+      layer.info.push(skippedEntryInfo(page, file, ctx, containmentReason(err.why)));
       return false;
     }
     if (existsNotRegular(file)) {

@@ -11,12 +11,12 @@
 
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, CODES, EXIT } from '../core/codes.js';
+import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
-import { containedPath, findProject, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
+import { containedPath, ContainmentRefusal, findProject, notReadInfo, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
@@ -161,12 +161,19 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
   try {
     real = containedPath(project.root, file);
   } catch (err) {
-    if (!(err instanceof CliRefusal)) throw err;
-    return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    if (!(err instanceof ContainmentRefusal)) throw err;
+    // The check's own reason (BB-029): only a path that resolves to a place
+    // outside the root is "outside"; a link that leads nowhere, in a circle
+    // or through a folder forma may not enter is named as that. The reason is
+    // never worked out again from the path: one more resolve of the whole
+    // path cannot tell a missing file below a link from a dangling link.
+    if (err.why === 'outside') return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    return { routes: null, info: [`${notReadInfo(shown, err.why === 'unresolved' ? 'unreadable' : err.why)}; built modes were not read`] };
   }
   // One descriptor, regular files only, capped (BB-026): nothing between a stat and the read.
   const read = readRegular(real, MANIFEST_CAP);
-  if (!read.ok) return { routes: null, info: read.why === 'too-large' ? [`${shown} is larger than the CLI reads; built modes were not read`] : [] };
+  // BB-029: a manifest that exists and was not read is named with its reason; only a missing one is silent.
+  if (!read.ok) return { routes: null, info: read.why === 'missing' ? [] : [`${notReadInfo(shown, read.why)}; built modes were not read`] };
   const text = read.text;
   let json: unknown;
   try {

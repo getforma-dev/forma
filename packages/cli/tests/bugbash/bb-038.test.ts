@@ -145,7 +145,10 @@ describe.skipIf(process.platform === 'win32')('check --log: a link loop inside t
     expect(body.message).toContain('link loop');
     expect(body.message).not.toContain('outside the app root');
     expect(body.message).not.toContain(root);
-    expect(body.message).not.toMatch(/ELOOP|too many|symbolic/i);
+    // Nothing of Node's own text ("ELOOP: too many symbolic links encountered"). The
+    // containment check's sentence (BB-029, #261) says "too many links in a row" itself.
+    expect(body.message).toBe(`the log file ${log} goes through a link loop, or too many links in a row`);
+    expect(body.message).not.toMatch(/ELOOP|symbolic/i);
     // The exit of every other CLI-002 answer.
     const outside = await checkJson(root, '../outside.log');
     expect(outside.body.code).toBe('CLI-002');
@@ -180,14 +183,17 @@ describe.skipIf(process.platform === 'win32')('check --log: a link loop inside t
     expect([refusal('dangling.log').code, /dangling link/.test(refusal('dangling.log').message)]).toEqual(['CLI-002', true]);
   });
 
-  it('a link out of the root, and a dangling link, keep the answers they had', async () => {
+  // Integration with BB-029 (#261): the containment check's own reason is the
+  // one source, so a dangling link is named as one, no longer "outside".
+  it('a link out of the root is still "outside the app root", and a dangling link has its own reason (BB-029)', async () => {
     const root = loops();
     symlinkSync('/etc/hosts', path.join(root, 'out.log'));
     symlinkSync('gone.log', path.join(root, 'dangling.log'));
-    for (const log of ['out.log', 'dangling.log']) {
-      const { body } = await checkJson(root, log);
-      expect(body.code, log).toBe('CLI-002');
-      expect(body.message, log).toContain('outside the app root');
-    }
+    const out = await checkJson(root, 'out.log');
+    expect(out.body.code).toBe('CLI-002');
+    expect(out.body.message).toContain('outside the app root');
+    const dangling = await checkJson(root, 'dangling.log');
+    expect(dangling.body.code).toBe('CLI-002');
+    expect(dangling.body.message).toBe('the log file dangling.log goes through a dangling link');
   });
 });

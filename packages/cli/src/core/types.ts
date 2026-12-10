@@ -44,9 +44,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, readRegular, type Project } from './project.js';
+import { notReadInfo, notReadReason, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
-import { displayPath, isInsideRel, quote, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
+import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
@@ -129,13 +129,31 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   // would block it for good (BB-026), so the layer is n/a instead.
   const oddPackage = oddFile(packageJson, TYPES_FILE_CAP);
   if (oddPackage !== null) throw new TypesUnavailable(notReadInfo('node_modules/typescript/package.json', oddPackage));
+  // BB-059: the entry comes from typescript's own package.json. Asking Node to
+  // resolve 'typescript' from admin/package.json makes its resolver read that
+  // file as the requiring package's scope, so a broken admin/package.json
+  // failed the lookup of a typescript that is installed, and the reason given
+  // named the wrong thing. Each failure below names its own cause.
+  const read = readJsonFile(packageJson, TYPES_FILE_CAP);
+  if (!read.ok) {
+    const why = read.why === 'not-json' ? 'it is not valid JSON' : notReadReason(read.why === 'missing' ? 'unreadable' : read.why);
+    throw new TypesUnavailable(`node_modules/typescript/package.json was not read: ${why}`);
+  }
+  const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
+  if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  const shownMain = cap(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;
   try {
-    file = realpathSync.native(createRequire(path.join(npmDir, 'package.json')).resolve('typescript'));
+    file = realpathSync.native(path.resolve(path.dirname(packageJson), main));
     realModules = realpathSync.native(nodeModules);
-  } catch {
-    throw new TypesUnavailable("typescript in the app's node_modules cannot be resolved");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    throw new TypesUnavailable(
+      code === 'ENOENT' || code === 'ENOTDIR'
+        ? `typescript's entry ${shownMain} is missing from node_modules`
+        : `typescript's entry ${shownMain} could not be resolved (${errnoName(err)})`,
+    );
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
@@ -143,7 +161,8 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   let ts: TypeScript;
   try {
-    ts = createRequire(path.join(npmDir, 'package.json'))(file) as TypeScript;
+    // Required from its own file: no other package's package.json is read on the way.
+    ts = createRequire(file)(file) as TypeScript;
   } catch (err) {
     throw new TypesUnavailable(`the installed typescript failed to load (${errorName(err)})`);
   }
@@ -151,6 +170,12 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     throw new TypesUnavailable('the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)');
   }
   return { ts, file };
+}
+
+/** An errno code for an info line (EACCES, ELOOP), or `error`: never the message, which may hold a path. */
+function errnoName(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
 }
 
 /** An error's class name for an info line: never its message, which may quote project text or paths. */
@@ -300,14 +325,42 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const sessionKey = `${loaded.file}|${configPath}`;
   // Kept from the session's earlier calls while each file is still odd.
   const unread: Unread = new Map([...(sessions.get(sessionKey)?.unread ?? [])].filter(([file, why]) => oddFile(file, TYPES_FILE_CAP) === why));
-  // The config parser reads what the tsconfig extends through this.
+  // The config parser reads what the tsconfig extends through this. What it
+  // was not given is kept apart from the source files: see below.
+  const configUnread: Unread = new Map();
   const configSys: TS.System = {
     ...ts.sys,
-    readFile: (file, encoding) => (readable(file, unread) ? ts.sys.readFile(file, encoding) : undefined),
-    fileExists: (file) => readable(file, unread) && ts.sys.fileExists(file),
+    readFile: (file, encoding) => (readable(file, configUnread) ? ts.sys.readFile(file, encoding) : undefined),
+    fileExists: (file) => readable(file, configUnread) && ts.sys.fileExists(file),
   };
-  const read = ts.readConfigFile(configPath, configSys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir, undefined, configPath);
+  // BB-052: a tsconfig.json that could not be read (EACCES) has no config at
+  // all. tsc prints TS5083 and stops; TypeScript's API hands back an empty
+  // config, and going on with default options would report errors the app
+  // does not have. One that does not parse still has a config and goes on, as
+  // tsc does.
+  const own = readRegular(configPath, TYPES_FILE_CAP);
+  if (!own.ok) {
+    layer.info.push(own.why === 'missing' ? `types layer n/a: no tsconfig.json in ${where}` : `types layer n/a: ${notReadInfo('tsconfig.json', own.why)}`);
+    return layer;
+  }
+  // TypeScript is given the path with `/` separators, as tsc gives it: its
+  // JSON parser names the source file as written and the parse diagnostics by
+  // the normalized name, then asserts that the two are equal, so a backslash
+  // path (Windows) and a syntax error in tsconfig.json threw a Debug Failure
+  // and the layer was n/a where macOS reports the TS1xxx (BB-052, round 2).
+  const tsConfigPath = configPath.split(path.sep).join('/');
+  const read = ts.readConfigFile(tsConfigPath, configSys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, configSys, npmDir.split(path.sep).join('/'), undefined, tsConfigPath);
+  // The same when the CLI itself withheld a config in the `extends` chain (a
+  // FIFO, a file over the cap): TypeScript saw it as missing and went on with
+  // part of the options, which are then not the app's.
+  if (configUnread.size > 0) {
+    layer.info.push("types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's");
+    for (const [file, why] of [...configUnread].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      layer.info.push(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+    }
+    return layer;
+  }
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
   for (const key of EMIT_ONLY) delete options[key];
   const optionsKey = JSON.stringify(options);
