@@ -70,3 +70,20 @@
   proves `check` and `info` start no process and no module they import reaches
   `exec.ts`.
 - `build.ts` reading now also keeps a literal `outputDir` and `diagnosticsJson`.
+- verify review fixes (PR #242): a second `forma verify` in an app whose
+  verify is still running is refused at once with the new `CLI-013` (exit 3,
+  the next line naming the running pid), before it reaps, spawns or writes
+  anything; the pidfile is claimed with an exclusive create, and a later lock
+  wait never stops the groups of a live run. The PID-reuse guard compares each
+  recorded process's start time as well as its command (`ps -o lstart=` in the
+  C locale and UTC on macOS and Linux, the creation time on Windows), for the
+  owner and for every group. cargo ended by a signal is reported as stopped
+  (`VERIFY-002`), never as its last stderr line. A manifest route that is not a
+  local path (`//host`, `/\host`, a scheme, a control character) gets a
+  `VERIFY-004` finding and no request, and every GET is checked to stay on the
+  server's origin. A failing build script or crate is never `CLI-010`, whatever
+  words its output holds. After a forwarded signal verify runs no further step,
+  and on Windows it exits with 128 + the signal number instead of signalling
+  itself. The lifecycle tests run on Windows too (timeout, `close()`, the
+  kill-parent watchdog through `taskkill`, the pidfile reap and the PID-reuse
+  guards); only signal forwarding is POSIX-only.

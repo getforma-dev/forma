@@ -2,8 +2,10 @@
 // (plan steps 2.1-2.2). `npm test -- verify` selects this file; the real runs on
 // scaffolded templates are in tests/slow/verify-templates.test.ts.
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.js';
 import { BIND_LINE, parseBindLine, parseServerOutput, resolveTsFile, tracingMessage } from '../src/core/bind-parse.js';
 import {
@@ -18,9 +20,10 @@ import {
 import { CARGO_ARGS, crateName, parseCargo } from '../src/core/cargo.js';
 import { COMMANDS, commandTableProblems, findCommand } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
-import { execDisabled, killTree, npmCliPath, processCommand, sameCommand, taskkillArgs } from '../src/core/exec.js';
+import { CODES } from '../src/core/codes.js';
+import { execDisabled, killTree, npmCliPath, processCommand, processStartTime, sameCommand, sameProcess, sameStart, taskkillArgs } from '../src/core/exec.js';
 import { renderVerify, toJson, verifyText, type RawVerifyDiagnostic } from '../src/core/render.js';
-import { isLoopback, probeRoutes, serveEnv } from '../src/core/serve-probe.js';
+import { isLocalRoute, isLoopback, probePages, probeRoutes, probeUrl, serveEnv } from '../src/core/serve-probe.js';
 import { exitFor, inputsChanged, snapshotInputs, VERIFY_CATALOGUE } from '../src/commands/verify.js';
 import { tempDir, write } from './fixtures.js';
 import * as C from './verify-corpus.js';
@@ -240,6 +243,34 @@ describe('cargo level', () => {
     expect(parseCargo('', 'error: something else broke', 101, ROOT).findings.map((d) => d.code)).toEqual(['VERIFY-002']);
   });
 
+  it("a failing build.rs whose output says 'Permission denied' is the code's failure, not CLI-010", () => {
+    const stderr = [
+      '   Compiling app v0.1.0 (/work/app)',
+      'error: failed to run custom build command for `app v0.1.0 (/work/app)`',
+      '',
+      'Caused by:',
+      '  process didn\'t exit successfully: `/work/app/target/debug/build/app-1/build-script-build` (exit status: 101)',
+      "  --- stderr",
+      "  thread 'main' panicked at build.rs:3:5:",
+      '  could not open assets/x: Permission denied (os error 13)',
+    ].join('\n');
+    const r = parseCargo('', stderr, 101, ROOT);
+    expect(r.environment).toBeNull();
+    expect(r.findings).toMatchObject([{ code: 'VERIFY-002', message: 'error: failed to run custom build command for `app v0.1.0 (/work/app)`' }]);
+    // A bare permission failure of cargo itself is still the environment's.
+    expect(parseCargo('', 'error: failed to open: /work/app/target/debug/.cargo-lock\n\nCaused by:\n  Permission denied (os error 13)', 101, ROOT).environment?.code).toBe('CLI-010');
+  });
+
+  it('cargo ended by a signal is reported as stopped, never as success or as its last stderr line', () => {
+    const stdout = subJson(C.CARGO_ARTIFACT_JSON(true));
+    const r = parseCargo(stdout, '   Compiling app-minimal v0.1.0 (.)', null, ROOT, 's02-minimal', 'SIGTERM');
+    expect(r.executable).toBeNull();
+    expect(r.environment).toBeNull();
+    expect(r.findings).toEqual([
+      { layer: 'rust', code: 'VERIFY-002', severity: 'error', file: '', line: 0, column: 0, message: 'cargo build was stopped by SIGTERM before it finished; it reported no Rust error' },
+    ]);
+  });
+
   it('always runs cargo build --locked --message-format=json, and reads the crate name', () => {
     expect(CARGO_ARGS).toEqual(['build', '--locked', '--message-format=json']);
     expect(crateName('[package]\nname = "s02-minimal"\nversion = "0.1.0"\n\n[dependencies]\nname = "x"\n')).toBe('s02-minimal');
@@ -257,6 +288,55 @@ describe('server level', () => {
       { route: '/', navigation: false },
       { route: '/about', navigation: false },
     ]);
+  });
+
+  it('requests only local paths on the server origin: //host, /\\host, a scheme and control characters are refused', () => {
+    const base = 'http://127.0.0.1:50804';
+    for (const r of ['/', '/about', '/a/b?x=1', '/%2F%2Fexample.com']) {
+      expect(isLocalRoute(r)).toBe(true);
+      expect(probeUrl(base, r)?.origin).toBe(base);
+    }
+    for (const r of ['//example.com/x', '/\\example.com', '\\\\example.com', 'http://example.com', 'https://example.com/', '/\t/example.com', '/\n/example.com', 'about', '']) {
+      expect(isLocalRoute(r)).toBe(false);
+      expect(probeUrl(base, r)).toBeNull();
+    }
+    const manifest = { routes: { '/': {}, '//example.com/x': {}, '/\\example.com': {}, 'http://example.com': {} } } as unknown as Manifest;
+    expect(probeRoutes(manifest)).toEqual([{ route: '/', navigation: false }]);
+  });
+
+  it('probes a manifest with hostile routes without one request leaving 127.0.0.1, each refused route a finding', async () => {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      res.writeHead(200).end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const realFetch = globalThis.fetch;
+    const fetched: string[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      fetched.push(String(input instanceof Request ? input.url : input));
+      return realFetch(input, init);
+    });
+    try {
+      const manifest = {
+        routes: { '/': {}, '//example.com/x': {}, '/\\example.com': {}, 'http://example.com': {}, '/\t/example.com': {}, '/users/{id}': {} },
+      } as unknown as Manifest;
+      const r = await probePages(base, manifest, { remainingMs: () => 10_000 });
+      expect(r.pages).toBe(1);
+      expect(seen).toEqual(['/']);
+      expect(fetched.map((u) => new URL(u).hostname)).toEqual(['127.0.0.1']);
+      expect(r.findings.map((d) => `${d.code} ${d.route}`)).toEqual([
+        'VERIFY-004 //example.com/x',
+        'VERIFY-004 /\\example.com',
+        'VERIFY-004 http://example.com',
+        'VERIFY-004 /\t/example.com',
+      ]);
+      expect(r.findings.every((d) => d.severity === 'error' && d.message.includes('no request'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('accepts only loopback listeners (else CLI-008) and sets the port, host and check switch', () => {
@@ -294,6 +374,40 @@ describe('exec helpers', () => {
     expect(sameCommand('/app/target/debug/s02-minimal', '/app/target/debug/s02-minimal')).toBe(true);
     expect(sameCommand('cargo', '/bin/zsh')).toBe(false);
     expect(sameCommand('cargo', null)).toBe(false);
+  });
+
+  it('reads a start time from ps lstart (C locale, UTC) or PowerShell, and a different start time is another process', () => {
+    const calls: Array<[string, string[], Record<string, unknown>]> = [];
+    const ps = (cmd: string, args: string[], opts: Record<string, unknown>) => {
+      calls.push([cmd, args, opts]);
+      return { stdout: 'Thu Dec  3 10:00:05 2026    \n', status: 0 };
+    };
+    expect(processStartTime(4242, 'darwin', ps)).toBe(Date.UTC(2026, 11, 3, 10, 0, 5));
+    expect(processStartTime(4242, 'linux', ps)).toBe(Date.UTC(2026, 11, 3, 10, 0, 5));
+    expect(calls[0][0]).toBe('ps');
+    expect(calls[0][1]).toEqual(['-o', 'lstart=', '-p', '4242']);
+    expect(calls[0][2].env).toMatchObject({ LC_ALL: 'C', TZ: 'UTC' });
+    expect(processStartTime(4242, 'linux', () => ({ stdout: '', status: 1 }))).toBeNull();
+    const pwsh = () => ({ stdout: '2026-12-03T10:00:05.1234567Z\r\n', status: 0 });
+    expect(processStartTime(4242, 'win32', pwsh)).toBe(Date.UTC(2026, 11, 3, 10, 0, 5, 123));
+
+    const t = Date.UTC(2026, 11, 3, 10, 0, 5);
+    expect(sameStart(t, t)).toBe(true);
+    expect(sameStart(t + 900, t)).toBe(true);
+    expect(sameStart(t - 3_600_000, t)).toBe(false);
+    expect(sameStart(t, null)).toBe(false);
+    expect(sameStart(undefined, null)).toBe(true);
+
+    const live = (cmd: string) => (cmd === 'ps' ? { stdout: 'x', status: 0 } : { stdout: '', status: 1 });
+    const runner = (cmd: string, args: string[]) =>
+      args[1] === 'lstart=' ? { stdout: 'Thu Dec  3 10:00:05 2026\n', status: 0 } : { stdout: '/usr/bin/cargo build\n', status: live(cmd).status };
+    expect(sameProcess(4242, { command: 'cargo', started: t }, 'linux', runner)).toBe(true);
+    expect(sameProcess(4242, { command: 'cargo', started: t - 3_600_000 }, 'linux', runner)).toBe(false);
+    expect(sameProcess(4242, { command: 'node', started: t }, 'linux', runner)).toBe(false);
+  });
+
+  it('CLI-013 refuses a second verify in the same app with exit 3', () => {
+    expect(CODES['CLI-013']).toEqual({ meaning: 'Another forma verify is running in this app', exit: 3, next: 'Wait for the other forma verify to finish, then re-run' });
   });
 
   it('reads FORMA_CLI_NO_EXEC', () => {

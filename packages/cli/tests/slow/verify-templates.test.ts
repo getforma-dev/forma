@@ -225,6 +225,48 @@ describe('forma verify build', () => {
   }, 300_000);
 });
 
+describe('one verify per app', () => {
+  it('a second verify while the first is in cargo refuses with CLI-013 (exit 3), and the first finishes untouched', async () => {
+    const app = apps.minimal;
+    // Force cargo to compile the app crate, so the first run is in cargo for a while.
+    plant(app, MAIN, 'struct HomeProps {', `// ${Date.now()}\nstruct HomeProps {`);
+    const first = spawn(process.execPath, [BIN, 'verify', 'full', '--json'], { cwd: app, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    let firstOut = '';
+    first.stdout!.on('data', (d) => (firstOut += d));
+    first.stderr!.resume();
+    const firstExit = new Promise<number | null>((resolve) => first.on('exit', (code) => resolve(code)));
+    const pidfile = pidfileFor(app);
+    const until = Date.now() + 120_000;
+    let sawCargo = false;
+    while (!sawCargo && Date.now() < until) {
+      sawCargo = (readPidfile(pidfile)?.groups ?? []).some((g) => g.command === 'cargo');
+      if (!sawCargo) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(sawCargo).toBe(true);
+    const cargoGroups = readPidfile(pidfile)!.groups.filter((g) => g.command === 'cargo');
+
+    let out = '';
+    const io = { stdout: { write: (s: string) => (out += s) }, stderr: { write: () => true } };
+    const exit = await run(['verify', 'full', '--json'], { cwd: app, env: env(), reexec: false, ...io });
+    expect(exit).toBe(3);
+    const refusal = JSON.parse(out) as { code: string; next: string[]; pid: number };
+    expect(refusal).toMatchObject({ code: 'CLI-013', ok: false, pid: first.pid });
+    expect(refusal.next).toEqual([VERIFY_NEXT.busy(first.pid!)]);
+    // The first run's cargo was not stopped, and its pidfile is still its own.
+    for (const g of cargoGroups) expect(groupAlive(g.pgid) || readPidfile(pidfile)?.groups.every((x) => x.pgid !== g.pgid)).toBe(true);
+    const still = readPidfile(pidfile);
+    if (still) expect(still.owner).toBe(first.pid);
+
+    expect(await firstExit).toBe(0);
+    const data = JSON.parse(firstOut) as VerifyData;
+    expect(codes(data)).toEqual([]);
+    expect(data).toMatchObject({ done: true, ok: true, steps: { build: 'ok', dist: 'ok', cargo: 'ok', bind: 'ok', pages: 'ok' } });
+    expect(existsSync(pidfile)).toBe(false);
+  }, 900_000);
+});
+
+// Windows has no process groups: groupAlive sees only a leader there, so the
+// "no survivor" assertion below could not see cargo's rustc children.
 describe.skipIf(process.platform === 'win32')('verify lifecycle on a real app (POSIX)', () => {
   it('kill -9 of the CLI mid-cargo leaves no process, and the next run passes', async () => {
     const app = apps.minimal;

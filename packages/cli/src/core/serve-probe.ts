@@ -9,6 +9,12 @@
 // route whose navigation.outlet is set, native-router's /_layout) are not HTTP
 // routes and get no GET. The navigation Accept goes only to routes with a
 // navigation entry.
+//
+// Loopback only: a route is requested only when it is a local path (exactly one
+// leading '/', no backslash, no whitespace or control character), and only when
+// the URL it resolves to has the server's own origin. A manifest route such as
+// '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
+// request.
 
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
@@ -42,11 +48,38 @@ export interface ProbeRoute {
   navigation: boolean;
 }
 
-/** The routes to GET: parameterless, not a layout owner; navigation entries flagged. */
+/**
+ * Whether a manifest route is a path on the server itself: one leading '/', not
+ * two ('//host' is a network-path reference), no backslash (URL parsers read
+ * '/\\host' as '//host'), no whitespace or control character (the parser drops
+ * tabs and newlines, so '/\t/host' would become '//host').
+ */
+export function isLocalRoute(route: string): boolean {
+  return /^\/(?![/\\])/.test(route) && !/[\\\s\u0000-\u001f\u007f]/.test(route);
+}
+
+/** A route that would leave the server if it were requested: a scheme, '//', or a backslash or control character after the '/'. */
+function unsafeRoute(route: string): boolean {
+  return !isLocalRoute(route) && (route.startsWith('/') || route.startsWith('\\') || /^[a-z][a-z0-9+.-]*:/i.test(route));
+}
+
+/** The URL of a route on the server at `base`, or null when it would leave that origin. */
+export function probeUrl(base: string, route: string): URL | null {
+  if (!isLocalRoute(route)) return null;
+  let url: URL;
+  try {
+    url = new URL(route, base);
+  } catch {
+    return null;
+  }
+  return url.origin === new URL(base).origin ? url : null;
+}
+
+/** The routes to GET: local, parameterless, not a layout owner; navigation entries flagged. */
 export function probeRoutes(manifest: Manifest): ProbeRoute[] {
   const out: ProbeRoute[] = [];
   for (const [route, r] of Object.entries(manifest.routes)) {
-    if (!route.startsWith('/') || /[{}:*]/.test(route)) continue;
+    if (!isLocalRoute(route) || /[{}:*]/.test(route)) continue;
     if (r?.navigation && r.navigation.outlet !== null && r.navigation.outlet !== undefined) continue;
     out.push({ route, navigation: !!r?.navigation });
   }
@@ -129,24 +162,9 @@ export async function serveAndProbe(
       result.findings.push({ layer: 'serve', code: 'CLI-008', severity: 'error', file: '', line: 0, column: 0, message: `the server listened on ${m[2]}, not on loopback` });
       return result;
     }
-    for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
-      for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
-        result.pages++;
-        const status = await get(result.url, route, accept, session);
-        if (status !== 200) {
-          result.findings.push({
-            layer: 'serve',
-            code: VERIFY_PAGE_STATUS,
-            severity: 'error',
-            file: '',
-            line: 0,
-            column: 0,
-            route,
-            message: `GET ${route}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`,
-          });
-        }
-      }
-    }
+    const probed = await probePages(result.url, manifest, session);
+    result.findings.push(...probed.findings);
+    result.pages = probed.pages;
     // Let a RENDER line logged for the last request reach the pipe.
     await new Promise((resolve) => setTimeout(resolve, 150));
     return result;
@@ -157,11 +175,53 @@ export async function serveAndProbe(
   }
 }
 
-async function get(base: string, route: string, accept: string | null, session: ProcessSession): Promise<number | null> {
+/**
+ * One GET per probe route of the manifest on the server at `base` (a loopback
+ * URL the server printed). A route that would leave that origin is a finding,
+ * never a request.
+ */
+export async function probePages(
+  base: string,
+  manifest: Manifest | null,
+  session: Pick<ProcessSession, 'remainingMs'>,
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number }> {
+  const findings: RawVerifyDiagnostic[] = [];
+  let pages = 0;
+  const finding = (route: string, message: string): RawVerifyDiagnostic => ({
+    layer: 'serve',
+    code: VERIFY_PAGE_STATUS,
+    severity: 'error',
+    file: '',
+    line: 0,
+    column: 0,
+    route,
+    message,
+  });
+  for (const route of Object.keys(manifest?.routes ?? {})) {
+    if (unsafeRoute(route)) findings.push(finding(route, `route ${JSON.stringify(route)} is not a path on the server (one leading /, no //, scheme or backslash); verify sent it no request`));
+  }
+  for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
+    const url = probeUrl(base, route);
+    if (!url) {
+      findings.push(finding(route, `route ${JSON.stringify(route)} resolves outside the server's origin; verify sent it no request`));
+      continue;
+    }
+    for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
+      pages++;
+      const status = await get(url, route, accept, session);
+      if (status !== 200) {
+        findings.push(finding(route, `GET ${route}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
+      }
+    }
+  }
+  return { findings, pages };
+}
+
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${route}`);
   try {
-    const res = await fetch(new URL(route, base), {
+    const res = await fetch(url, {
       redirect: 'manual',
       headers: accept ? { accept } : {},
       signal: AbortSignal.timeout(ms),

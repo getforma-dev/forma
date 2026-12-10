@@ -5,7 +5,11 @@
 // - rustc errors (`compiler-message`, level error) become layer "rust" findings,
 //   coded VERIFY-002 with rustc's own code (E0308) at the start of the message;
 // - an out-of-date Cargo.lock is CLI-011; a network or permission failure (a
-//   sandbox's E403, an unresolvable host, EACCES) is CLI-010;
+//   sandbox's E403, an unresolvable host, EACCES) is CLI-010, but never when a
+//   build script or a crate failed: their output may hold the same words, and
+//   the failure is the code's (VERIFY-002);
+// - cargo ended by a signal (another process stopped it) is reported as that,
+//   never as success and never as its last stderr line;
 // - the app binary is the `executable` of the root package's bin artifact, so a
 //   custom target dir and Windows' `.exe` need no guessing.
 
@@ -47,6 +51,8 @@ interface CargoMessage {
 const LOCK_OUTDATED = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
 const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
+/** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
+const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
 
 function sameFile(a: string | undefined, b: string): boolean {
   if (!a) return false;
@@ -55,7 +61,14 @@ function sameFile(a: string | undefined, b: string): boolean {
 }
 
 /** Parses cargo's JSON stdout and its stderr into the verify outcome. */
-export function parseCargo(stdout: string, stderr: string, exitCode: number | null, root: string, crate?: string | null): CargoOutcome {
+export function parseCargo(
+  stdout: string,
+  stderr: string,
+  exitCode: number | null,
+  root: string,
+  crate?: string | null,
+  signal?: NodeJS.Signals | null,
+): CargoOutcome {
   const out: CargoOutcome = { executable: null, findings: [], environment: null, rebuilt: 0 };
   const manifest = path.join(root, 'Cargo.toml');
   const bins: CargoMessage[] = [];
@@ -91,12 +104,26 @@ export function parseCargo(stdout: string, stderr: string, exitCode: number | nu
   const pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
   out.executable = pick?.executable ?? null;
 
+  if (exitCode === null) {
+    // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.
+    out.executable = null;
+    out.findings.push({
+      layer: 'rust',
+      code: VERIFY_CARGO_FAILED,
+      severity: 'error',
+      file: '',
+      line: 0,
+      column: 0,
+      message: `cargo build was stopped by ${signal ?? 'a signal'} before it finished; it reported no Rust error`,
+    });
+    return out;
+  }
   if (exitCode !== 0 && out.findings.length === 0) {
     const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
     const all = plain.join(' ');
     const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? 'cargo build failed';
     if (LOCK_OUTDATED.test(all)) out.environment = { code: 'CLI-011', message: firstError };
-    else if (ENVIRONMENT.test(all)) {
+    else if (ENVIRONMENT.test(all) && !CODE_FAILURE.test(all)) {
       const cause = [...plain].reverse().find((l) => ENVIRONMENT.test(l)) ?? firstError;
       out.environment = { code: 'CLI-010', message: cause === firstError ? firstError : `${firstError} (${cause})` };
     } else {

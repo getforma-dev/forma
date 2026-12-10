@@ -19,9 +19,12 @@
 // forwarded signals, the 540 s bound (CLI-006). FORMA_CLI_NO_EXEC=1 refuses
 // with CLI-005 before anything runs.
 //
+// One verify per app at a time: a second run while the first is alive is
+// refused with CLI-013 before it starts or stops anything.
+//
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
-// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011 (and the version
-// and install refusals).
+// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013 (and
+// the version and install refusals).
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -45,7 +48,7 @@ import {
 } from '../core/build-report.js';
 import { parseServerOutput } from '../core/bind-parse.js';
 import { CARGO_ARGS, crateName, parseCargo, VERIFY_CARGO_FAILED } from '../core/cargo.js';
-import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession } from '../core/exec.js';
+import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { loadBundle } from '../core/knowledge.js';
 import { findProject, type Project } from '../core/project.js';
 import {
@@ -136,6 +139,7 @@ export const VERIFY_NEXT = Object.freeze({
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
+  busy: (pid: number) => `Wait for forma verify (pid ${pid}) to finish, then run forma verify again`,
 });
 
 function catalogueFor(coreVersion: string): CatalogueLookup {
@@ -293,7 +297,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   } catch {
     // The crate name only breaks a tie between bins.
   }
-  const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate);
+  const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal);
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
@@ -378,20 +382,28 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
     let manifest: Manifest | null = null;
     let complete = false;
+    // A forwarded signal stopped the session: run no further level.
+    const live = () => session.abortedBy === null;
     try {
-      const reaped = await session.start();
+      let reaped;
+      try {
+        reaped = await session.start();
+      } catch (err) {
+        if (!(err instanceof SessionBusy)) throw err;
+        // Refused before anything is stopped or started; the other run's pidfile stays as it is.
+        throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds target/forma-cli/verify.pid`, [VERIFY_NEXT.busy(err.owner)], { pid: err.owner });
+      }
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
-      if (reaped.busyOwner) st.info.push(`another forma verify (pid ${reaped.busyOwner}) is running in this app`);
       const built = await buildLevel(project, config, session, env, st);
       manifest = readManifest(manifestPath);
-      if (level === 'full' && built) {
+      if (level === 'full' && built && live()) {
         if (project.mode === 'ts-only') {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
           complete = distLevel(manifest, config, st);
         } else if (distLevel(manifest, config, st)) {
-          const exe = await cargoLevel(project, session, env, st);
-          if (exe) {
+          const exe = live() ? await cargoLevel(project, session, env, st) : null;
+          if (exe && live()) {
             await serveLevel(project, config, manifest, exe, session, env, st);
             complete = st.steps.bind === 'ok' && st.steps.pages === 'ok';
           }
@@ -404,6 +416,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.push(VERIFY_NEXT.background);
     } finally {
       await session.close();
+    }
+    if (session.abortedBy) {
+      complete = false;
+      st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
     }
     manifest = readManifest(manifestPath);
     const stale = inputsChanged(before, snapshotInputs(project.root, skip));

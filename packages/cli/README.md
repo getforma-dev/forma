@@ -34,7 +34,10 @@ one GET per route. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
 RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
 leaves and `stale:true` when an input changed mid-run. Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a
-stdin-EOF watchdog, so killing the CLI leaves no process behind.
+stdin-EOF watchdog, so killing the CLI leaves no process behind. One verify
+runs per app: a second one while the first is alive is refused with `CLI-013`
+(exit 3) and touches nothing of the first. It requests only paths on the
+server's own loopback origin.
 `FORMA_CLI_NO_EXEC=1` refuses it (`CLI-005`); never run it with production
 credentials in the environment: the app's `main()` runs.
 
