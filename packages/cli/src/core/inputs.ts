@@ -58,6 +58,11 @@ const CARGO_FILES = ['Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml
 /** A folder @getforma/build works in beside its output folder (packages/build/src/output.ts): an interrupted build leaves it, the next removes it. */
 const BUILD_WORKING = /^\.(.+)\.forma-(?:staging|previous)-\d+-[0-9a-f]{8}$/;
 
+/** Whether a path from the npm folder is in a working folder of the build, whatever its output folder is. */
+export function inBuildWorking(rel: string): boolean {
+  return rel.split(path.sep).some((part) => BUILD_WORKING.test(part));
+}
+
 const under = (dir: string, file: string): boolean => {
   const rel = path.relative(dir, file);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));

@@ -62,7 +62,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
-import { changedInputs, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
+import { changedInputs, inBuildWorking, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
@@ -994,7 +994,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     if (config?.outputUnknown) {
       // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
       const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);
-      changed = changed.filter((f) => !wrote.some((dir) => f.startsWith(dir)));
+      // Nor are the folders an interrupted build left, beside whichever folder that was (BB-089).
+      changed = changed.filter((f) => !wrote.some((dir) => f.startsWith(dir)) && !inBuildWorking(path.relative(project.npmDir, f)));
     }
     const stale = changed.length > 0;
     const dist = st.steps.dist === 'skipped' ? 'unknown' : distMode(manifest);
