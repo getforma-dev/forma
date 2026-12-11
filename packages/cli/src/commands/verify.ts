@@ -81,7 +81,7 @@ import {
   type VerifyStep,
 } from '../core/render.js';
 import { readInPart } from '../core/rust-scan.js';
-import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -788,7 +788,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
     else {
-      const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+      const cause = exitCause(r.stderr, r.stdout);
       st.diagnostics.push({
         layer: 'serve',
         code: VERIFY_SERVER_EXITED,
@@ -796,7 +796,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
         file: '',
         line: 0,
         column: 0,
-        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${firstLine ? `: ${firstLine}` : ''}`,
+        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${cause ? `: ${cause}` : ''}`,
       });
       if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
         st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);

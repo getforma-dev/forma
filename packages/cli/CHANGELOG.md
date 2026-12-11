@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-093): VERIFY-003 gives what stopped the server: the last
+  panic with its text, else the last `Error` line, the last ERROR log line or
+  the last line that is no log line. Before, the first line of stderr.
+
 - Bug bash round 4 (BB-089): the folders an interrupted frontend build leaves
   beside its output (`admin/.dist.forma-staging-*`, `.dist.forma-previous-*`)
   are no input of `forma verify`: the next run on an unedited app is not stale.

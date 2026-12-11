@@ -23,10 +23,11 @@
 // request.
 
 import { connect } from 'node:net';
+import { tracingHead } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
-import type { RawVerifyDiagnostic } from './render.js';
+import { stripUnsafe, type RawVerifyDiagnostic } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
@@ -301,4 +302,48 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
     if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${route}`);
     return null;
   }
+}
+
+const PANIC = /\bpanicked at (.*)$/;
+/** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace. */
+const PANIC_END = /^(?:$|note:|stack backtrace:)/;
+
+/** The last line that passes `test`, or undefined. */
+function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
+  return [...lines].reverse().find(test);
+}
+
+/** The last panic in these lines, as `panicked at <place>: <text>`, or undefined. */
+function lastPanic(lines: readonly string[]): string | undefined {
+  const at = lines.reduce((found, l, i) => (PANIC.test(l) ? i : found), -1);
+  if (at < 0) return undefined;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l) => PANIC_END.test(l));
+  const text = end < 0 ? rest : rest.slice(0, end);
+  return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
+}
+
+/** What stopped the server, where one stream names it (BB-093), the surest first. */
+function namedCause(lines: readonly string[]): string | undefined {
+  const level = (l: string) => tracingHead(l)?.level;
+  return (
+    lastPanic(lines) ??
+    last(lines, (l) => /^[Ee]rror\b/.test(l)) ??
+    last(lines, (l) => level(l) === 'ERROR') ??
+    last(lines, (l) => l !== '' && level(l) === undefined)
+  );
+}
+
+/**
+ * What VERIFY-003 gives as the cause of a server that exited (BB-093), from
+ * its stderr, then its stdout: the last panic with its text, else the last
+ * line that starts with Error, else the last ERROR log line, else the last
+ * line that is no log line; and when both hold log lines only, the last of
+ * them. Null when the server printed nothing but its listen line.
+ */
+export function exitCause(stderr: string, stdout: string): string | null {
+  const read = (text: string) => text.split(/\r?\n/).map(stripUnsafe).filter((l) => !LISTENING.test(l));
+  const err = read(stderr);
+  const out = read(stdout);
+  return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], Boolean) ?? null;
 }
