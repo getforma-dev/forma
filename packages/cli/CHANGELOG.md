@@ -33,6 +33,15 @@
   recipe's own code into the scaffolded minimal and native-router pages and
   expects `forma check` to find nothing.
 
+- Bug bash round 3 (BB-083): a value on a global flag is refused for what it
+  is. `forma info --json=true` answers `flag --json takes no value`, exit 2,
+  as a `forma-refusal/1` object on stdout (an argument that names `--json`
+  asks for JSON), with the next line `forma info --help`; `--help=1`, `-h=1`
+  and `--version=1` answer the same way. Before, the answer was `unknown flag
+  --json for forma info`, in text, and its next line pointed at a help that
+  lists `--json`. The global flags are one table that both parsers read after
+  a flag is split at `=`.
+
 - Bug bash round 3, next lines (BB-082): an npm next line is written for the
   folder the command ran in. In `admin/`, `forma info` prints `next: npm run
   build:ssr (the SSR build)` for a CLI-007 flag and `forma agents --client
@@ -65,6 +74,15 @@
   keeps its words. `forma explain CLI-004` now says what the code means for
   `forma agents`, its one emitter in 3.2.1, and how to clear it.
 
+- Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
+  pager closed early, a harness that dropped the pipe, `forma docs core-api |
+  true`), forma writes nothing more and exits with the status the command
+  reached: 0 for an answer, 2 for a refusal. Before, it died with Node's
+  `Unhandled 'error' event ... write EPIPE` stack and exit 1. For `forma mcp`
+  a client that stops reading stdout ends the session as one that closes
+  stdin does (exit 0, nothing on stderr); before, the server died with the
+  same stack and a `MaxListenersExceededWarning`.
+
 - Bug bash round 3 (BB-073): when the esbuild service gives no answer about a
   browser page file that forma's parser could not read (it did not answer by
   the deadline, or it is dead), `forma check` does not ask it about the files
@@ -92,6 +110,104 @@
   npm ci`, exit 3. Only the error's class is named, never its text or a path.
   Before, it was an uncoded internal error with exit 1, no next line and the
   absolute path of the file.
+
+- Bug bash round 3 (BB-071, BB-088; ruling D69(a)): the scan of each Rust file
+  works within a counted budget, so no `src/main.rs` under the scan's 1 MiB
+  cap makes `forma info` slow or makes it fail. The scan counts one for each
+  character it looks at and one for each item it keeps; a file may cost 64
+  for each character of its source plus 2 million. A scan that would pass
+  that stops and keeps what it found, and `forma info` (and `forma verify`'s
+  dist step, which shares the scan) prints one info line, first: `src/main.rs
+  was read only in part: it takes more work to scan than forma allows, so
+  some routes or props may be missing`. The exit stays 0. A page the scan did
+  not reach has its struct and its route `unknown`, never "none", and the
+  dist step does not say the server embeds another folder on the strength of
+  a file it read only in part. The work is counted, not timed, so the same
+  file gives the same answer on every machine. A plain file costs about 10
+  for each character: the 3.2 templates' `main.rs` cost 63,000 to 84,000 of a
+  budget near 2.5 million.
+  The budget stands in for one more special case: a run of struct heads
+  before one body was read once for each head (2,000 heads before 6,000
+  fields took 4 s; 6,000 before 18,000, 313 KB, ended in a heap abort after
+  39 s); both now answer in about half a second, read only in part.
+  BB-088: a file with more finds than one call takes arguments (about 115,000
+  `.bind("")`, or 173,000 `.nest(`, both under 1 MiB) made `forma info` fail,
+  uncoded, with `Maximum call stack size exceeded`, exit 1. The finds are
+  copied one by one now; both files are read whole, in 0.2 s and 1.2 s.
+  The attributes before a `mod name;` are read in one counted pass back over
+  the 400 characters before it; the pattern that read them was tried from
+  every place in those 400 characters (86,000 `#[#[#[mod a;` took 8.6 s; the
+  file is now read only in part, in under a second). A file with thousands
+  of `mod` lines packed together (more than about 4,000 of the shortest) is
+  read only in part for the same reason. A field's visibility and name and a
+  `#[props(rename = ..)]` are read by hand too, so that their work is
+  counted; what each reads is unchanged. A module name declared more than
+  once in a file (`#[cfg(unix)] mod sys;` beside `#[cfg(windows)] mod sys;`)
+  is looked for once, and a missing one is said once, not once for each line.
+  A run over several files has a bound of its own, for all of them: it keeps
+  no more than 1,000,000 items and characters of their text, and spends no
+  more than two files of the largest size may. The file that would pass
+  either is read only in part; the files after it are not read, and an info
+  line says so (`rust: the app takes more work to scan than forma allows;
+  src/m1.rs and later ones were not read`). Before, each of up to 64 files
+  could keep all that its own budget allows: an app of 63 modules of 1 MB,
+  each 16,000 struct heads before one body, ended in a heap abort (exit
+  134) after 27 s; it now answers in about half a second. A template keeps
+  about 300.
+
+- Bug bash round 3 (BB-071): `forma info` (and the Rust scan `forma verify`
+  shares) answers in time that grows with the size of `src/main.rs`, not with
+  its square, when the file holds many brackets left open: thousands of
+  unclosed `.route(`, `.bind::<A>(`, `#[derive(PageProps)] struct A {` or
+  `#[folder = "`, or thousands of `mod a;` lines. 32,000 unclosed `.route(`
+  (232 KB, under the scan's 1 MiB cap) took about 50 s and now take a few
+  milliseconds. One pass over the file gives every bracket's closer and the
+  brace depth at every offset; before, each match walked from its bracket to
+  the end of the file, and each `mod` counted braces from the start. What the
+  scan reads is unchanged, with one exception below.
+  Two more shapes are linear too. A run of attributes before a struct is
+  stepped over once, not once more from each `#[derive(PageProps)]` in it
+  (40,000 derives before one struct: 37 s, now under 0.2 s). And a field whose
+  type is longer than 4,096 characters of source is not read: its struct has
+  `fields: "unknown"`. Such a field holds other items (a PageProps struct
+  inside a struct inside a struct), and each struct kept the text of
+  everything inside it: 10,000 levels took 7 s and 1.8 billion characters of
+  type text, and 20,000 levels (728 KB) ended `forma info` with a heap abort.
+  The same holds for a derive list: one longer than 4,096 characters between
+  its parentheses is not read, and the scan says so (`a #[derive(..)] at
+  <file>:<line> is too long for the scan to read`), so a struct under it is
+  not listed and a page bound to it has `fields: "unknown"`. Derive lists
+  closed one inside the other were each cut at every comma once per list
+  around them: 18,000 levels (260 KB) took 16 s and now take 0.1 s. A shorter
+  list is read as before.
+  A struct is read once however many `#[derive(PageProps)]` stand before it:
+  each derive of the run read the whole body again and kept its own list of
+  the fields, so 3,000 derives before a struct of 9,000 fields took 18 s, and
+  5,952 before 17,857 (258 KB) ended `forma info` with a heap abort. The
+  derives now share the one list read; the scan still lists the struct once
+  for each derive.
+  And a field attribute is read for `props(rename = "..")` at its two ends,
+  not searched quote by quote: an attribute that holds the next struct, with
+  its own such attribute, was searched once per level, so 15,000 levels
+  (990 KB) took 6 s and now take under 0.1 s. A rename is read as before.
+
+- Bug bash round 3 (BB-070, BB-074): a page or a route named after a member
+  every JavaScript object inherits (`constructor`, `toString`, `valueOf`,
+  `hasOwnProperty`, `isPrototypeOf`, `__proto__`) is a name like any other.
+  `forma check` on an app whose page is `constructor.js` answers as for any
+  page (the `CHECK-102` note when it is missing from `ssrEntryPoints`, exit
+  0), and `forma check --log` on a line such as `BIND-101 route constructor
+  props count: ...; TypeScript app.tsx:3:20` gives the `BIND-101` finding,
+  exit 2. Before, both failed with `forma: internal error`, exit 1. The tables
+  the CLI builds from `build.ts` (`routes`, `ssrEntryPoints`, every object it
+  reads there) and from `dist/manifest.json` (`routes`, `aliases`) now have no
+  prototype, so no lookup by project or log text can find an inherited member,
+  and a computed or shorthand `__proto__` key is a key. Written plainly in
+  `build.ts`, `__proto__: base` names the object's prototype in JavaScript and
+  is no key of it: the CLI lists no route or page of that name, sets no
+  prototype and follows none, and says the object was not wholly read (the
+  `unread` list: `routes`, `ssrEntryPoints` or `build call`), unless the
+  prototype is `null`.
 
 - Bug bash round 3 (BB-069): when esbuild's service cannot be started because
   the machine has no file handle left (EMFILE, ENFILE), `forma check` skips

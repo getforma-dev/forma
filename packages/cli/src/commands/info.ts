@@ -18,7 +18,7 @@ import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
-import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
+import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
 
@@ -378,9 +378,11 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
-      if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       // The built modes above are the build's folder; the server serves the one it embeds (BB-033).
       const link = scan ? distLink(project, config, scan) : null;
+      // A file whose scan stopped at its work budget (D69(a)) is said first: a file like that can fill the info lines by itself.
+      if (link && link.state !== 'differs') info.unshift(...(link.partial ?? []).map(readInPart));
+      if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       if (link?.state === 'differs') {
         info.push(`build.ts writes ${displayPath(link.built, pathCtx)}, but ${displayPath(link.file, pathCtx)} embeds ${displayPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
       }
