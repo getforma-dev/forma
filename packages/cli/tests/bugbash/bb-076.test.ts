@@ -178,6 +178,57 @@ describe('check --log: mixed encodings, the rest of the class (BB-076)', () => {
     expect(stray.text).toBe(`a\0\nb\0c\n${BIND}\n`);
   });
 
+  // The review of the first fix: in UTF-16 a 0x0A byte is also half of a
+  // character (U+4E0A is 0A 4E in little-endian). Such a byte is no line
+  // break, and a log in one encoding is still read as that one encoding.
+  const WIDE = 'BIND-101 route /café props 名前: 不是字段';
+  const ONE_ENCODING: Array<[string, Buffer, string, string]> = [
+    ['UTF-16 LE with a mark, a line that starts with U+4E0A', Buffer.concat([BOM_LE, LE(`starting\r\n上传失败\r\n${WIDE}\r\n`)]), `starting\r\n上传失败\r\n${WIDE}\r\n`, 'LE'],
+    ['the same with LF line breaks', Buffer.concat([BOM_LE, LE(`starting\n上传失败\n${WIDE}\n`)]), `starting\n上传失败\n${WIDE}\n`, 'LE'],
+    ['the same without a mark', LE(`starting\r\n上传失败\r\n${WIDE}\r\n`), `starting\r\n上传失败\r\n${WIDE}\r\n`, 'LE'],
+    ['UTF-16 LE without a mark, the first line starts with U+4E0A', LE(`上传失败\r\n${WIDE}\r\n`), `上传失败\r\n${WIDE}\r\n`, 'LE'],
+    ['UTF-16 LE, lines that start with U+010A and U+0A0A', Buffer.concat([BOM_LE, LE(`starting\r\nĊa\r\nਊਊ b\r\n${WIDE}\r\n`)]), `starting\r\nĊa\r\nਊਊ b\r\n${WIDE}\r\n`, 'LE'],
+    ['UTF-16 BE with a mark, a line that starts with U+0A4E', Buffer.concat([BOM_BE, BE(`starting\r\n੎传失败\r\n${WIDE}\r\n`)]), `starting\r\n੎传失败\r\n${WIDE}\r\n`, 'BE'],
+    ['UTF-16 BE with LF line breaks', Buffer.concat([BOM_BE, BE(`starting\n੎传\n${WIDE}\n`)]), `starting\n੎传\n${WIDE}\n`, 'BE'],
+    ['UTF-16 LE, a last line with no line break that starts with U+4E0A', Buffer.concat([BOM_LE, LE(`starting\r\n上传失败: ${WIDE}`)]), `starting\r\n上传失败: ${WIDE}`, 'LE'],
+  ];
+  it.each(ONE_ENCODING)('%s: read as one encoding, and the finding after it keeps its route and prop', async (_name, bytes, text, order) => {
+    const r = await read(bytes);
+    expect(r.text).toBe(text);
+    expect(r.info).toEqual([`log: read as UTF-16 ${order} text`]);
+    const c = await check(bytes);
+    expect(c.exit).toBe(2);
+    expect(c.body.diagnostics).toMatchObject([{ code: 'BIND-101', prop_path: '名前', message: '不是字段' }]);
+    expect((c.body.diagnostics[0] as { route?: string }).route).toBe('/café');
+    expect(c.body.info.filter((line) => line.startsWith('log:'))).toEqual([`log: read as UTF-16 ${order} text`]);
+  });
+
+  it('UTF-8 lines after UTF-16 ones are still read as UTF-8 when a line break of theirs sits where a character could start', async () => {
+    // An odd number of UTF-8 bytes to the first line break: the 0x0A is on a code unit's first byte.
+    const logs: Array<[Buffer, string]> = [
+      [Buffer.concat([BOM_LE, LE('server starting\r\n'), U8(`ab\n${BIND}\n`)]), `server starting\r\nab\n${BIND}\n`],
+      [Buffer.concat([BOM_LE, LE('server starting\r\n'), U8(`ab\ncd\n${BIND}\n`), LE('done\r\n')]), `server starting\r\nab\ncd\n${BIND}\ndone\r\n`],
+      [Buffer.concat([BOM_LE, LE('server starting\r\n'), U8(`ab\n${BIND}\n`), LE('done\r\n')]), `server starting\r\nab\n${BIND}\ndone\r\n`],
+    ];
+    for (const [bytes, text] of logs) expect((await read(bytes)).text).toBe(text);
+  });
+
+  it('a UTF-8 log with a stray NUL is no mix: its text and its findings are as before, with the NUL info line', async () => {
+    const NUL_INFO = 'log: it holds NUL bytes, which are not text; a line with one may give no finding';
+    // A NUL inside a code: that line gives no finding, the next one does, and nothing is refused.
+    const inCode = U8(`ok\nBIND-\x00101 route / props a: b\n${BIND}\n`);
+    const r = await read(inCode);
+    expect([r.text, r.info]).toEqual([`ok\nBIND-\x00101 route / props a: b\n${BIND}\n`, [NUL_INFO]]);
+    const c = await check(inCode);
+    expect(c.exit).toBe(2);
+    expect(c.body.diagnostics).toMatchObject([{ code: 'BIND-101', prop_path: 'label' }]);
+    // A NUL before the last line break: one pair of bytes is no UTF-16 line.
+    for (const text of [`${BIND}\na\x00\n`, `${BIND}\nabc\x00\n`, `a\x00\n${BIND}\nb\x00\n`]) {
+      const last = await read(U8(text));
+      expect([last.text, last.info], JSON.stringify(text)).toEqual([text, [NUL_INFO]]);
+    }
+  });
+
   it('a 1 MiB log of lines that change encoding is read in linear time', async () => {
     const pair = Buffer.concat([U8('x\n'), LE('y\r\n')]);
     const bytes = Buffer.concat(Array.from({ length: Math.floor((1024 * 1024) / pair.length) }, () => pair));
