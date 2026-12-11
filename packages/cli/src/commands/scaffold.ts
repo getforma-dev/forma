@@ -104,7 +104,7 @@ function fit(data: AddData): AddData {
   do {
     lines.length -= Math.max(1, Math.min(lines.length - 1, Math.ceil(over() / 200)));
     data.diff = `${lines.join('\n')}\n`;
-    data.info[data.info.length - 1] = `the diff is cut to ${lines.length} of its ${total} lines, so it cannot be applied; forma add --write writes all of it`;
+    data.info[data.info.length - 1] = `the diff is cut to ${lines.length} of its ${total} lines, so it cannot be applied; ${data.written ? 'the files hold' : 'forma add --write writes'} all of it`;
   } while (over() > 0 && lines.length > 1);
   return data;
 }

@@ -57,6 +57,13 @@ export function blockEnd(source: Source, start: number): number {
   return -1;
 }
 
+/** The first line of the item that stands at a line: the attributes and comments right above it are its own. */
+export function itemStart(source: Source, line: number): number {
+  let at = line;
+  while (at > 0 && source.lines[at - 1]!.trim() !== '' && !/[};]$/.test(source.code[at - 1]!.trim())) at--;
+  return at;
+}
+
 /** A block: the line that opens it and the line that closes it. */
 export interface Block {
   start: number;

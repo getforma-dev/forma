@@ -23,7 +23,7 @@ import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.j
 import { parseJson } from '../core/json.js';
 import { projectPath, projectText } from '../core/render.js';
 import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
-import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
+import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
 import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
@@ -389,18 +389,20 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
       `Pick another page name: forma add page <name> --route ${req.route}`,
     ]);
   }
-  collisions(root, req, main, build, config, mainSource.lines.slice(state!.start, state!.end + 1).join('\n'));
+  const code = mainSource.code;
+  collisions(root, req, code.join('\n'), build, config, code.slice(state!.start, state!.end + 1).join('\n'));
 
   const indentAt = (source: Source, i: number) => indentOf(source.lines[i]!);
   const entryIn = (source: Source, block: Block, line: string): Insertion => ({ at: entryPlace(source, block), lines: [`${entryIndent(source, block)}${line}`] });
-  const structAt = state!.start > 0 && mainSource.lines[state!.start - 1]!.trim() === '' ? state!.start - 1 : state!.start;
+  const stateAt = itemStart(mainSource, state!.start);
+  const structAt = stateAt > 0 && mainSource.lines[stateAt - 1]!.trim() === '' ? stateAt - 1 : stateAt;
   const mainIns: Insertion[] = [
     { at: structAt, lines: parts.struct },
     entryIn(mainSource, state!, parts.field),
     { at: finalize, lines: parts.bind.map((l) => `${indentAt(mainSource, finalize)}${l.slice(4)}`) },
     entryIn(mainSource, literal!, parts.literal),
     { at: favicon, lines: [`${indentAt(mainSource, favicon)}${parts.route}`] },
-    { at: faviconFn, lines: [...parts.handler, ''] },
+    { at: itemStart(mainSource, faviconFn), lines: [...parts.handler, ''] },
   ];
   const lastRoute = buildSource.code.slice(routes!.start + 1, routes!.end).filter((l) => l.trim() !== '').at(-1) ?? '';
   // The build takes no route without its css.

@@ -84,7 +84,7 @@ forma add island Clock --page settings --write
 
 Without `--write`, each prints the diff and writes nothing; `git apply` takes
 that diff. With it, all the files are written or none, and the answer holds
-`forma check`'s. Neither runs anything of the app. A coding agent with the MCP
+`forma check`'s, with its exit status. Neither runs anything of the app. A coding agent with the MCP
 tools gets the same diff from `scaffold`, which never writes.
 
 `forma add page` makes `admin/src/<name>/app.tsx`, its three lines in
