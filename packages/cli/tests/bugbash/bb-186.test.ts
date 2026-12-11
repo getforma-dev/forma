@@ -3,9 +3,11 @@
 // errors in a dependency's lib.rs, exit 2, and no `rustup target add` line.
 // rustc says what is missing in a note under its error.
 
+import { chmodSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseCargo } from '../../src/core/cargo.js';
+import { write } from '../fixtures.js';
 import { stackApp, stubCargo, verify, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const ROOT = path.resolve('/work/app');
@@ -48,7 +50,11 @@ describe('BB-186: a Rust target that is not installed is the machine', () => {
   });
 
   it.skipIf(process.platform === 'win32')('verify full: CLI-003, exit 3', async () => {
-    const r = await verify(stackApp(WRITES_MANIFEST()), 'full', stubCargo(`cat <<'X'\n${MISSING('/registry/serde/src/lib.rs')}\nX\necho '${NOT_COMPILED.replace(/`/g, '')}' >&2\nexit 101`));
+    const bin = stubCargo(`cat <<'X'\n${MISSING('/registry/serde/src/lib.rs')}\nX\necho '${NOT_COMPILED.replace(/`/g, '')}' >&2\nexit 101`);
+    // rustup's line is given only where rustup is on cargo's PATH (BB-187).
+    write(path.join(bin, 'rustup'), '#!/bin/sh\nexit 0\n');
+    chmodSync(path.join(bin, 'rustup'), 0o755);
+    const r = await verify(stackApp(WRITES_MANIFEST()), 'full', bin);
     expect(r.data.diagnostics.map((d) => [d.layer, d.code])).toEqual([['rust', 'CLI-003']]);
     expect(r.data.next).toEqual([`rustup target add ${TARGET}`]);
     expect(r.exit).toBe(3);
