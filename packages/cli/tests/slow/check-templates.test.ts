@@ -300,6 +300,25 @@ describe('check-templates: types (step 1.5)', () => {
   });
 });
 
+describe('check-templates: a page that esbuild could not read whole (BB-138)', () => {
+  const HELLO = "import { h } from '@getforma/core';\nexport function Hello(props: { count: number }) {\n  return <p>{props.count}</p>;\n}\n";
+  const codes = async (from: string, hello = HELLO) => {
+    const app = apps['native-router'];
+    const home = readFileSync(path.join(app, 'admin', 'src', 'home', 'app.tsx'), 'utf8');
+    seed(app, 'src/components/Hello.tsx', hello);
+    seed(app, 'src/home/app.tsx', `import { Hello } from '${from}';\n${home.replace('<Counter count={props.count} />', '<Counter count={props.count} /><Hello count={props.count} />')}`);
+    const { data } = await checkCommand.run({ noTypes: true }, { cwd: app, cliVersion: ownVersion() });
+    restore.forEach((text, file) => (text === null ? rmSync(file, { force: true }) : writeFileSync(file, text)));
+    return where(data);
+  };
+
+  it("a wrong import path or a module that does not parse: no BUILD-610 of the compiler's", async () => {
+    expect(await codes('../components/Hello')).toEqual([]);
+    expect(await codes('../components/Helo')).toEqual(['CHECK-001 admin/src/home/app.tsx:1']);
+    expect(await codes('../components/Hello', `${HELLO}<<<<<<< HEAD\n`)).toEqual(['CHECK-001 admin/src/components/Hello.tsx:5']);
+  });
+});
+
 describe('check-templates: guard (runs the compiler and esbuild only)', () => {
   function listing(dir: string, out = new Map<string, number>()): Map<string, number> {
     for (const name of readdirSync(dir)) {
