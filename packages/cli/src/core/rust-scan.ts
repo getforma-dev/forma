@@ -1288,9 +1288,22 @@ export function embedFolders(scan: RustScan): RustEmbedFolder[] {
   return embedReport(scan).folders;
 }
 
-/** A route with its parameters' names left out, as axum's router compares two: `/people/{id}`, `/people/{person_id}` and `/people/:id` are one (BB-142). */
+/**
+ * A route as axum's router compares two: its parameters' names left out
+ * (`/people/{id}`, `/people/{person_id}` and `/people/:id` are one, BB-142),
+ * and percent-decoded (`/%C3%A9cole` is `/école`, BB-164). What does not decode
+ * stays as written, and so does an escape that is no other spelling of its
+ * character (`%2F` is no slash).
+ */
 export function routeShape(route: string): string {
-  return route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+  const shape = route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+  return shape.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURI(escapes);
+    } catch {
+      return escapes;
+    }
+  });
 }
 
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */

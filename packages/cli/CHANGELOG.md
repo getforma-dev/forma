@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-164): `/école` in `build.ts` and `/%C3%A9cole` in `main.rs`,
+  the form axum matches, are one route. `forma info` said "route not in main.rs"
+  of a page that is served.
+
 - Bug bash round 6 (BB-163): with `.typed_get(…)`, `.routes(…)`, `.api_route(…)`
   or `.route_with_tsr(…)` in the Rust sources, `forma info` says "route in
   main.rs unknown". Before: "route not in main.rs", for a page that is served.
