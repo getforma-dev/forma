@@ -47,11 +47,21 @@ describe('BB-126: an entry that names no file is the page\'s CHECK-001, at the p
     expect(r.exit).toBe(2);
   });
 
-  // A server-rendered page of such an app is not checked at all, and check says so (BB-128).
+  // A server-rendered page of such an app is not checked at all, and check says so (BB-128):
+  // check-fast.test.ts has one whose entries are not there, exit 0.
   it('a browser app with no compiler', async () => {
     const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('ssr: true', 'ssr: false').replace('src/about/', 'src/abuot/'));
     rmSync(path.join(root, 'admin', 'node_modules', '@getforma', 'compiler'), { recursive: true });
     expect((await check(root)).found).toEqual([missing('about', 'admin/src/abuot/app.tsx')]);
+  });
+
+  it('a server-rendered page, with a compiler installed that cannot check it', async () => {
+    const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('src/about/', 'src/abuot/'));
+    write(path.join(root, 'admin', 'node_modules', '@getforma', 'compiler', 'dist', 'index.js'), 'export {};\n');
+    const r = await check(root);
+    expect(r.found).toEqual([missing('about', 'admin/src/abuot/app.tsx')]);
+    expect(r.data.layers.compiler).toBe('n/a');
+    expect(r.exit).toBe(2);
   });
 
   it('a TypeScript-only app', async () => {
