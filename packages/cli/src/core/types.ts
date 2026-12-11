@@ -68,6 +68,11 @@ function lackingAttribute(message: string): string | null {
   return /Property '([^']+)' does not exist on type '\w*(?:HTML|SVG)Attributes\b/.exec(message)?.[1] ?? null;
 }
 
+/** Whether that type is one of an SVG element's (SVGAttributes<SVGPathElement>), not an HTML element's. */
+function onSvgType(message: string): boolean {
+  return /does not exist on type '\w*SVG\w*Attributes\b/.test(message);
+}
+
 /** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
 const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | ((message: string) => boolean); fix: string | ((message: string) => string) }[] = [
   {
@@ -84,14 +89,14 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | (
   {
     // A camelCase SVG name (vectorEffect): in an <svg> the compiler refuses it (BUILD-610), so the line names SVG's spelling.
     codes: ['TS2322'],
-    message: (message) => svgSpelling(lackingAttribute(message) ?? '') !== null,
+    message: (message) => onSvgType(message) && svgSpelling(lackingAttribute(message) ?? '') !== null,
     fix: (message) =>
       `Write it ${svgSpelling(lackingAttribute(message) ?? '')}, as SVG does (in an <svg> the compiler reads only that spelling); if TypeScript still lacks it, declare that spelling in admin/src/jsx.d.ts as \`forma docs recipes/form-post\` shows`,
   },
   {
     // A standard attribute the page still renders (inputmode, datetime), on one of jsx.d.ts's attribute types.
     codes: ['TS2322'],
-    message: (message) => standardAttribute(lackingAttribute(message) ?? ''),
+    message: (message) => standardAttribute(lackingAttribute(message) ?? '', onSvgType(message)),
     fix: "Forma 3.2's JSX types lack some standard attributes; use the spelling TypeScript suggests, or declare it in admin/src/jsx.d.ts as `forma docs recipes/form-post` shows",
   },
   {

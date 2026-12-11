@@ -36,6 +36,8 @@ clippathunits filterunits primitiveunits stddeviation in in2 result operator mod
 const fold = (name: string) => name.toLowerCase().replaceAll('-', '');
 
 const NAMES: ReadonlySet<string> = new Set(`${HTML} ${SVG}`.split(/\s+/).map(fold));
+/** HTML's names alone: an SVG-only name (font-size, clip-path) is no attribute of an HTML element. */
+const HTML_NAMES: ReadonlySet<string> = new Set(HTML.split(/\s+/).map(fold));
 
 /** SVG's hyphenated names by their folded form: in an <svg> the compiler reads only that spelling (BUILD-610). */
 const SVG_HYPHENATED: ReadonlyMap<string, string> = new Map(
@@ -49,7 +51,11 @@ export function svgSpelling(name: string): string | null {
   return /[A-Z]/.test(name) ? (SVG_HYPHENATED.get(fold(name)) ?? null) : null;
 }
 
-/** Whether a JSX property name is a standard attribute of HTML or SVG, as HTML writes it or in its camelCase form. */
-export function standardAttribute(name: string): boolean {
-  return NAMES.has(fold(name)) || /^(?:aria|data)(?:-|[A-Z])./.test(name);
+/**
+ * Whether a JSX property name is a standard attribute, as HTML writes it or in
+ * its camelCase form: of HTML or SVG on an SVG element's type (`svg`), of HTML
+ * alone on an HTML element's.
+ */
+export function standardAttribute(name: string, svg = true): boolean {
+  return (svg ? NAMES : HTML_NAMES).has(fold(name)) || /^(?:aria|data)(?:-|[A-Z])./.test(name);
 }
