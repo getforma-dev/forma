@@ -128,7 +128,8 @@ function machineError(lines: readonly string[]): { line: string; next: string | 
 const NO_TARGET = /\bthe `([^`]+)` target may not be installed\b/;
 const NO_LINKER = /\blinker `([^`]+)` not found\b|`(link\.exe)` was not found\b/;
 const NO_XCODE = /\bxcrun: error: invalid active developer path\b/;
-const NEVER_EXECUTED = /could not execute process `([^`\s]+)[^`]*` \(never executed\)/;
+/** cargo's own error at the margin, for a program it runs itself (rustc, the wrapper): a build script's is under another error. */
+const NEVER_EXECUTED = /^error: could not execute process `([^`\s]+)[^`]*` \(never executed\)/;
 /** A linker of a C toolchain: cc, gcc, clang, link.exe, and their cross-compiling names (x86_64-linux-gnu-gcc). */
 const C_LINKER = /^(?:.*-)?(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+|link\.exe)$/i;
 const C_TOOLCHAIN =
@@ -1153,7 +1154,10 @@ function stderrFailure(stderr: string, fallback: string, root: string): { enviro
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
   }
   const never = plain.findIndex((l) => NEVER_EXECUTED.test(l));
-  const gone = never < 0 ? undefined : plain.slice(never + 1).find((l) => /\(os error 2\)/.test(l));
+  // Its own cause only: the Caused-by lines under it, up to what cargo says next (an error, a warning).
+  const below = never < 0 ? [] : plain.slice(never + 1);
+  const end = below.findIndex((l) => CARGO_SAYS.test(l));
+  const gone = below.slice(0, end < 0 ? undefined : end).find((l) => /\(os error 2\)/.test(l));
   if (gone !== undefined) {
     const said = `${plain[never].replace(/^error: /, '')}: ${gone.trim()}`;
     const message = plain[never] === firstError ? said : `${firstError.replace(/^error: /, '')} (${said})`;
