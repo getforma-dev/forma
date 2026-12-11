@@ -347,14 +347,27 @@ function writes(config: BuildConfig): string | null {
  * The one of several build() calls the CLI reads (BB-107): the one whose
  * output folder the server embeds; when none or several are, the first (of
  * those) that has server-rendered pages, else the first.
+ *
+ * Until a call is known to be the one embedded, one that was not read whole
+ * may be it. It is the one read when the server embeds a folder of the
+ * frontend that no other call writes; else its pages are named as not read.
  */
 function pickCall(calls: BuildConfig[], embedded: string[]): BuildConfig {
+  const first = (of: BuildConfig[]) => of.find((c) => ssrEntries(c).length > 0) ?? of.find((c) => pagesUnread(c).length > 0) ?? of[0];
   const served = calls.filter((c) => {
     const dir = writes(c);
     return dir !== null && embedded.some((e) => path.relative(e, dir) === '');
   });
-  const from = served.length ? served : calls;
-  return from.find((c) => ssrEntries(c).length > 0) ?? from[0];
+  if (served.length) return first(served);
+  const base = path.dirname(calls[0].file);
+  const unknown = calls.filter((c) => c.outputUnknown);
+  const picked = first(unknown.length && embedded.some((e) => isInsideRel(path.relative(base, e))) ? unknown : calls);
+  const unread = calls.find((c) => pagesUnread(c).length > 0);
+  if (unread && unread !== picked && !picked.unread.includes('build call')) {
+    picked.unread.push('build call');
+    picked.entriesAt = unread.entriesAt;
+  }
+  return picked;
 }
 
 /**
