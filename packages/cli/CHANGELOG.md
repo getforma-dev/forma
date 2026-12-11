@@ -50,9 +50,16 @@
   `<one word> LEVEL <target>:` was known: any other shape gave the code with
   no location and `; Rust src/main.rs:22:5 code="BIND-201" route=/` left in
   the message, and an INFO line in those shapes that quoted a refusal was an
-  error finding, exit 2. One recognizer reads the head in one pass (the first
-  level word of the line, when no server code stands before it), so the same
-  line gives the same finding behind a capture prefix too.
+  error finding, exit 2. One recognizer reads the head in one pass, so the
+  same line gives the same finding behind a capture prefix too. A level word
+  is the head's only where a head can stand: as the line's first word, after
+  a timer, or after a capture prefix that ends in `|`, `:` or `]`. A line
+  that holds a level word anywhere else (`Error: failed with INFO while
+  reading: MANIFEST-101 ...`, env_logger's `[<time> ERROR app] BIND-101 ...`)
+  is no tracing line and gives the finding it gave before. A thread name may
+  hold spaces. On stderr, `forma verify full` still leaves a line that starts
+  as the default head does to the stdout pass; a WARN or ERROR line in any
+  other shape is read there by its level, never dropped.
 
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages

@@ -24,7 +24,10 @@
 // A tracing line is known by one recognizer, tracingHead, whatever settings
 // tracing-subscriber wrote its head with (BB-075): its level decides the
 // severity and the quiet rule, and its message is read without tracing's
-// fields. Every place that knows a tracing line asks tracingHead.
+// fields. Every place that knows a tracing line asks tracingHead. A level
+// word counts only where a head can stand (the line's start, after a timer,
+// after a capture prefix): any other line that holds one is no tracing line
+// and is read as it was before there was a recognizer.
 
 import path from 'node:path';
 import type { Manifest } from './build-report.js';
@@ -82,6 +85,10 @@ const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 const THREAD_ID = /ThreadId\(\d+\)(?!\S)/y;
 const PROPS_AT = /(?:BIND|RENDER)-\d{3} route /y;
 const PLAIN_WORD = /\S+/y;
+/** The target as tracing's default settings write it, with the space after it. */
+const TARGET_AT = /[\w:]+:\s/y;
+/** How a capture prefix ends (docker compose's `|`, journald's `:`, kubectl's `]`). */
+const PREFIX_END = /[|:\]]$/;
 /** The characters of a label up to a space or the `{` that opens a span's fields. */
 const LABEL_RUN = /[^\s{]*/y;
 /** A word a timer prints: digits and a time's punctuation, a month or day name, AM or PM. */
@@ -109,6 +116,14 @@ export interface TracingHead {
   level: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
   /** Where the message starts: after the level and every part of the head that follows it. */
   message: number;
+  /**
+   * The head starts as tracing's default settings write it: a timer of one
+   * word (the line's first word, or an RFC 3339 time behind a prefix), the
+   * level, the target. verify full leaves this line on stderr to the stdout
+   * pass, as it always did (bb-042.test.ts); in any other shape a WARN or
+   * ERROR line on stderr is read there, by its level.
+   */
+  plain: boolean;
 }
 
 const WHITESPACE = /\s/;
@@ -152,6 +167,24 @@ function labelEnd(line: string, at: number): number {
   return SERVER_CODE.test(line.slice(at, i)) ? -1 : i;
 }
 
+/** Whether `word` is one a timer prints. */
+function timerWord(word: string): boolean {
+  return (TIMER_CHARS.test(word) && /\d/.test(word)) || TIMER_NAME.test(word);
+}
+
+/** Where the word that ends at `end` begins; `end` when a space stands there. */
+function wordBegin(line: string, end: number): number {
+  let begin = end;
+  while (begin > 0 && !WHITESPACE.test(line[begin - 1])) begin--;
+  return begin;
+}
+
+/** `end`, or the last position before the whitespace that ends there. */
+function beforeSpace(line: string, end: number): number {
+  while (end > 0 && WHITESPACE.test(line[end - 1])) end--;
+  return end;
+}
+
 /**
  * Where the tracing line whose level is at `level` starts: at its timer. The
  * timer's words are read back from the level, at most TIMER_WORDS of them,
@@ -163,17 +196,81 @@ function labelEnd(line: string, at: number): number {
 function timerStart(line: string, level: number): number {
   let start = level;
   for (let words = 0; words < TIMER_WORDS; words++) {
-    let end = start;
-    while (end > 0 && WHITESPACE.test(line[end - 1])) end--;
-    let begin = end;
-    while (begin > 0 && !WHITESPACE.test(line[begin - 1])) begin--;
+    const end = beforeSpace(line, start);
+    const begin = wordBegin(line, end);
     if (begin === end) break;
     const word = line.slice(begin, end);
-    if (!((TIMER_CHARS.test(word) && /\d/.test(word)) || TIMER_NAME.test(word))) break;
+    if (!timerWord(word)) break;
     start = begin;
     if (RFC_DATE.test(word)) break;
   }
   return start;
+}
+
+/**
+ * Whether the level word at `level` stands where a tracing head's level can,
+ * and whether the head is the plain one (TracingHead.plain); `after` is where
+ * the text after the level starts. A level word anywhere else is a word of
+ * some other line's text (`Error: failed with INFO while reading: ..`,
+ * env_logger's `[<time> ERROR app] ..`), and that line is no tracing line.
+ * The level is a head's when:
+ * - only timer words stand between it and the line's start (none: it is the
+ *   line's first word), or between it and the end of a capture prefix, a word
+ *   that ends in `|`, `:` or `]`. A capture's own time before tracing's
+ *   (docker compose logs -t) is timer words too;
+ * - or the target follows it as the default settings write it (`[\w:]+:`),
+ *   and the word before it opens with an RFC 3339 date, tracing's default
+ *   timer (behind any prefix: containerd's `<time> stderr F `), or is the
+ *   line's first word (a timer of one's own may print any one word). Both
+ *   were tracing lines before there was a recognizer.
+ * Linear: the words before the level are read once, back to front.
+ */
+function headLevel(line: string, level: number, after: number): { plain: boolean } | null {
+  TARGET_AT.lastIndex = after;
+  const target = TARGET_AT.test(line);
+  const lastEnd = beforeSpace(line, level);
+  const lastBegin = wordBegin(line, lastEnd);
+  const plain = target && lastEnd > 0 && (lastBegin === 0 || RFC_DATE.test(line.slice(lastBegin, lastEnd)));
+  for (let end = lastEnd; ; ) {
+    if (end === 0) return { plain };
+    const begin = wordBegin(line, end);
+    const word = line.slice(begin, end);
+    if (!timerWord(word)) {
+      if (PREFIX_END.test(word)) return { plain };
+      break;
+    }
+    end = beforeSpace(line, begin);
+  }
+  return plain ? { plain } : null;
+}
+
+/** Whether a part of the head that follows the thread's name, or the props form, starts at `at`. */
+function headPartAt(line: string, at: number): boolean {
+  if (threadIdEnd(line, at) >= 0 || labelEnd(line, at) >= 0) return true;
+  PROPS_AT.lastIndex = at;
+  return PROPS_AT.test(line);
+}
+
+/**
+ * `at`, or where the thread's name that starts there ends (with_thread_names).
+ * A name has no shape of its own and may hold spaces (`my worker`), so its
+ * words are read as a name only when a part of the head, or the props form,
+ * follows them; otherwise they are the message's first words. A word that
+ * names a server code, or opens a span's fields, is no word of a name.
+ * Linear: each word is read once; a word with a `{` is read to its `}:` once
+ * (labelEnd), and the read of names ends there whatever it finds.
+ */
+function threadNameEnd(line: string, at: number): number {
+  if (headPartAt(line, at)) return at;
+  for (let i = at; ; ) {
+    PLAIN_WORD.lastIndex = i;
+    const word = PLAIN_WORD.exec(line);
+    if (!word || word[0].includes('{') || SERVER_CODE.test(word[0])) return at;
+    const next = afterSpace(line, PLAIN_WORD.lastIndex);
+    if (next === PLAIN_WORD.lastIndex) return at;
+    if (headPartAt(line, next)) return next;
+    i = next;
+  }
 }
 
 /**
@@ -185,14 +282,13 @@ function timerStart(line: string, level: number): number {
  * with_thread_ids), the spans the event is in (`request{method=GET uri=/}:`),
  * the target (absent with_target(false)), the file and line (with_file,
  * with_line_number), then the message.
- * - The level is the first level word of the line. Text before it is the
- *   timer and any capture prefix (docker compose's `app-1  | `, journald's
- *   `Dec 10 04:00:00 host app[123]: `). When that text names a server code or
- *   starts a load line, the line is that refusal and its level word is part
- *   of its message, so it is no tracing line.
- * - The thread's name is one word with no shape of its own. It is read as one
- *   only when a part of the head, or the props form, follows it; otherwise
- *   the word is the message's first.
+ * - The level is the first level word of the line, and only where a head's
+ *   level can stand (headLevel): after nothing, a timer, or a capture prefix
+ *   (docker compose's `app-1  | `, journald's `Dec 10 04:00:00 host
+ *   app[123]: `). When the text before it names a server code or starts a
+ *   load line, the line is that refusal and its level word is part of its
+ *   message, so it is no tracing line.
+ * - The thread's name is words with no shape of their own (threadNameEnd).
  * - Every label after that (labelEnd) is the head's; the message starts at
  *   the first word that is none.
  * One pass, left to right, over patterns that each read a position once: no
@@ -203,20 +299,14 @@ export function tracingHead(line: string): TracingHead | null {
   if (!m) return null;
   const before = line.slice(0, m.index);
   if (SERVER_CODE.test(before) || LOAD_HEAD.test(before)) return null;
-  let at = afterSpace(line, m.index + m[1].length);
-  if (threadIdEnd(line, at) < 0 && labelEnd(line, at) < 0) {
-    PLAIN_WORD.lastIndex = at;
-    const word = PLAIN_WORD.exec(line);
-    if (word && !SERVER_CODE.test(word[0])) {
-      const next = afterSpace(line, PLAIN_WORD.lastIndex);
-      PROPS_AT.lastIndex = next;
-      if (next > at + word[0].length && (threadIdEnd(line, next) >= 0 || labelEnd(line, next) >= 0 || PROPS_AT.test(line))) at = next;
-    }
-  }
+  const after = afterSpace(line, m.index + m[1].length);
+  const known = headLevel(line, m.index, after);
+  if (!known) return null;
+  let at = threadNameEnd(line, after);
   const id = threadIdEnd(line, at);
   if (id >= 0) at = afterSpace(line, id);
   for (let end = labelEnd(line, at); end >= 0; end = labelEnd(line, at)) at = afterSpace(line, end);
-  return { start: timerStart(line, m.index), level: m[1] as TracingHead['level'], message: at };
+  return { start: timerStart(line, m.index), level: m[1] as TracingHead['level'], message: at, plain: known.plain };
 }
 
 /**
@@ -254,8 +344,8 @@ function cutFixedForm(line: string): string {
 
 /** A line of the server's output as the two passes read it. */
 interface LogLine {
-  /** The level and the message (tracing's fields stripped) of a tracing line; null for any other line. */
-  tracing: { level: TracingHead['level']; message: string } | null;
+  /** The level, the message (tracing's fields stripped) and whether the head is the plain one, of a tracing line; null for any other line. */
+  tracing: { level: TracingHead['level']; message: string; plain: boolean } | null;
   /** The line without a capture prefix. */
   text: string;
 }
@@ -265,7 +355,7 @@ function logLine(raw: string): LogLine {
   const line = raw.replace(ANSI, '').trim();
   const head = tracingHead(line);
   if (!head) return { tracing: null, text: cutFixedForm(line) };
-  return { tracing: { level: head.level, message: stripFields(line.slice(head.message)) }, text: line.slice(head.start) };
+  return { tracing: { level: head.level, message: stripFields(line.slice(head.message)), plain: head.plain }, text: line.slice(head.start) };
 }
 
 /** Parses one line in the PropsError Display form; null when it is not one. */
@@ -395,11 +485,26 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
   };
 }
 
+/** The finding of a tracing line, by its level: a WARN line's is a warning, an ERROR line's an error, any other level's none. */
+function tracingFinding(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic | null {
+  if (t.level !== 'WARN' && t.level !== 'ERROR') return null;
+  const severity = t.level === 'WARN' ? 'warning' : 'error';
+  const bind = parseBindLine(t.message);
+  return bind ? toFinding(bind, severity, ctx) : parseCodedLine(t.message, severity);
+}
+
 /**
  * Findings in the server's output: stderr refusals (BIND, LOAD) as errors,
  * stdout tracing WARN lines with a code as warnings (BIND-201), tracing ERROR
  * lines with a code as errors (RENDER at request time). A BIND-2xx is a
  * warning in both passes (severityOf).
+ * A tracing line on stderr whose head starts as the default one is the
+ * stdout pass's, as it always was. One with any other head (a level and no
+ * timer, a thread's name or a file after the level) was read on stderr
+ * before there was a recognizer, and a line that only looks like one may be
+ * a refusal: it is never dropped there, and
+ * is read by its level (the same finding the stdout pass gives, so a log
+ * that holds both streams counts it once).
  */
 export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
   const out: RawVerifyDiagnostic[] = [];
@@ -413,8 +518,12 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
   };
   for (const raw of stderr.split(/\r?\n/)) {
     const read = logLine(raw);
-    // A tracing line is the stdout pass's, read by its level; INFO and below are never findings.
-    if (read.tracing) continue;
+    // A tracing line is read by its level; INFO and below are never findings.
+    if (read.tracing) {
+      const found = read.tracing.plain ? null : tracingFinding(read.tracing, ctx);
+      if (found) add(found);
+      continue;
+    }
     const line = read.text;
     const bind = parseBindLine(line);
     if (bind) {
@@ -431,15 +540,8 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
   }
   for (const raw of stdout.split(/\r?\n/)) {
     const t = logLine(raw).tracing;
-    if (!t || (t.level !== 'WARN' && t.level !== 'ERROR')) continue;
-    const severity = t.level === 'WARN' ? 'warning' : 'error';
-    const bind = parseBindLine(t.message);
-    if (bind) {
-      add(toFinding(bind, severity, ctx));
-      continue;
-    }
-    const coded = parseCodedLine(t.message, severity);
-    if (coded) add(coded);
+    const found = t ? tracingFinding(t, ctx) : null;
+    if (found) add(found);
   }
   return out;
 }
@@ -448,8 +550,8 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
  * Findings in one captured server log (`forma check --log`, step 2.4): the
  * binary's stderr, or stdout and stderr together as `2>&1` writes them. Both
  * passes of parseServerOutput read the whole text; a bare line matches only
- * the stderr forms and a tracing line only the stdout pass, so the findings
- * are those verify full gives for the same lines.
+ * the stderr forms, and a tracing line gives one finding whichever pass
+ * reads it, so the findings are those verify full gives for the same lines.
  */
 export function parseServerLog(text: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
   return parseServerOutput(text, text, ctx);

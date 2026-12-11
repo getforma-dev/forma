@@ -100,10 +100,12 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
       expect(parseServerLog(`${line}\n`, ctx), name).toEqual(want);
       // verify full reads stdout. On stderr, a WARN or ERROR line in one of these
       // shapes was read before there was a recognizer, and is never dropped: it
-      // is read by its level. Only the line tracing's default settings write is
-      // left to the stdout pass (bb-042.test.ts).
+      // is read by its level. Only a line that starts as tracing's default
+      // settings write it (one word, the level, the target; so too a span with
+      // no fields, or a file after the target) is left to the stdout pass, as
+      // it always was (bb-042.test.ts).
       expect(parseServerOutput(`${line}\n`, '', ctx), name).toEqual(want);
-      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual(want);
+      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual(/^\S+\s+[A-Z]+\s+[\w:]+:\s/.test(line) ? [] : want);
       expect(parseServerOutput('', `${DEFAULT(level, message)}\n`, ctx), name).toEqual([]);
       // As tracing writes the line when there is no timer: the level's pad first.
       expect(parseServerLog(` ${line}\n`, ctx), name).toEqual(want);
