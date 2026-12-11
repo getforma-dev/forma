@@ -10,7 +10,8 @@
 - Bug bash round 4 (BB-101): a props failure at request time, as forma-server
   prints it (`RENDER-402 /: RENDER-402 route / props ..`; `RENDER-405 /; ..`),
   has its route, its prop path and both locations, in `verify full` and
-  `check --log`. Before, only its code and its text.
+  `check --log`, also after text a handler writes before the error
+  (`render failed: ..`). Before, only its code and its text.
 
 - Bug bash round 4 (BB-100): a server log in JSON (tracing's `.json()`) is
   read as the default format is, and an ERROR line that holds a server code

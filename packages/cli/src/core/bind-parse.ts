@@ -122,6 +122,8 @@ const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // level (BB-075).
 const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route `;
 const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
+/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101). */
+const PROPS_AFTER_TEXT = new RegExp(`: (?=${PROPS_START})`);
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
 const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 // The parts of a tracing head after the level, each read once from where the
@@ -485,13 +487,20 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
+/** A message from its props form on, where text that ends in a colon and names no server code stands before it. */
+function afterText(message: string): string {
+  const at = message.search(PROPS_AFTER_TEXT);
+  return at < 0 || SERVER_CODE.test(message.slice(0, at)) ? message : message.slice(at + 2);
+}
+
 /**
  * The PropsErrors of a message: its own (parseBindLine) or each of several
  * joined with `; `, the one of a RenderError::Props (its code is that
  * error's), or each of a RENDER-405's bind errors, as a RENDER-405 whose
  * message starts with the error's own code.
  */
-function propsErrors(message: string): BindFinding[] {
+function propsErrors(line: string): BindFinding[] {
+  const message = afterText(line);
   const render = RENDER_LINE.exec(message);
   const text = render ? message.slice(render[0].length) : message;
   const one = () => [parseBindLine(text)].filter((f) => f !== null);
