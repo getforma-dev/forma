@@ -25,7 +25,7 @@ import { infoCommand, type InfoData } from '../../src/commands/info.js';
 import { distLink } from '../../src/core/build-report.js';
 import { readBuildConfig } from '../../src/core/entries.js';
 import { findProject } from '../../src/core/project.js';
-import { readInPart, RUST_FILE_CAP, SCAN_WORK_FLOOR, SCAN_WORK_PER_BYTE, scanBudget, scanRust, scanRustSource, scanRustSourceCounted } from '../../src/core/rust-scan.js';
+import { readInPart, RUST_FILE_CAP, SCAN_WORK_FLOOR, SCAN_WORK_PER_BYTE, scanBudget, scanRust, scanRustSource, scanRustSourceCounted, type RustField, type RustScan } from '../../src/core/rust-scan.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 import { MINIMAL_MAIN_RS } from '../rust-fixtures.js';
@@ -116,6 +116,76 @@ describe('BB-071 / BB-088: forma info answers on a main.rs that takes more work 
     expect(r.ms).toBeLessThan(BOUND_MS);
     // A .nest( may serve routes the scan does not list: the route is found all the same.
     expect(r.data.pages?.map((p) => [p.name, p.rust_route])).toEqual([['home', true]]);
+  });
+});
+
+// The fourth review round: the budget above is one file's, and a run reads up
+// to 64 files. Each module below stops at its own budget with 43 structs of
+// 130,000 fields kept (5.59 million field objects, 284 MB), and the run copied
+// every file's finds into one answer: about 14 such modules filled the heap,
+// and `forma info` on 63 of them aborted ('JavaScript heap out of memory',
+// exit 134, no answer). What a run keeps is counted too, across its files.
+describe('BB-071 / BB-088: forma info answers on an app whose modules each keep all that their budget allows', () => {
+  const KEEP = 1_000_000;
+  const MODULE = '#[derive(PageProps) '.repeat(16_000) + '] struct A '.repeat(16_000) + '{' + 'a:u,'.repeat(130_000) + '}\n';
+  const NOT_READ = (file: string) => `rust: the app takes more work to scan than forma allows; ${file} and later ones were not read`;
+  const modules = (count: number): string => {
+    const root = app(MINIMAL_MAIN_RS + Array.from({ length: count }, (_, k) => `mod m${k};\n`).join(''));
+    for (let k = 0; k < count; k++) write(path.join(root, 'src', `m${k}.rs`), MODULE);
+    return root;
+  };
+  /** What an answer holds: one for each item, and one for each character of a name, a type, a page or a path. A field list several structs share is counted once. */
+  const held = (scan: RustScan): number => {
+    let n = scan.unknown.length;
+    for (const b of scan.binds) n += 1 + (b.page ?? '').length + (b.type ?? '').length;
+    for (const r of scan.routes) n += 1 + (r.path ?? '').length;
+    const lists = new Set<RustField[]>();
+    for (const st of scan.structs) {
+      n += 1 + st.name.length;
+      if (st.fields !== 'unknown') lists.add(st.fields);
+    }
+    for (const list of lists) for (const f of list) n += 1 + f.name.length + f.type.length + (f.rename ?? '').length;
+    return n;
+  };
+
+  it('2 then 63 modules of 16,000 heads before 130,000 fields: the answer holds no more than 1,000,000, one line that a module was read only in part, exit 0, under 5 s', { timeout: 900_000 }, () => {
+    expect(MODULE.length).toBe(1_016_003);
+    expect(MODULE.length).toBeLessThan(RUST_FILE_CAP);
+    // Two modules come first: before the fix the answer holds both in full and it fails here; the 63 (a heap abort then) are never reached.
+    const scan = scanRust(modules(2));
+    expect(held(scan)).toBeLessThanOrEqual(KEEP);
+    expect(scan.partial.map((f) => path.basename(f))).toEqual(['m0.rs']);
+
+    const root = modules(63);
+    const r = info(root);
+    expect(r.exit).toBe(0);
+    expect(r.data.info?.[0]).toBe(readInPart('src/m0.rs'));
+    expect(r.data.info?.filter((line) => line.includes('read only in part'))).toEqual([readInPart('src/m0.rs')]);
+    // The files after it are not read, and that is said once.
+    expect(r.data.info?.filter((line) => line.includes('not read'))).toEqual([NOT_READ('src/m1.rs')]);
+    expect(r.ms).toBeLessThan(BOUND_MS);
+    // main.rs was read whole before the modules: the page keeps its answer.
+    expect(r.data.pages?.map((p) => [p.name, p.rust_struct === null || p.rust_struct === 'unknown' ? p.rust_struct : p.rust_struct.name, p.rust_route])).toEqual([['home', 'HomeProps', true]]);
+  });
+});
+// The same gap in time: a body whose first field is none of the scan's (`9`)
+// is read again for each head and leaves nothing to keep, so each module
+// spends its whole budget and the keeping never ends the run: 63 took over a
+// minute. What a run spends is counted across its files as well.
+describe('BB-071 / BB-088: forma info answers on an app whose modules each spend all their budget and keep nothing', () => {
+  it('20 modules: those that fit in the run are read, the rest are not and it is said once, exit 0', { timeout: 900_000 }, () => {
+    const text = '#[derive(PageProps) '.repeat(16_000) + '] struct A '.repeat(16_000) + '{9,' + 'a:u,'.repeat(130_000) + '}\n';
+    expect(text.length).toBeLessThan(RUST_FILE_CAP);
+    const root = app(MINIMAL_MAIN_RS + Array.from({ length: 20 }, (_, k) => `mod m${k};\n`).join(''));
+    for (let k = 0; k < 20; k++) write(path.join(root, 'src', `m${k}.rs`), text);
+    const r = info(root);
+    expect(r.exit).toBe(0);
+    // Two files at their budget are what a run may spend (less what main.rs took of it).
+    expect(r.data.info?.slice(0, 2)).toEqual([readInPart('src/m0.rs'), readInPart('src/m1.rs')]);
+    expect(r.data.info?.filter((line) => line.includes('read only in part')).length).toBeLessThanOrEqual(3);
+    expect(r.data.info?.filter((line) => line.includes('not read'))).toHaveLength(1);
+    expect(r.data.info?.find((line) => line.includes('not read'))).toMatch(/^rust: the app takes more work to scan than forma allows; src\/m[23]\.rs and later ones were not read$/);
+    expect(r.data.pages?.map((p) => [p.name, p.rust_struct === null || p.rust_struct === 'unknown' ? p.rust_struct : p.rust_struct.name, p.rust_route])).toEqual([['home', 'HomeProps', true]]);
   });
 });
 
