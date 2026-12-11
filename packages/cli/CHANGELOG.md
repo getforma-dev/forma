@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, last fixes (BB-032, BB-050, D67): `forma agents --check`
+  mirrors the write door for `CLI-021`. A target that cannot be edited safely,
+  not UTF-8 text or over the 4 MiB read cap, is the same `CLI-021` refusal
+  (exit 2) under `--check` as without it, and it names the first such file in
+  the order agents checks its targets (`AGENTS.md`, `CLAUDE.md`, then a client
+  config). A file over the cap is no longer listed as `stale` under
+  `--check`. `forma explain CLI-021` says `--check` refuses both.
+
 - Bug bash round 2, last fixes (BB-049, D66(e)): `forma docs --search` applies
   its 2-character floor to the query it searches, the normalized one, in the
   shell and over MCP. `a<U+00A0>` searches "a", so it is refused exactly as
@@ -163,9 +171,9 @@
   names the mismatch; an `outputDir` that is not a literal is named unread.
 - `forma agents` and `forma agents --check` read `AGENTS.md`, `CLAUDE.md`, a
   client config and each skill file through one descriptor with a 4 MiB cap
-  (BB-032), instead of whole. Under `--check` a file over the cap is listed
-  as stale (`larger than forma reads`), exit 2; the write door refuses with
-  `CLI-021` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
+  (BB-032), instead of whole. A file over the cap is refused with `CLI-021`
+  (D65b, exit 2) before anything is written, under `--check` too (D67, the
+  entry above); a skill copy over the cap is a differing
   copy (`CLI-009`). A folder on the way that cannot be searched refuses with
   `CLI-019` and the root-relative path, where it was an uncoded internal error
   with an absolute path. The Rust scan and the types layer's file stamp use
