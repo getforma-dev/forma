@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-061, D68a): `forma verify full` runs the bin `cargo
+  run` would run, chosen from cargo's own answer (`cargo metadata`): the
+  package's `default-run`; else its only bin; else the bin named after the
+  package. With several bins and none of these it runs nothing and gives
+  VERIFY-002, which names the bins, with the next line `Add default-run =
+  "<the server's bin>" to [package] in Cargo.toml`. Before, an app with
+  `default-run = "server"` and a tool in `src/bin/` had the tool executed (the
+  first bin cargo printed), with the user's environment, and was told the
+  server exited before it listened. In a workspace with no root package the
+  one `default-run` of the packages cargo builds there is taken, else the
+  only bin. When `cargo metadata` gives no answer the choice is the one
+  verify had.
+
 - Bug bash round 3 (BB-060, D68a): `forma verify full` takes the binary
   itself as the evidence of where it was built. After `cargo build`, when
   cargo reused the binary, verify reads its bytes for the path of each

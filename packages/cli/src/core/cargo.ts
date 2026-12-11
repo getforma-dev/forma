@@ -17,8 +17,10 @@
 //   the out-of-memory killer usually kills rustc or the linker, not cargo, and
 //   cargo then exits 101 with "(signal: 9, SIGKILL: kill)"; the caller drops
 //   it when verify itself sent the signal;
-// - the app binary is the `executable` of the root package's bin artifact, so a
-//   custom target dir and Windows' `.exe` need no guessing.
+// - the app binary is the `executable` of the bin artifact cargo's metadata
+//   names (default-run, else the only bin, else the bin named after the
+//   package; BB-061), so a custom target dir and Windows' `.exe` need no
+//   guessing, and a tool in src/bin is never run for the server.
 
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
@@ -28,6 +30,7 @@ import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
+import { chooseBin, type CargoMeta } from './cargo-binary.js';
 
 export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
@@ -45,6 +48,8 @@ export interface CargoOutcome {
   reused?: boolean;
   /** The Cargo.toml of each package with a unit cargo reused. */
   reusedManifests?: string[];
+  /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
+  undecided?: string[];
 }
 
 interface Span {
@@ -941,7 +946,19 @@ export function parseCleanFailure(stderr: string): CleanFailure {
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 
-/** Parses cargo's JSON stdout and its stderr into the verify outcome. */
+/** The most bin names an undecided build's finding lists; the rest are counted. */
+const BINS_SHOWN = 8;
+
+/**
+ * Parses cargo's JSON stdout and its stderr into the verify outcome.
+ *
+ * `meta` is cargo's own answer about the workspace (cargo metadata), and the
+ * executable is the bin it names (chooseBin, BB-061): default-run, else the
+ * only bin, else the bin named after the package. Several bins and none of
+ * these: no executable, and a VERIFY-002 that names them. Without `meta`
+ * (cargo metadata gave no answer) the choice is the one verify had: the root
+ * package's bin named after `crate`, else the first cargo printed.
+ */
 export function parseCargo(
   stdout: string,
   stderr: string,
@@ -949,6 +966,7 @@ export function parseCargo(
   root: string,
   crate?: string | null,
   signal?: NodeJS.Signals | null,
+  meta?: CargoMeta | null,
 ): CargoOutcome {
   const out: CargoOutcome = { executable: null, findings: [], environment: null, rebuilt: 0 };
   const manifest = path.join(root, 'Cargo.toml');
@@ -985,9 +1003,15 @@ export function parseCargo(
       });
     }
   }
-  const own = bins.filter((b) => sameFile(b.manifest_path, manifest));
-  const pool = own.length ? own : bins.length === 1 ? bins : [];
-  const pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
+  const choice = meta ? chooseBin(meta, root) : null;
+  let pick: CargoMessage | undefined;
+  if (choice === null) {
+    const own = bins.filter((b) => sameFile(b.manifest_path, manifest));
+    const pool = own.length ? own : bins.length === 1 ? bins : [];
+    pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
+  } else if (choice.kind === 'bin') {
+    pick = bins.find((b) => sameFile(b.manifest_path, choice.manifest) && b.target?.name === choice.name);
+  }
   out.executable = pick?.executable ?? null;
   if (out.executable !== null) out.reused = pick?.fresh === true;
   if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
@@ -1020,6 +1044,21 @@ export function parseCargo(
     const failure = stderrFailure(stderr, 'cargo build failed');
     if (failure.environment) out.environment = failure.environment;
     else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: failure.firstError });
+  }
+  if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
+    // Several bins and no default: any one of them may be a tool, so none is run (BB-061).
+    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => quoteArg(b, 80)).join(', ');
+    const more = choice.bins.length > BINS_SHOWN ? ` and ${choice.bins.length - BINS_SHOWN} more` : '';
+    out.undecided = [...choice.bins];
+    out.findings.push({
+      layer: 'rust',
+      code: VERIFY_CARGO_FAILED,
+      severity: 'error',
+      file: '',
+      line: 0,
+      column: 0,
+      message: `cargo built ${choice.bins.length} binaries (${names}${more}) and Cargo.toml names no default among them, so verify ran none; set default-run in [package] of Cargo.toml to the server's binary`,
+    });
   }
   return out;
 }

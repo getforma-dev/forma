@@ -1,9 +1,9 @@
 // What cargo and the binary themselves say about the app binary `forma verify
-// full` is about to run (D68a, BB-060). The evidence is never a
+// full` is about to run (D68a, BB-060 and BB-061). The evidence is never a
 // side file or a hand-read config:
 //
-// - which packages and bins the build has is cargo's own answer,
-//   `cargo metadata --no-deps` (parseMetadata);
+// - which packages and bins the build has, and which bin is the app's, is
+//   cargo's own answer, `cargo metadata --no-deps` (parseMetadata, chooseBin);
 // - where the binary was built is in the binary's own bytes (embedEvidence): a
 //   debug build of rust-embed holds the absolute path of each
 //   `#[folder = "..."]` (the folder of the crate's Cargo.toml, as cargo saw
@@ -88,6 +88,46 @@ export function parseMetadata(stdout: string): CargoMeta | null {
 function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
   const norm = (p: string) => path.resolve(p).replace(/\\/g, '/').replace(/^\/private(?=\/)/, '');
   return platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+/**
+ * The bin verify runs: one bin of one package, or none of several (`bins`:
+ * their names), in which case verify runs nothing and says so.
+ */
+export type BinChoice = { kind: 'bin'; manifest: string; name: string } | { kind: 'none'; bins: string[] };
+
+/**
+ * Which bin is the app's server (BB-061), chosen as `cargo run` chooses and
+ * from cargo's own answer, never by position in a list: the `default-run` of
+ * the package in the app root; else its only bin; else the bin named after
+ * the package (kinder than cargo run, and the rule verify always had).
+ * Several bins and none of these: no bin at all. In a workspace with no root
+ * package the packages `cargo build` builds there stand in for it: the one
+ * `default-run` among them, else the only bin.
+ *
+ * Null when the answer names no package to choose in: the caller keeps the
+ * choice it had.
+ */
+export function chooseBin(meta: CargoMeta, root: string): BinChoice | null {
+  const rootManifest = path.join(root, 'Cargo.toml');
+  const own = meta.packages.find((p) => samePath(p.manifest, rootManifest));
+  const members = meta.defaultMembers;
+  const candidates = own ? [own] : members === null ? meta.packages : meta.packages.filter((p) => members.includes(p.id));
+  if (candidates.length === 0) return null;
+  const all = candidates.flatMap((p) => p.bins.map((name) => ({ manifest: p.manifest, name })));
+  const pick = (found: { manifest: string; name: string } | undefined): BinChoice | null => (found ? { kind: 'bin', ...found } : null);
+
+  const defaults = candidates.filter((p) => p.defaultRun !== null);
+  if (defaults.length === 1) {
+    const chosen = pick(all.find((b) => b.manifest === defaults[0].manifest && b.name === defaults[0].defaultRun));
+    if (chosen) return chosen;
+  }
+  if (all.length === 1) return pick(all[0]);
+  if (own) {
+    const named = pick(all.find((b) => b.name === own.name) ?? all.find((b) => b.name === own.name.replace(/-/g, '_')));
+    if (named) return named;
+  }
+  return { kind: 'none', bins: all.map((b) => b.name) };
 }
 
 // ── The #[folder] attributes of a crate ─────────────────────────────────────

@@ -122,6 +122,8 @@ export const VERIFY_NEXT = Object.freeze({
    * it (BB-034). Not 'cargo clean in the app root': that fails the same way.
    */
   cleanFailed: 'Fix the error cargo reports, then run forma verify full again',
+  /** Several bins and no default (BB-061): verify ran none. */
+  defaultRun: 'Add default-run = "<the server\'s bin>" to [package] in Cargo.toml, then run forma verify full again',
   /** The binary still holds another folder's path after verify's own clean and rebuild (BB-060). */
   otherFolder: 'Run cargo clean in the app root, then forma verify full again; if the finding stays, make the #[folder = "..."] it names resolve inside this app',
 });
@@ -626,9 +628,10 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.steps.cargo = 'failed';
     return null;
   }
-  // The crate name only breaks a tie between bins.
+  // cargo's own answer names the bin to run (BB-061); the crate name stands in when cargo gives none.
+  const meta = again ? again.meta : r.code === 0 ? await cargoMeta(project, session, env) : null;
   const crate = rootCrate(project);
-  const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal);
+  const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
@@ -637,6 +640,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     return null;
   }
   st.diagnostics.push(...outcome.findings);
+  if (outcome.undecided) st.next.push(VERIFY_NEXT.defaultRun);
   if (r.code !== 0 || outcome.findings.length) {
     st.steps.cargo = 'failed';
     return null;
@@ -649,7 +653,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   }
   st.steps.cargo = 'ok';
   // The binary itself says where it was built (BB-060).
-  return builtHere(project, session, env, st, outcome, again ? again.meta : await cargoMeta(project, session, env), again !== undefined);
+  return builtHere(project, session, env, st, outcome, meta, again !== undefined);
 }
 
 /**
