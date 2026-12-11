@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-121): `@babel/traverse` 7.29.16 and later make the 3.2.0
+  compiler refuse every page (BUILD-611). `forma check` and `forma verify` now
+  say that (CLI-001, exit 3), with the install that clears it, in place of the
+  false findings, and `forma info` says it too.
+
 - Bug bash round 4 (BB-120): a path, name or value of the project in an info
   line, a next line or a message of forma's own is plain when it is made of
   letters, digits, `. _ / - @ + #` and spaces, and quoted and escaped
