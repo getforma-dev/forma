@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-077): `forma check --log link/../file` reads the file
+  the system reads for that path, or refuses it. With `logs` a link to a
+  folder outside the app root, `logs/../server.log` names a file outside the
+  root, and the check now says so (CLI-002, `the log file logs/../server.log
+  is outside the app root`); with a link that stays inside the root, the file
+  the path names is read. Before, `..` was folded as text before any link was
+  resolved, so the check read the root's own `server.log` for a path that
+  names another file, or said `no log file` for a file that exists. The MCP
+  check tool's `log` takes the same path. A path with no link reads the file
+  it read before.
+
 - Bug bash round 3 (BB-076): `forma check --log` reads a log written in more
   than one text encoding, each line in its own: UTF-8 with UTF-16 lines
   appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8 file), or

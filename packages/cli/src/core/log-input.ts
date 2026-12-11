@@ -123,7 +123,8 @@ function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
  * The bytes of the log file at `src.log`, by the input rules: a path with a
  * control character is refused before any file-system call; the real path must
  * be inside the root (CLI-002, with the containment check's own reason:
- * outside, a dangling link, a link loop; BB-029, BB-038), a path a permission
+ * outside, a dangling link, a link loop; BB-029, BB-038), and it is the real
+ * path of the path as written, `..` after a link included (BB-077); a path a permission
  * stops the check on is CLI-019, and one it could not resolve for another
  * errno is the usage refusal that names the errno;
  * the containment check, the stat, the open, the fstat and the read are one
@@ -137,8 +138,14 @@ function logName(src: LogSource): string {
 function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number } {
   if (CONTROL.test(src.log)) throw new UsageError(`the log path ${shown(src.log)} holds a control character; forma reads no such path`, [LOG_NEXT]);
   const named = logName(src);
+  // The path as it was written, joined to the launch folder and not folded
+  // (BB-077). path.resolve would take `link/..` out as text before any link
+  // is resolved; the containment check walks the segments as the system does
+  // (project.ts: `link/..` is the parent of the link's target), so it reads
+  // the file the path names to the system, or refuses it as outside.
+  const written = path.isAbsolute(src.log) ? src.log : `${src.cwd}${path.sep}${src.log}`;
   try {
-    return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
+    return readRegularCapped(containedPath(src.root, written), named, max);
   } catch (err) {
     if (err instanceof ContainmentRefusal) {
       // The refusal names the log as the caller gave it, with the check's own
