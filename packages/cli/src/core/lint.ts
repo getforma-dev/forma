@@ -31,6 +31,10 @@
 // a key, so the page still compiles; the table the template keeps is what is
 // out of step.
 //
+// CHECK-001 on a browser page: its entry, or a file that a module of it imports
+// by a relative path, is not there (BB-126, BB-169). A server-rendered page's
+// is the compiler layer's to find.
+//
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
 // never runs build.ts). A note, located where build.ts names its entries: an
@@ -103,10 +107,18 @@ export interface ReactiveReadFinding {
   position: { kind: 'child' } | { kind: 'attribute'; name: string };
 }
 
+interface RequiredImport {
+  specifier: string;
+  line: number;
+  column: number;
+}
+
 interface FileAnalysis {
   findings: ReactiveReadFinding[];
   /** Relative specifiers this file imports or re-exports at runtime. */
   imports: string[];
+  /** The relative imports the build must resolve, or it fails (BB-169), each where it is written. */
+  required: RequiredImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
@@ -415,12 +427,43 @@ class FileScope {
     return false;
   }
 
+  /** Whether an import() handles its own failure (a try, a .catch, a .then with two functions): the build then lets it fail. */
+  failureHandled(node: Node): boolean {
+    for (let at = node, parent = this.parents.get(at); parent; at = parent, parent = this.parents.get(at)) {
+      if (parent.type === 'TryStatement' && parent.block === at) return true;
+      if (parent.type !== 'CallExpression' || parent.callee !== at || at.type !== 'MemberExpression') continue;
+      const method = at.property?.name;
+      if (method === 'catch' || (method === 'then' && parent.arguments.length > 1)) return true;
+    }
+    return false;
+  }
+
   everyEnclosingFunctionRunsOnce(read: Node): boolean {
     for (let cur = this.parents.get(read); cur; cur = this.parents.get(cur)) {
       if (isFunction(cur) && !this.runsOnce(cur)) return false;
     }
     return true;
   }
+}
+
+const TYPE_KEYS = new Set(['typeAnnotation', 'typeParameters', 'typeArguments', 'superTypeParameters', 'superTypeArguments', 'returnType', 'implements']);
+
+/** The names a file uses as values: not in a type, not as a property's name, not where they are imported. */
+function valueNames(program: Node): Set<string> {
+  const names = new Set<string>();
+  const stack: Node[] = [program];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (Array.isArray(node)) for (const n of node) stack.push(n);
+    if (typeof node?.type !== 'string' || node.type === 'ImportDeclaration' || node.type === 'TSInterfaceDeclaration') continue;
+    if (node.exportKind === 'type' || (node.type === 'ExportNamedDeclaration' && node.source)) continue;
+    if (node.type === 'Identifier' || node.type === 'JSXIdentifier') names.add(node.name);
+    for (const key of Object.keys(node)) {
+      const label = !node.computed && (key === 'property' || key === 'key' || (key === 'name' && node.type === 'JSXAttribute'));
+      if (!label && !SKIP_KEYS.has(key) && !TYPE_KEYS.has(key)) stack.push(node[key]);
+    }
+  }
+  return names;
 }
 
 function isIntrinsicJsxName(name: Node): boolean {
@@ -457,33 +500,47 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     // position. Where neither reads the file (a browser entry, BB-073), the
     // layer's caller needs to know this one was not read: findings stay empty.
     const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
-    return { findings: [], imports: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
+    return { findings: [], imports: [], required: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
   }
   const scope = new FileScope(ast.program);
   const findings: ReactiveReadFinding[] = [];
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
+  const required: RequiredImport[] = [];
   const relative = (value: unknown) => {
     if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/'))) imports.push(value);
   };
+  const must = (source: Node, kept: () => boolean = () => true) => {
+    if (/^\.\.?(?:\/|$)/.test(source.value) && source.loc && kept()) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1 });
+  };
+  // In TypeScript, esbuild drops an import none of whose names is used as a value.
+  const script = /\.[cm]?jsx?$/i.test(filename);
+  let values: Set<string> | null = null;
+  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (values ??= valueNames(ast.program)).has(specifier.local.name);
   walk(ast.program, (node) => {
     switch (node.type) {
       case 'ImportDeclaration':
-        if (node.importKind !== 'type') relative(node.source.value);
+        if (node.importKind === 'type') break;
+        relative(node.source.value);
+        must(node.source, () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue));
         break;
       case 'ExportNamedDeclaration':
-        if (node.source && node.exportKind !== 'type') relative(node.source.value);
-        break;
       case 'ExportAllDeclaration':
-        if (node.exportKind !== 'type') relative(node.source.value);
+        if (!node.source || node.exportKind === 'type') break;
+        relative(node.source.value);
+        must(node.source);
         break;
       case 'ImportExpression':
-        if (node.source?.type === 'StringLiteral') relative(node.source.value);
+        if (node.source?.type !== 'StringLiteral') break;
+        relative(node.source.value);
+        if (!scope.failureHandled(node)) must(node.source);
         break;
       case 'CallExpression': {
         const { callee, arguments: args } = node;
         if (callee?.type === 'Import') {
-          if (args[0]?.type === 'StringLiteral') relative(args[0].value);
+          if (args[0]?.type !== 'StringLiteral') break;
+          relative(args[0].value);
+          if (!scope.failureHandled(node)) must(args[0]);
           break;
         }
         if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
@@ -502,7 +559,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, mount };
+  return { findings, imports, required, mount };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -550,6 +607,35 @@ export function resolveRelative(fromDir: string, specifier: string): string | nu
   return candidates.find(isFile) ?? null;
 }
 
+/** Whether a file is at `p`; a path that may not be looked at counts as one. */
+function maybeFile(p: string): boolean {
+  try {
+    return !statSync(p).isDirectory();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+}
+
+/** What esbuild tries after a relative import's path, and what it takes for a script's extension in TypeScript. */
+const BUILD_EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.css', '.json'];
+const TS_FOR_JS: ReadonlyArray<[RegExp, string[]]> = [
+  [/\.jsx?$/, ['.ts', '.tsx']],
+  [/\.mjs$/, ['.mts']],
+  [/\.cjs$/, ['.cts']],
+];
+
+/** Whether the app's build finds a file for a relative import, as esbuild resolves one (BB-169). */
+function buildResolves(fromDir: string, specifier: string): boolean {
+  // A `?query` or `#hash` is tried as part of the name, and then without.
+  return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
+    const base = path.resolve(fromDir, name);
+    const typed = TS_FOR_JS.flatMap(([js, ts]) => (js.test(base) ? ts.map((ext) => base.replace(js, ext)) : []));
+    const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
+    return [...BUILD_EXTENSIONS.map((ext) => base + ext), ...typed, ...index, path.join(base, 'package.json')].some(maybeFile);
+  });
+}
+
 /**
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
@@ -558,6 +644,8 @@ export function resolveRelative(fromDir: string, specifier: string): string | nu
  * unvisited past it.
  */
 export interface WalkHooks {
+  /** A relative import that resolves to no file, in a module that was read (BB-169). */
+  onUnresolved?: (file: string, at: RequiredImport) => void;
   onOutside?: (real: string) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }) => void;
   onUnread?: (file: string, why: NotRead) => void;
@@ -591,6 +679,7 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     }
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
+    if (hooks.onUnresolved) for (const at of analysis.required) if (!buildResolves(path.dirname(file), at.specifier)) hooks.onUnresolved(file, at);
     for (const specifier of analysis.imports) {
       const resolved = resolveRelative(path.dirname(file), specifier);
       if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
@@ -747,6 +836,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
                 if (unparsed.has(unread)) return;
                 unparsed.add(unread);
                 layer.unparsed.push({ page, file: unread, ...at });
+              },
+              onUnresolved: (importer, { specifier, line, column }) => {
+                const shown = projectText(specifier);
+                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}` });
               },
               onUnread: (unread, why) => {
                 if (why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
