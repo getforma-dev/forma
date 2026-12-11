@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-158): when part of the CLI's own install is missing or
+  broken, every command answers CLI-003, exit 3, and `npm ci`. Before: a Node
+  stack, exit 1.
+
 - Bug bash round 6 (BB-156): where the app's Rust server is not beside an
   `admin/`, `forma verify full` says so with CLI-003, exit 3, and `info` and
   `check` in one line. Before: "TypeScript-only app", and done.
