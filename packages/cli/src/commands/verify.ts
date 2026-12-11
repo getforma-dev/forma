@@ -55,11 +55,12 @@ import {
   parseBuildOutput,
   readDiagnosticsJson,
   readManifest,
+  scriptLines,
   VERIFY_BUILD_FAILED,
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
@@ -81,6 +82,7 @@ import {
   type RawVerifyDiagnostic,
   type StepState,
   type VerifyData,
+  type VerifyInput,
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
@@ -108,7 +110,8 @@ const npmCiIn = (where: string) => `npm ci ${where} (with network approval), the
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
-  fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
+  /** `placed`: whether a finding has a file and line (BB-129). */
+  fixThenVerify: (level: 'build' | 'full', placed: boolean) => `Fix each finding${placed ? ' at its file:line' : ''}, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
   /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
@@ -203,6 +206,25 @@ export interface RunState {
   info: string[];
   steps: Partial<Record<VerifyStep, StepState>>;
   next: string[];
+  /** What the tool of the step that failed printed, its progress left out (BB-129). */
+  printed?: NonNullable<VerifyInput['output']>;
+}
+
+/** The codes whose finding says little more than that a step's tool failed, when it has no place. */
+const TOOL_FAILED: ReadonlySet<string> = new Set([VERIFY_BUILD_FAILED, VERIFY_CARGO_FAILED, VERIFY_SERVER_EXITED, VERIFY_NEVER_LISTENED, 'CLI-010']);
+
+/**
+ * What the failed step's tool printed, when a finding of that step has no
+ * file and line (BB-129): a cause verify did not recognise is never lost.
+ */
+function printedOf(st: RunState): RunState['printed'] {
+  const layer = st.printed && ({ build: 'build', cargo: 'rust' } as Partial<Record<VerifyStep, VerifyLayer>>)[st.printed.step];
+  return st.diagnostics.some((d) => d.severity === 'error' && !d.file && d.layer === (layer ?? 'serve') && TOOL_FAILED.has(d.code)) ? st.printed : undefined;
+}
+
+/** cargo's lines, for the answer's last lines: its stderr without its progress, under rustc's own text. */
+function cargoLines(stderr: string, rustc: readonly string[] = []): string[] {
+  return [...rustc, stderr].flatMap((text) => text.split(/\r?\n/)).filter((line) => !isCargoProgress(line));
 }
 
 /** A child ended by a signal that this session neither forwarded nor sent at a timeout (D51, CLI-014). */
@@ -363,6 +385,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     return false;
   }
   const failed = r.code !== 0;
+  if (failed) st.printed = { step: 'build', lines: scriptLines(r.stderr, r.stdout) };
   const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir, r), project.npmDir, 'output');
   // The diagnostics JSON is this build's only when this run wrote it, told as
   // the manifest is (by its stamp, not by its time alone: BB-063's class). One
@@ -568,6 +591,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
+  if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
@@ -798,6 +822,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   const meta = again ? again.meta : r.code === 0 ? await cargoMeta(project, session, env) : null;
   const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
+  if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
@@ -875,6 +900,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
+  st.printed = { step: r.exitedEarly || !r.url ? 'bind' : 'pages', lines: `${r.stdout}\n${r.stderr}`.split(/\r?\n/) };
   if (r.exitedEarly) {
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
@@ -1026,7 +1052,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       // A stopped run already says to run it again.
       if (!session.abortedBy) st.next.unshift(VERIFY_NEXT.stale(files, level));
     }
-    if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
+    if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level, errors.some((d) => d.file !== '')));
     if (level === 'build' && errors.length === 0 && !session.abortedBy) st.next.push(VERIFY_NEXT.full);
     const data = renderVerify({
       level,
@@ -1039,6 +1065,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       steps: st.steps,
       info: st.info,
       diagnostics: st.diagnostics,
+      output: printedOf(st),
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
       catalogue,
     });
@@ -1068,7 +1095,7 @@ export interface Levels {
  */
 export function stoppable(st: RunState, live: () => boolean, levels: Levels): Levels {
   const guard = async <T>(step: VerifyStep, stoppedAs: T, run: () => Promise<T>): Promise<T> => {
-    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps } };
+    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps }, printed: st.printed };
     let result = stoppedAs;
     try {
       result = await run();
@@ -1081,6 +1108,7 @@ export function stoppable(st: RunState, live: () => boolean, levels: Levels): Le
     st.info.length = mark.info;
     st.next.length = mark.next;
     st.steps = { ...mark.steps, [step]: 'stopped' };
+    st.printed = mark.printed;
     return stoppedAs;
   };
   return {

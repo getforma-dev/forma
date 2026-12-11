@@ -27,7 +27,7 @@ import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, projectText, quoteArg, stripUnsafe } from './render.js';
+import { isInsideRel, MESSAGE_CAP, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 import { chooseBin, type CargoMeta } from './cargo-binary.js';
@@ -61,6 +61,8 @@ export interface CargoOutcome {
   builtManifests?: string[];
   /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
   undecided?: string[];
+  /** What rustc printed of each error that points at no source (a link that failed): cargo gives it in its JSON only. */
+  printed?: string[];
 }
 
 interface Span {
@@ -77,7 +79,7 @@ interface CargoMessage {
   executable?: string | null;
   fresh?: boolean;
   target?: { name?: string; kind?: string[] };
-  message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[] };
+  message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[]; rendered?: string };
 }
 
 /** cargo's words when there is no Cargo.lock at all (BB-019): CLI-011, said plainly. */
@@ -983,6 +985,44 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   return { environment: null, firstError, all };
 }
 
+/** cargo's line for a unit's progress: a word at the right of twelve columns, "   Compiling app v0.1.0". */
+export function isCargoProgress(line: string): boolean {
+  return /^ *[A-Z][a-z]+$/.test(line.slice(0, 12)) && line[12] === ' ';
+}
+
+/** Ends what cargo says under an error: its next line at the margin of one of these. */
+const CARGO_SAYS = /^(?:error|warning|note|help|info)\b/;
+/** A line under an error that gives no reason: a context line of the resolver's, or how a process ended. */
+const NO_REASON = /^\s*(?:\.\.\. |process didn't exit successfully: )/;
+
+/**
+ * cargo's own error when rustc gave none (BB-129): `firstError` with what
+ * cargo says under it (the resolver's reason, each `Caused by:` text), only
+ * the last cause when all of it is too long to show; and the place cargo
+ * gives (`--> Cargo.toml:19:11`), when that is inside the app. What a failed
+ * build script printed is not among them (cargoOwnLines).
+ */
+function cargoError(stderr: string, firstError: string, root: string): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
+  const lines = cargoOwnLines(stderr);
+  const at = lines.findIndex((l) => stripUnsafe(l) === firstError);
+  const under = at < 0 ? [] : lines.slice(at + 1);
+  const end = under.findIndex((l) => CARGO_SAYS.test(l));
+  const parts = [[firstError]];
+  let place: { file: string; line: number; column: number } | null = null;
+  for (const line of end < 0 ? under : under.slice(0, end)) {
+    const arrow = /^\s*--> (.+):(\d+):(\d+)$/.exec(line);
+    if (arrow) place ??= { file: path.resolve(root, arrow[1]), line: Number(arrow[2]), column: Number(arrow[3]) };
+    else if (line === 'Caused by:') parts.push([]);
+    else if (line.trim() !== '' && !NO_REASON.test(line) && !isCargoProgress(line)) parts[parts.length - 1].push(stripUnsafe(line));
+  }
+  const said = parts.map((p) => p.join(' ')).filter(Boolean);
+  const all = said.join(': ');
+  // The root is shown as a relative path, so it takes no room.
+  const long = all.split(root).join('').length > MESSAGE_CAP;
+  const inside = place !== null && isInsideRel(path.relative(root, place.file));
+  return { ...(place && inside ? place : { file: '', line: 0, column: 0 }), message: long && said.length > 1 ? `${firstError}: ${said[said.length - 1]}` : all };
+}
+
 /** cargo's words for a `-p <name>` that names no package of the build ("package ID specification `x` did not match any packages"). */
 const UNKNOWN_PACKAGE = /\bdid not match any packages\b|\bmatched no packages\b/i;
 
@@ -1051,7 +1091,10 @@ export function parseCargo(
       const text = msg.message.message ?? '';
       if (/^aborting due to/.test(text)) continue;
       // An error that points at no source is rustc's own (a linker that failed); any other may quote the project.
-      if (!msg.message.spans?.length) rustcOwn.push(text);
+      if (!msg.message.spans?.length) {
+        rustcOwn.push(text);
+        (out.printed ??= []).push(msg.message.rendered ?? text);
+      }
       const span = msg.message.spans?.find((s) => s.is_primary) ?? msg.message.spans?.[0];
       const rustc = msg.message.code?.code;
       out.findings.push({
@@ -1106,7 +1149,7 @@ export function parseCargo(
   if (exitCode !== 0 && out.findings.length === 0) {
     const failure = stderrFailure(stderr, 'cargo build failed');
     if (failure.environment) out.environment = failure.environment;
-    else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: failure.firstError });
+    else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', ...cargoError(stderr, failure.firstError, root) });
   }
   if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
     // Several bins and no default: any one of them may be a tool, so none is run (BB-061).

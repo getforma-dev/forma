@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
+  gives when rustc gives none, and where a failed step has a finding with no
+  place, `forma verify` shows the last lines of its tool (`output` in --json).
+
 - Bug bash round 5 (BB-139): `forma verify` reads a plugin error that esbuild
   prints with no place (`error: BUILD-606 ...`): the BUILD finding with its
   page, or VERIFY-001 with its text, not "Build failed with 1 error:".

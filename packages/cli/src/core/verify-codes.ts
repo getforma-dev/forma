@@ -29,7 +29,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   [VERIFY_CARGO_FAILED]: {
     title: 'The Rust build failed',
     why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
-    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
+    fix: 'Fix the error the message names, then run forma verify full again.',
   },
   [VERIFY_SERVER_EXITED]: {
     title: 'The server exited before verify finished its requests',

@@ -106,6 +106,13 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
+/** What a build script printed, as the answer shows its last lines (BB-129): stderr's last, without npm's own lines where there are others. */
+export function scriptLines(stderr: string, stdout: string): string[] {
+  const printed = `${stdout}\n${stderr}`.split(/\r?\n|\r/).filter((l) => l.trim() !== '');
+  const own = printed.filter((l) => !NPM_LINE.test(l.replace(ANSI, '')));
+  return own.length ? own : printed.filter((l) => !NPM_ECHO.test(l));
+}
+
 /** Whether a finding's message is tsc's: its column is 1-based as printed, where esbuild's is not. */
 export function isTscError(message: string): boolean {
   return /^error TS\d+: /.test(message);
