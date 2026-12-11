@@ -137,9 +137,10 @@ function realish(p: string): string {
  * as well as by the path as spelled, and a folder is walked once: a link
  * that leads back to an ancestor (admin/up -> the app root) ends at its
  * first turn and never reaches the output or target/ under another spelling.
- * A file is stamped once, under its own name before a link's.
+ * A file is stamped once, under its own name before a link's. `each` is called
+ * at each name on the way: it may end the process (BB-122).
  */
-export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}): InputSnapshot {
+export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}, each: () => void = () => {}): InputSnapshot {
   const out: InputSnapshot = new Map();
   const base = path.resolve(root);
   const record = sources.rust === false ? { files: null, debugDir: null } : cargoRecord(base, sources.env);
@@ -156,6 +157,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
   /** The real path of every file stamped: one reached again through a link is the same input. */
   const stamped = new Set<string>();
   const add = (file: string, real: string, listed: boolean) => {
+    each();
     if (out.size >= SNAPSHOT_CAP || out.has(file) || stamped.has(real) || isWritten(file, real)) return;
     // The bounded read: a regular file only, so a FIFO at an input's name is never opened to block (BB-026).
     const read = readRegularBytes(file, HASH_CAP);
@@ -187,6 +189,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
       for (const name of names) {
         if (out.size >= SNAPSHOT_CAP) return;
         if (NEVER.has(name)) continue;
+        each();
         const p = path.join(dir, name);
         let real = path.join(realDir, name);
         let linked = false;

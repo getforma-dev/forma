@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
+  SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
+  machine, it could die first and print nothing or half of its JSON. It has 3
+  seconds once its children are gone; a second signal ends it at once.
+
 - Bug bash round 4 (BB-120): a path, name or value of the project in an info
   line, a next line or a message of forma's own is plain when it is made of
   letters, digits, `. _ / - @ + #` and spaces, and quoted and escaped
