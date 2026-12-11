@@ -8,6 +8,8 @@
 //   network, a permission, a full disk: MACHINE_ERRORS) is CLI-010, in cargo's
 //   own lines or in a rustc error with no code and no place, and never in what
 //   a build script printed or in a source rustc names (BB-146);
+// - a Rust target, a linker or a program that is not on this machine is
+//   CLI-003 (BB-186, BB-188), from the same lines and the notes under an error;
 // - cargo ended by a signal (another process stopped it) is reported as that,
 //   never as success and never as its last stderr line;
 // - the signal, the lock and the environment words are read from cargo's and
@@ -79,7 +81,7 @@ interface CargoMessage {
   executable?: string | null;
   fresh?: boolean;
   target?: { name?: string; kind?: string[] };
-  message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[]; rendered?: string };
+  message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[]; rendered?: string; children?: Array<{ message?: string }> };
 }
 
 /** cargo's words when there is no Cargo.lock at all (BB-019): CLI-011, said plainly. */
@@ -108,6 +110,47 @@ function machineError(lines: readonly string[]): { line: string; next: string | 
   for (const line of [...lines].reverse()) {
     const error = MACHINE_ERRORS.find((e) => e.says.test(line));
     if (error) return { line, next: error.next };
+  }
+  return null;
+}
+
+/**
+ * What cargo and rustc say is missing from this machine (BB-186, BB-188): a
+ * Rust target in a note under rustc's error (never E0463 alone, which a
+ * missing crate also gives), a linker rustc could not find or a C toolchain
+ * the linker could not run, and a program cargo could not execute because no
+ * such file is there. CLI-003, read from cargo's own lines, rustc's errors
+ * with no code and no place, and the notes under an error only.
+ */
+const NO_TARGET = /\bthe `([^`]+)` target may not be installed\b/;
+const NO_LINKER = /\blinker `([^`]+)` not found\b|`(link\.exe)` was not found\b/;
+const NO_XCODE = /\bxcrun: error: invalid active developer path\b/;
+const NEVER_EXECUTED = /could not execute process `([^`\s]+)[^`]*` \(never executed\)/;
+/** A linker of a C toolchain: cc, gcc, clang, link.exe, and their cross-compiling names (x86_64-linux-gnu-gcc). */
+const C_LINKER = /^(?:.*-)?(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+|link\.exe)$/i;
+const C_TOOLCHAIN =
+  'Install a C toolchain (macOS: xcode-select --install; Debian and Ubuntu: the package build-essential; Windows: the Visual C++ build tools), then run forma verify full again';
+
+/** The CLI-003 of a tool `program` names that is not there: a C toolchain for a C linker, else the program itself. */
+function toolMissing(message: string, program: string | null): NonNullable<CargoOutcome['environment']> {
+  const c = program === null || C_LINKER.test(program.split(/[\\/]/).pop() ?? '');
+  const next = c ? C_TOOLCHAIN : `Install ${projectText(program, 80)}, or correct the setting that names it (.cargo/config.toml, RUSTC_WRAPPER), then run forma verify full again`;
+  return { code: 'CLI-003', message, next };
+}
+
+/** The CLI-003 of a rustc error that says what this machine is missing (`own`: it has no code and no place); else null. */
+function missingFromMachine(text: string, notes: readonly string[], own: boolean): CargoOutcome['environment'] {
+  for (const note of notes) {
+    const target = NO_TARGET.exec(note);
+    if (target) {
+      const plain = /^[A-Za-z0-9._-]+$/.test(target[1]);
+      return { code: 'CLI-003', message: `${text} (${note})`, next: plain ? `rustup target add ${target[1]}` : 'Install the Rust target the message names with rustup, then run forma verify full again' };
+    }
+    if (NO_XCODE.test(note)) return toolMissing(`${text} (${note})`, null);
+  }
+  for (const said of own ? [text, ...notes] : notes) {
+    const linker = NO_LINKER.exec(said);
+    if (linker) return toolMissing(said === text ? text : `${text} (${said})`, linker[1] ?? linker[2]);
   }
   return null;
 }
@@ -1031,13 +1074,22 @@ function rustTooOld(stderr: string, firstError: string, root: string): CargoOutc
   if (at < 0) return null;
   const end = lines.indexOf('', at);
   const said = lines.slice(at, end < 0 ? undefined : end).join(' ');
-  const version = rustVersion(root);
+  // The packages cargo names ("a@0.1.0 requires rustc 1.95", or "package `a v0.1.0 (...)`"): the app's
+  // rust-version is quoted only when its own package is among them (BB-189).
+  const named = lines.slice(at, end < 0 ? undefined : end).flatMap((l) => {
+    const m = /^\s*([^\s@]+)@\S+ requires rustc\b/.exec(l) ?? /\bpackage `([^\s`]+) v/.exec(l);
+    return m ? [m[1]] : [];
+  });
+  const toml = readRegular(path.join(root, 'Cargo.toml'), CARGO_TOML_CAP);
+  const own = toml.ok ? crateName(toml.text) : null;
+  const others = named.length > 0 && own !== null && !named.includes(own);
+  const version = others ? null : rustVersion(root);
   const pinned = pinnedChannel(root);
   // A channel of rustup's own moves, so it is updated; any other is raised where it is written.
   const moves = pinned === null ? 'stable' : /^(stable|beta|nightly)(?!-\d)/.exec(pinned.channel)?.[1];
   return {
     code: 'CLI-003',
-    message: `this Rust is older than the app asks for${version === null ? '' : ` (rust-version ${projectText(version, 40)} in Cargo.toml)`}: ${(lines[at] === firstError ? said : `${firstError} (${said})`).replace(/^error: /, '')}`,
+    message: `this Rust is older than ${others ? 'a crate the app uses' : 'the app'} asks for${version === null ? '' : ` (rust-version ${projectText(version, 40)} in Cargo.toml)`}: ${(lines[at] === firstError ? said : `${firstError} (${said})`).replace(/^error: /, '')}`,
     next: moves ? `rustup update ${moves}` : `Raise the channel in ${pinned!.file} (it pins ${projectText(pinned!.channel, 40)}), then run forma verify full again`,
   };
 }
@@ -1067,6 +1119,13 @@ function stderrFailure(stderr: string, fallback: string, root: string): { enviro
   const lockMissing = LOCK_MISSING.test(all);
   if (lockMissing || LOCK_STALE.test(all)) {
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
+  }
+  const never = plain.findIndex((l) => NEVER_EXECUTED.test(l));
+  const gone = never < 0 ? undefined : plain.slice(never + 1).find((l) => /\(os error 2\)/.test(l));
+  if (gone !== undefined) {
+    const said = `${plain[never].replace(/^error: /, '')}: ${gone.trim()}`;
+    const message = plain[never] === firstError ? said : `${firstError.replace(/^error: /, '')} (${said})`;
+    return { environment: toolMissing(message, NEVER_EXECUTED.exec(plain[never])![1]), firstError, all };
   }
   // What cargo warned of and got past (a download it tried again) is not what stopped it.
   return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l))), firstError, all };
@@ -1168,6 +1227,8 @@ export function parseCargo(
   const rustcOwn: string[] = [];
   /** rustc's errors with no code and no place, with what it printed of each. */
   const uncoded: Array<{ text: string; rendered: string[] }> = [];
+  /** The first error that says what this machine is missing (BB-186, BB-188). */
+  let machine: CargoOutcome['environment'] = null;
   const reusedManifests = new Set<string>();
   const builtManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
@@ -1193,6 +1254,13 @@ export function parseCargo(
       }
       const span = msg.message.spans?.find((s) => s.is_primary) ?? msg.message.spans?.[0];
       const rustc = msg.message.code?.code;
+      const notes = (msg.message.children ?? []).flatMap((c) => (typeof c?.message === 'string' ? [stripUnsafe(c.message)] : []));
+      const missing = missingFromMachine(stripUnsafe(text), notes, !span && !rustc);
+      if (missing) {
+        // Its finding would only repeat it (BB-186, BB-188).
+        machine ??= missing;
+        continue;
+      }
       if (!span && !rustc) uncoded.push({ text, rendered: (msg.message.rendered ?? '').split(/\r?\n/).map(stripUnsafe) });
       out.findings.push({
         layer: 'rust',
@@ -1245,7 +1313,7 @@ export function parseCargo(
   }
   if (exitCode !== 0) {
     const failure = stderrFailure(stderr, 'cargo build failed', root);
-    out.environment = failure.environment;
+    out.environment = failure.environment ?? machine;
     for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text]);
     // Every error with no place is the machine's then; one with a place is the code's, and stays.
     if (out.environment) out.findings = out.findings.filter((d) => d.file !== '');
