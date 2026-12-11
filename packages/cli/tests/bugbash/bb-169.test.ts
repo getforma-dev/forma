@@ -118,3 +118,48 @@ describe.skipIf(process.platform === 'win32')('BB-169: the build reads an import
     expect((await check(root)).found.map((d) => d[7])).toEqual([GONE]);
   });
 });
+
+// The build fails on it ("Could not resolve"). It is a note, with exit 0: a
+// test that is on main (check-fast.test.ts, "runs navigation owners ...")
+// declares a client that is not there and holds check to exit 0.
+describe("BB-169: a navigation group's client file that is not there", () => {
+  /** The app, its pages server-rendered, with `groups` as build.ts's navigationGroups on line 12. */
+  const groupApp = (groups: string, ssr = true): string => makeCheckApp(tempDir(), {}, (ssr ? BUILD_TS : BROWSER).replace("outputDir: 'dist',", `outputDir: 'dist',\n  navigationGroups: ${groups},`));
+
+  it.each([
+    ['a string', "[{ id: 'main', owners: ['home'], client: 'src/navigation.ts' }]", 12, 62],
+    ['a string with a type', "[{ id: 'main', owners: ['home'], client: './src/navigation.ts' as const }]", 12, 62],
+  ])('%s: CHECK-001 where build.ts names it', async (_what, groups, line, column) => {
+    const r = await check(groupApp(groups));
+    const named = /client: '([^']*)'/.exec(groups)![1];
+    expect(r.found).toEqual([['CHECK-001', 'note', 'lint', '', 'admin/build.ts', line, column, `Could not resolve "${named}"`]]);
+    expect(checkText(r.data)).not.toContain('no findings');
+    expect(checkText(r.data)).toContain(`admin/build.ts:${line}:${column} CHECK-001`);
+  });
+
+  it('for each group', async () => {
+    const r = await check(groupApp("[{ id: 'a', owners: ['home'], client: 'src/nav' },\n    { id: 'b', owners: ['about'], client: 'src/nav' }]"));
+    expect(r.found.map((d) => [d[5], d[7]])).toEqual([
+      [12, 'Could not resolve "src/nav"'],
+      [13, 'Could not resolve "src/nav"'],
+    ]);
+  });
+
+  it.each([
+    ['by its name', "'src/navigation.ts'"],
+    ['without its extension', "'src/navigation'"],
+    ['by the name of its script', "'./src/navigation.js'"],
+    ['as a folder', "'src/nav'"],
+    ['not read: no literal', "process.env.NAV ?? 'src/gone.ts'"],
+    ['not read: outside the app root', "'../../gone.ts'"],
+  ])('control: %s', async (_what, client) => {
+    const root = groupApp(`[{ id: 'main', owners: ['home'], client: ${client} }]`);
+    write(path.join(root, 'admin', 'src', 'navigation.ts'), 'export default () => {};\n');
+    write(path.join(root, 'admin', 'src', 'nav', 'index.ts'), 'export default () => {};\n');
+    expect((await check(root)).found).toEqual([]);
+  });
+
+  it('control: a build that renders no page on the server opens none', async () => {
+    expect((await check(groupApp("[{ id: 'main', owners: ['home'], client: 'src/gone.ts' }]", false))).found).toEqual([]);
+  });
+});
