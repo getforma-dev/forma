@@ -15,10 +15,11 @@
 // cache survives between calls (keyed by path and a hash of the file's
 // content, so an edit that keeps the size and the mtime is still seen) and a
 // createSemanticDiagnosticsBuilderProgram, so a later check in the same
-// process (the MCP door keeps it) re-checks only what changed: 2.4-3.7 ms
-// unchanged, against 0.7-1.2 s cold. The tsconfig is re-read every call, so
-// added files and changed options are seen; changed options start a new
-// session.
+// process (the MCP door keeps it) re-checks only what changed: 13-19 ms
+// unchanged on the three templates, against 0.6-0.7 s cold. Each call makes a
+// new program, so every import is resolved again (BB-111). The tsconfig is
+// re-read every call, so added files and changed options are seen; changed
+// options start a new session.
 //
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
@@ -94,6 +95,31 @@ interface Session {
   host: TS.CompilerHost;
   unread: Unread;
   builder?: TS.SemanticDiagnosticsBuilderProgram;
+  /** Where the imports of the builder's program resolved to. */
+  resolved?: Resolutions | null;
+}
+
+/** Where each import of a program resolved to ('' for nowhere), by file, name and mode. */
+type Resolutions = Map<string, string>;
+
+/**
+ * The resolutions of a program, or null when TypeScript does not show them:
+ * Program.resolvedModules is its own field (5.3 and later), read and never
+ * written, and without it every check of a session is a full one.
+ */
+function resolutions(program: TS.Program): Resolutions | null {
+  type Names = { forEach(each: (found: { resolvedModule?: { resolvedFileName: string } }, name: string, mode: unknown) => void): void };
+  const files = (program as TS.Program & { resolvedModules?: Map<string, Names> }).resolvedModules;
+  if (!(files instanceof Map)) return null;
+  const out: Resolutions = new Map();
+  files.forEach((names, file) => names.forEach((found, name, mode) => out.set(JSON.stringify([file, name, mode]), found.resolvedModule?.resolvedFileName ?? '')));
+  return out;
+}
+
+/** Whether every import that is in both programs resolved to the same file: a new import is in a file that changed. */
+function sameResolutions(before: Resolutions, now: Resolutions): boolean {
+  for (const [key, file] of now) if ((before.get(key) ?? file) !== file) return false;
+  return true;
 }
 
 const sessions = new Map<string, Session>();
@@ -407,7 +433,21 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   };
   // A root name outside the app stays: what it declares is the app's too (BB-110).
   const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
-  s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
+  // A new program every time, over the cached source files: one that is given
+  // the old program takes the old resolutions of unchanged files from it
+  // (BB-111). The builder adds the findings of the files it knows to be
+  // unaffected, which holds only while the imports resolve as they did.
+  const program = ts.createProgram({
+    rootNames,
+    options,
+    host: s.host,
+    configFileParsingDiagnostics: configErrors,
+    ...(parsed.projectReferences ? { projectReferences: parsed.projectReferences } : {}),
+  });
+  const resolved = resolutions(program);
+  const same = resolved !== null && s.resolved != null && sameResolutions(s.resolved, resolved);
+  s.resolved = resolved;
+  s.builder = ts.createSemanticDiagnosticsBuilderProgram(program, s.host, same ? s.builder : undefined, configErrors);
   const b = s.builder;
   const inside: TS.SourceFile[] = [];
   for (const sf of b.getProgram().getSourceFiles()) {

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-111): in a `forma mcp` session, `check` resolves every
+  import again on each call, so a module that was missing and now exists (an
+  `npm i`, a JSON file written) is seen without an edit of the file that
+  imports it, and so is one that is gone.
+
 - Bug bash round 4 (BB-110): a file outside the app root that tsconfig.json's
   `files` or `include` names (a monorepo's `globals.d.ts`) stays in
   `forma check`'s TypeScript program, so what it declares is known. It still
