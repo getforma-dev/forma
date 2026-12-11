@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, recipes (BB-085): `forma docs recipes/testing` states the
+  rule `forma verify` follows for the frontend build: `npm run build:ssr`
+  where the app has that script (minimal and native-router), `npm run build`
+  where it has none (dashboard). Before, it said `npm run build` for
+  native-router, where verify runs `npm run build:ssr`.
+
 - Bug bash round 3, recipes (BB-084): `forma docs recipes/add-island` no
   longer says its steps work as printed on native-router pages. It gives the
   one difference: on a native-router page the registration is written without
