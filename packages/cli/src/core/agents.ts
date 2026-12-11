@@ -218,7 +218,16 @@ export function mergeBlockBytes(existing: Buffer | null, block: string): ByteMer
     const sep = view === '' ? '' : view.endsWith('\n') ? eol : `${eol}${eol}`;
     return { bytes: bytesOfView(`${view}${sep}${withEol}${eol}`), state: 'missing' };
   }
-  if (begins.length !== 1 || ends.length !== 1 || ends[0].start < begins[0].start) {
+  // One refusal per fault (BB-080): one BEGIN and one END in the wrong order
+  // is not a count to correct, so it gets its own sentence and next line.
+  if (begins.length === 1 && ends.length === 1 && ends[0].start < begins[0].start) {
+    throw new CliRefusal(
+      'CLI-004',
+      'AGENTS.md has its END forma-agent-rules marker above its BEGIN marker; forma replaces only what lies between a BEGIN line and the END line below it',
+      ['Move the END line below the BEGIN line in AGENTS.md (or remove both lines), then re-run'],
+    );
+  }
+  if (begins.length !== 1 || ends.length !== 1) {
     throw new CliRefusal(
       'CLI-004',
       `AGENTS.md holds ${begins.length} BEGIN and ${ends.length} END forma-agent-rules markers; forma replaces only one BEGIN...END pair`,

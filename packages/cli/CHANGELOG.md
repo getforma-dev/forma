@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, wording (BB-080): `forma agents` and `forma agents
+  --check` give an END marker above the BEGIN marker its own CLI-004 sentence
+  (`AGENTS.md has its END forma-agent-rules marker above its BEGIN marker`)
+  and next line (`Move the END line below the BEGIN line in AGENTS.md (or
+  remove both lines), then re-run`). Before, the refusal reported the counts,
+  1 and 1, and asked for the pair the file already held. A wrong marker count
+  keeps its words. `forma explain CLI-004` now says what the code means for
+  `forma agents`, its one emitter in 3.2.1, and how to clear it.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

@@ -101,6 +101,9 @@ const EXIT_WORDS: Record<2 | 3, string> = {
 
 /** What to change for the CLI codes whose refusal has no next line to run. */
 const CLI_FIX: Partial<Record<CliCode, string>> = {
+  // BB-080: what clears forma agents' CLI-004; the catalogue next line that follows is forma add's (3.2.3).
+  'CLI-004':
+    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line.',
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
   'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
@@ -108,6 +111,9 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 
 /** Why, for the CLI codes whose meaning alone does not say what happened. */
 const CLI_WHY: Partial<Record<CliCode, string>> = {
+  // BB-080: in 3.2.1 forma agents is the one command that refuses with CLI-004.
+  'CLI-004':
+    'forma found no single place to write. forma agents replaces only the text between one BEGIN:forma-agent-rules marker line and the one END:forma-agent-rules marker line below it in AGENTS.md. It refuses when the file holds another number of either marker (two blocks after a merge, a marker line deleted) or has the END line above the BEGIN line. Nothing was written to any file.',
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
