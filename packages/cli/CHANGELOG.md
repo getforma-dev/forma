@@ -6,6 +6,29 @@
   it has no JavaScript API and that TypeScript 5 or 6 has; a TS2322 for an
   attribute Forma 3.2's JSX types lack gets a fix line that names jsx.d.ts.
 
+- Bug bash round 7 (BB-196): `forma agents` counts a CLI installed above admin/
+  as installed, and in a workspace that hoists Forma gives the version gate's
+  own line (or none), never `npm ci`.
+
+- Bug bash round 7 (BB-195): in a hoisted workspace where admin/ depends on a
+  package of that workspace, CLI-003 names it and gives no `npm install
+  --no-workspaces`, which would look for it in the registry.
+
+- Bug bash round 7 (BB-194): run in an admin/ that is a link, forma takes the
+  folder whose admin/ it is as the app root; with two such folders, verify full
+  is CLI-003, never done. In such a layout admin/'s files are outside that root
+  by real path, so `forma check` reads none of them, from either folder, and
+  says so; before, check run in the linked folder took it as a TypeScript-only
+  app and ran its compiler, lint and types layers there.
+
+- Bug bash round 7 (BB-193): when the binary cargo reused was built in another
+  folder, `forma verify` also cleans every crate of the build inside the app
+  root (a path crate at any depth, with no embed or [workspace] table); a
+  crate that `cargo vendor` copied into the root is the registry's, and is not
+  cleaned. When target/ itself was built in another folder (its dep-info,
+  before cargo runs), each crate inside the root whose build there names that
+  folder is cleaned too, not only the app crate and the embed crates.
+
 - Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
   no line holds them as typed, finds the sections that hold every word
   (`tailwind css`); a query with hits today keeps them.
@@ -57,6 +80,10 @@
 
 - Bug bash round 7 (BB-178): a browser route with no script beside a
   server-rendered page no route carries is CLI-007, next `routes` in `build.ts`.
+
+- Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
+  outside the app root that esbuild or TypeScript quoted (a link, an `extends`):
+  the finding keeps its code and place, with forma's own message.
 
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a

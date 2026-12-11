@@ -501,6 +501,8 @@ export interface RawDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** The file whose text esbuild's or TypeScript's message may quote; not shown (BB-177). */
+  quotes?: string;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
   /** A log finding's route, props path and both locations, as verify full gives them. */
   route?: string;

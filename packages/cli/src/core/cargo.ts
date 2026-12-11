@@ -64,6 +64,12 @@ export interface CargoOutcome {
    * also when the target directory was filled by another folder's build.
    */
   builtManifests?: string[];
+  /**
+   * Those of `builtManifests` whose package cargo took from a path (its
+   * package id is `path+file:`), never from a registry or git: a crate that
+   * `cargo vendor` copied into the checkout keeps its registry id (BB-193).
+   */
+  pathManifests?: string[];
   /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
   undecided?: string[];
   /** What rustc printed of each error that points at no source (a link that failed): cargo gives it in its JSON only. */
@@ -335,6 +341,44 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
     if (!sameFile(real, here)) return dir;
   }
   return null;
+}
+
+/**
+ * Whether a unit of a crate under `<debugDir>/deps` (`<name>-<hash>.d`, its
+ * names as Rust writes them) was built in another folder (BB-193). A path
+ * crate that is no package cargo was asked to build has no dep-info of its
+ * own in debugDir, only in deps/. Asked only once builtElsewhere found the
+ * target built elsewhere (the caller): a stale unit there cleans nothing on
+ * a run that was built here.
+ */
+export function depsBuiltElsewhere(debugDir: string): (names: readonly string[]) => boolean {
+  const deps = path.join(debugDir, 'deps');
+  let here: string;
+  let entries: string[];
+  try {
+    here = realpathSync.native(deps);
+    entries = readdirSync(deps);
+  } catch {
+    return () => false;
+  }
+  return (names) => {
+    const stems = new Set(names.map((n) => n.replace(/-/g, '_')));
+    for (const entry of entries) {
+      const m = /^(.+)-[0-9a-f]{1,64}\.d$/.exec(entry);
+      if (m === null || !stems.has(m[1])) continue;
+      const read = readRegular(path.join(deps, entry), DEP_INFO_CAP);
+      const target = read.ok ? depInfoTarget(read.text) : null;
+      if (target === null || !path.isAbsolute(target)) continue;
+      let real = path.dirname(target);
+      try {
+        real = realpathSync.native(real);
+      } catch {
+        // The folder it was built in is gone: its own spelling stands.
+      }
+      if (!sameFile(real, here)) return true;
+    }
+    return false;
+  };
 }
 
 // ── The TOML of a Cargo.toml and of a cargo config ──────────────────────────
@@ -1267,6 +1311,7 @@ export function parseCargo(
   let machine: CargoOutcome['environment'] = null;
   const reusedManifests = new Set<string>();
   const builtManifests = new Set<string>();
+  const pathManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -1278,7 +1323,11 @@ export function parseCargo(
     if (msg.reason === 'compiler-artifact') {
       if (msg.fresh === false) out.rebuilt++;
       else if (msg.fresh === true && typeof msg.manifest_path === 'string') reusedManifests.add(msg.manifest_path);
-      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) builtManifests.add(msg.manifest_path);
+      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) {
+        builtManifests.add(msg.manifest_path);
+        // `path+file:///…#name@1.0.0` since cargo 1.77, `name 1.0.0 (path+file:///…)` before.
+        if (/(?:^|\()path\+file:/.test(msg.package_id ?? '')) pathManifests.add(msg.manifest_path);
+      }
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
@@ -1322,6 +1371,7 @@ export function parseCargo(
   if (out.executable !== null) out.reused = pick?.fresh === true;
   if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
   if (builtManifests.size) out.builtManifests = [...builtManifests];
+  if (pathManifests.size) out.pathManifests = [...pathManifests];
 
   if (exitCode === null) {
     // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.

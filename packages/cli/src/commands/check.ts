@@ -81,7 +81,7 @@ import {
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
-import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
+import { outsideRoot, TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
 const input = z
@@ -371,6 +371,22 @@ export function logLayer(project: Project, config: BuildConfig | null, { text, i
   return { info, diagnostics };
 }
 
+/**
+ * BB-177: a message of esbuild or TypeScript placed in a file whose real path
+ * is outside the app root may quote that file (a link, an `extends`, the
+ * resolver's own reads of package.json or tsconfig.json): the finding keeps its
+ * code and place, and its message is forma's own, with none of the file's text.
+ */
+function withoutOutsideText(diagnostics: RawDiagnostic[], project: Project): RawDiagnostic[] {
+  const outside = outsideRoot(project.root);
+  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  return diagnostics.map(({ quotes, ...d }) => {
+    if (quotes === undefined || outside(quotes) === null) return d;
+    const tool = d.layer === 'types' ? 'TypeScript' : 'esbuild';
+    return { ...d, message: `${tool} could not use this file, which is outside the app root, so its text is not shown; npx tsc --noEmit -p . in ${where} shows its words` };
+  });
+}
+
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
   name: 'check',
   summary: 'Static check of the app without running it: compiler, lint and TypeScript findings',
@@ -435,7 +451,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
           ...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...(log?.info ?? []), ...compiler.info, ...lint.info, ...types.info]),
           ...[...lint.outside].filter((line) => !types.info.includes(`types layer ${line}`)).map((line) => `lint layer ${line}`),
         ],
-        diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
+        diagnostics: withoutOutsideText([...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])], project),
         cursor: args.cursor ?? 0,
         ctx: pathCtx,
         catalogue,

@@ -344,6 +344,7 @@ function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnos
   };
   if (d.file) {
     out.file = path.resolve(d.file.fileName);
+    out.quotes = out.file;
     if (d.start !== undefined) {
       const p = d.file.getLineAndCharacterOfPosition(d.start);
       out.line = p.line + 1;
@@ -381,7 +382,7 @@ function realOrNull(file: string): string | null {
 }
 
 /** Whether a file's real path is outside the real app root (memoized for one call). */
-function outsideRoot(root: string): (file: string) => string | null {
+export function outsideRoot(root: string): (file: string) => string | null {
   const realRoot = realOrNull(root) ?? root;
   const memo = new Map<string, string | null>();
   return (file) => {
