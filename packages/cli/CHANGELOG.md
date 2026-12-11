@@ -26,13 +26,36 @@
   toolchain rustup cannot download is CLI-010, exit 3, with a next line that
   fits it. Before: VERIFY-002 findings, "The Rust build failed", exit 2.
 
+- Bug bash round 5 (BB-145): a PropsError or IrLoadError printed by `{:#?}` or
+  `dbg!` is read as its one-line form is, by `check --log` and `verify full`;
+  and VERIFY-003's cause is never a line of brackets and commas only.
+
+- Bug bash round 5 (BB-144): `info` and `verify` read the crates inside the app
+  that Cargo.toml names by path too. Before: a false CLI-007, `rust none` and
+  `no #[folder]` for what such a crate holds. One not read leaves it unknown.
+
 - Bug bash round 5 (BB-143): verify's headline counts the errors over all
   findings, not over those a cut answer shows; its JSON has the count as
   `errors`.
 
+- Bug bash round 5 (BB-142): `forma info` takes `/people/{id}` in build.ts and
+  `/people/{person_id}` in main.rs for the one route they are, and no longer
+  says "route not in main.rs".
+
+- Bug bash round 5 (BB-141): for a bind of `models::AboutProps`, `forma info`
+  no longer shows the fields and the place of another struct AboutProps: a path
+  from a crate or module that was not read gives the name alone.
+
 - Bug bash round 5 (BB-139): `forma verify` reads a plugin error that esbuild
   prints with no place (`error: BUILD-606 ...`): the BUILD finding with its
   page, or VERIFY-001 with its text, not "Build failed with 1 error:".
+
+- Bug bash round 5 (BB-134): `forma info` shows every route that build.ts gives
+  a page, not only the first: `routes /, /overview` in text, `routes` in JSON.
+
+- Bug bash round 5 (BB-133): a RENDER or BIND finding keeps both places in
+  tracing's `.pretty()` format too: its `, name: value` fields, as the default
+  ` name=value` ones, are no part of the error.
 
 - Bug bash round 5 (BB-132): a page that verify gave up on is 'gave no answer
   within 10 s', no longer 'no response', and VERIFY-004 names the bound.

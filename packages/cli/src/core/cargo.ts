@@ -198,8 +198,8 @@ function sameFile(a: string | undefined, b: string): boolean {
 /** The most of one dep-info file read. */
 const DEP_INFO_CAP = 16 * 1024 * 1024;
 /** The most of one Cargo.toml read, of the crate folders looked at, and of the folders walked under one crate's src/. */
-const CARGO_TOML_CAP = 1_048_576;
-const PATH_CRATES = 64;
+export const CARGO_TOML_CAP = 1_048_576;
+export const PATH_CRATES = 64;
 const SRC_DIRS = 256;
 
 /**
@@ -694,21 +694,23 @@ const TOML_NODES = 100_000;
 
 /**
  * The folders a root Cargo.toml names that may hold a crate: the
- * `[workspace] members` (a trailing `/*` is listed; any other pattern is not
- * read, and `notes` names it) and every `path = "..."` in it (a path
+ * `[workspace] members` (a trailing `/*` is listed, without what `exclude`
+ * names, as cargo does; any other pattern is not read, and `notes` names it)
+ * and every `path = "..."` in it (a path
  * dependency; a target's source file is no folder with a Cargo.toml and
  * falls out later).
  */
-function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
+export function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
   const named: string[] = [];
-  const members = tableOf(doc.workspace)?.members;
+  const { members, exclude } = tableOf(doc.workspace) ?? {};
+  const excluded = new Set((Array.isArray(exclude) ? exclude : []).map((e) => path.resolve(realRoot, textOf(e) ?? '')));
   for (const member of Array.isArray(members) ? members : []) {
     const rel = textOf(member);
     if (rel === null) continue;
     if (/\/\*$/.test(rel) && !/[*?[]/.test(rel.slice(0, -2))) {
       try {
         for (const e of readdirSync(path.resolve(realRoot, rel.slice(0, -2)), { withFileTypes: true })) {
-          if (e.isDirectory()) named.push(path.join(rel.slice(0, -2), e.name));
+          if (e.isDirectory() && !excluded.has(path.resolve(realRoot, rel.slice(0, -2), e.name))) named.push(path.join(rel.slice(0, -2), e.name));
         }
       } catch {
         // No such folder: no member there.
