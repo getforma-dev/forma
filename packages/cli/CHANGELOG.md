@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-149): a forma handed over to the app's own CLI stops as
+  one command: a signal reaches that CLI, its status or signal is the
+  answer's, and nothing runs on when the forma that was typed is killed.
+
 - Bug bash round 5 (BB-150): `forma verify full` is no longer stale because
   cargo wrote .rs files in its own target or build folder, when that is inside
   the app under another name.

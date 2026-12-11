@@ -8,7 +8,7 @@
 // when it is a different version (planReexec / runReexec); the MCP door turns
 // that off.
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -511,24 +511,60 @@ export function planReexec(project: Project, opts: ReexecOptions): ReexecPlan | 
   return { bin, version: pkg.version };
 }
 
-/** Runs the app's CLI with the same arguments and returns its exit status. */
-export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessEnv, cwd: string): number {
-  const result = spawnSync(process.execPath, [plan.bin, ...argv], {
-    cwd,
-    stdio: 'inherit',
-    env: { ...env, [REEXEC_ENV]: '1' },
-  });
-  if (result.error) {
-    // The app's CLI could not be started: the launch folder went between this
-    // CLI's start and the spawn (BB-031's race), or node itself cannot be run.
-    // The environment (CLI-003), never an uncoded failure.
-    const errno = (result.error as NodeJS.ErrnoException).code;
-    throw new CliRefusal(
+/** The signals that stop a command: the app's CLI gets each one the typed forma does. */
+const STOPS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/**
+ * Runs in the app's CLI, whatever its version, before its own code: it stops,
+ * as a SIGTERM stops it, once the forma that was typed is gone and the channel
+ * between them closes. The channel keeps neither running.
+ */
+const WATCHES_TYPED = "if (process.channel) { process.on('disconnect', () => process.kill(process.pid, 'SIGTERM')); process.channel.unref(); }";
+
+/**
+ * Runs the app's CLI with the same arguments and gives its exit status; dies
+ * of the signal it died of (BB-149). On POSIX it is in a session of its own,
+ * so that a Ctrl-C reaches it once, from here, and not from the terminal too.
+ */
+export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
+  // The app's CLI could not be started: the launch folder went between this
+  // CLI's start and the spawn (BB-031's race), or node itself cannot be run.
+  // The environment (CLI-003), never an uncoded failure.
+  const notStarted = (err: unknown) => {
+    const errno = (err as NodeJS.ErrnoException).code;
+    return new CliRefusal(
       'CLI-003',
       `the app's own forma CLI could not be started${typeof errno === 'string' ? ` (${errno})` : ''}; the working folder may no longer exist`,
       ['cd into the app folder, then re-run the command'],
     );
+  };
+  try {
+    statSync(cwd);
+  } catch (err) {
+    throw notStarted(err);
   }
-  if (typeof result.status === 'number') return result.status;
-  return 1;
+  const posix = process.platform !== 'win32';
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(WATCHES_TYPED)}`, plan.bin, ...argv], {
+      cwd,
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      env: { ...env, [REEXEC_ENV]: '1' },
+      detached: posix,
+    });
+    // On Windows the console tells the app's CLI itself; here it is only outlived.
+    const stop = (signal: NodeJS.Signals) => void (posix && child.kill(signal));
+    for (const signal of STOPS) process.on(signal, stop);
+    const over = () => {
+      for (const signal of STOPS) process.off(signal, stop);
+    };
+    child.on('error', (err) => {
+      over();
+      reject(notStarted(err));
+    });
+    child.on('exit', (code, signal) => {
+      over();
+      if (signal !== null) process.kill(process.pid, signal);
+      resolve(code ?? 1);
+    });
+  });
 }

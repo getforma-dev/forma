@@ -297,7 +297,7 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
       } catch (err) {
         if (!(err instanceof CliRefusal)) throw err;
       }
-      if (plan) return runReexec(plan, argv, env, cwd);
+      if (plan) return await runReexec(plan, argv, env, cwd);
     }
     const parsed = parseArgv(argv);
     if (parsed.version && !parsed.command) {
