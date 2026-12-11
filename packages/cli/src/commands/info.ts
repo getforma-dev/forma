@@ -15,7 +15,7 @@ import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
-import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
+import { pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
@@ -90,6 +90,8 @@ export interface InfoData {
   pages?: InfoPage[];
   /** How many pages build.ts declares; `pages` holds at most INFO_CAPS.pages of them from `cursor`. */
   pages_total?: number;
+  /** Present (true) when build.ts may declare pages that info could not read without running it (BB-105). */
+  pages_unread?: true;
   /** True when anything was left out: pages past this answer, groups, outlets, owners, fields or info lines. */
   truncated?: boolean;
   /** Present when more pages follow: run `forma info --cursor <cursor>`. */
@@ -393,6 +395,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
       const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project, ctx.cwd)] : [];
+      if (config.notRead || config.parseError || pagesUnread(config).length) data.pages_unread = true;
       fitInfo(data, shape, info.map((line) => renderMessage(line, pathCtx)), next, args.cursor ?? 0);
     }
     return { exit: report.match ? EXIT.ok : CODES['CLI-001'].exit, data };
@@ -473,7 +476,8 @@ export function infoText(data: InfoData): string {
   }
   if (data.pages) {
     const total = data.pages_total ?? data.pages.length;
-    lines.push(`pages: ${total}${data.pages.length < total ? ` (showing ${data.pages.length})` : ''}`);
+    const read = !data.pages_unread ? `${total}` : total === 0 ? 'unknown' : `${total} read; build.ts may declare more`;
+    lines.push(`pages: ${read}${data.pages.length < total ? ` (showing ${data.pages.length})` : ''}`);
     for (const p of data.pages) {
       const rust =
         p.rust_struct === null

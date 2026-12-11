@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
+  after it declares it (a push in a loop, an assignment, Object.assign) is named
+  as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.
+
 - Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
   route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.
   Before, info said `rust none`.
