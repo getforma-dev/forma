@@ -367,9 +367,8 @@ async function playSession(app, doorName, verify) {
 
     await run('check: the .map, which the refusal above hid', async () => {
       const said = await ask('check');
-      // Loop (a) names BUILD-701 here. Compiler 3.2.0 gives that code to a
-      // .map over an array it knows; over a page prop, as here, it refuses the
-      // call: BUILD-610.
+      // Loop (a) names BUILD-701 here. Seen with compiler 3.2.0: BUILD-610,
+      // for a .map over a page prop, as here, and over a module-level array.
       assertFindings(said, [`${place(app, PAGE, 'props.tasks.map')} BUILD-610`]);
       assert.match(finding(said.answer, 'BUILD-610').message, /unsupported native binding expression CallExpression/);
     });
