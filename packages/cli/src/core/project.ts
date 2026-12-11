@@ -8,7 +8,7 @@
 
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { readToml, type TomlValue } from './cargo.js';
+import { crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { projectText, quoteArg } from './render.js';
@@ -55,11 +55,14 @@ export function declaresPackage(packageJson: string, wanted: (name: string) => b
   });
 }
 
-/** The Forma crate the Cargo.toml in `dir` names, forma-server first; null when it names none, or cannot be read. `packaged`: or when it has no package (a workspace's root). */
-function formaCrate(dir: string, packaged = false): string | null {
+/** The Cargo.toml in `dir`; null when there is none, or it cannot be read. */
+function cargoToml(dir: string): TomlTable | null {
   const read = readContained(dir, path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
-  const doc = read.ok ? readToml(read.text) : null;
-  if (packaged && doc?.package === undefined) return null;
+  return read.ok ? readToml(read.text) : null;
+}
+
+/** The Forma crate a Cargo.toml names, forma-server first; null when it names none. */
+function formaCrate(doc: TomlTable | null): string | null {
   const tables: TomlValue[] = [doc];
   const named = new Set<TomlValue>();
   for (const table of tables) {
@@ -154,7 +157,7 @@ function isStackRoot(dir: string): boolean {
 
 /** Whether `dir` has that shape and a sign of Forma (BB-157): an @getforma package in admin/package.json (or one that cannot be parsed), or a Forma crate in Cargo.toml. */
 function isFormaStack(dir: string): boolean {
-  return isStackRoot(dir) && (declaresPackage(path.join(dir, 'admin', 'package.json'), (name) => name.startsWith('@getforma/')) !== false || formaCrate(dir) !== null);
+  return isStackRoot(dir) && (declaresPackage(path.join(dir, 'admin', 'package.json'), (name) => name.startsWith('@getforma/')) !== false || formaCrate(cargoToml(dir)) !== null);
 }
 
 /** Whether the path `dir` is the folder whose real path is `real`. */
@@ -187,32 +190,54 @@ function subfolders(dir: string): string[] {
   }
 }
 
+/** Whether the Cargo.toml in `dir` may name a Forma crate for the Forma Stack apps of its workspace only: it has no package, and one of its members is such an app, or they cannot be listed. */
+function forStackMembers(dir: string, doc: TomlTable | null): boolean {
+  if (doc === null || doc.package !== undefined) return false;
+  const notRead: string[] = [];
+  const members = crateFolders(dir, doc, notRead).slice(0, NEAR_FOLDERS);
+  return notRead.length > 0 || members.some((member) => {
+    try {
+      return isFormaStack(containedPath(dir, member));
+    } catch {
+      // It leads out of the workspace's folder: not looked at.
+      return false;
+    }
+  });
+}
+
 /**
  * The line about a Rust server of this TypeScript-only app's, which forma does
- * not build (BB-156); null when there is none. It is looked for in the app's
+ * not build (BB-156); null when there is none. `sure` is false when the server
+ * may be a Forma Stack app's: that is an info line, never an error. It is looked for in the app's
  * folder and those above it, up to the repository's root and at most four, and
  * in the folders directly in the app's and in its parent. Another app's is not
  * this one's: a Cargo.toml beside an admin/package.json, or any crate where a
  * Forma Stack app is around this one.
  */
-export function serverNear(project: Project): string | null {
+export function serverNear(project: Project): { line: string; sure: boolean } | null {
   if (project.mode === 'stack' || stackAround(project) !== null) return null;
   const { root } = project;
   const above: string[] = [];
   for (let dir = root; above.length < 4 && !existsSync(path.join(dir, '.git')) && path.dirname(dir) !== dir; dir = path.dirname(dir)) above.push(path.dirname(dir));
   const beside = [root, ...above.slice(0, 1)].flatMap(subfolders).slice(0, NEAR_FOLDERS);
+  let maybe: { line: string; sure: boolean } | null = null;
   for (const dir of [root, ...above, ...beside]) {
     let crate: string | null = null;
+    let sure = false;
     try {
-      crate = isStackRoot(dir) ? null : formaCrate(dir, true);
+      const doc = isStackRoot(dir) ? null : cargoToml(dir);
+      crate = formaCrate(doc);
+      sure = crate !== null && !forStackMembers(dir, doc);
     } catch {
       // The folder went meanwhile.
     }
     if (crate === null) continue;
     const file = projectText(path.relative(root, path.join(dir, 'Cargo.toml')).split(path.sep).join('/'), 120);
-    return `${file} uses ${crate}, but forma builds a server only where Cargo.toml stands beside admin/package.json, so that server was not built or requested`;
+    const line = `${file} uses ${crate}, but forma builds a server only where Cargo.toml stands beside admin/package.json, so that server was not built or requested`;
+    if (sure) return { line, sure };
+    maybe ??= { line, sure };
   }
-  return null;
+  return maybe;
 }
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */

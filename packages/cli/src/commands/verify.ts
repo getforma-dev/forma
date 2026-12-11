@@ -990,9 +990,9 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    // BB-156: in verify full it is the error that stands where the server's steps would.
+    // BB-156: in verify full one that is sure is the error that stands where the server's steps would.
     const server = level === 'full' ? serverNear(project) : null;
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []).filter((line) => line !== server), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []).filter((line) => !server?.sure || line !== server.line), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
     if (config?.outputUnknown) {
       const why =
@@ -1047,14 +1047,14 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         },
         dist: () => st.steps.dist === 'skipped' || (distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st))),
         tsOnly: () => {
-          if (server !== null) {
+          if (server?.sure) {
             st.steps.cargo = st.steps.bind = st.steps.pages = 'skipped';
-            st.diagnostics.push(cliFinding('CLI-003', 'rust', server));
+            st.diagnostics.push(cliFinding('CLI-003', 'rust', server.line));
             st.next.push(VERIFY_NEXT.adminFolder);
             return;
           }
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
-          st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
+          if (server === null) st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
         },
         cargo: async () => ((await ownTarget(project, session, env, st)) ? cargoLevel(project, session, env, st) : null),
         serve: async (exe) => {

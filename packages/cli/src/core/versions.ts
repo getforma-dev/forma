@@ -327,7 +327,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (appPackage !== null) info.push(appPackage);
   if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
   const server = serverNear(project);
-  if (server !== null) info.push(server);
+  if (server !== null) info.push(server.line);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
