@@ -33,6 +33,7 @@ import {
   MAX_STALLED_ENTRIES,
   NOT_INSTALLED,
   transformVerdict,
+  type LoadedCompiler,
   type OnUnread,
   type RunBounds,
   type TransformVerdict,
@@ -238,7 +239,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     } else {
       const esbuild = await toolchain.esbuild(project.npmDir);
       try {
-        checked = await checkEntries(compiler, esbuild, entries, project.npmDir, onUnread, bounds);
+        // With no worker, the toolchain loaded the compiler itself.
+        checked = await checkEntries(compiler as LoadedCompiler, esbuild, entries, project.npmDir, onUnread, bounds);
       } finally {
         await esbuild.stop?.();
       }
@@ -399,8 +401,10 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
-        // A page skipped for its path is named once, whichever layer met it first.
-        info: [...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        // A page skipped for its path is named once, whichever layer met it first. The
+        // types layer's lines, one for each file it skipped, come last: they
+        // may be past the lines an answer carries (BB-112).
+        info: [...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...(log?.info ?? []), ...compiler.info, ...lint.info, ...types.info])],
         diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
         cursor: args.cursor ?? 0,
         ctx: pathCtx,

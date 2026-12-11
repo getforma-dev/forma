@@ -29,7 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
-import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
+import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
 import { readJsonFile, readRegular } from './project.js';
 import { quoteArg } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
@@ -49,7 +49,7 @@ interface EsbuildMessage {
   id?: string;
   text?: string;
   pluginName?: string;
-  location?: { file?: string; line?: number; column?: number } | null;
+  location?: { file?: string; line?: number; column?: number; lineText?: string } | null;
 }
 
 // The plugin and build shapes the engine relies on; the real types live in the
@@ -64,9 +64,14 @@ export interface LoadedCompiler {
   file: string;
   formaSsrPlugin: SsrPluginFactory;
   catalogue: CatalogueLookup;
+  /** The catalogue's rows by code, for the worker's answer (compiler-host.ts): plain data, as a lookup is not. */
+  rows?: ReadonlyMap<string, CatalogueEntry>;
   /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
   reportsReactiveReads: boolean;
 }
+
+/** What a run needs of a compiler that is loaded on another thread. */
+export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows'>;
 
 export interface LoadedEsbuild {
   version: string;
@@ -161,7 +166,7 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
   return { file, version: typeof pkg.version === 'string' ? shownVersion(pkg.version) : '' };
 }
 
-function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
+function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry> {
   const rows = new Map<string, CatalogueEntry>();
   const table = mod.DIAGNOSTIC_CATALOGUE;
   if (Array.isArray(table)) {
@@ -176,6 +181,11 @@ function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
       });
     }
   }
+  return rows;
+}
+
+/** The lookup over a compiler's rows and the CLI's own. */
+export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): CatalogueLookup {
   return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
 }
 
@@ -220,12 +230,14 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
+  const rows = catalogueRows(mod);
   return {
     compiler: {
       version: found.version,
       file: found.file,
       formaSsrPlugin: mod.formaSsrPlugin as SsrPluginFactory,
-      catalogue: catalogueFrom(mod),
+      catalogue: catalogueOf(rows),
+      rows,
       reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
     },
   };
@@ -326,6 +338,22 @@ function foreignLocation(file: string, text: string): boolean {
   return FS_ERROR.test(text) || file.split(/[\\/]/).includes('node_modules');
 }
 
+/**
+ * The line of `file` that an error esbuild put at `line` is on (BB-108).
+ * esbuild's place is in the text a plugin gave it, and the compiler's adds
+ * lines to a page with an island: when the file's own line there is not the
+ * one esbuild quotes, it is the one line that equals the quote, or 0 (no
+ * place) when several do or none. A BOM is of the file, not of its first line.
+ */
+function authoredLine(file: string, line: number, lineText: string): number {
+  const read = readRegular(file, SOURCE_FILE_CAP);
+  if (!read.ok) return line;
+  const lines = read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/);
+  if (lines[line - 1] === lineText) return line;
+  const at = lines.indexOf(lineText);
+  return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
+}
+
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
 function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
@@ -336,6 +364,10 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     // Not the app's place: the finding belongs to the entry itself, page-level.
     loc = null;
     file = entry.entry;
+  } else if (!coded && !m.pluginName && loc?.line && typeof loc.lineText === 'string') {
+    // esbuild's own error; a plugin's is placed by the plugin, in the file.
+    const line = authoredLine(file, loc.line, loc.lineText);
+    loc = line === 0 ? null : { ...loc, line };
   }
   return {
     layer: 'compiler',

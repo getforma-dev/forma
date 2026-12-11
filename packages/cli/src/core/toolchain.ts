@@ -8,7 +8,8 @@
 // every later call reuses the loaded module (and, through types.ts, the warm
 // TypeScript builder program). Only a successful load is kept: a package that
 // is missing, broken or outside node_modules is looked up again on the next
-// call, so `npm ci` in the middle of a session needs no restart.
+// call, in a fresh worker where one loads it (BB-113), so `npm ci` in the
+// middle of a session needs no restart.
 //
 // esbuild (D57, as D65d updates it): one esbuild module, and so one esbuild
 // service at a time, serves the calls of a session, and the SDK runs tool
@@ -37,18 +38,19 @@
 // workerToolchain for a run that is the process, and the MCP door's
 // sessionToolchain({ worker: true }) for a session over stdio. The service D57
 // speaks of then lives in the worker, one per session, counted there by the
-// worker's own sessionToolchain; this thread still loads the compiler for its
-// catalogue and never builds. A toolchain without `worker` (a caller that
-// embeds a command, the tests' in-memory transport) builds on the calling
-// thread, with the same engine.
+// worker's own sessionToolchain; this thread never builds, and loads the
+// compiler for its catalogue only at the shell door: a session asks its worker
+// for that too, so that a failed load can be tried again (BB-113). A toolchain
+// without `worker` (a caller that embeds a command, the tests' in-memory
+// transport) builds on the calling thread, with the same engine.
 
-import { compilerReportsReactiveReads, loadCompiler, loadEsbuild, type LoadedCompiler, type LoadedEsbuild } from './compiler.js';
+import { compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, type CompilerFacts, type LoadedEsbuild } from './compiler.js';
 import { compilerWorker, type CompilerWorker } from './compiler-host.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
 
 export interface Toolchain {
-  /** The app's compiler, or null with the reason (compiler.ts loadCompiler). */
-  compiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }>;
+  /** The app's compiler, or null with the reason (compiler.ts loadCompiler): a LoadedCompiler unless `worker` loaded it. */
+  compiler(npmDir: string): Promise<{ compiler: CompilerFacts | null; reason?: string }>;
   /** The app's esbuild (compiler.ts loadEsbuild). */
   esbuild(npmDir: string): Promise<LoadedEsbuild>;
   /** The compiler's version when it reports BUILD-304 itself, else null (compiler.ts). */
@@ -82,7 +84,7 @@ export function workerToolchain(): Toolchain & { close(): Promise<void> } {
  */
 export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
   const worker = opts.worker ? compilerWorker() : null;
-  const compilers = new Map<string, Promise<{ compiler: LoadedCompiler | null; reason?: string }>>();
+  const compilers = new Map<string, Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>>();
   const esbuilds = new Map<string, Promise<LoadedEsbuild>>();
   const typescripts = new Map<string, LoadedTypeScript>();
   // The esbuild modules that loaded: what stop() is called on.
@@ -140,7 +142,14 @@ export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
   }
 
   const toolchain: Toolchain = {
-    compiler: (npmDir) => once(compilers, npmDir, () => loadCompiler(npmDir), (loaded) => loaded.compiler !== null),
+    // With a worker, only the worker loads it: this thread could not load again one that failed (BB-113).
+    compiler: (npmDir) =>
+      once(
+        compilers,
+        npmDir,
+        () => (worker && compilerInstalled(npmDir) ? worker.compiler(npmDir) : loadCompiler(npmDir)),
+        (loaded) => loaded.compiler !== null && !loaded.lost,
+      ),
     async esbuild(npmDir) {
       const service = await once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true);
       services.add(service);

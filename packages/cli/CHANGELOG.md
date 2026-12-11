@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
+  esbuild failed to load, the next call loads it in a fresh worker, so
+  `check` answers once `npm ci` has repaired the install, with no restart.
+
+- Bug bash round 4 (BB-112): `forma check` prints at most 16 info lines, as
+  `forma info` does; past that, the last one counts the rest, so an app that
+  imports a shared folder no longer has its findings cut to one a page.
+
+- Bug bash round 4 (BB-111): in a `forma mcp` session, `check` resolves every
+  import again on each call, so a module that was missing and now exists (an
+  `npm i`, a JSON file written) is seen without an edit of the file that
+  imports it, and so is one that is gone.
+
+- Bug bash round 4 (BB-110): a file outside the app root that tsconfig.json's
+  `files` or `include` names (a monorepo's `globals.d.ts`) stays in
+  `forma check`'s TypeScript program, so what it declares is known. It still
+  gets no findings of its own.
+
+- Bug bash round 4 (BB-109): `forma check`'s types layer takes every option
+  that only concerns emit away as one set, so a healthy tsconfig.json with
+  `declarationDir`, `isolatedDeclarations`, `mapRoot` or `outFile` no longer
+  gets a TS5069 or TS6082.
+
+- Bug bash round 4 (BB-108): on a page with an island, `forma check` puts a
+  CHECK-001 from esbuild at the line of the file, not of the text the compiler
+  made of it; a line the file does not have, or has twice, gives the file
+  alone.
+
 - Bug bash round 4, build.ts (BB-107): of several build() calls forma reads the one
   whose output folder the server embeds, else the first with server-rendered pages,
   and one info line says which. A call it could not read whole is named, not
