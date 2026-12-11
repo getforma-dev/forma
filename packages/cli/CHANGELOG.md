@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-123): a page that answers `forma verify full` with a
+  redirect elsewhere, a 401 or a 403 is an info line, no longer a VERIFY-004:
+  an app with a page behind a sign-in can be done.
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3

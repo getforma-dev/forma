@@ -12,7 +12,8 @@
 //      CLI-010 network or permission, CLI-011 an out-of-date Cargo.lock);
 //   4. the binary on a free loopback port: BIND and LOAD refusals before
 //      FORMA_LISTENING, BIND-201 warnings, CLI-008 off loopback;
-//   5. one GET per parameterless manifest route; non-200 and RENDER codes;
+//   5. one GET per parameterless manifest route; non-200 (but a redirect
+//      elsewhere, 401 and 403: BB-123) and RENDER codes;
 //   6. the tree stopped, the dist mode left behind stated, stale:true when an
 //      input changed while verify ran.
 // Every child runs under exec.ts: own process group, pidfile, watchdog,
@@ -70,6 +71,7 @@ import {
   CHECK_NEXT,
   displayPath,
   isInsideRel,
+  MESSAGE_CAP,
   projectPath,
   projectText,
   renderCatalogue,
@@ -870,6 +872,18 @@ function serverExited(r: ServeResult, how: string): RawVerifyDiagnostic {
   return { layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message: `the server exited with ${how}${cause ? `: ${cause}` : ''}` };
 }
 
+/** The most pages one info line names. */
+const PAGES_SHOWN = 5;
+
+/** The pages an info line names: the first few, then a count; fewer where the line would be cut at its cap. */
+function pagesLine(pages: readonly string[], line: (names: string) => string): string {
+  for (let n = Math.min(pages.length, PAGES_SHOWN); ; n--) {
+    const more = pages.length - n;
+    const text = line(`${pages.slice(0, n).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+    if (n === 1 || text.length <= MESSAGE_CAP) return text;
+  }
+}
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
@@ -906,6 +920,11 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
   st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
+  const elsewhere = (r.elsewhere ?? []).map((e) => `${projectText(e.route, 80)} answered ${e.status}${e.to === null ? '' : ` to ${projectText(e.to, 80)}`}`);
+  if (elsewhere.length) {
+    const it = elsewhere.length === 1 ? 'that page' : 'those pages';
+    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify asks as a visitor who is not signed in, so it did not see ${it}`));
+  }
 }
 
 export const verifyCommand: CommandSpec<typeof input, VerifyData> = {

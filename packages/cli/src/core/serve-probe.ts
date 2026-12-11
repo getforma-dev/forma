@@ -164,6 +164,15 @@ export interface ServeResult {
   stderr: string;
   findings: RawVerifyDiagnostic[];
   pages: number;
+  /** The pages that sent the visitor elsewhere (BB-123). */
+  elsewhere?: Elsewhere[];
+}
+
+/** A page that did not answer 200 because the app chose so (BB-123): the status, and where a redirect leads. */
+export interface Elsewhere {
+  route: string;
+  status: number;
+  to: string | null;
 }
 
 /**
@@ -240,6 +249,7 @@ export async function serveAndProbe(
     }
     const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null);
     result.pages = probed.pages;
+    result.elsewhere = probed.elsewhere;
     // Let a RENDER line logged for the last request reach the pipe.
     await sleep(150);
     const end = proc.ended();
@@ -257,16 +267,18 @@ export async function serveAndProbe(
 /**
  * One GET per probe route of the manifest on the server at `base` (a loopback
  * URL the server printed). A route that would leave that origin is a finding,
- * never a request. The requests stop when the server `exited`; `last` is the
- * route they came to.
+ * never a request, and so is a status other than 200, but for the answers a
+ * page gives a visitor who is not signed in (`elsewhere`). The requests stop
+ * when the server `exited`; `last` is the route they came to.
  */
 export async function probePages(
   base: string,
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
   exited: () => boolean = () => false,
-): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null }> {
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null; elsewhere: Elsewhere[] }> {
   const findings: RawVerifyDiagnostic[] = [];
+  const elsewhere: Elsewhere[] = [];
   let pages = 0;
   let last: string | null = null;
   const finding = (route: string, message: string): RawVerifyDiagnostic => ({
@@ -290,21 +302,29 @@ export async function probePages(
     }
     last = route;
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
-      if (exited()) return { findings, pages, last };
+      if (exited()) return { findings, pages, last, elsewhere };
       pages++;
-      const status = await get(url, route, accept, session);
-      if (typeof status === 'string') {
+      const { status, refused, to = null } = await get(url, route, accept, session);
+      if (refused !== undefined) {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
-        return { findings: [localRefusalFinding('serve', status)], pages, last };
+        return { findings: [localRefusalFinding('serve', refused)], pages, last, elsewhere };
       }
       for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
-      if (status === null && exited()) return { findings, pages, last };
-      if (status !== 200) {
+      if (status === null && exited()) return { findings, pages, last, elsewhere };
+      if (status !== null && sentElsewhere(status, to, url)) {
+        if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to });
+      } else if (status !== 200) {
         findings.push(finding(route, `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
       }
     }
   }
-  return { findings, pages, last };
+  return { findings, pages, last, elsewhere };
+}
+
+/** Whether the page at `url` sent the visitor elsewhere (BB-123): a redirect to another address, a 401 or a 403. */
+function sentElsewhere(status: number, to: string | null, url: URL): boolean {
+  if (status === 401 || status === 403) return true;
+  return to !== null && URL.canParse(to, url.href) && new URL(to, url).href !== url.href;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -321,8 +341,17 @@ export const localRefusalFinding = (layer: VerifyLayer, refusal: string): RawVer
   fix: 'Run forma verify outside the sandbox (with approval), or let it listen and connect on this machine (127.0.0.1); nothing in the app needs a change.',
 });
 
-/** The status of one GET; null when it got no answer, or the refusal (`connect EPERM`) of a sandbox that lets no connection out. */
-async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {
+/** What one GET was answered. */
+interface Answer {
+  /** Null when it got no answer. */
+  status: number | null;
+  /** Where a redirect leads, as the server wrote it. */
+  to?: string | null;
+  /** The refusal (`connect EPERM`) of a sandbox that lets no connection out. */
+  refused?: string;
+}
+
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<Answer> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
   const restore = loopbackDirect();
@@ -333,11 +362,11 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
       signal: AbortSignal.timeout(ms),
     });
     await res.arrayBuffer();
-    return res.status;
+    return { status: res.status, to: res.status >= 300 && res.status < 400 ? res.headers.get('location') : null };
   } catch (err) {
     if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
     const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
-    return errno === 'EPERM' || errno === 'EACCES' ? `connect ${errno}` : null;
+    return errno === 'EPERM' || errno === 'EACCES' ? { status: null, refused: `connect ${errno}` } : { status: null };
   } finally {
     restore();
   }
