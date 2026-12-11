@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-146): a full disk, a read-only file system or a
+  toolchain rustup cannot download is CLI-010, exit 3, with a next line that
+  fits it. Before: VERIFY-002 findings, "The Rust build failed", exit 2.
+
 - Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
   gives when rustc gives none, and where a failed step has a finding with no
   place, `forma verify` shows the last lines of its tool (`output` in --json).

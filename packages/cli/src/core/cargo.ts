@@ -4,10 +4,10 @@
 //
 // - rustc errors (`compiler-message`, level error) become layer "rust" findings,
 //   coded VERIFY-002 with rustc's own code (E0308) at the start of the message;
-// - an out-of-date Cargo.lock is CLI-011; a network or permission failure (a
-//   sandbox's E403, an unresolvable host, EACCES) is CLI-010, but never when a
-//   build script or a crate failed: their output may hold the same words, and
-//   the failure is the code's (VERIFY-002);
+// - an out-of-date Cargo.lock is CLI-011; an error of the machine's (the
+//   network, a permission, a full disk: MACHINE_ERRORS) is CLI-010, in cargo's
+//   own lines or in a rustc error with no code and no place, and never in what
+//   a build script printed or in a source rustc names (BB-146);
 // - cargo ended by a signal (another process stopped it) is reported as that,
 //   never as success and never as its last stderr line;
 // - the signal, the lock and the environment words are read from cargo's and
@@ -86,12 +86,34 @@ interface CargoMessage {
 const LOCK_MISSING = /cannot create the lock file .* because --locked was passed/i;
 /** Cargo.lock exists but does not record what Cargo.toml asks for. */
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
-const ENVIRONMENT =
-  /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
+/**
+ * The errors of the machine and not of the code (BB-146), in cargo's, rustc's
+ * and rustup's words: CLI-010, each kind with the next line that fits it
+ * (null: CLI-010's own, for the network).
+ */
+const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
+  { says: /No space left on device|not enough space on the disk|quota exceeded|\b(?:ENOSPC|EDQUOT)\b/i, next: 'Free disk space, then run forma verify full again' },
+  {
+    says: /Permission denied|os error 13\b|Operation not permitted|Access is denied|Read-only file system|\b(?:EACCES|EPERM|EROFS)\b/i,
+    next: 'Let cargo write what the message names (its permissions, or approval outside the sandbox), then run forma verify full again',
+  },
+  {
+    says: /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response|lookup address information)|could not download|error sending request|dns error|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|--offline was passed|unable to get packages from source/i,
+    next: null,
+  },
+];
+
+/** The last of these lines that says the machine failed, and the next line for it; null when none does. */
+function machineError(lines: readonly string[]): { line: string; next: string | null } | null {
+  for (const line of [...lines].reverse()) {
+    const error = MACHINE_ERRORS.find((e) => e.says.test(line));
+    if (error) return { line, next: error.next };
+  }
+  return null;
+}
+
 /** rustup's own error when there is no toolchain to run cargo with (BB-095); whether it is a custom one, and its name, when it names one. */
 const NO_TOOLCHAIN = /^error: (?:(custom )?(?:override )?toolchain '([^']*)'(?: specified in override file '.*')? is not installed|rustup could not choose a version of cargo to run)/;
-/** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
-const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
 
 /** cargo's line for a child it ran that a signal ended: "(signal: 9, SIGKILL: kill)". */
 const CARGO_CHILD_SIGNAL = /\(signal: (\d+)(?:, (SIG[A-Z0-9]+))?/;
@@ -954,12 +976,18 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
   return { env };
 }
 
+/** The CLI-010 of `error` where it, or a line under it, is an error of the machine's; else null. */
+function machineEnvironment(error: string, lines: readonly string[]): CargoOutcome['environment'] {
+  const machine = machineError(lines);
+  if (machine === null) return null;
+  return { code: 'CLI-010', message: machine.line === error ? error : `${error} (${machine.line})`, ...(machine.next === null ? {} : { next: machine.next }) };
+}
+
 /**
  * What the stderr of a cargo command that failed without a compiler message
  * says: the environment's failure (CLI-003 for a Rust toolchain that is not
  * there, CLI-011 for a Cargo.lock that is missing or out of date, CLI-010 for
- * the network or a permission), or none, and the
- * line to show. One set of rules for `cargo build` and `cargo clean`.
+ * an error of the machine's), or none, and the line to show. One set of rules for `cargo build` and `cargo clean`.
  */
 function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
   // cargo's own lines only: a build script's output may hold the same words (BB-062).
@@ -978,11 +1006,8 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   if (lockMissing || LOCK_STALE.test(all)) {
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
   }
-  if (ENVIRONMENT.test(all) && !CODE_FAILURE.test(all)) {
-    const cause = [...plain].reverse().find((l) => ENVIRONMENT.test(l)) ?? firstError;
-    return { environment: { code: 'CLI-010', message: cause === firstError ? firstError : `${firstError} (${cause})` }, firstError, all };
-  }
-  return { environment: null, firstError, all };
+  // What cargo warned of and got past (a download it tried again) is not what stopped it.
+  return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l))), firstError, all };
 }
 
 /** cargo's line for a unit's progress: a word at the right of twelve columns, "   Compiling app v0.1.0". */
@@ -1072,6 +1097,8 @@ export function parseCargo(
   const manifest = path.join(root, 'Cargo.toml');
   const bins: CargoMessage[] = [];
   const rustcOwn: string[] = [];
+  /** rustc's errors with no code and no place, with what it printed of each. */
+  const uncoded: Array<{ text: string; rendered: string[] }> = [];
   const reusedManifests = new Set<string>();
   const builtManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
@@ -1097,6 +1124,7 @@ export function parseCargo(
       }
       const span = msg.message.spans?.find((s) => s.is_primary) ?? msg.message.spans?.[0];
       const rustc = msg.message.code?.code;
+      if (!span && !rustc) uncoded.push({ text, rendered: (msg.message.rendered ?? '').split(/\r?\n/).map(stripUnsafe) });
       out.findings.push({
         layer: 'rust',
         code: VERIFY_CARGO_FAILED,
@@ -1146,10 +1174,13 @@ export function parseCargo(
       return out;
     }
   }
-  if (exitCode !== 0 && out.findings.length === 0) {
+  if (exitCode !== 0) {
     const failure = stderrFailure(stderr, 'cargo build failed');
-    if (failure.environment) out.environment = failure.environment;
-    else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', ...cargoError(stderr, failure.firstError, root) });
+    out.environment = failure.environment;
+    for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text]);
+    // Every error with no place is the machine's then; one with a place is the code's, and stays.
+    if (out.environment) out.findings = out.findings.filter((d) => d.file !== '');
+    else if (out.findings.length === 0) out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', ...cargoError(stderr, failure.firstError, root) });
   }
   if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
     // Several bins and no default: any one of them may be a tool, so none is run (BB-061).

@@ -825,7 +825,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };
   if (outcome.environment) {
     st.steps.cargo = 'failed';
-    st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
+    st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message), ...outcome.findings);
     st.next.push(cargoNext(outcome.environment));
     return null;
   }
