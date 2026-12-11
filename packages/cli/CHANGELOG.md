@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-072): `forma check` answers `CLI-003` with `npm ci`
+  when the installed `@getforma/compiler` or `esbuild` cannot be loaded, the
+  state an interrupted install leaves (a dependency missing, a file cut
+  short): `the installed @getforma/compiler failed to load (SyntaxError); run
+  npm ci`, exit 3. Only the error's class is named, never its text or a path.
+  Before, it was an uncoded internal error with exit 1, no next line and the
+  absolute path of the file.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

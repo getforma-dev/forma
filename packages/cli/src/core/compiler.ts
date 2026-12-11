@@ -178,6 +178,28 @@ function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
 
 export const NOT_INSTALLED = '@getforma/compiler is not installed, so no page is server-rendered';
 
+/** An error's class name for a message: never its text, which holds absolute paths. */
+function errorClass(err: unknown): string {
+  const name = err instanceof Error ? err.name : typeof err;
+  return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
+}
+
+/**
+ * Imports the entry file resolveInstalled found for the installed `name`: the
+ * one place the app's compiler and esbuild are loaded (BB-072). A module that
+ * does not load or link (a dependency an interrupted install left out, a file
+ * cut short) is the 'no install' half of CLI-003 with `npm ci`, not an
+ * internal error. Only the error's class is named: its message carries the
+ * absolute path of the file.
+ */
+export async function importInstalled(found: { file: string }, name: string): Promise<Record<string, unknown>> {
+  try {
+    return (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+  } catch (err) {
+    throw new CliRefusal('CLI-003', `the installed ${name} failed to load (${errorClass(err)}); run npm ci`, ['npm ci']);
+  }
+}
+
 /** Whether the app has a compiler at all (the dashboard template has none). */
 export function compilerInstalled(npmDir: string): boolean {
   return existsSync(path.join(npmDir, 'node_modules', '@getforma', 'compiler', 'package.json'));
@@ -191,7 +213,7 @@ export function compilerInstalled(npmDir: string): boolean {
 export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
   const found = resolveInstalled(npmDir, '@getforma/compiler', false);
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
-  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+  const mod = await importInstalled(found, '@getforma/compiler');
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
@@ -217,7 +239,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   try {
     const found = resolveInstalled(npmDir, '@getforma/compiler', false);
     if (!found) return null;
-    const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+    const mod = await importInstalled(found, '@getforma/compiler');
     return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
   } catch {
     // A compiler that cannot be loaded covers nothing; the compiler layer
@@ -232,7 +254,7 @@ export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   if (!found) {
     throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
   }
-  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown> & { default?: Record<string, unknown> };
+  const mod = (await importInstalled(found, 'esbuild')) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw new CliRefusal('CLI-003', 'the installed esbuild has no build(); run npm ci', ['npm ci']);
