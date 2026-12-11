@@ -248,10 +248,12 @@ function outsideRootText(text: string): string {
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
   // both leads a path and may sit in a segment, so a path that ends in no file
   // name was tried again from each `=/` in it, to its end (quadratic on a log
-  // line, D60); bounded, each try reads at most 65 segments.
+  // line, D60); bounded, each try reads at most 65 segments. A `\` that starts
+  // toJson's `\u0024` or `\u0060` leads no path: it is a `$` or a backtick of
+  // a name in quotes (BB-120).
   const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?!\\u00(?:24|60))(?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
