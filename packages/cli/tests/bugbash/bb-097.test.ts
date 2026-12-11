@@ -1,7 +1,9 @@
 // BB-097 (bug bash round 4, E.2): with NODE_USE_ENV_PROXY=1, as a sandbox that
 // reaches the network through a proxy sets it, Node sent verify's own requests
 // to 127.0.0.1 through that proxy, which refuses them: VERIFY-004 on every
-// page of a healthy app.
+// page of a healthy app. The proxy variables only: a global dispatcher that a
+// preload sets still carries the requests (verify.test.ts holds them to the
+// global fetch).
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

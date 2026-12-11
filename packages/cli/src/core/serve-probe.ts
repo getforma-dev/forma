@@ -337,7 +337,9 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
 /**
  * Keeps this process's requests to the loopback address out of the proxy that
  * NODE_USE_ENV_PROXY turns on (BB-097), until the function it returns is
- * called: Node reads NO_PROXY, its lower-case name first, at each request.
+ * called: Node reads NO_PROXY, its lower-case name first, at each request. A
+ * global dispatcher that a preload of the caller's sets, and that does not
+ * read NO_PROXY, still carries them: they are made with the global fetch.
  */
 function loopbackDirect(): () => void {
   const { no_proxy: before, NO_PROXY: upper } = process.env;

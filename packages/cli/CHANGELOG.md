@@ -5,6 +5,7 @@
 - Bug bash round 4 (BB-097): the requests `forma verify full` makes to the app
   it started do not go through the proxy that `NODE_USE_ENV_PROXY=1` turns on.
   Before, the proxy refused them: VERIFY-004 on every page of a healthy app.
+  They still go through a global dispatcher that a `--require` preload sets.
 
 - Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
   first error line with the list under it, with the place of a tsc error, else
