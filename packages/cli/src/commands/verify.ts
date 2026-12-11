@@ -126,6 +126,8 @@ export const VERIFY_NEXT = Object.freeze({
   /** The line for the templates' layout (the npm folder is admin/); ssrBuildIn is the same line for any app (BB-067). */
   ssrBuild: ssrBuildIn('in admin/'),
   ssrBuildIn,
+  /** The app's one build script left a browser shell for a page build.ts declares server-rendered (BB-130): to run it again changes nothing. */
+  ssrOn: (where: string) => `Make npm run build ${where} build with ssr on (the templates' build.ts turns it on with --ssr), then run forma verify full`,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the app's build line. */
   oneDist: (build: string) => `Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then ${build}`,
   /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
@@ -342,8 +344,10 @@ export function inNpmFolder(project: Project): string {
 
 /** The app's build as a next line gives it: the script verify ran, where it ran; an app without build:ssr has no other to name (BB-130). */
 function ownBuild(project: Project): string {
-  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build');
+  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), ownScript(project));
 }
+
+const ownScript = (project: Project) => buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build';
 
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
 export function outputShown(project: Project, config: BuildConfig | null): string {
@@ -492,7 +496,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
-  if (browser.length) st.next.push(ownBuild(project));
+  if (browser.length) st.next.push(ownScript(project) === 'build' ? VERIFY_NEXT.ssrOn(inNpmFolder(project)) : ownBuild(project));
   return browser.length === 0;
 }
 
