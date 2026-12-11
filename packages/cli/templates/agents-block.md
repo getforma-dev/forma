@@ -1,7 +1,7 @@
 <!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->
 # Forma 3.2.0 rules for coding agents
 This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your training data: read the docs below, trust `forma` output over memory. Never change Forma versions.
-`admin/` holds the TypeScript pages and `build.ts`; `src/main.rs` is the Axum server. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, run `npm ci` there. Never run `npx forma` or install `forma`: it is not Forma.
+`admin/` holds the TypeScript pages and `build.ts`; `src/main.rs` is the Axum server. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, `npm ci` there. Never run `npx forma` or install `forma`: it is not Forma.
 
 ## 1. Pick the mode first
 | Need | Mode | Template |
@@ -10,7 +10,7 @@ This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your trainin
 | Interactive part of an SSR page | Island in `activateIslands({ Name })` | any SSR |
 | Layout that stays, client navigation; its pages hold no img, svg, inline style or outside link (a 500) | Native router (`navigationGroups`) | native-router |
 | Browser-only app, npm UI widget | `ssr: false` entry, or a `browserOnly` island | dashboard |
-| Markup only, no build step | HTML runtime (`data-*`), docs `html-runtime`; `forma check` does not cover it | none |
+| Markup only, no build step | HTML runtime (`data-*`), docs `html-runtime`; `forma check` skips it | none |
 
 ## 2. Contracts
 1. Signal reads in JSX are functions: `{() => count()}`, never `{count()}`.
@@ -25,13 +25,13 @@ This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your trainin
 ## 3. Loop
 1. `forma info` once: pages, routes, Rust structs.
 2. Edit, then `forma check` (seconds; runs nothing). Fix each finding; `forma explain CODE` shows a fail/pass pair.
-3. Recipes: `forma docs recipes/<name>`: add-page add-island add-prop-field add-layout form-post browser-page testing deploy.
-4. To see the app: `cargo run` at its root, in the background, then the address on its FORMA_LISTENING line. FORMA_PORT sets the port (else 3000, which may be taken).
+3. Recipes: `forma docs recipes/<name>`: add-page add-island add-prop-field add-layout form-post browser-page testing deploy. Search: `forma docs --search <words>`.
+4. To see the app: `cargo run` at its root, in the background, then the address on its FORMA_LISTENING line; FORMA_PORT=0 picks a free port.
 
 ## 4. Done rule
 Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter in build.ts. The first run compiles Rust: allow 10 minutes, or run it in the background. A clean `forma check`, or MCP `check`, is not done. The app's tests pass too.
 
-## 5. Docs: `forma docs <slug>`; `forma docs --search <words>` (@getforma/cli/knowledge/)
+## 5. Docs: `forma docs <slug>` (files: node_modules/@getforma/cli/knowledge/3.2.0/docs/)
 start: minimal-template rendering-modes
 ui: core-api coming-from-react html-runtime
 native: islands island-state declared-props server rust-overview ir derive
