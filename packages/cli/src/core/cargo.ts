@@ -115,6 +115,14 @@ function machineError(lines: readonly string[]): { line: string; next: string | 
 /** rustup's own error when there is no toolchain to run cargo with (BB-095); whether it is a custom one, and its name, when it names one. */
 const NO_TOOLCHAIN = /^error: (?:(custom )?(?:override )?toolchain '([^']*)'(?: specified in override file '.*')? is not installed|rustup could not choose a version of cargo to run)/;
 
+/**
+ * cargo's words when it stops before it compiles because this Rust is too old
+ * for the app or a crate of it (BB-173). Of the `resolver` settings only 3,
+ * which cargo 1.84 brought: any other that is not valid is a slip in Cargo.toml.
+ */
+const RUST_TOO_OLD =
+  /^(?:error: )?(?:rustc .+ is not supported by the following packages?:|package `[^`]+` cannot be built because it requires rustc |`?resolver`? setting `?3`? is not valid|lock file version `?\d+`? (?:was found, but this version of Cargo does not understand this lock file|requires `-Znext-lockfile-bump`)|this version of Cargo is older than |feature `?edition2024`? is required)/;
+
 /** cargo's line for a child it ran that a signal ended: "(signal: 9, SIGKILL: kill)". */
 const CARGO_CHILD_SIGNAL = /\(signal: (\d+)(?:, (SIG[A-Z0-9]+))?/;
 /** rustc's line for a linker a signal ended (std's ExitStatus): "signal: 9 (SIGKILL)". */
@@ -991,13 +999,55 @@ function machineEnvironment(error: string, lines: readonly string[]): CargoOutco
   return { code: 'CLI-010', message: machine.line === error ? error : `${error} (${machine.line})`, ...(machine.next === null ? {} : { next: machine.next }) };
 }
 
+/** The `rust-version` of the Cargo.toml in `root`, its own or its workspace's; null when it gives none. */
+function rustVersion(root: string): string | null {
+  const read = readRegular(path.join(root, 'Cargo.toml'), CARGO_TOML_CAP);
+  const doc = read.ok ? readToml(read.text) : null;
+  if (doc === null) return null;
+  return textOf(tableOf(doc.package)?.['rust-version']) ?? textOf(tableOf(tableOf(doc.workspace)?.package)?.['rust-version']);
+}
+
+/** The channel the rust-toolchain file rustup reads for `root` gives, the nearest folder's first, and that file as a next line names it; null when there is none. */
+function pinnedChannel(root: string): { channel: string; file: string } | null {
+  for (let dir = path.resolve(root), n = 0; n < CONFIG_PARENTS; n++, dir = path.dirname(dir)) {
+    // Where both are there rustup reads the one with no extension, which may be the channel and nothing else.
+    for (const file of ['rust-toolchain', 'rust-toolchain.toml']) {
+      const read = readRegular(path.join(dir, file), CARGO_TOML_CAP);
+      if (!read.ok) continue;
+      const plain = file === 'rust-toolchain' && /^\s*[^\s[=]+\s*$/.test(read.text);
+      const channel = plain ? read.text.trim() : textOf(tableOf(readToml(read.text)?.toolchain)?.channel);
+      return channel === null ? null : { channel, file: n === 0 ? file : `the ${file} above the app` };
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  return null;
+}
+
+/** The CLI-003 of a cargo that this Rust is too old for (BB-173), with cargo's words for it; else null. */
+function rustTooOld(stderr: string, firstError: string, root: string): CargoOutcome['environment'] {
+  const lines = cargoOwnLines(stderr).map((l) => stripUnsafe(l));
+  const at = lines.findIndex((l) => RUST_TOO_OLD.test(l));
+  if (at < 0) return null;
+  const end = lines.indexOf('', at);
+  const said = lines.slice(at, end < 0 ? undefined : end).join(' ');
+  const version = rustVersion(root);
+  const pinned = pinnedChannel(root);
+  // A channel of rustup's own moves, so it is updated; any other is raised where it is written.
+  const moves = pinned === null ? 'stable' : /^(stable|beta|nightly)(?!-\d)/.exec(pinned.channel)?.[1];
+  return {
+    code: 'CLI-003',
+    message: `this Rust is older than the app asks for${version === null ? '' : ` (rust-version ${projectText(version, 40)} in Cargo.toml)`}: ${(lines[at] === firstError ? said : `${firstError} (${said})`).replace(/^error: /, '')}`,
+    next: moves ? `rustup update ${moves}` : `Raise the channel in ${pinned!.file} (it pins ${projectText(pinned!.channel, 40)}), then run forma verify full again`,
+  };
+}
+
 /**
  * What the stderr of a cargo command that failed without a compiler message
  * says: the environment's failure (CLI-003 for a Rust toolchain that is not
- * there, CLI-011 for a Cargo.lock that is missing or out of date, CLI-010 for
+ * there or is older than the app needs, CLI-011 for a Cargo.lock that is missing or out of date, CLI-010 for
  * an error of the machine's), or none, and the line to show. One set of rules for `cargo build` and `cargo clean`.
  */
-function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
+function stderrFailure(stderr: string, fallback: string, root: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
   // cargo's own lines only: a build script's output may hold the same words (BB-062).
   const plain = cargoOwnLines(stderr).map((l) => stripUnsafe(l)).filter(Boolean);
   const all = plain.join(' ');
@@ -1010,6 +1060,9 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
     const next = /^[A-Za-z0-9._-]+$/.test(name) ? install : 'rustup default stable';
     return { environment: { code: 'CLI-003', message: firstError, next }, firstError, all };
   }
+  // Before the network's: cargo says "failed to download" of a crate whose Cargo.toml this Rust cannot read.
+  const tooOld = rustTooOld(stderr, firstError, root);
+  if (tooOld) return { environment: tooOld, firstError, all };
   const lockMissing = LOCK_MISSING.test(all);
   if (lockMissing || LOCK_STALE.test(all)) {
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
@@ -1073,8 +1126,8 @@ export interface CleanFailure {
  * (BB-034), with the rules of the build's own stderr: cargo refuses a clean
  * for a missing or stale Cargo.lock in the words it refuses the build with.
  */
-export function parseCleanFailure(stderr: string): CleanFailure {
-  const failure = stderrFailure(stderr, 'cargo clean failed');
+export function parseCleanFailure(stderr: string, root: string): CleanFailure {
+  const failure = stderrFailure(stderr, 'cargo clean failed', root);
   const environment = failure.environment;
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
@@ -1190,7 +1243,7 @@ export function parseCargo(
     }
   }
   if (exitCode !== 0) {
-    const failure = stderrFailure(stderr, 'cargo build failed');
+    const failure = stderrFailure(stderr, 'cargo build failed', root);
     out.environment = failure.environment;
     for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text]);
     // Every error with no place is the machine's then; one with a place is the code's, and stays.

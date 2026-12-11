@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-173): a Rust older than the app needs, which stops cargo
+  before it compiles, is CLI-003, exit 3, next `rustup update stable` or the
+  rust-toolchain file to raise; before, it was VERIFY-002, exit 2.
+
 - Bug bash round 6 (BB-171): `forma verify` also finds the npm that PATH has
   (a node linked into a prefix, as Homebrew does it). When there is none, its
   next line runs in the folder it is printed in, with the level that was typed.

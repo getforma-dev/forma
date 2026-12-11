@@ -606,14 +606,14 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
   if (r.error) return notStarted('cargo', r.error, st);
-  let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
+  let failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
     if (r.error) return notStarted('cargo', r.error, st);
-    failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
+    failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   }
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;

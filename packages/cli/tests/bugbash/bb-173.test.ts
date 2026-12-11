@@ -26,7 +26,7 @@ const TOO_OLD: ReadonlyArray<[what: string, stderr: string, said: string]> = [
 describe('BB-173: a Rust older than the app needs is the environment', () => {
   for (const [what, stderr, said] of TOO_OLD) {
     it(`${what}: CLI-003 with cargo's words, next rustup update stable`, () => {
-      for (const environment of [parseCargo('', stderr, 101, tempDir()).environment, parseCleanFailure(stderr).environment]) {
+      for (const environment of [parseCargo('', stderr, 101, tempDir()).environment, parseCleanFailure(stderr, tempDir()).environment]) {
         expect(environment).toMatchObject({ code: 'CLI-003', next: 'rustup update stable' });
         expect(environment!.message).toMatch(/^this Rust is older than the app asks for: /);
         expect(environment!.message).toContain(said);
