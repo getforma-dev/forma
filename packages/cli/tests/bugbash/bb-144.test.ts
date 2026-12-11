@@ -112,11 +112,13 @@ describe('a crate inside the app that could not be read: nothing is claimed (BB-
   // The root embeds another folder of the frontend, and binds nothing.
   const main = { 'src/main.rs': embed('admin/static/') + MAIN };
   const UNREAD: Array<[string, Record<string, string>]> = [
-    ['no src/lib.rs or src/main.rs', { 'crates/web/Cargo.toml': `${PACKAGE('web')}[lib]\npath = "web.rs"\n`, 'crates/web/web.rs': PAGE }],
+    ['no src/lib.rs or src/main.rs', { 'crates/web/Cargo.toml': `${PACKAGE('web')}[[bin]]\nname = "web"\npath = "web.rs"\n`, 'crates/web/web.rs': PAGE }],
     ['a Cargo.toml that is not TOML', { ...WEB, 'crates/web/Cargo.toml': '[package\n' }],
     ['a Cargo.toml that is no file', { 'crates/web/Cargo.toml/x': '', 'crates/web/src/lib.rs': PAGE }],
     ['the app\'s own Cargo.toml is not TOML', { ...WEB, 'Cargo.toml': `${ROOT}[package\n` }],
     ['a members pattern that is not listed', { ...WEB, 'Cargo.toml': `${PACKAGE('app')}[workspace]\nmembers = ["crates/w?b"]\n` }],
+    ['a library that is not there', { 'crates/web/Cargo.toml': `${PACKAGE('web')}[lib]\npath = "web.rs"\n`, 'crates/web/src/main.rs': '' }],
+    ['a library outside its folder', { 'crates/web/Cargo.toml': `${PACKAGE('web')}[lib]\npath = "../web.rs"\n`, 'crates/web.rs': PAGE }],
     ['a module of it that was not found', { ...WEB, 'crates/web/src/lib.rs': 'mod assets;\n' }],
   ];
   it.each(UNREAD)('%s', (_name, files) => {
