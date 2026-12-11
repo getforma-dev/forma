@@ -1130,8 +1130,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
         if (shared && err.file === shared.lock) {
-          const held = projectText(`${displayPath(shared.dir, { root: project.root })}/${TARGET_LOCK_REL}`);
-          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}, in the cargo target folder this run builds into`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
+          const held = `${TARGET_LOCK_REL} in the cargo target folder ${projectPath(shared.dir, { root: project.root })}`;
+          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}, which this run builds into`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
         }
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
