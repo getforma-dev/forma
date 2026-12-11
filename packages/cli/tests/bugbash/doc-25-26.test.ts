@@ -16,6 +16,12 @@ describe('DOC-25: the native-router row names BUILD-827', () => {
     const row = read('../../templates/agents-block.md').split('\n').find((line) => line.includes('| native-router |')) ?? '';
     expect(row).toMatch(/browserOnly.{0,20}BUILD-827.{0,40}outside the group/);
   });
+
+  // The review of round 9: the trim that made room kept every other sentence's words, and this one too.
+  it('the Done rule still says a clean MCP check is not done', () => {
+    const done = read('../../templates/agents-block.md').split('## 4. Done rule')[1]?.split('## 5.')[0] ?? '';
+    expect(done).toMatch(/MCP `check`[^.]*is not done/);
+  });
 });
 
 describe('DOC-26: what verify full sends a navigation route', () => {
