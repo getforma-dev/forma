@@ -62,6 +62,44 @@ describe("tracing's JSON lines are read as the same event in the default format 
     expect(parseServerLog(`${json('ERROR', 'startup refused\nMANIFEST-101 bad manifest')}\n`, ctx)).toMatchObject([{ code: 'MANIFEST-101', message: 'bad manifest' }]);
   });
 
+  // A Vec<PropsError> has no Display of its own: a server joins its errors with line breaks.
+  const FIRST = 'BIND-101 route / props count: gone; TypeScript app.tsx:3:20; Rust src/main.rs:20:8';
+  const SECOND = 'BIND-102 route /about props x: wrong; Rust src/main.rs:24:8';
+  // The default format's later lines are bare ones, which another pass reads first: the order is not the question here.
+  const byCode = (found: ReturnType<typeof parseServerLog>) => [...found].sort((a, b) => a.code.localeCompare(b.code));
+  const SEVERAL: Array<[string, string, number]> = [
+    ['two refusals', `${FIRST}\n${SECOND}`, 2],
+    ['two refusals, CRLF', `${FIRST}\r\n${SECOND}\r\n`, 2],
+    ['a first line of text', `startup refused\n${FIRST}\n${SECOND}`, 2],
+    ['a first line of text that holds a code no rule reads', `startup refused (BIND-110)\n${FIRST}\n${SECOND}`, 3],
+    ['a load refusal after a props one', `${FIRST}\n${LOAD}`, 2],
+    ['a line with no code between them', `${FIRST}\nand:\n${SECOND}`, 2],
+    ['a quoted String on a later line', `called \`Result::unwrap()\` failed:\nError: "${FIRST}\\n${SECOND}"`, 2],
+  ];
+  it.each(SEVERAL)('a message of several lines gives each line its own finding: %s', (_name, message, count) => {
+    const ctx = context();
+    const want = byCode(parseServerLog(`${text('ERROR', message)}\n`, ctx));
+    expect(want).toHaveLength(count);
+    for (const line of [json('ERROR', message), flat('ERROR', message), `app-1  | ${json('ERROR', message)}`]) {
+      expect(byCode(parseServerLog(`${line}\n`, ctx)), line).toEqual(want);
+      expect(byCode(parseServerOutput(`${line}\n`, '', ctx)), line).toEqual(want);
+    }
+  });
+
+  it('a field of several lines, as the default format reads it; a later line has the level of its event', () => {
+    const ctx = context();
+    const errors = `${FIRST}\n${SECOND}`;
+    const want = byCode(parseServerLog(`${text('ERROR', `startup refused errors=${errors}`)}\n`, ctx));
+    expect(want.map((d) => d.code)).toEqual(['BIND-101', 'BIND-102']);
+    expect(byCode(parseServerLog(`${json('ERROR', errors, { code: 'BIND-101', route: '/' })}\n`, ctx)).map((d) => [d.code, d.rust?.line])).toEqual([['BIND-101', 20], ['BIND-102', 24]]);
+    expect(byCode(parseServerLog(`${json('ERROR', 'startup refused', { errors })}\n`, ctx))).toEqual(want);
+    expect(parseServerLog(`${json('WARN', `startup refused\n${errors}`)}\n`, ctx)).toMatchObject([
+      { code: 'BIND-101', severity: 'warning', route: '/', rust: { line: 20, col: 8 } },
+      { code: 'BIND-102', severity: 'warning', route: '/about', rust: { line: 24, col: 8 } },
+    ]);
+    for (const level of ['INFO', 'DEBUG', 'TRACE']) expect(parseServerLog(`${json(level, errors)}\n`, ctx), level).toEqual([]);
+  });
+
   it('a JSON line with no level, or of another level, gives what it gave: an access log line that holds a code is no finding', () => {
     const ctx = context();
     const lines = [
