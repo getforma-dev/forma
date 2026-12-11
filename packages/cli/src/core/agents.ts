@@ -27,6 +27,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parseExpression } from '@babel/parser';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
@@ -347,11 +348,41 @@ function mergeConflict(rel: string, why: string, entry: McpEntry): CliRefusal {
 }
 
 /**
+ * The text of a project MCP config with `type` as the first key of its
+ * forma-stack entry, laid out as the key it stands before; every other
+ * character stays. JSON is read as the JavaScript it also is, for the places.
+ * Null when the entry is not there for certain: a key on the way to it twice.
+ */
+function withType(text: string, type: string): string | null {
+  // Babel's own node types are loose where this only looks at shapes.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let node: any;
+  try {
+    node = parseExpression(text);
+    for (const key of ['mcpServers', SERVER_KEY]) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const found = node.properties.filter((p: any) => p.key.value === key);
+      if (found.length !== 1) return null;
+      node = found[0].value;
+    }
+  } catch {
+    return null;
+  }
+  const at = node.start + 1;
+  const { key, value } = node.properties[0];
+  const before = text.slice(at, key.start);
+  const colon = text.slice(key.end, value.start);
+  const gap = before === '' && colon.endsWith(' ') ? ' ' : '';
+  return `${text.slice(0, at)}${before}"type"${/^ *: *$/.test(colon) ? colon : ': '}${JSON.stringify(type)},${gap}${text.slice(at)}`;
+}
+
+/**
  * A project MCP config with our forma-stack entry: added under mcpServers,
- * keeping every other key and server; CLI-009 when the file is not a JSON
- * object or already holds a different forma-stack entry. An entry of ours
- * without the `type` this client needs gains it, and nothing else changes
- * (claude and vscode share .mcp.json, and claude takes both ways for its own).
+ * keeping every other key and server (the file is written again, as JSON);
+ * CLI-009 when the file is not a JSON object or already holds a different
+ * forma-stack entry. An entry of ours without the `type` this client needs
+ * gains it, and no other byte changes (claude and vscode share .mcp.json, and
+ * claude takes both ways for its own).
  */
 export function mergeMcpJson(existing: string | null, rel: string, entry: McpEntry): Merge {
   if (existing === null) {
@@ -366,24 +397,23 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   if (!isPlainObject(parsed)) throw mergeConflict(rel, 'is not a JSON object', entry);
   const servers = parsed.mcpServers;
   if (servers !== undefined && !isPlainObject(servers)) throw mergeConflict(rel, 'has an mcpServers that is not an object', entry);
-  let merged: Record<string, unknown> = { ...entry };
-  let state: FileState = 'missing';
   if (servers !== undefined && Object.hasOwn(servers, SERVER_KEY)) {
     const theirs = servers[SERVER_KEY];
     if (!sameEntry(theirs, entry)) throw mergeConflict(rel, `already has a different ${SERVER_KEY} entry`, entry);
     if (entry.type === undefined || Object.hasOwn(theirs, 'type')) return { text: existing, state: 'current' };
-    merged = { type: entry.type, ...theirs };
-    state = 'stale';
+    const text = withType(existing, entry.type);
+    if (text === null) throw mergeConflict(rel, `has a ${SERVER_KEY} entry that forma cannot find for certain (a key is there twice)`, entry);
+    return { text, state: 'stale', detail: `its ${SERVER_KEY} entry has no "type"` };
   }
-  parsed.mcpServers = { ...(servers ?? {}), [SERVER_KEY]: merged };
+  parsed.mcpServers = { ...(servers ?? {}), [SERVER_KEY]: entry };
   const eol = eolOf(existing);
   const text = JSON.stringify(parsed, null, indentOf(existing)).replace(/\n/g, eol);
-  return { text: `${text}${eol}`, state, ...(state === 'stale' ? { detail: `its ${SERVER_KEY} entry has no "type"` } : {}) };
+  return { text: `${text}${eol}`, state: 'missing' };
 }
 
 /**
- * mergeMcpJson over the file's bytes (BB-050). The merge re-serialises the
- * whole file, so it is only safe for a file that is valid UTF-8: anything else
+ * mergeMcpJson over the file's bytes (BB-050). Adding the entry re-serialises
+ * the whole file, so it is only safe for a file that is valid UTF-8: anything else
  * would come back with its other bytes replaced, and is refused CLI-009 (merge
  * by hand) with the file as it was.
  */

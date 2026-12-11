@@ -4,7 +4,7 @@
 // and the skill where each client reads project skills. The merging rules are
 // .mcp.json's own (tests/agents.test.ts, tests/bugbash/bb-050.test.ts).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.js';
@@ -162,6 +162,57 @@ describe('forma agents --client vscode', () => {
     expect(text).toContain('\n    "a": [');
   });
 
+  it('adds the type alone: every other byte of the file stays, for vscode and for cursor', () => {
+    for (const [client, rel, args] of [
+      ['vscode', '.mcp.json', VSCODE_ENTRY.args],
+      ['cursor', '.cursor/mcp.json', CURSOR_ENTRY.args],
+    ] as const) {
+      const argv = JSON.stringify(args);
+      const other = '"z" : {"command":"x", "args":[ "a",\n"b" ] ,"n":12345678901234567890, "f": 1.0}';
+      for (const [before, after] of [
+        // One line, with and without spaces.
+        [`{"mcpServers":{"forma-stack":{"command":"node","args":${argv}}}}`, `{"mcpServers":{"forma-stack":{"type":"stdio","command":"node","args":${argv}}}}`],
+        [`{ "mcpServers": { "forma-stack": { "args": ${argv}, "command": "node" } } }`, `{ "mcpServers": { "forma-stack": { "type": "stdio", "args": ${argv}, "command": "node" } } }`],
+        // Another server laid out by hand, a number past 2^53, a byte order mark, no line feed at the end.
+        [
+          `\uFEFF{\n  "mcpServers": {\n    ${other},\n    "forma-stack": {\n      "command": "node",\n      "args": ${argv}\n    }\n  },\n  "big": 9007199254740993, "é": "\\u00e9" }`,
+          `\uFEFF{\n  "mcpServers": {\n    ${other},\n    "forma-stack": {\n      "type": "stdio",\n      "command": "node",\n      "args": ${argv}\n    }\n  },\n  "big": 9007199254740993, "é": "\\u00e9" }`,
+        ],
+        // Tabs, CRLF line ends, the key with an escape in it, and the same words in other places.
+        [
+          `{\r\n\t"forma-stack": {"command": "no"},\r\n\t"mcpServers": {\r\n\t\t"forma\\u002dstack":\r\n\t\t{\r\n\t\t\t"env": {},\r\n\t\t\t"command": "node", "args": ${argv}\r\n\t\t}\r\n\t}\r\n}\r\n`,
+          `{\r\n\t"forma-stack": {"command": "no"},\r\n\t"mcpServers": {\r\n\t\t"forma\\u002dstack":\r\n\t\t{\r\n\t\t\t"type": "stdio",\r\n\t\t\t"env": {},\r\n\t\t\t"command": "node", "args": ${argv}\r\n\t\t}\r\n\t}\r\n}\r\n`,
+        ],
+      ] as const) {
+        const root = app();
+        put(root, rel, before);
+        expect(states(agents(root, { client }).data)).toEqual([`${rel}:stale:w`]);
+        expect(read(root, rel)).toBe(after);
+        expect(states(agents(root, { client }).data)).toEqual([`${rel}:current:-`]);
+        expect(read(root, rel)).toBe(after);
+      }
+    }
+  });
+
+  it('refuses with CLI-009, and writes nothing, where a key on the way to the entry is there twice', () => {
+    const entry = JSON.stringify({ command: 'node', args: ROOT_ARGS });
+    for (const theirs of [
+      `{"mcpServers":{"forma-stack":${entry},"forma-stack":${entry}}}`,
+      `{"mcpServers":{"other":{"command":"x"}},"mcpServers":{"forma-stack":${entry}}}`,
+    ]) {
+      for (const check of [true, false]) {
+        const root = app();
+        put(root, '.mcp.json', theirs);
+        const err = refusal(() => agents(root, { client: 'vscode', check }));
+        expect(err.code).toBe('CLI-009');
+        expect(err.message).toContain('.mcp.json has a forma-stack entry that forma cannot find for certain');
+        expect(err.next[0]).toBe(`Merge by hand: set mcpServers.forma-stack in .mcp.json to ${JSON.stringify(VSCODE_ENTRY)}`);
+        expect(read(root, '.mcp.json')).toBe(theirs);
+        expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(false);
+      }
+    }
+  });
+
   it('refuses any other difference with CLI-009, as claude does, and writes nothing', () => {
     for (const entry of [
       { command: 'npx', args: ROOT_ARGS },
@@ -247,8 +298,14 @@ describe('the clients at the doors', () => {
   });
 
   it('the text form prints ${workspaceFolder} nowhere on a clean run, and the CLI-009 line shows it whole', async () => {
+    const clean = io();
+    const fresh = app();
+    expect(await run(['agents', '--client', 'cursor'], { cwd: fresh, env: {}, reexec: false, stdout: clean.stdout, stderr: clean.stderr })).toBe(0);
+    expect(clean.out.text).toMatch(/written +\.cursor\/mcp\.json\n/);
+    expect(clean.out.text).not.toContain('workspaceFolder');
+    expect(entryOf(fresh, '.cursor/mcp.json')).toEqual(CURSOR_ENTRY);
+
     const root = app();
-    mkdirSync(path.join(root, '.cursor'));
     const { out, ...streams } = io();
     put(root, '.cursor/mcp.json', '{"mcpServers":{"forma-stack":{}}}');
     expect(await run(['agents', '--client', 'cursor'], { cwd: root, env: {}, reexec: false, ...streams })).toBe(2);
