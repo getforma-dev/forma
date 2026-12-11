@@ -124,8 +124,14 @@ const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route 
 const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
 /** A props form that a handler's own text leads to: `render failed: {error}` (BB-101), or a field, `render failed error={error}` (BB-100; a String's value is quoted). */
 const PROPS_AFTER_TEXT = new RegExp(String.raw`: (?=${PROPS_START})|\w=(?="?${PROPS_START})`);
-/** The fields of a tracing line after an error's last place. */
-const FIELDS_AFTER_PLACE = /(?<=:\d{1,9}:\d{1,9})(?=\s+\w+=)/g;
+/**
+ * An error's last place, with a tracing field after it in either spelling:
+ * ` name=value`, or the `, name: value` of .pretty() (BB-133). Linear: a try
+ * starts at a `; ` and reads no other.
+ */
+const PLACE_THEN_FIELD = /(; (?:TypeScript|Rust) [^;]+?:\d{1,9}:\d{1,9})(?:\s+\w+=|, \w+: )/;
+/** .pretty()'s code field. */
+const PRETTY_CODE = /, code: "?[A-Z]{2,8}-\d{3}"?(?=,|$)/;
 /** Each of the fields of a tracing line. */
 const BEFORE_FIELD = /(?<!\s)(?=\s+\w+=)/g;
 /** A field's value that is a String. */
@@ -472,7 +478,7 @@ function tracingEvent(line: string): TracingEvent | null {
   const head = tracingHead(line);
   if (!head) return null;
   const whole = line.slice(head.message);
-  return { level: head.level, message: stripFields(whole), whole, later: [], plain: head.plain, json: false };
+  return { level: head.level, message: cutAt(stripFields(whole), PRETTY_CODE), whole, later: [], plain: head.plain, json: false };
 }
 
 /** The level of a line that is a tracing event in either format (BB-093); null when it is no tracing line. */
@@ -498,6 +504,12 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
+/** `text` up to where `pattern` is found in it, or all of it. */
+function cutAt(text: string, pattern: RegExp): string {
+  const at = text.search(pattern);
+  return at < 0 ? text : text.slice(0, at);
+}
+
 /**
  * A message from its props form on, where text that ends in a colon or a
  * field's name, and names no server code, stands before it. Tracing's fields
@@ -509,11 +521,17 @@ function afterText(message: string): string {
   if (!m) return message;
   const end = m.index + m[0].length;
   // The spaces and the `x` make the first field and the error's own whole ones; after `: ` there is no field to take off.
-  const words = stripFields(` ${message.slice(0, end)}x`, BEFORE_FIELD).slice(0, m.index + 1);
+  const words = cutAt(stripFields(` ${message.slice(0, end)}x`, BEFORE_FIELD).slice(0, m.index + 1), PRETTY_CODE);
   if (SERVER_CODE.test(words)) return message;
   const text = message.slice(end);
   const quoted = QUOTED_VALUE.exec(text);
   return quoted ? unescapeRust(quoted[1]) : text;
+}
+
+/** An error's text up to its last place: tracing's fields after it, in either spelling, are not the error's (BB-133). */
+function toLastPlace(text: string): string {
+  const m = PLACE_THEN_FIELD.exec(text);
+  return m ? text.slice(0, m.index + m[1].length) : text;
 }
 
 /**
@@ -523,7 +541,7 @@ function afterText(message: string): string {
  * message starts with the error's own code.
  */
 function propsErrors(line: string): BindFinding[] {
-  const message = stripFields(afterText(line), FIELDS_AFTER_PLACE);
+  const message = toLastPlace(afterText(line));
   const render = RENDER_LINE.exec(message);
   const text = render ? message.slice(render[0].length) : message;
   const one = () => [parseBindLine(text)].filter((f) => f !== null);

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-133): a RENDER or BIND finding keeps both places in
+  tracing's `.pretty()` format too: its `, name: value` fields, as the default
+  ` name=value` ones, are no part of the error.
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3
