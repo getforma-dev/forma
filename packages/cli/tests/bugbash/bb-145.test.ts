@@ -115,6 +115,41 @@ describe("Rust's pretty Debug form of a server error is read as its one-line for
     }
   });
 
+  /** What {:#?} prints of a tuple struct or variant, and of a struct, that holds `inner`. */
+  const tuple = (name: string, inner: string) => `${name}(\n    ${indent(inner)},\n)`;
+  const struct = (name: string, inner: string) => `${name} {\n    port: 8080,\n    why: "it's down, \\"now\\"",\n    errors: ${indent(inner)},\n}`;
+  const WRAPPED: Array<[string, string, string[]]> = [
+    ['a tuple struct of a list', tuple('StartError', list(PROPS_LINES)), [PROPS]],
+    ['a list in Err', tuple('Err', list(PROPS_LINES, ROOT_LINES)), [PROPS, ROOT]],
+    ['a struct with other fields', struct('StartError', list(LOAD_LINES)), [LOAD]],
+    ['a struct in a variant', tuple('Start', struct('StartError', tuple('Some', list(PROPS_LINES)))), [PROPS]],
+    ['a list of variants', list(tuple('Props', PROPS_LINES), tuple('Load', LOAD_LINES), tuple('Props', list(ROOT_LINES))), [PROPS, LOAD, ROOT]],
+    ['a map', `{\n    "/about": ${indent(list(ROOT_LINES))},\n}`, [ROOT]],
+  ];
+  it.each(WRAPPED)("in a wrapper, %s: each error is found, by a tracing line's level, on stdout too", (_name, text, oneLine) => {
+    const ctx = context();
+    const bare = parseServerLog(`cannot start: ${oneLine.join(', ')}\n`, ctx);
+    expect(bare).toHaveLength(oneLine.length);
+    expect(parseServerLog(`cannot start: ${text}\n`, ctx)).toEqual(bare);
+    const event = (level: string, error: string) => `2026-12-10T04:00:00.000000Z ${level} app: cannot start: ${error}\n`;
+    for (const prefix of ['', 'app-1  | ', 'Dec 10 04:00:00 host app[123]: ']) {
+      for (const [level, severity] of [['ERROR', 'error'], [' WARN', 'warning'], [' INFO', null]] as const) {
+        const log = `${event(level, text)}${event(' INFO', 'bye')}`.replace(/^(?=.)/gm, prefix);
+        const want = parseServerLog(event(level, oneLine.join(', ')), ctx);
+        expect(want.map((d) => d.severity)).toEqual(severity ? oneLine.map(() => severity) : []);
+        expect(parseServerOutput(log, '', ctx), log).toEqual(want);
+        expect(parseServerLog(log, ctx), log).toEqual(want);
+      }
+    }
+  });
+
+  it("a refusal among the lines of another value's Debug form is still found", () => {
+    const ctx = context();
+    const refusal = 'BIND-101 route / props label: gone; Rust src/main.rs:20:8,';
+    const log = `2026-12-10T04:00:00.000000Z  INFO app: state: State {\n    ${refusal}\n    ${indent(PROPS_LINES)},\n}\n`;
+    expect(parseServerLog(log, ctx).map((d) => d.prop_path)).toContain('label');
+  });
+
   it("a String that main returned as its error holds it", () => {
     const ctx = context();
     expect(parseServerLog(`Error: ${JSON.stringify(list(PROPS_LINES))}\n`, ctx)).toEqual(parseServerLog(`${PROPS}\n`, ctx));
@@ -142,6 +177,10 @@ describe("Rust's pretty Debug form of a server error is read as its one-line for
     ['fields', 'code: "BIND-101",\n'],
     ['one long line', 'message: "'],
     ['blocks', `${ROOT_LINES},\n`],
+    ['openers', '    Wrapper(\n'],
+    ['blocks in wrappers', `    Wrapper(\n${ROOT_LINES},\n    ),\n`],
+    ['quotes after spaces', '    a: "'],
+    ['words after spaces', '    a:'],
   ];
   it.each(LONG)('linear time (D60): %s', (_name, unit) => {
     const ctx = context();
