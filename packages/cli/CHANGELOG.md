@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-19): the AGENTS.md block's docs heading names
+  `forma docs --search <words>`.
+
 - Bug bash round 7 (BB-176): `forma agents --client codex --skill` copies the
   skill to `.agents/skills/forma-stack/`, where Codex reads a repository's skills.
 
