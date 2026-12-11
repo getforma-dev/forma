@@ -10,9 +10,10 @@ import { tempDir } from '../fixtures.js';
 
 async function docs(argv: string[]) {
   let out = '';
-  const io = { stdout: { write: (s: string) => ((out += s), true) }, stderr: { write: () => true } };
+  let err = '';
+  const io = { stdout: { write: (s: string) => ((out += s), true) }, stderr: { write: (s: string) => ((err += s), true) } };
   const exit = await run(['docs', ...argv], { cwd: tempDir(), env: {}, reexec: false, ...io });
-  return { exit, out };
+  return { exit, out, err };
 }
 
 describe('BB-201: the words after --search are the query', () => {
@@ -28,6 +29,14 @@ describe('BB-201: the words after --search are the query', () => {
   });
 
   it('a bare word before --search is still a slug, and refused with it', async () => {
-    expect((await docs(['routing', '--search', 'route', 'table'])).exit).toBe(2);
+    const r = await docs(['routing', '--search', 'route', 'table']);
+    expect(r.exit).toBe(2);
+    expect(r.err).toContain('slug');
+    expect(r.err).toContain('not both');
+  });
+
+  it('the help names --search\'s value as <words>', async () => {
+    const r = await docs(['--help']);
+    expect(r.out).toContain('--search <words>');
   });
 });
