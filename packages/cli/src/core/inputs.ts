@@ -3,7 +3,8 @@
 // An input is a file a step of the run reads, and it changed when its content
 // did (its size and a hash of its bytes, as fileStamp compares the manifest):
 // - the frontend build reads the files under the npm folder, outside
-//   node_modules and the build's own output;
+//   node_modules, the build's own output and the working folders an
+//   interrupted build leaves beside it;
 // - the cargo step reads Cargo.toml, Cargo.lock, build.rs, the cargo config
 //   and the sources cargo's own record names: the dep-info of the root crate's
 //   targets (target/debug/<name>.d lists every source and include file rustc
@@ -53,6 +54,9 @@ const HASH_CAP = 64 * 1024 * 1024;
 const DEP_INFO_CAP = 16 * 1024 * 1024;
 /** The files cargo reads in the app root besides the sources. */
 const CARGO_FILES = ['Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml', '.cargo/config'];
+
+/** A folder @getforma/build works in beside its output folder (packages/build/src/output.ts): an interrupted build leaves it, the next removes it. */
+const BUILD_WORKING = /^\.(.+)\.forma-(?:staging|previous)-\d+-[0-9a-f]{8}$/;
 
 const under = (dir: string, file: string): boolean => {
   const rel = path.relative(dir, file);
@@ -137,7 +141,13 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
   // Written by the run, never read as a source: the output, cargo's target and verify's own files under target/.
   const written = [...skip.map((s) => path.resolve(s)), path.join(base, 'target'), ...(record.debugDir ? [record.debugDir] : [])];
   const writtenReal = written.map(realish);
-  const isWritten = (file: string, real: string) => written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real));
+  /** Whether `file` is the build's working folder beside one of `outputs` (BB-089). */
+  const working = (outputs: readonly string[], file: string) => {
+    const m = BUILD_WORKING.exec(path.basename(file));
+    return m !== null && outputs.includes(path.join(path.dirname(file), m[1]));
+  };
+  const isWritten = (file: string, real: string) =>
+    written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real)) || working(written, file) || working(writtenReal, real);
   /** The real path of every file stamped: one reached again through a link is the same input. */
   const stamped = new Set<string>();
   const add = (file: string, real: string, listed: boolean) => {

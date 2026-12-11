@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-089): the folders an interrupted frontend build leaves
+  beside its output (`admin/.dist.forma-staging-*`, `.dist.forma-previous-*`)
+  are no input of `forma verify`: the next run on an unedited app is not stale.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,
