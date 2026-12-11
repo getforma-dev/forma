@@ -41,6 +41,16 @@ describe('BB-197: the jsx.d.ts line is for a standard attribute only', () => {
     expect(fix).toContain('vector-effect');
   });
 
+  it.each([
+    ['fontSize', 'HTMLAttributes<HTMLDivElement>', 'font-size'],
+    ['clipPath', 'HTMLAttributes<HTMLDivElement>', 'clip-path'],
+  ])('%s on an HTML element is no attribute of HTML: no SVG spelling, no jsx.d.ts', (name, type, svg) => {
+    const fix = typesCatalogue('TS2322', lacking(name, type)).fix;
+    expect(fix).not.toContain(svg);
+    expect(fix).not.toContain('jsx.d.ts');
+    expect(fix).toContain('remove');
+  });
+
   it("recipes/form-post's 'Do not drop the attribute' is about a standard attribute", () => {
     const recipe = readFileSync(path.join(import.meta.dirname, '..', '..', 'knowledge', '3.2.0', 'recipes', 'form-post.md'), 'utf8');
     const paragraph = recipe.split('\n').find((l) => l.includes('Do not drop')) ?? '';
