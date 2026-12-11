@@ -343,12 +343,12 @@ function foreignLocation(file: string, text: string): boolean {
  * esbuild's place is in the text a plugin gave it, and the compiler's adds
  * lines to a page with an island: when the file's own line there is not the
  * one esbuild quotes, it is the one line that equals the quote, or 0 (no
- * place) when several do or none.
+ * place) when several do or none. A BOM is of the file, not of its first line.
  */
 function authoredLine(file: string, line: number, lineText: string): number {
   const read = readRegular(file, SOURCE_FILE_CAP);
   if (!read.ok) return line;
-  const lines = read.text.split(/\r\n|[\r\n\u2028\u2029]/);
+  const lines = read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/);
   if (lines[line - 1] === lineText) return line;
   const at = lines.indexOf(lineText);
   return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
