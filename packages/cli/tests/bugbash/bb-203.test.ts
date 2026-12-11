@@ -7,7 +7,7 @@
 // second run refuses CLI-013 (exit 3), naming the folder and the other pid.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
@@ -16,6 +16,7 @@ import { tempDir, write } from '../fixtures.js';
 import { CLI, stackApp, stubCargo, verifyEnv, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const POSIX = process.platform !== 'win32';
+const ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
 
 const children: ChildProcess[] = [];
 afterEach(() => {
@@ -71,7 +72,28 @@ describe.skipIf(!POSIX)('BB-203: one verify per cargo target folder', () => {
 
   it("a target folder that is the app's own target/ is the app's lock alone", async () => {
     const root = stackApp(WRITES_MANIFEST());
-    const r = await verifyFull(root, stubCargo('exit 101'), path.join(root, 'target'));
+    const marker = path.join(tempDir(), 'cargo-ran');
+    const r = await verifyFull(root, stubCargo(`touch '${marker}'\nexit 101`), path.join(root, 'target'));
     expect(r).not.toBeInstanceOf(CliRefusal);
+    expect(existsSync(marker)).toBe(true);
+  }, 60_000);
+
+  // The review of round 9: a target folder this run cannot write (a sandbox that
+  // allows the workspace alone) is that folder's fault, not target/forma-cli's.
+  it.skipIf(ROOT)('a target folder it cannot write refuses CLI-019 naming that folder, not target/forma-cli', async () => {
+    const shared = path.join(tempDir(), 'readonly-target');
+    mkdirSync(shared, { recursive: true });
+    chmodSync(shared, 0o555);
+    try {
+      const r = await verifyFull(stackApp(WRITES_MANIFEST()), stubCargo('exit 101'), shared);
+      expect(r).toBeInstanceOf(CliRefusal);
+      const refusal = r as CliRefusal;
+      expect(refusal.code).toBe('CLI-019');
+      expect(refusal.exit).toBe(3);
+      expect(refusal.message).toContain('readonly-target');
+      expect(refusal.message).not.toContain('target/forma-cli');
+    } finally {
+      chmodSync(shared, 0o755);
+    }
   }, 60_000);
 });
