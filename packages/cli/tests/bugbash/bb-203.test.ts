@@ -7,7 +7,7 @@
 // second run refuses CLI-013 (exit 3), naming the folder and the other pid.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
@@ -55,8 +55,8 @@ describe.skipIf(!POSIX)('BB-203: one verify per cargo target folder', () => {
     expect(refusal.message).toContain('shared-target');
     expect(refusal.message).toContain(String(owner));
     expect(existsSync(marker)).toBe(false);
-    // Its own lock is released.
-    expect(readdirSync(path.join(root, 'target', 'forma-cli'))).toEqual([]);
+    // Nor does it hold the app's lock.
+    expect(existsSync(path.join(root, 'target', 'forma-cli', 'verify.pid.lock'))).toBe(false);
   }, 60_000);
 
   it('the run holds the lock while cargo runs, and releases it at the end', async () => {

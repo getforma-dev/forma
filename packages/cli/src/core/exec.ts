@@ -28,6 +28,9 @@
 //   target-dir lock: "Blocking waiting for file lock"). A group is killed only
 //   when its leader is still the recorded process (a PID-reuse guard).
 //   close() unlinks the pidfile, then the lock.
+// - A run that builds into a cargo target folder other than the app's target/
+//   takes the same lock there too (<folder>/forma-cli/verify.pid.lock, BB-203),
+//   first, by the same rules, and releases it last.
 // - A watchdog (a small node process holding a pipe from this one) kills every
 //   registered group when that pipe reaches EOF, which happens even when this
 //   process is killed with SIGKILL (spike 0.2: 0 survivors).
@@ -886,6 +889,8 @@ export interface SessionOptions {
   watchdog?: boolean;
   /** Reads a pid's identity (command and start time); tests inject a failing one. */
   identity?: IdentityReader;
+  /** A second start lock, taken first and held as long (BB-203): the one of the cargo target folder the run builds into. */
+  targetLock?: string;
 }
 
 const FORWARDED: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -908,6 +913,8 @@ export class ProcessSession {
   /** This run as the owner of the lock and the pidfile. */
   private me: Owner = { owner: process.pid, ownerCommand: process.execPath };
   private releaseLock: (() => void) | null = null;
+  private readonly targetLock: string | null;
+  private releaseTargetLock: (() => void) | null = null;
   private aborted: NodeJS.Signals | null = null;
   /** When (ms) a run that a signal stopped is out of time for its answer. */
   private answerBy = Infinity;
@@ -924,6 +931,7 @@ export class ProcessSession {
     this.answers = opts.answers ?? false;
     const platform = this.platform;
     this.read = opts.identity ?? ((pid) => readIdentity(pid, platform));
+    this.targetLock = opts.targetLock ?? null;
   }
 
   /**
@@ -934,8 +942,18 @@ export class ProcessSession {
    */
   async start(): Promise<ReapResult> {
     this.me = { owner: process.pid, ownerCommand: process.execPath, ...(startFields(this.read(process.pid), 'owner') as Partial<Owner>) };
-    const { release, reap } = await claimSession(this.pidfile, this.me, this.platform, this.read);
+    // The target folder's lock first: a run refused there has touched nothing of this app.
+    const releaseTarget = this.targetLock === null ? null : acquireLock(this.targetLock, { schema: 'forma-cli-lock/1', ...this.me }, this.platform, this.read);
+    let claimed;
+    try {
+      claimed = await claimSession(this.pidfile, this.me, this.platform, this.read);
+    } catch (err) {
+      releaseTarget?.();
+      throw err;
+    }
+    const { release, reap } = claimed;
     this.releaseLock = release;
+    this.releaseTargetLock = releaseTarget;
     if (reap.previous) this.previous = reap.previous;
     this.startReap = { reaped: reap.reaped };
     this.claimed = true;
@@ -1143,6 +1161,8 @@ export class ProcessSession {
       unlinkOwnPidfile(this.pidfile, this.me.owner);
       this.releaseLock?.();
       this.releaseLock = null;
+      this.releaseTargetLock?.();
+      this.releaseTargetLock = null;
     }
     const w = this.watchdogProc;
     this.watchdogProc = null;

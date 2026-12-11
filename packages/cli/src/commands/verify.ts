@@ -66,6 +66,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import {
   cargoConfigEnv,
   cargoDebugDir,
+  cargoTargetDir,
   CARGO_ARGS,
   cleanPlan,
   crateName,
@@ -1107,7 +1108,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     // (BB-025, D62d): the run that holds them answers CLI-013 below.
     safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
-    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true });
+    // One run per cargo target folder too (BB-203): the lock of the folder cargo builds into, when it is not target/.
+    const shared = sources.rust ? sharedTarget(project.root, env) : null;
+    if (shared) safeTarget(shared.dir, TARGET_LOCK_REL, { allowHardLinks: true });
+    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true, ...(shared ? { targetLock: shared.lock } : {}) });
     let manifest: Manifest | null = null;
     let complete = false;
     // A forwarded signal stopped the session: run no further level.
@@ -1125,6 +1129,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         }
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
+        if (shared && err.file === shared.lock) {
+          const held = `${projectPath(shared.dir, { root: project.root })}/${TARGET_LOCK_REL}`;
+          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}, in the cargo target folder this run builds into`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
+        }
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
       }
@@ -1284,6 +1292,22 @@ export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode 
 
 /** The pidfile of verify's process groups, relative to the app root. */
 const PIDFILE_REL = 'target/forma-cli/verify.pid';
+
+/** verify's lock in a cargo target folder that is not the app's target/ (BB-203), relative to that folder: the name the app's own has in target/. */
+const TARGET_LOCK_REL = 'forma-cli/verify.pid.lock';
+
+/**
+ * The cargo target folder verify full builds into (cargoTargetDir: the
+ * environment and the cargo configs), by its real path, and verify's lock in
+ * it (BB-203); null when it is the app's own target/, or cannot be worked out.
+ */
+function sharedTarget(root: string, env: NodeJS.ProcessEnv): { dir: string; lock: string } | null {
+  const at = cargoTargetDir(root, env);
+  if ('unknown' in at) return null;
+  const dir = realDir(at.dir);
+  if (dir === realDir(path.join(root, 'target'))) return null;
+  return { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')) };
+}
 
 /** The pidfile of verify's process groups in an app. */
 export function pidfileFor(root: string): string {

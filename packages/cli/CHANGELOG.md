@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (BB-203): verify full also locks the cargo target folder it builds into when that
+  is not the app's target/ (CARGO_TARGET_DIR, build.target-dir); a second run there refuses CLI-013.
+
 - Bug bash round 9 (BB-202): an esbuild finding's column, in check and verify, counts the
   characters of its line from 1, as TypeScript and lint findings do, not esbuild's UTF-8 bytes.
 
