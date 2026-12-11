@@ -43,7 +43,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
-import { displayPath, isInsideRel, lintBoundInfo, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
@@ -726,7 +726,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
                 layer.unparsed.push({ page, file: unread, ...at });
               },
               onUnread: (unread, why) => {
-                if (why !== 'missing') layer.info.push(notReadInfo(displayPath(unread, ctx), why));
+                if (why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
               },
             }
           : {}),
@@ -741,7 +741,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             file: result.file,
             line: f.line,
             column: f.column,
-            message: reactiveReadMessage(f, `${result.file}:${f.line}:${f.column}`),
+            message: reactiveReadMessage(f, `${projectPath(result.file, ctx)}:${f.line}:${f.column}`),
           });
         }
       }
@@ -772,7 +772,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         file: config.file,
         line: at.line,
         column: at.column,
-        message: `page '${e.page}' (${entry}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map((k) => `'${k}'`).join(', ')}`,
+        message: `page '${projectText(e.page)}' (${projectPath(entry, ctx)}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map((k) => `'${projectText(k)}'`).join(', ')}`,
       });
     }
   }

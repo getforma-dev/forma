@@ -68,7 +68,8 @@ import {
   CHECK_NEXT,
   displayPath,
   isInsideRel,
-  quote,
+  projectPath,
+  projectText,
   renderCatalogue,
   stripUnsafe,
   renderVerify,
@@ -179,7 +180,7 @@ const STALE_SHOWN = 3;
 
 /** The changed inputs as the info line and the next line name them: the first few, root-relative, then a count. */
 export function shownInputs(changed: readonly string[], ctx: { root: string }): string {
-  const names = changed.slice(0, STALE_SHOWN).map((file) => displayPath(file, ctx));
+  const names = changed.slice(0, STALE_SHOWN).map((file) => projectPath(file, ctx));
   const more = changed.length - names.length;
   return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ');
 }
@@ -288,7 +289,7 @@ export function inNpmFolder(project: Project): string {
 
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
 export function outputShown(project: Project, config: BuildConfig | null): string {
-  return displayPath(outputFolder(project, config), { root: project.root });
+  return projectPath(outputFolder(project, config), { root: project.root });
 }
 
 /**
@@ -311,7 +312,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   if (!script) {
     st.steps.build = 'failed';
     // A package.json that does not parse is not one without a script (BB-017).
-    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${pkg.error}` : 'package.json has no build:ssr or build script'));
+    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${projectText(pkg.error)}` : 'package.json has no build:ssr or build script'));
     return false;
   }
   const npm = npmCliPath(env);
@@ -377,10 +378,10 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     if (embeds && !embeds.some((e) => writtenInRun(e.before, fileStamp(e.manifest), started))) {
       const e = embeds.find((own) => own.own)!;
       const ctx = { root: project.root };
-      const left = fileStamp(e.manifest) ? 'the dist there is from an earlier build' : `there is no ${displayPath(e.manifest, ctx)}`;
+      const left = fileStamp(e.manifest) ? 'the dist there is from an earlier build' : `there is no ${projectPath(e.manifest, ctx)}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(
-        cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${displayPath(e.manifest, ctx)} in this run, and the server embeds ${displayPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
+        cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${projectPath(e.manifest, ctx)} in this run, and the server embeds ${projectPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
       );
       st.next.push(VERIFY_NEXT.oneDist);
       return false;
@@ -389,12 +390,12 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
       // The script passed but wrote no manifest in this run (BB-015): what
       // the output folder holds, if anything, is an earlier build's, and the
       // binary would embed it.
-      const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
+      const rel = manifestShown(project, config);
       if (config?.outputUnknown) {
         // The folder is a guess (BB-105): no finding rests on it, and no manifest found there is this run's.
         st.steps.dist = 'skipped';
         st.info.push(`dist: verify could not read which folder build.ts writes, and this run wrote no ${rel}, so it did not check what the build wrote`);
-        st.next.push(VERIFY_NEXT.literalOutput(displayPath(config.file, { root: project.root })));
+        st.next.push(VERIFY_NEXT.literalOutput(projectPath(config.file, { root: project.root })));
         return true;
       }
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
@@ -416,7 +417,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
   }
   const browser = config ? browserRoutesForSsrPages(manifest, config) : [];
   for (const { route, page } of browser) {
-    st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${route} is a browser shell, but build.ts declares its page ${page} server-rendered`, { route, page }));
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
   if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
@@ -436,10 +437,10 @@ export function embedLevel(project: Project, config: BuildConfig | null, st: Run
   const link = distLink(project, config, scan);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
-  if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(displayPath(file, ctx)));
+  if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(projectPath(file, ctx)));
   if (link.state === 'same') return true;
   if (link.state === 'unknown') {
-    const built = displayPath(outputFolder(project, config), ctx);
+    const built = outputShown(project, config);
     st.info.push(
       config?.outputUnknown
         ? "dist: verify could not read which folder build.ts writes, so it could not tie the build's output to the folder the server embeds"
@@ -454,7 +455,7 @@ export function embedLevel(project: Project, config: BuildConfig | null, st: Run
     cliFinding(
       'CLI-007',
       'build',
-      `build.ts writes ${displayPath(link.built, ctx)}, but ${displayPath(link.file, ctx)} embeds ${displayPath(link.embedded, ctx)}; the server would serve an earlier build`,
+      `build.ts writes ${projectPath(link.built, ctx)}, but ${projectPath(link.file, ctx)} embeds ${projectPath(link.embedded, ctx)}; the server would serve an earlier build`,
       { file: link.file, line: link.line },
     ),
   );
@@ -542,7 +543,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
-  const origin = quote(cap(stripUnsafe(path.basename(binary ? from : path.dirname(path.dirname(from)))), 80));
+  const origin = projectText(stripUnsafe(path.basename(binary ? from : path.dirname(path.dirname(from)))), 80);
   if (r.code !== 0) {
     st.steps.cargo = 'failed';
     st.diagnostics.push({
@@ -674,7 +675,7 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
       file: evidence.file,
       line: evidence.line,
       column: 0,
-      message: `the binary still embeds another folder after cargo clean and a rebuild: it holds ${quote(cap(stripUnsafe(evidence.other), 240))}, not this app's ${displayPath(evidence.here, ctx)}, so the server would serve that folder's files`,
+      message: `the binary still embeds another folder after cargo clean and a rebuild: it holds ${projectText(stripUnsafe(evidence.other), 240)}, not this app's ${projectPath(evidence.here, ctx)}, so the server would serve that folder's files`,
     });
     st.next.push(VERIFY_NEXT.otherFolder);
     return null;
@@ -729,7 +730,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
       noted.add(key);
       if (!wait.target) {
         // Another cargo's lock (the package cache while it downloads, say): no group of an earlier verify holds it.
-        st.info.push(`cargo waited for its ${wait.what} lock, which another cargo process holds`);
+        st.info.push(`cargo waited for its ${projectText(wait.what)} lock, which another cargo process holds`);
         return;
       }
       reaping = session.reapPrevious().then((n) => {
@@ -804,7 +805,7 @@ export const DEFAULT_MANIFEST = 'admin/dist/manifest.json';
 
 /** The build's manifest as a next line names it: root-relative, under the configured outputDir. */
 export function manifestShown(project: Project, config: BuildConfig | null): string {
-  return displayPath(manifestFile(project, config), { root: project.root });
+  return projectPath(manifestFile(project, config), { root: project.root });
 }
 
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {

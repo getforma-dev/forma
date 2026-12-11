@@ -263,7 +263,7 @@ function outsideRootText(text: string): string {
  * own (BB-029): a link that leads nowhere is not "outside the app root".
  */
 export function skippedEntryInfo(page: string, entry: string, ctx: PathContext, reason: string = 'is outside the app root'): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its entry ${projectPath(entry, ctx)} ${reason}`;
 }
 
 /**
@@ -272,7 +272,7 @@ export function skippedEntryInfo(page: string, entry: string, ctx: PathContext, 
  * the source cap (BB-022). `reason` is source-guard.ts's ODD_REASON.
  */
 export function skippedPageInfo(page: string, file: string, reason: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: ${quote(displayPath(file, ctx))}, which its build reads, ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: ${projectPath(file, ctx)}, which its build reads, ${reason}`;
 }
 
 /**
@@ -280,7 +280,7 @@ export function skippedPageInfo(page: string, file: string, reason: string, ctx:
  * at before the compiler runs (source-guard.ts's GUARD_MAX_FILES).
  */
 export function guardBoundInfo(page: string, max: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
+  return `page ${projectText(stripUnsafe(page), 80)}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
 }
 
 /**
@@ -290,7 +290,7 @@ export function guardBoundInfo(page: string, max: number): string {
  */
 export function stalledPageInfo(page: string, ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
 }
 
 /**
@@ -299,34 +299,34 @@ export function stalledPageInfo(page: string, ms: number): string {
  * its bundle reads is longer than the machine allows (ENAMETOOLONG).
  */
 export function machinePageInfo(page: string, errno: string): string {
-  const shown = quote(cap(stripUnsafe(page), 80));
+  const shown = projectText(stripUnsafe(page), 80);
   if (errno === 'ENAMETOOLONG') return `page ${shown} skipped: a path its bundle reads is longer than this machine allows (ENAMETOOLONG); shorten the path, then run forma check again`;
   return `page ${shown} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
 }
 
 /** The info line for a page whose lint walk stopped at its bound with modules left unvisited (BB-073). */
 export function lintBoundInfo(page: string, max: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
+  return `page ${projectText(stripUnsafe(page), 80)}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
 }
 
 /** The info line for a file of a browser page that forma's parser could not read and esbuild did not reject (BB-073, D68c). */
 export function uncheckedFileInfo(file: string, line: number, column: number, ctx: PathContext): string {
-  return `${displayPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
+  return `${projectPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
 }
 
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
 export function unbuiltPageInfo(page: string, stalled: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
 }
 
 /** The info line for one file of a page that esbuild was kept from loading (BB-022). */
 export function unreadFileInfo(page: string, file: string, reason: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: ${quote(displayPath(file, ctx))} was not read: it ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)}: ${projectPath(file, ctx)} was not read: it ${reason}`;
 }
 
 /** The info line for a page whose entry exists but is not a regular file (a FIFO, a device): never read (BB-002). */
 export function notRegularEntryInfo(page: string, entry: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is not a regular file`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its entry ${projectPath(entry, ctx)} is not a regular file`;
 }
 
 /**
@@ -391,6 +391,27 @@ export function toJson(value: unknown): string {
 /** A quoted value for the text form: bare when plainly safe, else a JSON string. */
 export function quote(text: string): string {
   return SAFE_BARE.test(text) ? text : toJson(text);
+}
+
+/** What projectText shows as it is. */
+const PLAIN = /^[A-Za-z0-9._/@+# -]+$/;
+
+/**
+ * A path, a name or a value of the project inside a line of forma's own: an
+ * info line, a next line, a message (BB-120). Plain when it is made of
+ * letters, digits, `. _ / - @ + #` and spaces; quoted and escaped otherwise,
+ * so no name reads as forma's words or starts a command where a line is
+ * pasted into a shell. Every such line takes its project text from here; a
+ * value the caller gave is echoed by quoteExact instead.
+ */
+export function projectText(text: string, max = MESSAGE_CAP): string {
+  const shown = cap(stripKeepSpaces(text), max);
+  return PLAIN.test(shown) ? shown : quote(shown);
+}
+
+/** A path of the project inside a line of forma's own: displayPath's, as projectText shows it. */
+export function projectPath(file: string, ctx: PathContext): string {
+  return projectText(displayPath(file, ctx));
 }
 
 /** Cap on one argv token or tool argument a usage refusal echoes. */

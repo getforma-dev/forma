@@ -48,7 +48,7 @@ import { CliRefusal } from './codes.js';
 import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
-import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
+import { isInsideRel, projectPath, projectText, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
@@ -201,7 +201,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
   if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
-  const shownMain = cap(stripUnsafe(main), 80);
+  const shownMain = projectText(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;
   try {
@@ -434,7 +434,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   if (configUnread.size > 0) {
     layer.info.push("types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's");
     for (const [file, why] of [...configUnread].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-      layer.info.push(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+      layer.info.push(`types layer skipped ${projectPath(file, { root: project.root })}: it ${ODD_REASON[why]}`);
     }
     return layer;
   }
@@ -462,7 +462,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   // external library counts too.
   const skip = (file: string, real: string) => {
     if (inNodeModules(file) || inNodeModules(real)) return;
-    skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
+    skipped.add(`types layer skipped ${projectPath(real, { root: project.root })}: its real path is outside the app root`);
   };
   // A root name outside the app stays: what it declares is the app's too (BB-110).
   const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
@@ -513,7 +513,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   }
   for (const [file, why] of s.unread) {
     if (inNodeModules(file)) continue;
-    skipped.add(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+    skipped.add(`types layer skipped ${projectPath(file, { root: project.root })}: it ${ODD_REASON[why]}`);
   }
   layer.info.push(...[...skipped].sort());
   layer.state = 'ran';

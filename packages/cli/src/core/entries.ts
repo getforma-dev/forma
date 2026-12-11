@@ -16,7 +16,7 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
 import { notReadInfo, readContained, type Project } from './project.js';
-import { displayPath, isInsideRel } from './render.js';
+import { isInsideRel, projectPath, projectText } from './render.js';
 import { embedDirs, embedReport, scanRust } from './rust-scan.js';
 import { table } from './table.js';
 
@@ -619,7 +619,7 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
     if (key === PARSE_FAILURE) {
       const e = config.parseError;
       const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
-      return `${PARSE_FAILURE}${at}${e?.message ? `: ${e.message}` : ''}; ${who} skipped its entries`;
+      return `${PARSE_FAILURE}${at}${e?.message ? `: ${projectText(e.message)}` : ''}; ${who} skipped its entries`;
     }
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
@@ -630,7 +630,7 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
 export function callsInfo(config: BuildConfig, root: string): string[] {
   if (!config.calls) return [];
   const dir = writes(config);
-  const which = dir === null ? `at line ${config.calls.line}` : `that writes ${displayPath(dir, { root })}`;
+  const which = dir === null ? `at line ${config.calls.line}` : `that writes ${projectPath(dir, { root })}`;
   return [`build.ts calls build() ${config.calls.count} times; forma reads the one ${which}`];
 }
 

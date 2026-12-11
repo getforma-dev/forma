@@ -26,7 +26,7 @@ import { connect } from 'node:net';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
-import type { RawVerifyDiagnostic } from './render.js';
+import { projectText, type RawVerifyDiagnostic } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
@@ -227,7 +227,7 @@ export async function serveAndProbe(
         file: '',
         line: 0,
         column: 0,
-        message: `the server listened on ${m[2]}, which is not plain http on 127.0.0.1, localhost or [::1]`,
+        message: `the server listened on ${projectText(m[2])}, which is not plain http on 127.0.0.1, localhost or [::1]`,
       });
       return result;
     }
@@ -267,19 +267,19 @@ export async function probePages(
     message,
   });
   for (const route of Object.keys(manifest?.routes ?? {})) {
-    if (unsafeRoute(route)) findings.push(finding(route, `route ${JSON.stringify(route)} is not a path on the server (one leading /, no //, scheme or backslash); verify sent it no request`));
+    if (unsafeRoute(route)) findings.push(finding(route, `route ${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash); verify sent it no request`));
   }
   for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
     const url = probeUrl(base, route);
     if (!url) {
-      findings.push(finding(route, `route ${JSON.stringify(route)} resolves outside the server's origin; verify sent it no request`));
+      findings.push(finding(route, `route ${projectText(route)} resolves outside the server's origin; verify sent it no request`));
       continue;
     }
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
       pages++;
       const status = await get(url, route, accept, session);
       if (status !== 200) {
-        findings.push(finding(route, `GET ${route}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
+        findings.push(finding(route, `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
       }
     }
   }
@@ -288,7 +288,7 @@ export async function probePages(
 
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
-  if (ms <= 0) throw new ExecTimeout(`GET ${route}`);
+  if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
   try {
     const res = await fetch(url, {
       redirect: 'manual',
@@ -298,7 +298,7 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
     await res.arrayBuffer();
     return res.status;
   } catch {
-    if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${route}`);
+    if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
     return null;
   }
 }

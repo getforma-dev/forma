@@ -14,7 +14,7 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { readRegular } from './project.js';
 import path from 'node:path';
-import { isInsideRel } from './render.js';
+import { isInsideRel, projectPath } from './render.js';
 
 export interface RustField {
   name: string;
@@ -63,7 +63,7 @@ export interface RustScan {
   routesComplete: boolean;
   /** False when some of the crate's source may not be in `files` (a module not found, an `include!`, no main.rs): what no file holds is then unknown (BB-103). */
   whole: boolean;
-  /** What could not be read, one short line each; paths are absolute (the renderer relativizes). */
+  /** What could not be read, one short line each, with each path as it is shown (projectPath). */
   unknown: string[];
   /** Absolute paths of the files read only in part: the scan of each stopped at its work budget (D69(a)). */
   partial: string[];
@@ -127,7 +127,7 @@ export function scanBudget(length: number): number {
   return SCAN_WORK_FLOOR + SCAN_WORK_PER_BYTE * length;
 }
 
-/** The line info and verify print for a file whose scan stopped at its budget; `file` as it is shown. */
+/** The line info and verify print for a file whose scan stopped at its budget; `file` as it is shown (projectPath). */
 export function readInPart(file: string): string {
   return `${file} was read only in part: it takes more work to scan than forma allows, so some routes or props may be missing`;
 }
@@ -785,13 +785,13 @@ export function scanRustSourceCounted(src: string, file: string): { scan: FileSc
   return { scan, work: run.spent, budget, kept: run.kept };
 }
 
-/** One file of a run: what its scan keeps and spends is counted in `run`. `whole` is RustScan's, of this file. */
-function scanSource(src: string, file: string, run: Run): { scan: FileScan; budget: number; whole: boolean } {
+/** One file of a run: what its scan keeps and spends is counted in `run`. `whole` is RustScan's, of this file; `shown` is how a line of `unknown` names it. */
+function scanSource(src: string, file: string, run: Run, shown = file): { scan: FileScan; budget: number; whole: boolean } {
   const work = new Work(scanBudget(src.length), run);
   const scan: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
   let whole = false;
   try {
-    whole = scanInto(scan, src, file, work);
+    whole = scanInto(scan, src, file, shown, work);
   } catch (e) {
     if (e !== SPENT) throw e;
     // The lists hold what was found by then; the text the scan did not reach may hold more of each.
@@ -805,7 +805,7 @@ function scanSource(src: string, file: string, run: Run): { scan: FileScan; budg
 }
 
 /** Fills `out`; false when the file pulls in source the scan does not follow. */
-function scanInto(out: FileScan, src: string, file: string, work: Work): boolean {
+function scanInto(out: FileScan, src: string, file: string, shown: string, work: Work): boolean {
   let whole = true;
   // Four passes over the whole text: the blanking, the brackets (there and back) and the line starts.
   work.spend(4 * src.length);
@@ -814,7 +814,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): boolean
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
   const line = (offset: number) => lineAt(starts, offset);
-  const where = (offset: number) => `${file}:${line(offset)}`;
+  const where = (offset: number) => `${shown}:${line(offset)}`;
   /** Every match of a pattern in the blanked text: one more pass over it. */
   const all = (pattern: RegExp) => {
     work.spend(blank.length);
@@ -1055,6 +1055,7 @@ export function scanRust(root: string): RustScan {
     scan.whole = false;
     scan.unknown.push(line);
   };
+  const shown = (file: string) => projectPath(file, { root });
   const queue: string[] = [];
   for (const name of ['main.rs', 'lib.rs']) {
     const file = path.join(root, 'src', name);
@@ -1066,7 +1067,7 @@ export function scanRust(root: string): RustScan {
       readSmall(real);
       if (!queue.includes(real)) queue.push(real);
     } catch {
-      missed(`${file} could not be read`);
+      missed(`${shown(file)} could not be read`);
     }
   }
   if (!queue.length) return scan;
@@ -1078,17 +1079,17 @@ export function scanRust(root: string): RustScan {
     try {
       src = readSmall(file);
     } catch {
-      missed(`${file} could not be read`);
+      missed(`${shown(file)} could not be read`);
       continue;
     }
     scan.files.push(file);
     let result: FileScan;
     try {
-      const read = scanSource(src, file, run);
+      const read = scanSource(src, file, run, shown(file));
       result = read.scan;
       scan.whole &&= read.whole;
     } catch {
-      missed(`${file} could not be scanned`);
+      missed(`${shown(file)} could not be scanned`);
       continue;
     }
     // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
@@ -1104,7 +1105,7 @@ export function scanRust(root: string): RustScan {
       scan.bindsComplete = false;
       scan.routesComplete = false;
       scan.whole = false;
-      if (queue.length) scan.unknown.push(`the app takes more work to scan than forma allows; ${queue[0]} and later ones were not read`);
+      if (queue.length) scan.unknown.push(`the app takes more work to scan than forma allows; ${shown(queue[0])} and later ones were not read`);
       break;
     }
     // A name declared again in the same file names the same module: it is looked for once.
@@ -1112,12 +1113,12 @@ export function scanRust(root: string): RustScan {
       const next = modFile(root, file, name);
       if (!next) {
         // Not counted again: the name was, when the file's scan kept it.
-        missed(`module ${name} declared in ${file} was not found inside the app root`);
+        missed(`module ${name} declared in ${shown(file)} was not found inside the app root`);
         continue;
       }
       if (seen.has(next)) continue;
       if (seen.size >= RUST_FILES_CAP) {
-        missed(`more than ${RUST_FILES_CAP} Rust files; ${next} and later ones were not read`);
+        missed(`more than ${RUST_FILES_CAP} Rust files; ${shown(next)} and later ones were not read`);
         break;
       }
       seen.add(next);

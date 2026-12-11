@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-120): a path, name or value of the project in an info
+  line, a next line or a message of forma's own is plain when it is made of
+  letters, digits, `. _ / - @ + #` and spaces, and quoted and escaped
+  otherwise. Before, a file name or an `outputDir` that holds `$(id)`, a
+  backtick or a `;` stood in `forma verify`'s next lines, and in `info`'s and
+  `check`'s info lines, as it was written.
+
 - Bug bash round 4 (BB-119): the block and the skill say the lockfiles pin
   Forma 3.2.0. They said npm and Cargo pin `=3.2.0`; new apps have `^3.2.0`.
 

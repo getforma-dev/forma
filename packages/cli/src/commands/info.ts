@@ -17,7 +17,7 @@ import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
 import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
-import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
+import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, projectPath, projectText, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
@@ -139,6 +139,8 @@ const LABELS: ReadonlyArray<[keyof Versions, string]> = [
 ];
 
 const name = (text: string) => cap(stripUnsafe(text), 80);
+/** A name inside an info line. */
+const shownName = (text: string) => projectText(name(text));
 const value = (text: string) => cap(stripUnsafe(text), MESSAGE_CAP);
 
 interface ManifestRoute {
@@ -164,7 +166,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  */
 export function readManifest(project: Project, ctx: PathContext, config: BuildConfig | null = null): Manifest {
   const file = manifestFile(project, config);
-  const shown = displayPath(file, ctx);
+  const shown = projectPath(file, ctx);
   let real: string;
   try {
     real = containedPath(project.root, file);
@@ -240,7 +242,7 @@ function structFor(scan: RustScan | null, config: BuildConfig, page: string, ctx
   if (found === null && routesUnread(config) && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
   if (found === null || found === 'unknown') return found;
   if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
-    cut.push(`page ${name(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${name(found.name)} were left out (at most ${INFO_CAPS.fields})`);
+    cut.push(`page ${shownName(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${shownName(found.name)} were left out (at most ${INFO_CAPS.fields})`);
   }
   return {
     name: name(found.name),
@@ -351,13 +353,13 @@ export function appShape(
       const listed = [...manifest.routes.entries()].filter(([, r]) => r.navigation?.group === g.id);
       if (listed.length > 0) {
         const all = listed.filter(([, r]) => r.navigation?.outlet !== null);
-        if (all.length > INFO_CAPS.outlets) cut.push(`navigation group ${name(g.id)}: ${all.length - INFO_CAPS.outlets} of ${all.length} outlets were left out (at most ${INFO_CAPS.outlets})`);
+        if (all.length > INFO_CAPS.outlets) cut.push(`navigation group ${shownName(g.id)}: ${all.length - INFO_CAPS.outlets} of ${all.length} outlets were left out (at most ${INFO_CAPS.outlets})`);
         outlets = all
           .slice(0, INFO_CAPS.outlets)
           .map(([route, r]) => ({ owner: name(r.navigation?.owner ?? ''), outlet: name(r.navigation?.outlet ?? ''), route: value(route) }));
       }
     }
-    if (g.owners.length > INFO_CAPS.owners) cut.push(`navigation group ${name(g.id)}: ${g.owners.length - INFO_CAPS.owners} of ${g.owners.length} owners were left out (at most ${INFO_CAPS.owners})`);
+    if (g.owners.length > INFO_CAPS.owners) cut.push(`navigation group ${shownName(g.id)}: ${g.owners.length - INFO_CAPS.owners} of ${g.owners.length} owners were left out (at most ${INFO_CAPS.owners})`);
     return { id: name(g.id), owners: g.owners.slice(0, INFO_CAPS.owners).map(name), outlets };
   });
   return { pages, navigation_groups, cut };
@@ -400,10 +402,10 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       // The built modes above are the build's folder; the server serves the one it embeds (BB-033).
       const link = scan ? distLink(project, config, scan) : null;
       // A file whose scan stopped at its work budget (D69(a)) is said first: a file like that can fill the info lines by itself.
-      if (link && link.state !== 'differs') info.unshift(...(link.partial ?? []).map(readInPart));
+      if (link && link.state !== 'differs') info.unshift(...(link.partial ?? []).map((file) => readInPart(projectPath(file, pathCtx))));
       if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       if (link?.state === 'differs') {
-        info.push(`build.ts writes ${displayPath(link.built, pathCtx)}, but ${displayPath(link.file, pathCtx)} embeds ${displayPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
+        info.push(`build.ts writes ${projectPath(link.built, pathCtx)}, but ${projectPath(link.file, pathCtx)} embeds ${projectPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
       }
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
@@ -451,7 +453,7 @@ export function fitInfo(
     const lines = [...shape.cut];
     const groupsLeft = shape.navigation_groups.length - groups.length;
     if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
-    if (fields !== null) lines.push(`page ${pages[0]?.name ?? ''}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
+    if (fields !== null) lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (past) lines.push(past);
     else if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
     const infoCut = lines.length + info.length > INFO_CAPS.info;
