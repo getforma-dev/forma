@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, next lines (BB-082): an npm next line is written for the
+  folder the command ran in. In `admin/`, `forma info` prints `next: npm run
+  build:ssr (the SSR build)` for a CLI-007 flag and `forma agents --client
+  <client>` prints `next: npm i -D -E @getforma/cli@<version>` when the CLI is
+  not installed; at the app root they print `npm --prefix admin run build:ssr`
+  (as before) and `npm --prefix admin i -D -E @getforma/cli@<version>`. Before,
+  both lines assumed the app root: `npm --prefix admin ...` failed in `admin/`
+  (it looked for `admin/admin/package.json`), and `cd admin && npm i ...`
+  found no `admin` there. One helper (`npmLine` in `core/project.ts`) writes
+  both; CLI-001's and CLI-003's lines are unchanged.
+
 - Bug bash round 3, wording (BB-081): CLI-017 names the fault it found. A
   directory at `AGENTS.md` or `CLAUDE.md` answers `AGENTS.md is a directory,
   not a regular file; forma writes only a plain file there`, next `Move or

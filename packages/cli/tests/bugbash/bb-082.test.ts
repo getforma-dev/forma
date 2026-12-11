@@ -5,11 +5,12 @@
 // both assumed the app root: `npm --prefix admin ...` run in admin/ looked for
 // admin/admin/package.json, and `cd admin && ...` found no admin there.
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentsCommand, type AgentsData } from '../../src/commands/agents.js';
 import { infoCommand, type InfoData } from '../../src/commands/info.js';
+import { findProject, npmLine } from '../../src/core/project.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 
@@ -89,5 +90,52 @@ describe('BB-082: agents\' install line runs in the folder it was printed in', (
   it('at the app root: the same install, with --prefix admin', () => {
     const root = makeStack(tempDir());
     expect(agentsNext(root).at(-1)).toBe(`npm --prefix admin i -D -E @getforma/cli@${CLI}`);
+  });
+});
+
+// The class (the fix commit's tests): the one helper every npm next line of
+// the app goes through, over each folder a command can run in.
+describe('BB-082: npmLine, for every folder of an app', () => {
+  it('a stack app: plain npm where npm finds admin/ by itself, --prefix with the relative folder elsewhere', () => {
+    const root = makeStack(tempDir());
+    const project = findProject(root);
+    const at = (...parts: string[]) => {
+      const dir = path.join(root, ...parts);
+      mkdirSync(dir, { recursive: true });
+      return npmLine(project, dir, 'run x');
+    };
+    expect(at()).toBe('npm --prefix admin run x');
+    expect(at('admin')).toBe('npm run x');
+    expect(at('admin', 'src', 'home')).toBe('npm run x');
+    expect(at('src')).toBe('npm --prefix ../admin run x');
+    expect(at('crates', 'api', 'src')).toBe('npm --prefix ../../../admin run x');
+    // Below admin/ but inside a package of its own, npm would take that package: name admin/.
+    expect(at('admin', 'node_modules', '@getforma', 'core')).toBe('npm --prefix ../../.. run x');
+    // npm 11 itself (`npm prefix`): admin/node_modules has no package.json, so npm goes up to admin/.
+    expect(at('admin', 'node_modules')).toBe('npm run x');
+  });
+
+  it('a TS-only app: plain npm at its root and below', () => {
+    const root = makeTsOnly(tempDir());
+    const project = findProject(root);
+    mkdirSync(path.join(root, 'src'));
+    expect(npmLine(project, root, 'run x')).toBe('npm run x');
+    expect(npmLine(project, path.join(root, 'src'), 'run x')).toBe('npm run x');
+  });
+
+  it('a folder that is gone, or outside the app, counts as the app root: only .. and admin are ever printed', () => {
+    const root = makeStack(tempDir());
+    const project = findProject(root);
+    const outside = tempDir();
+    for (const cwd of [path.join(root, 'gone'), outside, path.dirname(root), `${root}-twin; rm -rf x`]) {
+      expect(npmLine(project, cwd, 'run x'), cwd).toBe('npm --prefix admin run x');
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('a working folder reached through a link is resolved first', () => {
+    const root = makeStack(tempDir());
+    const link = path.join(tempDir(), 'via');
+    symlinkSync(path.join(root, 'admin'), link);
+    expect(npmLine(findProject(link), link, 'run x')).toBe('npm run x');
   });
 });

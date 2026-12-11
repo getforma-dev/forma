@@ -31,7 +31,7 @@ import { cap, quote, quoteArg, stripUnsafe, toJson } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { readJsonFile } from './project.js';
+import { npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
@@ -87,6 +87,8 @@ export interface AgentsOptions {
   /** Report only; write nothing. */
   check?: boolean;
   cliVersion: string;
+  /** The folder the command ran in, for the npm next line (BB-082); the app root when absent. */
+  cwd?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -610,7 +612,10 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     } catch {
       installed = false;
     }
-    if (!installed) next.push(`cd admin && npm i -D -E @getforma/cli@${opts.cliVersion}`);
+    // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
+    if (!installed) {
+      next.push(npmLine({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, opts.cwd ?? root, `i -D -E @getforma/cli@${opts.cliVersion}`));
+    }
   }
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next };
 }

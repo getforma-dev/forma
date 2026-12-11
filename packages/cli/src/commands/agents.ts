@@ -78,6 +78,7 @@ export const agentsCommand: CommandSpec<typeof input, AgentsData> = {
       skill: args.skill === true,
       check: args.check === true,
       cliVersion: ctx.cliVersion,
+      cwd: ctx.cwd,
     });
     const check = args.check === true;
     const ok = !check || outcome.files.every((f) => f.state === 'current');
