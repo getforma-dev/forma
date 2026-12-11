@@ -15,7 +15,7 @@ import { addCommand, type AddData } from '../src/commands/scaffold.js';
 import type { CliRefusal } from '../src/core/codes.js';
 import { COMMANDS } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
-import { UNTRUSTED_BANNER } from '../src/core/render.js';
+import { CHECK_NEXT, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
 import { useNames } from '../src/gen/page.js';
 import { planProps } from '../src/gen/props-map.js';
@@ -74,7 +74,7 @@ describe('forma add page: golden diffs, byte-stable, nothing written without --w
     const wet = await add(root, { write: true });
     expect(wet.exit).toBe(0);
     expect(wet.data.written).toBe(true);
-    expect(wet.data.next).toEqual(['forma check', 'forma verify full']);
+    expect(wet.data.next[0]).toBe(CHECK_NEXT.verifyFull);
     for (const rel of ['admin/src/settings/app.tsx', 'admin/build.ts', 'src/main.rs']) expect(read(root, rel), rel).toBe(read(twin, rel));
     expect(read(root, 'admin/src/settings/app.tsx')).toContain("function Settings() {");
     expect(read(root, 'admin/src/settings/app.tsx')).toContain("mount(() => Settings(), '#app');");

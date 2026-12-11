@@ -1,5 +1,5 @@
-// Slow suite (npm run test:slow): `forma add page --write` on copies of the
-// published 3.2.0 templates, then `forma check` and `forma verify full`
+// Slow suite (npm run test:slow): `forma add page --write` and `forma add
+// island --write` on copies of the published 3.2.0 templates, then `forma check` and `forma verify full`
 // (FORMA-379, plan step 6.1, P6's "verified when"). Scaffolded with
 // @getforma/create-app@3.2.0 and installed with `npm ci --ignore-scripts` in a
 // temp directory, never inside the repository; needs the npm registry and
@@ -74,7 +74,7 @@ afterAll(() => {
   if (!keep) rmSync(work, { recursive: true, force: true });
 });
 
-describe('forma add page --write, then check and verify full, on the 3.2.0 templates', () => {
+describe('forma add --write, then check and verify full, on the 3.2.0 templates', () => {
   for (const template of TEMPLATES) {
     it(`${template}: P6's settings page with props and an island; check clean, verify full exit 0`, async () => {
       const app = copy(template);
@@ -82,7 +82,10 @@ describe('forma add page --write, then check and verify full, on the 3.2.0 templ
         { kind: 'page', name: 'settings', route: '/settings', props: 'theme:String,count:u32', island: 'Toggle', write: true },
         { cwd: app, cliVersion: ownVersion() },
       );
-      expect(added).toMatchObject({ exit: 0, data: { written: true } });
+      // With the app's own toolchain, the check in the answer has its three layers.
+      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } } } });
+      const island = await addCommand.run({ kind: 'island', name: 'Clock', page: 'settings', write: true }, { cwd: app, cliVersion: ownVersion() });
+      expect(island).toMatchObject({ exit: 0, data: { written: true, check: { total: 0 } } });
       const checked = await checkCommand.run({}, { cwd: path.join(app, 'admin'), cliVersion: ownVersion() });
       expect(checked.data.diagnostics).toEqual([]);
       expect(checked.exit).toBe(0);
@@ -90,6 +93,17 @@ describe('forma add page --write, then check and verify full, on the 3.2.0 templ
       expect(verified.data.diagnostics).toEqual([]);
       expect(verified.exit).toBe(0);
       expect(verified.data.steps).toEqual({ build: 'ok', dist: 'ok', cargo: 'ok', bind: 'ok', pages: 'ok' });
+    }, 900_000);
+  }
+
+  for (const [template, page] of [['minimal', 'about'], ['minimal', 'home'], ['native-router', 'about'], ['native-router', 'home']] as const) {
+    it(`${template}: an island in its page ${page}; check clean, verify full exit 0`, async () => {
+      const app = copy(template);
+      const added = await addCommand.run({ kind: 'island', name: 'Clock', page, write: true }, { cwd: app, cliVersion: ownVersion() });
+      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { total: 0 } } });
+      const verified = await verifyCommand.run({ level: 'full' }, { cwd: app, cliVersion: ownVersion(), env });
+      expect(verified.data.diagnostics).toEqual([]);
+      expect(verified.exit).toBe(0);
     }, 900_000);
   }
 
