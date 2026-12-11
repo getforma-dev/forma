@@ -16,13 +16,18 @@
 // with --layout, or the dashboard's browser router) is CLI-012. Every edit
 // site is a unique anchor (anchors.ts); a miss is CLI-004 with the snippet.
 
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, UsageError } from '../core/codes.js';
-import { readSafe, safeTarget } from '../core/safe-write.js';
-import { ANCHORS, blockEnd, entryIndent, indentOf, matches, type Anchor, type AnchorMiss } from './anchors.js';
-import { applyInsertions, unifiedDiff, type FileChange, type Insertion } from './diff.js';
+import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
+import { parseJson } from '../core/json.js';
+import { projectPath, projectText } from '../core/render.js';
+import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
+import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
+import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
+import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
+import { isCrlf, readSource, refuseUnparsed, rustSource, tsSource } from './source.js';
 
 export interface PageRequest {
   name: string;
@@ -38,12 +43,10 @@ export type MainShape = 'route-mode' | 'bound';
 export interface PagePlan {
   shape: MainShape;
   changes: FileChange[];
-  diff: string;
 }
 
 const NAME = /^[a-z][a-z0-9_]*$/;
 const ROUTE = /^(\/[A-Za-z0-9][A-Za-z0-9._~-]*)+$/;
-const ISLAND = /^[A-Z][A-Za-z0-9]*$/;
 /** Rust keywords and the names the templates' main.rs already gives a meaning. */
 const RESERVED_NAMES = new Set([
   'as', 'async', 'await', 'box', 'break', 'const', 'continue', 'crate', 'do', 'dyn', 'else', 'enum', 'extern', 'false',
@@ -53,11 +56,10 @@ const RESERVED_NAMES = new Set([
   'main', 'favicon', 'render', 'branch', 'state', 'app', 'pages', 'manifest', 'navigation', 'shell', 'assets', 'listener',
   'port', 'route', 'ctx', 'rendered', 'page', 'error', 'errors',
 ]);
-const HELP = ['forma add page --help'];
-/** The most of src/main.rs or admin/build.ts the generator reads. */
-export const SOURCE_CAP = 1024 * 1024;
-const ADD_LAYOUT = 'forma docs recipes/add-layout';
-const BROWSER_PAGE = 'forma docs recipes/browser-page';
+const HELP = ['forma add --help'];
+/** What a refusal of a page inside a router layout, or of a browser page, says to read next (CLI-012). */
+export const ADD_LAYOUT = 'forma docs recipes/add-layout';
+export const BROWSER_PAGE = 'forma docs recipes/browser-page';
 
 export function pascal(name: string): string {
   return name.split('_').filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
@@ -76,45 +78,20 @@ export function validateRequest(req: PageRequest): void {
     throw new UsageError('--route must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"', HELP);
   }
   if (req.island !== undefined) {
-    if (!ISLAND.test(req.island) || req.island.length > 40) throw new UsageError('--island must be a PascalCase component name such as Toggle', HELP);
+    if (!isIslandName(req.island)) throw new UsageError('--island must be a PascalCase component name such as Toggle', HELP);
     if (req.island === pascal(req.name)) throw new UsageError(`--island ${req.island} has the page component's own name; pick another`, HELP);
   }
 }
 
 function dependsOnRouter(root: string): boolean {
-  // readSafe follows no link (CLI-017 on one); a missing or unreadable file is no dependency.
-  const text = readSafe(root, 'admin/package.json');
-  if (typeof text !== 'string') return false;
+  const text = readSource(root, 'admin/package.json');
+  if (text === null) return false;
   try {
-    const pkg = JSON.parse(text) as Record<string, Record<string, string> | undefined>;
+    const pkg = parseJson(text) as Record<string, Record<string, string> | undefined>;
     return ['dependencies', 'devDependencies'].some((f) => pkg[f] !== undefined && Object.hasOwn(pkg[f]!, '@getforma/router'));
   } catch {
     return false;
   }
-}
-
-/** readSafe with a size cap: a file over SOURCE_CAP is CLI-004 (it is not read, so no anchor can be placed). */
-function readCapped(root: string, rel: string): string | null {
-  const abs = safeTarget(root, rel);
-  let size: number;
-  try {
-    size = lstatSync(abs).size;
-  } catch {
-    return null;
-  }
-  if (size > SOURCE_CAP) {
-    throw new CliRefusal('CLI-004', `${rel} is larger than 1 MiB (${size} bytes); forma add page reads at most 1 MiB of it, found no anchor and wrote nothing`, [
-      'Add the page by hand: forma docs recipes/add-page',
-    ]);
-  }
-  const text = readSafe(root, rel);
-  return typeof text === 'string' ? text : null;
-}
-
-/** Whether a text uses CRLF line endings (most of its line breaks are CRLF). */
-export function isCrlf(text: string): boolean {
-  const crlf = text.match(/\r\n/g)?.length ?? 0;
-  return crlf > 0 && crlf * 2 >= (text.match(/\n/g)?.length ?? 0);
 }
 
 /**
@@ -182,29 +159,14 @@ export function pageSource(name: string, fields: readonly PropField[], island: s
   const param = fields.length ? `props: ${propsType}` : '';
   const lines = [`import { ${imports} } from '@getforma/core';`, ''];
   if (fields.length) lines.push(`type ${propsType} = { ${fields.map((f) => `${f.name}: ${f.ts}`).join('; ')} };`, '');
-  if (island) {
-    lines.push(
-      `type ${island}Props = { open: boolean };`,
-      '',
-      `function ${island}(props: ${island}Props) {`,
-      '  const [open, setOpen] = createSignal(props.open);',
-      '  return (',
-      `    <section aria-label="${island}">`,
-      `      <button onClick={() => setOpen(!open())}>${island}</button>`,
-      "      <p>{() => (open() ? 'Open' : 'Closed')}</p>",
-      '    </section>',
-      '  );',
-      '}',
-      '',
-    );
-  }
+  if (island) lines.push(...islandLines(island), '');
   lines.push(`function ${component}(${param}) {`, '  return (', '    <main class="page">', `      <h1>${title(name)}</h1>`);
   for (const f of fields) {
     lines.push(f.ts === 'boolean' ? `      <p>${f.name}: {props.${f.name} ? 'yes' : 'no'}</p>` : `      <p>${f.name}: {props.${f.name}}</p>`);
   }
-  if (island) lines.push(`      <${island} open={false} />`);
+  if (island) lines.push(`      ${islandUse(island)}`);
   lines.push('    </main>', '  );', '}', '');
-  if (island) lines.push(`await activateIslands({ ${island} });`);
+  if (island) lines.push(activateLine(island, { awaited: true }));
   const defaults = fields.length ? `{ ${fields.map((f) => `${f.name}: ${tsDefault(f)}`).join(', ')} }` : '';
   lines.push(`mount(() => ${component}(${defaults}), '#app');`);
   return `${lines.join('\n')}\n`;
@@ -307,21 +269,21 @@ function rustParts(shape: MainShape, name: string, route: string, fields: readon
 
 class Sites {
   readonly misses: AnchorMiss[] = [];
-  constructor(private readonly lines: readonly string[]) {}
+  constructor(private readonly source: Source) {}
 
   /** The one line the anchor matches, or -1 (recorded as a miss with its snippet). */
   one(anchor: Anchor, where: string, snippet: readonly string[]): number {
-    const found = matches(this.lines, anchor);
+    const found = matches(this.source, anchor);
     if (found.length === 1) return found[0]!;
     this.misses.push({ file: anchor.file, anchor: anchor.shown, found: found.length, where, snippet: snippet.join('\n') });
     return -1;
   }
 
-  /** The closing line of the block the anchor opens, or -1 (a miss). */
-  end(anchor: Anchor, where: string, snippet: readonly string[]): { start: number; end: number } | null {
+  /** The block the anchor opens, or null (a miss). */
+  block(anchor: Anchor, where: string, snippet: readonly string[]): Block | null {
     const start = this.one(anchor, where, snippet);
     if (start === -1) return null;
-    const end = blockEnd(this.lines, start);
+    const end = blockEnd(this.source, start);
     if (end === -1) {
       this.misses.push({ file: anchor.file, anchor: `${anchor.shown} (no closing line at its indentation)`, found: 1, where, snippet: snippet.join('\n') });
       return null;
@@ -330,60 +292,71 @@ class Sites {
   }
 }
 
-function snippetText(misses: readonly AnchorMiss[]): string {
-  return misses.map((m) => `// ${m.file}, ${m.where}:\n${m.snippet}`).join('\n\n');
-}
+/** What CLI-004 says to do with the snippet it prints. */
+export const PLACE_BY_HAND = 'Place the printed snippet by hand, then run forma check and forma verify full';
 
 function anchorRefusal(misses: readonly AnchorMiss[]): CliRefusal {
   const first = misses[0]!;
   const others = misses.length > 1 ? ` (and ${misses.length - 1} more site${misses.length > 2 ? 's' : ''})` : '';
   const how = first.found === 0 ? 'matches no line' : first.found === 1 ? 'has no closing line at its indentation' : `matches ${first.found} lines`;
-  return new CliRefusal(
-    'CLI-004',
-    `${first.file}: the anchor "${first.anchor}" ${how}${others}; the generator wrote nothing`,
-    ['Place the printed snippet by hand, then run forma check and forma verify full'],
-    { sites: misses.map(({ file, anchor, found, where }) => ({ file, anchor, found, where })), snippet: snippetText(misses) },
-  );
+  return new CliRefusal('CLI-004', `${first.file}: the anchor "${first.anchor}" ${how}${others}; the generator wrote nothing`, [PLACE_BY_HAND], {
+    sites: misses.map(({ file, anchor, found, where }) => ({ file, anchor, found, where })),
+    snippet: misses.map((m) => `// ${m.file}, ${m.where}:\n${m.snippet}`).join('\n\n'),
+  });
 }
 
 /** Refuses a name or route the app already uses (exit 2, usage). */
-function collisions(req: PageRequest, main: string, build: string, stateBlock: string): void {
+function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string): void {
   const props = `${pascal(req.name)}Props`;
+  const imported = useNames(main).get(req.name);
+  const item = itemNames(main).get(req.name);
+  // As axum compares two routes, and forma info (BB-142, BB-164).
+  const shape = routeShape(req.route);
+  const scan = scanRust(root);
+  const routed = routeRegistered(scan, req.route) === true ? scan.routes.find((r) => r.path !== null && routeShape(r.path) === shape) : undefined;
+  // What build.ts gives in a form that is not read is looked for in its text.
+  const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted));
+  const named =
+    config.entryPoints.some((e) => e.page === req.name) ||
+    Object.hasOwn(config.ssrEntryPoints, req.name) ||
+    ((pagesUnread(config).length > 0 || entriesUnknown(config) !== null) && new RegExp(`(['"/])${req.name}(\\.js)?['"]|^\\s*${req.name}\\s*:`, 'm').test(build));
   const checks: [boolean, string][] = [
     [new RegExp(`\\bstruct ${props}\\b`).test(main), `src/main.rs already declares struct ${props}`],
     [new RegExp(`\\bfn ${req.name}\\s*[<(]`).test(main), `src/main.rs already has a fn ${req.name}`],
-    [useNames(main).has(req.name), `the page name ${req.name} clashes with ${req.name}, which src/main.rs imports (${useNames(main).get(req.name)})`],
-    [itemNames(main).has(req.name), `the page name ${req.name} clashes with the item ${itemNames(main).get(req.name)} in src/main.rs`],
+    [imported !== undefined, `the page name ${req.name} clashes with ${req.name}, which src/main.rs imports (${projectText(imported ?? '', 120)})`],
+    [item !== undefined, `the page name ${req.name} clashes with the item ${projectText(item ?? '', 80)} in src/main.rs`],
     [new RegExp(`\\b${req.name}_page\\b`).test(main), `src/main.rs already uses ${req.name}_page`],
     [new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(stateBlock), `AppState already has a field ${req.name}`],
-    [main.includes(`.route(${JSON.stringify(req.route)},`), `src/main.rs already routes ${req.route}`],
-    [build.includes(`'${req.route}'`) || build.includes(`"${req.route}"`), `admin/build.ts already declares ${req.route}`],
-    [new RegExp(`(['"/])${req.name}(\\.js)?['"]`).test(build) || new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(build), `admin/build.ts already names ${req.name}`],
+    [routed !== undefined, `${routed === undefined ? '' : projectPath(routed.file, { root })} already routes ${req.route}`],
+    [declared, `admin/build.ts already declares ${req.route}`],
+    [named, `admin/build.ts already names ${req.name}`],
   ];
   for (const [hit, message] of checks) if (hit) throw new UsageError(`${message}; pick another page name or --route`, HELP);
 }
 
 /**
- * The plan for one page: every change, and their diff. Reads only; refuses
- * CLI-012 for a layout page, CLI-018 when the page folder exists, CLI-004 on
- * an anchor miss, a usage error on a name or route already in use.
+ * The plan for one page of the Forma Stack app at `root`, whose build.ts reads
+ * as `config`. Reads only; refuses CLI-012 for a layout page, CLI-018 when the
+ * page folder exists, CLI-004 on an anchor miss, CLI-021 for a file it cannot
+ * edit, a usage error on a name or route already in use.
  */
-export function planPage(root: string, req: PageRequest): PagePlan {
+export function planPage(root: string, config: BuildConfig | null, req: PageRequest): PagePlan {
   validateRequest(req);
   const buildRel = 'admin/build.ts';
   const mainRel = 'src/main.rs';
-  const build = readCapped(root, buildRel);
-  const main = readCapped(root, mainRel);
-  if (build === null || main === null) {
-    throw new CliRefusal('CLI-003', `forma add page needs ${build === null ? buildRel : mainRel}, as create-app makes it`);
+  const build = readSource(root, buildRel);
+  const main = readSource(root, mainRel);
+  if (build === null || main === null || config === null) {
+    throw new CliRefusal('CLI-003', `forma add page needs ${build === null || config === null ? buildRel : mainRel}, as create-app makes it`, ['forma docs recipes/add-page']);
   }
-  const buildLines = build.replace(/\n$/, '').split('\n');
-  const mainLines = main.replace(/\n$/, '').split('\n');
-  const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(build);
+  refuseUnparsed(config);
+  const buildSource = tsSource(build);
+  const mainSource = rustSource(main);
   if (req.layout) {
+    const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(build);
     throw new CliRefusal('CLI-012', `a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated${navigation ? '' : '; this app has no navigationGroups'}`, [ADD_LAYOUT]);
   }
-  if (matches(buildLines, ANCHORS.ssrEntryPoints).length === 0 && dependsOnRouter(root)) {
+  if (matches(buildSource, ANCHORS.ssrEntryPoints).length === 0 && dependsOnRouter(root)) {
     throw new CliRefusal('CLI-012', 'this app renders its pages in the browser inside one router layout (no ssrEntryPoints); a page there is a router child, not a generated server page', [BROWSER_PAGE]);
   }
   const shape: MainShape = /Option<PageHandle</.test(main) ? 'route-mode' : 'bound';
@@ -396,18 +369,18 @@ export function planPage(root: string, req: PageRequest): PagePlan {
   const ssrLine = `${req.name}: 'src/${req.name}/app.tsx',`;
 
   // main.rs sites.
-  const m = new Sites(mainLines);
+  const m = new Sites(mainSource);
   m.one(ANCHORS.propsImport, 'at the top, with the other use lines', ['use forma_ir::PageProps;']);
-  const state = m.end(ANCHORS.appState, 'the props struct before struct AppState, and the field inside it', [...parts.struct, '', `    ${parts.field}`]);
+  const state = m.block(ANCHORS.appState, 'the props struct before struct AppState, and the field inside it', [...parts.struct, '', `    ${parts.field}`]);
   const finalize = m.one(ANCHORS.finalize, 'before pages.finalize()', parts.bind);
-  const literal = m.end(ANCHORS.stateLiteral, 'inside the Arc::new(AppState { ... }) literal', [`        ${parts.literal}`]);
+  const literal = m.block(ANCHORS.stateLiteral, 'inside the Arc::new(AppState { ... }) literal', [`        ${parts.literal}`]);
   const favicon = m.one(ANCHORS.favicon, 'in the Router, beside the other .route lines', [`        ${parts.route}`]);
   const faviconFn = m.one(ANCHORS.faviconFn, 'a new handler function, beside the others', parts.handler);
   // build.ts sites.
-  const b = new Sites(buildLines);
-  const entries = b.end(ANCHORS.entryPoints, 'inside entryPoints: [ ... ]', [`    ${entryLine}`]);
-  const routes = b.end(ANCHORS.routes, 'inside routes: { ... }', [`    '${req.route}': { js: ['${req.name}'], css: [...] },`]);
-  const ssr = b.end(ANCHORS.ssrEntryPoints, 'inside ssrEntryPoints: { ... }', [`    ${ssrLine}`]);
+  const b = new Sites(buildSource);
+  const entries = b.block(ANCHORS.entryPoints, 'inside entryPoints: [ ... ]', [`    ${entryLine}`]);
+  const routes = b.block(ANCHORS.routes, 'inside routes: { ... }', [`    '${req.route}': { js: ['${req.name}'], css: [...] },`]);
+  const ssr = b.block(ANCHORS.ssrEntryPoints, 'inside ssrEntryPoints: { ... }', [`    ${ssrLine}`]);
   const misses = [...m.misses, ...b.misses];
   if (misses.length) throw anchorRefusal(misses);
 
@@ -416,38 +389,46 @@ export function planPage(root: string, req: PageRequest): PagePlan {
       `Pick another page name: forma add page <name> --route ${req.route}`,
     ]);
   }
-  collisions(req, main, build, mainLines.slice(state!.start, state!.end + 1).join('\n'));
+  collisions(root, req, main, build, config, mainSource.lines.slice(state!.start, state!.end + 1).join('\n'));
 
-  const at = (lines: readonly string[], i: number) => indentOf(lines[i]!);
-  const structAt = state!.start > 0 && mainLines[state!.start - 1]!.trim() === '' ? state!.start - 1 : state!.start;
+  const indentAt = (source: Source, i: number) => indentOf(source.lines[i]!);
+  const entryIn = (source: Source, block: Block, line: string): Insertion => ({ at: entryPlace(source, block), lines: [`${entryIndent(source, block)}${line}`] });
+  const structAt = state!.start > 0 && mainSource.lines[state!.start - 1]!.trim() === '' ? state!.start - 1 : state!.start;
   const mainIns: Insertion[] = [
     { at: structAt, lines: parts.struct },
-    { at: state!.end, lines: [`${entryIndent(mainLines, state!.start, state!.end)}${parts.field}`] },
-    { at: finalize, lines: parts.bind.map((l) => `${at(mainLines, finalize)}${l.slice(4)}`) },
-    { at: literal!.end, lines: [`${entryIndent(mainLines, literal!.start, literal!.end)}${parts.literal}`] },
-    { at: favicon, lines: [`${at(mainLines, favicon)}${parts.route}`] },
+    entryIn(mainSource, state!, parts.field),
+    { at: finalize, lines: parts.bind.map((l) => `${indentAt(mainSource, finalize)}${l.slice(4)}`) },
+    entryIn(mainSource, literal!, parts.literal),
+    { at: favicon, lines: [`${indentAt(mainSource, favicon)}${parts.route}`] },
     { at: faviconFn, lines: [...parts.handler, ''] },
   ];
-  const lastRoute = buildLines.slice(routes!.start + 1, routes!.end).filter((l) => l.trim() !== '').at(-1) ?? '';
-  const css = /css: \[[^\]]*\]/.exec(lastRoute)?.[0];
+  const lastRoute = buildSource.code.slice(routes!.start + 1, routes!.end).filter((l) => l.trim() !== '').at(-1) ?? '';
+  // The build takes no route without its css.
+  const css = /css: \[[^\]]*\]/.exec(lastRoute)?.[0] ?? 'css: []';
   const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
-  const routeLine = `${quote}${req.route}${quote}: { js: ['${req.name}']${css ? `, ${css}` : ''} },`;
-  const buildIns: Insertion[] = [
-    { at: entries!.end, lines: [`${entryIndent(buildLines, entries!.start, entries!.end)}${entryLine}`] },
-    { at: routes!.end, lines: [`${entryIndent(buildLines, routes!.start, routes!.end)}${routeLine}`] },
-    { at: ssr!.end, lines: [`${entryIndent(buildLines, ssr!.start, ssr!.end)}${ssrLine}`] },
-  ];
-  const changes: FileChange[] = [
-    { path: pageRel, before: null, after: pageSource(req.name, props.fields, req.island) },
-    { path: buildRel, before: build, after: applyInsertions(build, withEol(buildIns, isCrlf(build))) },
-    { path: mainRel, before: main, after: applyInsertions(main, withEol(mainIns, isCrlf(main))) },
-  ];
-  return { shape, changes, diff: changes.map(unifiedDiff).join('') };
+  const routeLine = `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
+  const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine), entryIn(buildSource, ssr!, ssrLine)];
+  return {
+    shape,
+    changes: [
+      newFile(pageRel, pageSource(req.name, props.fields, req.island)),
+      editedFile(buildRel, build, insert(build, buildIns)),
+      editedFile(mainRel, main, insert(main, mainIns)),
+    ],
+  };
 }
 
-/** The inserted lines end as the file's own lines do: a CRLF file gets CRLF lines. */
-function withEol(insertions: readonly Insertion[], crlf: boolean): Insertion[] {
-  return crlf ? insertions.map((ins) => ({ at: ins.at, lines: ins.lines.map((l) => `${l}\r`) })) : [...insertions];
+/** Whole lines put in before a 0-based line of a file. */
+interface Insertion {
+  at: number;
+  lines: readonly string[];
+}
+
+/** The insertions as edits, their lines ended as the file's own are: a CRLF file gets CRLF lines. */
+function insert(text: string, insertions: readonly Insertion[]): Edit[] {
+  const starts = lineStarts(text);
+  const eol = isCrlf(text) ? '\r\n' : '\n';
+  return insertions.map(({ at, lines }) => ({ start: starts[at]!, end: starts[at]!, text: lines.map((l) => `${l}${eol}`).join('') }));
 }
 
 function existsSafe(root: string, rel: string): boolean {

@@ -7,6 +7,7 @@
 // emitter diagnostic is a usage error that names the field.
 
 import { UsageError } from '../core/codes.js';
+import { quoteArg } from '../core/render.js';
 import { pagePropsRust } from './props-rust.js';
 import type { SchemaField } from './schema.js';
 
@@ -46,7 +47,7 @@ const TYPES: Readonly<Record<string, { ts: TsType; rust: string }>> = Object.fre
 export const PROP_TYPES: readonly string[] = Object.freeze(Object.keys(TYPES));
 const TS_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const MAX_FIELDS = 64;
-const HELP = ['forma add page --help'];
+const HELP = ['forma add --help'];
 
 export interface PropsPlan {
   fields: PropField[];
@@ -62,21 +63,31 @@ export function parsePropsSpec(spec: string | undefined): { name: string; type: 
   for (const raw of spec.split(',')) {
     const part = raw.trim();
     const colon = part.indexOf(':');
-    if (colon === -1) throw new UsageError(`--props: "${part}" is not name:Type (for example theme:String,count:u32)`, HELP);
+    if (colon === -1) throw new UsageError(`--props: ${quoteArg(part)} is not name:Type (for example theme:String,count:u32)`, HELP);
     const name = part.slice(0, colon).trim();
     const type = part.slice(colon + 1).trim();
     if (!TS_NAME.test(name) || name.length > 64) {
-      throw new UsageError(`--props: "${name}" is not a TypeScript field name (letters, digits, _ and $, not starting with a digit)`, HELP);
+      throw new UsageError(`--props: ${quoteArg(name)} is not a TypeScript field name (letters, digits, _ and $, not starting with a digit)`, HELP);
     }
     if (!Object.hasOwn(TYPES, type)) {
-      throw new UsageError(`--props: ${name} has type "${type}"; use one of ${PROP_TYPES.join(', ')}`, HELP);
+      throw new UsageError(`--props: ${name} has type ${quoteArg(type)}; use one of ${PROP_TYPES.join(', ')}`, HELP);
     }
+    if (name === '__proto__') throw new UsageError('--props: __proto__ is not a field of an object; pick another name', HELP);
     if (seen.has(name)) throw new UsageError(`--props: ${name} is given twice`, HELP);
     seen.add(name);
     out.push({ name, type });
   }
   if (out.length > MAX_FIELDS) throw new UsageError(`--props: at most ${MAX_FIELDS} fields`, HELP);
   return out;
+}
+
+/**
+ * A props spec as one argument of a shell line: its fields as they were read,
+ * in quotes that keep a `$` of a field name from the shell.
+ */
+export function propsArgument(spec: string): string {
+  const text = parsePropsSpec(spec).map(({ name, type }) => `${name}:${type}`).join(',');
+  return text.includes('$') ? `'${text}'` : `"${text}"`;
 }
 
 /**

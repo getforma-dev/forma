@@ -2,7 +2,7 @@
 // that matches a pattern taken from the 3.2.0 templates (plan §5:
 // main.rs:19-30, 62-94, 108-114). A pattern that matches no line or more than
 // one is a miss; the generator then writes nothing and refuses with CLI-004,
-// printing what to place by hand (page.ts).
+// printing what to place by hand (page.ts). A line of a comment is no match.
 
 export interface Anchor {
   /** Root-relative file. */
@@ -26,11 +26,18 @@ export function indentOf(line: string): string {
   return /^[ \t]*/.exec(line)![0];
 }
 
-/** The indexes of the lines that match the anchor. */
-export function matches(lines: readonly string[], anchor: Anchor): number[] {
+/** A file's lines, and the same lines with the comments (in Rust, the strings too) turned to spaces. */
+export interface Source {
+  lines: readonly string[];
+  code: readonly string[];
+}
+
+/** The indexes of the lines that match the anchor; one in a comment or a string is none. */
+export function matches(source: Source, anchor: Anchor): number[] {
   const out: number[] = [];
-  lines.forEach((line, i) => {
-    if (anchor.test(line)) out.push(i);
+  source.lines.forEach((line, i) => {
+    const at = indentOf(line).length;
+    if (anchor.test(line) && source.code[i]![at] === line[at]) out.push(i);
   });
   return out;
 }
@@ -39,10 +46,10 @@ export function matches(lines: readonly string[], anchor: Anchor): number[] {
  * The line that closes the block an anchor line opens: the first later line at
  * the anchor's indentation that starts with `}`, `]` or `)`. -1 when none.
  */
-export function blockEnd(lines: readonly string[], start: number): number {
-  const indent = indentOf(lines[start]!);
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i]!;
+export function blockEnd(source: Source, start: number): number {
+  const indent = indentOf(source.lines[start]!);
+  for (let i = start + 1; i < source.lines.length; i++) {
+    const line = source.code[i]!;
     if (line.trim() === '') continue;
     if (indentOf(line) === indent && /^[}\])]/.test(line.slice(indent.length))) return i;
     if (indentOf(line).length < indent.length) return -1;
@@ -50,10 +57,29 @@ export function blockEnd(lines: readonly string[], start: number): number {
   return -1;
 }
 
+/** A block: the line that opens it and the line that closes it. */
+export interface Block {
+  start: number;
+  end: number;
+}
+
+/**
+ * The line before which a new entry of a block goes: the block's end. Where
+ * the last entry has no comma after it, it goes first instead, since the new
+ * entry ends with one.
+ */
+export function entryPlace(source: Source, block: Block): number {
+  for (let i = block.end - 1; i > block.start; i--) {
+    const line = source.code[i]!.trim();
+    if (line !== '') return line.endsWith(',') ? block.end : block.start + 1;
+  }
+  return block.end;
+}
+
 /** The indentation of a block's entries: its last entry's, else the closing line's plus two spaces. */
-export function entryIndent(lines: readonly string[], start: number, end: number): string {
-  for (let i = end - 1; i > start; i--) if (lines[i]!.trim() !== '') return indentOf(lines[i]!);
-  return `${indentOf(lines[end]!)}  `;
+export function entryIndent(source: Source, block: Block): string {
+  for (let i = block.end - 1; i > block.start; i--) if (source.code[i]!.trim() !== '') return indentOf(source.lines[i]!);
+  return `${indentOf(source.lines[block.end]!)}  `;
 }
 
 /** The anchors, by site. */
