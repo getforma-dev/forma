@@ -9,7 +9,8 @@ import { afterEach } from 'vitest';
 const made: string[] = [];
 
 afterEach(() => {
-  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  // Windows keeps the files of a process that has just ended (a session's esbuild) for a moment: EPERM or EBUSY, then free.
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** A new empty directory (real path), removed after the test. */
