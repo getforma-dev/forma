@@ -23,10 +23,11 @@
 // request.
 
 import { connect } from 'node:net';
+import { tracingHead } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
-import { projectText, type RawVerifyDiagnostic } from './render.js';
+import { projectText, stripUnsafe, type RawVerifyDiagnostic } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
@@ -34,6 +35,8 @@ export { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED };
 /** How long the binary may take to print FORMA_LISTENING (spike 0.2: 330-620 ms). */
 export const LISTEN_TIMEOUT_MS = 30_000;
 export const GET_TIMEOUT_MS = 10_000;
+/** How long a request that got no answer waits for the server's exit to be seen: a dying process closes its connections first. */
+const EXIT_GRACE_MS = 1_000;
 
 const LISTENING = /^FORMA_LISTENING (https?:\/\/(\S+))\s*$/;
 
@@ -153,6 +156,10 @@ export interface ServeResult {
   /** The process exited before it listened. */
   exitedEarly: boolean;
   exitCode: number | null;
+  /** Why the process could not be started at all (ENOEXEC); `exitedEarly` then (BB-092). */
+  startError?: string;
+  /** The process exited after it listened and before verify stopped it: its code or signal, and the route verify was requesting (BB-090). */
+  died?: { with: string; route: string | null };
   stdout: string;
   stderr: string;
   findings: RawVerifyDiagnostic[];
@@ -199,7 +206,7 @@ export async function serveAndProbe(
       const info = await proc.exited;
       result.exitedEarly = true;
       result.exitCode = info.code;
-      if (info.error) throw info.error;
+      if (info.error) result.startError = info.error.code ?? info.error.message;
       return result;
     }
     if (first === 'slow') {
@@ -231,11 +238,14 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(await loopbackBase(origin), manifest, session);
-    result.findings.push(...probed.findings);
+    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null);
     result.pages = probed.pages;
     // Let a RENDER line logged for the last request reach the pipe.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await sleep(150);
+    const end = proc.ended();
+    if (end) result.died = { with: String(end.code ?? end.signal), route: probed.last };
+    // What a dead server did not answer is no fault of the page.
+    result.findings.push(...probed.findings.filter((d) => !end || d.route !== probed.last));
     return result;
   } finally {
     await session.stop(proc);
@@ -247,15 +257,18 @@ export async function serveAndProbe(
 /**
  * One GET per probe route of the manifest on the server at `base` (a loopback
  * URL the server printed). A route that would leave that origin is a finding,
- * never a request.
+ * never a request. The requests stop when the server `exited`; `last` is the
+ * route they came to.
  */
 export async function probePages(
   base: string,
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
-): Promise<{ findings: RawVerifyDiagnostic[]; pages: number }> {
+  exited: () => boolean = () => false,
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null }> {
   const findings: RawVerifyDiagnostic[] = [];
   let pages = 0;
+  let last: string | null = null;
   const finding = (route: string, message: string): RawVerifyDiagnostic => ({
     layer: 'serve',
     code: VERIFY_PAGE_STATUS,
@@ -275,20 +288,35 @@ export async function probePages(
       findings.push(finding(route, `route ${projectText(route)} resolves outside the server's origin; verify sent it no request`));
       continue;
     }
+    last = route;
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
+      if (exited()) return { findings, pages, last };
       pages++;
       const status = await get(url, route, accept, session);
+      if (typeof status === 'string') {
+        // A sandbox refused the connection (BB-094): that says nothing about any page.
+        return { findings: [{ layer: 'serve', code: 'CLI-010', severity: 'error', file: '', line: 0, column: 0, message: localRefusalMessage(status) }], pages, last };
+      }
+      for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
+      if (status === null && exited()) return { findings, pages, last };
       if (status !== 200) {
         findings.push(finding(route, `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
       }
     }
   }
-  return { findings, pages };
+  return { findings, pages, last };
 }
 
-async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** CLI-010's message where a sandbox refuses the network, with the refusal Node gave (`listen EPERM`). */
+export const localRefusalMessage = (refusal: string): string => `this sandbox refuses local connections (${refusal})`;
+
+/** The status of one GET; null when it got no answer, or the refusal (`connect EPERM`) of a sandbox that lets no connection out. */
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
+  const restore = loopbackDirect();
   try {
     const res = await fetch(url, {
       redirect: 'manual',
@@ -297,8 +325,72 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
     });
     await res.arrayBuffer();
     return res.status;
-  } catch {
+  } catch (err) {
     if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
-    return null;
+    const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
+    return errno === 'EPERM' || errno === 'EACCES' ? `connect ${errno}` : null;
+  } finally {
+    restore();
   }
+}
+
+/**
+ * Keeps this process's requests to the loopback address out of the proxy that
+ * NODE_USE_ENV_PROXY turns on (BB-097), until the function it returns is
+ * called: Node reads NO_PROXY, its lower-case name first, at each request. A
+ * global dispatcher that a preload of the caller's sets, and that does not
+ * read NO_PROXY, still carries them: they are made with the global fetch.
+ */
+function loopbackDirect(): () => void {
+  const { no_proxy: before, NO_PROXY: upper } = process.env;
+  process.env.no_proxy = [before ?? upper, '127.0.0.1', '[::1]'].filter(Boolean).join(',');
+  return () => {
+    if (before === undefined) delete process.env.no_proxy;
+    else process.env.no_proxy = before;
+  };
+}
+
+const PANIC = /\bpanicked at (.*)$/;
+/** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace; after its first line also an Error line or a log line. */
+const PANIC_END = /^(?:$|note:|stack backtrace:)/;
+const ERROR_START = /^[Ee]rror\b/;
+
+/** The last line that passes `test`, or undefined. */
+function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
+  return [...lines].reverse().find(test);
+}
+
+/** The last panic in these lines, as `panicked at <place>: <text>`, or undefined. */
+function lastPanic(lines: readonly string[]): string | undefined {
+  const at = lines.reduce((found, l, i) => (PANIC.test(l) ? i : found), -1);
+  if (at < 0) return undefined;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || tracingHead(l) !== null)));
+  const text = end < 0 ? rest : rest.slice(0, end);
+  return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
+}
+
+/** What stopped the server, where one stream names it (BB-093), the surest first. */
+function namedCause(lines: readonly string[]): string | undefined {
+  const level = (l: string) => tracingHead(l)?.level;
+  return (
+    lastPanic(lines) ??
+    last(lines, (l) => ERROR_START.test(l)) ??
+    last(lines, (l) => level(l) === 'ERROR') ??
+    last(lines, (l) => l !== '' && level(l) === undefined)
+  );
+}
+
+/**
+ * What VERIFY-003 gives as the cause of a server that exited (BB-093), from
+ * its stderr, then its stdout: the last panic with its text, else the last
+ * line that starts with Error, else the last ERROR log line, else the last
+ * line that is no log line; and when both hold log lines only, the last of
+ * them. Null when the server printed nothing but its listen line.
+ */
+export function exitCause(stderr: string, stdout: string): string | null {
+  const read = (text: string) => text.split(/\r?\n/).map(stripUnsafe).filter((l) => !LISTENING.test(l));
+  const err = read(stderr);
+  const out = read(stdout);
+  return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], Boolean) ?? null;
 }

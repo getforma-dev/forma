@@ -15,7 +15,8 @@
 // - the diagnostics JSON, when build.ts names one and the run wrote it (with an
 //   esbuild failure build() writes none, REPORT-0.1 D1);
 // - esbuild's `<file>:<l>:<c>: ERROR: message` lines, as VERIFY-001.
-// A failed build with none of these gives one VERIFY-001 with its error line.
+// A failed build with none of these gives one VERIFY-001 with what the script
+// said (scriptError, BB-096).
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -51,6 +52,57 @@ const THROWN = /^\s*(?:-\s+)?(?:[A-Za-z]*Error(?: \[\w+\])?: )?(?:@getforma\/bui
 const ESBUILD_ERROR = /^(?:✘ \[ERROR\] )?(\S.*?):(\d+):(\d+): ERROR: (.*)$/;
 const ERROR_LINE = /^(?:[A-Za-z]*Error(?: \[\w+\])?|✘ \[ERROR\]): ?(.*)$/;
 
+/** A line that names the error of a build script (BB-096): a JavaScript error, tsc's, esbuild's, or a shell's for a missing command or file. */
+const NAMES_ERROR = /Error(?: \[\w+\])?:|\berror TS\d+: |\[ERROR\]|command not found|is not recognized|No such file/;
+/** tsc's own form of an error: `src/a.ts(1,14): error TS2322: text`. */
+const TSC_ERROR = /^(\S.*?)\((\d+),(\d+)\): (error TS\d+: .*)$/;
+/** A line that goes on with the error above it: indented or a list item, and no line of a stack. */
+const GOES_ON = /^(?!\s+at )(?:\s+\S|- )/;
+/** The script and the command npm echoes before it runs one. */
+const NPM_ECHO = /^> /;
+/** npm's own lines: its error report, and what it echoes. */
+const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
+/** A line of npm's error report that says what went wrong: none of its fields, its heading for the script that failed or its log's path. */
+const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
+
+/** What a build script printed, by stream, and the code it exited with. */
+export interface ScriptOutput {
+  stderr: string;
+  stdout: string;
+  code: number | null;
+}
+
+/**
+ * What a failed build script said (BB-096), from its stderr, then its stdout:
+ * the first line that names an error, with the lines under it that go on with
+ * it; else the last line that is not npm's own; else the error npm itself
+ * gives (a nested npm or npx that failed). A tsc error has its place.
+ */
+function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
+  const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
+  const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
+  for (const lines of streams) {
+    const at = lines.findIndex((l) => NAMES_ERROR.test(l));
+    if (at < 0) continue;
+    const line = lines[at].trim();
+    const under = lines.slice(at + 1);
+    const end = under.findIndex((l) => !GOES_ON.test(l));
+    const tsc = TSC_ERROR.exec(line);
+    const said = tsc?.[4] ?? ERROR_LINE.exec(line)?.[1] ?? line;
+    const message = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim() || line;
+    return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
+  }
+  const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
+  const own = printed.flat().filter((l) => l.trim() !== '' && !NPM_ECHO.test(l));
+  const message = last ?? own.find((l) => NPM_SAYS.test(l)) ?? `the build script exited with ${script.code ?? 'an error'} and printed ${own.length ? "only npm's own lines" : 'nothing'}`;
+  return { file: '', line: 0, column: 0, message: message.trim() };
+}
+
+/** Whether a finding's message is tsc's: its column is 1-based as printed, where esbuild's is not. */
+export function isTscError(message: string): boolean {
+  return /^error TS\d+: /.test(message);
+}
+
 /** A message without the code and place the build repeats at its start. */
 function cleanMessage(code: string, message: string): string {
   let m = message.trim();
@@ -80,12 +132,12 @@ export function mergeFindings(into: RawVerifyDiagnostic[], more: RawVerifyDiagno
  * The findings in a build's output (stderr and stdout, in that order). `failed`
  * is the build's exit: coded lines of a failed build are errors, of a passing
  * one warnings. `base` resolves relative file names (the npm directory).
+ * `script` is the same output by stream, for a failure that names no code.
  */
-export function parseBuildOutput(text: string, failed: boolean, base: string): RawVerifyDiagnostic[] {
+export function parseBuildOutput(text: string, failed: boolean, base: string, script: ScriptOutput = { stderr: text, stdout: '', code: null }): RawVerifyDiagnostic[] {
   const severity = failed ? 'error' : 'warning';
   const found: RawVerifyDiagnostic[] = [];
   const esbuild: RawVerifyDiagnostic[] = [];
-  let errorLine = '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(ANSI, '');
     let m: RegExpExecArray | null;
@@ -104,21 +156,11 @@ export function parseBuildOutput(text: string, failed: boolean, base: string): R
     } else if ((m = THROWN.exec(line))) {
       const [, code, msg] = m;
       mergeFindings(found, [{ layer: 'build', code, severity, file: '', line: 0, column: 0, message: cleanMessage(code, msg) }], base);
-    } else if (!errorLine && (m = ERROR_LINE.exec(line.trim()))) {
-      errorLine = m[1];
     }
   }
   if (failed) mergeFindings(found, esbuild, base);
   if (failed && found.length === 0) {
-    found.push({
-      layer: 'build',
-      code: VERIFY_BUILD_FAILED,
-      severity: 'error',
-      file: '',
-      line: 0,
-      column: 0,
-      message: errorLine || 'the build script exited with an error and named no code',
-    });
+    found.push({ layer: 'build', code: VERIFY_BUILD_FAILED, severity: 'error', ...scriptError(script) });
   }
   return found;
 }
@@ -163,6 +205,11 @@ export function readDiagnosticsJson(file: string, since: number): RawVerifyDiagn
 /** True when a failed build's output points at the network or permissions (npm E403, EACCES ...). */
 export function npmEnvironmentFailure(text: string): boolean {
   return /\bnpm (?:ERR!|error) code (?:E403|E401|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EACCES|EPERM)\b/.test(stripUnsafe(text));
+}
+
+/** Node's refusal of a local pipe or port in a failed build's output (tsx opens one): a sandbox without network (BB-094). Null when there is none. */
+export function localRefusal(text: string): string | null {
+  return /\b(?:listen|connect) (?:EPERM|EACCES)\b/.exec(text)?.[0] ?? null;
 }
 
 // ---------------------------------------------------------------------------

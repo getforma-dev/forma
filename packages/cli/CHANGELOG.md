@@ -115,6 +115,46 @@
   file inside the app root, `src/main.rs`. Before, it was shown as rustc names
   it from the workspace root, `apps/minimal/src/main.rs`: no file of the app.
 
+- Bug bash round 4 (BB-097): the requests `forma verify full` makes to the app
+  it started do not go through the proxy that `NODE_USE_ENV_PROXY=1` turns on.
+  Before, the proxy refused them: VERIFY-004 on every page of a healthy app.
+  They still go through a global dispatcher that a `--require` preload sets.
+
+- Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
+  first error line with the list under it, with the place of a tsc error, else
+  its last line, else npm's own error (`Missing script: "typecheck"`). Before,
+  `exited with an error and named no code` for most.
+
+- Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
+  rustup cannot choose, is CLI-003, exit 3, with the `rustup` line that installs
+  or links one. Before, VERIFY-002, exit 2: `Fix the Rust error at its
+  file:line`.
+
+- Bug bash round 4 (BB-094): in a sandbox that refuses local connections (tsx's
+  `listen EPERM`, or verify's own requests) `forma verify` answers CLI-010,
+  exit 3, and asks for a run outside it. Before, it blamed the build or pages.
+
+- Bug bash round 4 (BB-093): VERIFY-003 gives what stopped the server: the last
+  panic with its text, else the last `Error` line, the last ERROR log line or
+  the last line that is no log line. Before, the first line of stderr.
+
+- Bug bash round 4 (BB-092): a program `forma verify` cannot start is no
+  internal error: CLI-010, exit 3, with the errno for npm and cargo, VERIFY-003
+  for the app's binary. The steps that passed stay in the answer.
+
+- Bug bash round 4 (BB-091): `forma verify full` starts the app with the `[env]`
+  of its own `.cargo/config.toml`, as `cargo run` does; one info line names what
+  it could not read there. Configs in parent folders and CARGO_HOME, and the
+  CARGO_* variables cargo itself sets, are not given.
+
+- Bug bash round 4 (BB-090): a server that dies while `forma verify full`
+  requests its pages is one VERIFY-003 that names the route, and the requests
+  stop. Before, each later page was VERIFY-004 and no line said it had exited.
+
+- Bug bash round 4 (BB-089): the folders an interrupted frontend build leaves
+  beside its output (`admin/.dist.forma-staging-*`, `.dist.forma-previous-*`)
+  are no input of `forma verify`: the next run on an unedited app is not stale.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

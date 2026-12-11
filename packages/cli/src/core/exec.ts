@@ -807,7 +807,7 @@ export interface SpawnOptions {
 export interface ExitInfo {
   code: number | null;
   signal: NodeJS.Signals | null;
-  /** Set when the process could not be started (ENOENT, EACCES). */
+  /** Set when the process could not be started (ENOENT, EACCES, ENOEXEC). */
   error?: NodeJS.ErrnoException;
 }
 
@@ -819,8 +819,9 @@ export interface RunResult extends ExitInfo {
 
 export interface Spawned {
   pid: number;
-  child: ChildProcess;
   exited: Promise<ExitInfo>;
+  /** How the process ended, as soon as it did (`exited` waits for its output too); null while it lives. */
+  ended(): Pick<ExitInfo, 'code' | 'signal'> | null;
   stdout(): string;
   stderr(): string;
 }
@@ -960,20 +961,32 @@ export class ProcessSession {
     }
   }
 
-  /** Starts a child in its own group, registered with the pidfile and the watchdog. */
+  /**
+   * Starts a child in its own group, registered with the pidfile and the
+   * watchdog. One that cannot be started, or whose watchdog cannot, has pid 0
+   * and the error in `exited`: Node reports some of these errors as an event
+   * (ENOENT, EACCES) and throws the others (ENOEXEC, EPERM; BB-092).
+   */
   spawn(command: string, args: string[], opts: SpawnOptions): Spawned {
     // Refused from the moment a signal arrives, not only once close() is done: a
     // spawn during close()'s stops would miss its snapshot of the live groups.
     if (this.aborted) throw new Error(`process session was stopped by ${this.aborted}`);
     if (this.closed) throw new Error('process session is closed');
-    this.ensureWatchdog();
-    const child = spawn(command, args, {
-      cwd: opts.cwd,
-      env: opts.env,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      this.ensureWatchdog();
+      child = spawn(command, args, {
+        cwd: opts.cwd,
+        env: opts.env,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    } catch (err) {
+      const error = err as NodeJS.ErrnoException;
+      if (!error.syscall?.startsWith('spawn')) throw err;
+      return { pid: 0, exited: Promise.resolve({ code: null, signal: null, error }), ended: () => null, stdout: () => '', stderr: () => '' };
+    }
     let out = '';
     let err = '';
     const lines = (onLine: ((line: string) => void) | undefined) => {
@@ -1022,7 +1035,8 @@ export class ProcessSession {
       child.on('error', (e: NodeJS.ErrnoException) => done({ code: null, signal: null, error: e }));
       child.on('close', (code, signal) => done({ code, signal }));
     });
-    return { pid, child, exited, stdout: () => out, stderr: () => err };
+    const ended = () => (child.exitCode === null && child.signalCode === null ? null : { code: child.exitCode, signal: child.signalCode });
+    return { pid, exited, ended, stdout: () => out, stderr: () => err };
   }
 
   /** Runs a child to its end within the session deadline; throws ExecTimeout past it. */

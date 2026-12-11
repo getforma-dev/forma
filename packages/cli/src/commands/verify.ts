@@ -46,6 +46,8 @@ import {
   buildScript,
   distMode,
   distLink,
+  isTscError,
+  localRefusal,
   manifestFile,
   outputFolder,
   mergeFindings,
@@ -57,7 +59,7 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
@@ -83,7 +85,7 @@ import {
   type VerifyStep,
 } from '../core/render.js';
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
-import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, localRefusalMessage, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -129,6 +131,11 @@ export const VERIFY_NEXT = Object.freeze({
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: npmCiIn('in admin/'),
   npmCiIn,
+  /** npm or cargo is there and could not be started (BB-092). */
+  notStarted: (program: 'npm' | 'cargo') => `Run forma verify again where ${program} can be run: check its permissions, or ask for approval outside the sandbox`,
+  /** A sandbox refused the network on this machine (BB-094). */
+  sandbox: (level: 'build' | 'full') =>
+    `Run forma verify ${level} again outside the sandbox (with approval): it builds the app, compiles it and requests its pages on 127.0.0.1`,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
@@ -205,6 +212,24 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
+/** The next line for a cargo command the environment refused. */
+function cargoNext({ code, next }: NonNullable<CargoOutcome['environment']>): string {
+  return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+}
+
+/** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
+function cargoMissing(): CliRefusal {
+  return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+}
+
+/** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
+function notStarted(program: 'npm' | 'cargo', error: NodeJS.ErrnoException, st: RunState): false {
+  st.steps[program === 'npm' ? 'build' : 'cargo'] = 'failed';
+  st.diagnostics.push(cliFinding('CLI-010', program === 'npm' ? 'build' : 'rust', `${program} could not be started (${error.code ?? error.message})`));
+  st.next.push(VERIFY_NEXT.notStarted(program));
+  return false;
+}
+
 /** What tells one write of a file from another: its mtime, its size and a hash of its bytes. */
 export interface FileStamp {
   mtimeMs: number;
@@ -260,10 +285,10 @@ const NAMESPACED = /^[^\\/:]{2,}:/;
  * its script ran (the npm folder) is resolved against that folder, so
  * displayPath shows it from the app root, and the column of an esbuild error
  * line, which esbuild counts from 0, gets 1 added, as forma check adds it
- * (compiler.ts). Done here, where verify takes the findings, and not in
+ * (compiler.ts); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
  * parseBuildOutput: the parser returns the build's text as printed.
  * `from` is where the findings came from: only the build's output holds
- * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
+ * esbuild's and tsc's text forms (VERIFY-001 with a file); the diagnostics JSON is the
  * build's own record and its columns are 1-based.
  * A name with a namespace (`forma-virtual:entry`, esbuild's name for a
  * module no file holds) is not a path: it stays as printed.
@@ -273,7 +298,7 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
     if (!d.file) return d;
     const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
     const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
-    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
+    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED && !isTscError(d.message);
     return { ...d, file, column: esbuild ? d.column + 1 : d.column };
   });
 }
@@ -306,7 +331,7 @@ function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir:
   return embeds.some((e) => e.own) ? embeds : null;
 }
 
-async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
   if (!script) {
@@ -328,7 +353,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
-  if (r.error) throw r.error;
+  if (r.error) return notStarted('npm', r.error, st);
   if (stoppedFromOutside(r, session)) {
     st.steps.build = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'build', `npm run ${script} was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
@@ -336,7 +361,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     return false;
   }
   const failed = r.code !== 0;
-  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
+  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir, r), project.npmDir, 'output');
   // The diagnostics JSON is this build's only when this run wrote it, told as
   // the manifest is (by its stamp, not by its time alone: BB-063's class). One
   // an earlier build left is not read.
@@ -349,11 +374,15 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
       findings.splice(0, findings.length, ...merged.filter((d) => !(d.code === VERIFY_BUILD_FAILED && !d.file && merged.length > 1)));
     }
   }
-  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
-    st.steps.build = 'failed';
-    st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-    st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
-    return false;
+  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file)) {
+    const npmFailed = npmEnvironmentFailure(r.stderr);
+    const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
+    if (npmFailed || refusal) {
+      st.steps.build = 'failed';
+      st.diagnostics.push(cliFinding('CLI-010', 'build', refusal ? localRefusalMessage(refusal) : `npm run ${script} failed on the network or a permission`));
+      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      return false;
+    }
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
@@ -512,20 +541,19 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   const from = plan.from;
   const clean = async (args: string[]) => {
     const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
-    if (r.error) {
-      if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-      throw r.error;
-    }
+    if (r.error?.code === 'ENOENT') throw cargoMissing();
     return r;
   };
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
+  if (r.error) return notStarted('cargo', r.error, st);
   let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
+    if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
@@ -539,7 +567,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(failure.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    st.next.push(cargoNext(failure.environment));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
@@ -743,9 +771,10 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     },
   });
   await reaping;
+  if (r.error?.code === 'ENOENT') throw cargoMissing();
   if (r.error) {
-    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-    throw r.error;
+    notStarted('cargo', r.error, st);
+    return null;
   }
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
@@ -760,8 +789,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
-    const code = outcome.environment.code;
-    st.next.push(code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+    st.next.push(cargoNext(outcome.environment));
     return null;
   }
   st.diagnostics.push(...outcome.findings);
@@ -809,7 +837,9 @@ export function manifestShown(project: Project, config: BuildConfig | null): str
 }
 
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
-  const r = await serveAndProbe(session, executable, project.root, env, manifest);
+  const started = cargoConfigEnv(project.root, env);
+  if (started.unread) st.info.push(started.unread);
+  const r = await serveAndProbe(session, executable, project.root, started.env, manifest);
   serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
@@ -822,6 +852,12 @@ async function serveLevel(project: Project, config: BuildConfig | null, manifest
  */
 const NO_FRONTEND = /\bFrontend not built\b/;
 
+/** The VERIFY-003 of a server that exited: how and when, then what stopped it (BB-093). */
+function serverExited(r: ServeResult, how: string): RawVerifyDiagnostic {
+  const cause = exitCause(r.stderr, r.stdout);
+  return { layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message: `the server exited with ${how}${cause ? `: ${cause}` : ''}` };
+}
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
@@ -831,17 +867,11 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
-    else {
-      const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-      st.diagnostics.push({
-        layer: 'serve',
-        code: VERIFY_SERVER_EXITED,
-        severity: 'error',
-        file: '',
-        line: 0,
-        column: 0,
-        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${firstLine ? `: ${firstLine}` : ''}`,
-      });
+    else if (r.startError) {
+      const message = `the app's binary could not be started (${r.startError}): it was built for another platform, or this folder does not allow running programs`;
+      st.diagnostics.push({ layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message });
+    } else {
+      st.diagnostics.push(serverExited(r, `${r.exitCode ?? 'a signal'} before it listened`));
       if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
         st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);
         st.next.push(VERIFY_NEXT.noFrontend);
@@ -859,8 +889,10 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     return;
   }
+  if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${r.died.route}`}`));
+  if (r.findings.some((d) => d.code === 'CLI-010')) st.next.push(VERIFY_NEXT.sandbox('full'));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
-  st.steps.pages = pageErrors.length ? 'failed' : 'ok';
+  st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
 }
 
@@ -928,7 +960,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(project, config, manifestPath, session, env, st);
+          const built = await buildLevel(level, project, config, manifestPath, session, env, st);
           manifest = manifestOfRun();
           return built;
         },
