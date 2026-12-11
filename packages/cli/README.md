@@ -255,7 +255,8 @@ in the table below.
   could not find the pages without running it and points to `forma verify build`;
   `CHECK-001`, a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
-  group's client;
+  group's client; and a relative import the build keeps of a file esbuild has
+  no loader for (`.svg`), in esbuild's words;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses
