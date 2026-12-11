@@ -122,8 +122,12 @@ const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // level (BB-075).
 const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route `;
 const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
-/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101). */
-const PROPS_AFTER_TEXT = new RegExp(`: (?=${PROPS_START})`);
+/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101), or a field, `render failed error={error}` (BB-100; a String's value is quoted). */
+const PROPS_AFTER_TEXT = new RegExp(String.raw`: (?=${PROPS_START})|\w=(?="?${PROPS_START})`);
+/** The fields of a tracing line after an error's last place. */
+const FIELDS_AFTER_PLACE = /(?<=:\d{1,9}:\d{1,9})(?=\s+\w+=)/g;
+/** A field's value that is a String. */
+const QUOTED_VALUE = new RegExp(`^${DEBUG_STRING}`);
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
 const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 // The parts of a tracing head after the level, each read once from where the
@@ -492,10 +496,13 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
-/** A message from its props form on, where text that ends in a colon and names no server code stands before it. */
+/** A message from its props form on, where text that ends in a colon or a field's name, and names no server code, stands before it. */
 function afterText(message: string): string {
-  const at = message.search(PROPS_AFTER_TEXT);
-  return at < 0 || SERVER_CODE.test(message.slice(0, at)) ? message : message.slice(at + 2);
+  const m = PROPS_AFTER_TEXT.exec(message);
+  if (!m || SERVER_CODE.test(message.slice(0, m.index))) return message;
+  const text = message.slice(m.index + m[0].length);
+  const quoted = QUOTED_VALUE.exec(text);
+  return quoted ? unescapeRust(quoted[1]) : text;
 }
 
 /**
@@ -505,7 +512,7 @@ function afterText(message: string): string {
  * message starts with the error's own code.
  */
 function propsErrors(line: string): BindFinding[] {
-  const message = afterText(line);
+  const message = stripFields(afterText(line), FIELDS_AFTER_PLACE);
   const render = RENDER_LINE.exec(message);
   const text = render ? message.slice(render[0].length) : message;
   const one = () => [parseBindLine(text)].filter((f) => f !== null);
@@ -533,13 +540,13 @@ export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message
 
 /**
  * `message` without tracing's trailing fields: cut at the first code field
- * whose tail is only fields and spaces, as the one-regex form's leftmost match
+ * (or at the first place `heads` gives) whose tail is only fields and spaces, as the one-regex form's leftmost match
  * was. Linear: reading the tail from a position always takes the same steps,
  * so a position a failed read passed through is never read again.
  */
-export function stripFields(message: string): string {
+export function stripFields(message: string, heads: RegExp = FIELDS_HEAD): string {
   const failed = new Set<number>();
-  for (const head of message.matchAll(FIELDS_HEAD)) {
+  for (const head of message.matchAll(heads)) {
     const passed: number[] = [];
     let at = head.index + head[0].length;
     for (;;) {
