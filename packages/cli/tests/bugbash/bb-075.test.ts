@@ -64,7 +64,7 @@ const CODED = 'HEAD-102 title is not text';
 const FINDINGS: Array<[string, string, string, Record<string, unknown>]> = [
   ['a RENDER line', 'ERROR', RENDER, { layer: 'serve', code: 'RENDER-404', severity: 'error', route: '/x', prop_path: 'a.b', message: 'missing', line: 4, column: 39 }],
   ['a BIND-201 line', ' WARN', BIND_201, { layer: 'bind', code: 'BIND-201', severity: 'warning', route: '/', prop_path: 'extra', message: 'extra Rust field is ignored and never encoded' }],
-  ['a load line', 'ERROR', LOAD, { code: 'LOAD-102', severity: 'error', message: 'bad signature' }],
+  ['a load line', 'ERROR', LOAD, { layer: 'bind', code: 'LOAD-102', severity: 'error', route: '/about', message: 'bad signature' }],
   ['a coded line in no fixed form', 'ERROR', CODED, { code: 'HEAD-102', severity: 'error', message: 'title is not text' }],
   ['a WARN line with a code in no fixed form', ' WARN', CODED, { code: 'HEAD-102', severity: 'warning', message: 'title is not text' }],
 ];
@@ -197,7 +197,16 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
   it('a level word inside a line is not a head: the line is the refusal it was, an error', () => {
     const ctx = context();
     const manifest = [{ layer: 'bind', code: 'MANIFEST-101', severity: 'error', message: 'bad manifest' }];
-    for (const line of ['Error: failed with INFO while reading: MANIFEST-101 bad manifest', 'Error: LOG_LEVEL is DEBUG ; admin/dist/manifest.json: MANIFEST-101 bad manifest']) {
+    const lines = [
+      'Error: failed with INFO while reading: MANIFEST-101 bad manifest',
+      'Error: LOG_LEVEL is DEBUG ; admin/dist/manifest.json: MANIFEST-101 bad manifest',
+      // A capitalized word of three letters is no month or day name: no timer stands before these level words.
+      'Got INFO from server: MANIFEST-101 bad manifest',
+      'App INFO started; MANIFEST-101 bad manifest',
+      'The DEBUG build failed to start; MANIFEST-101 bad manifest',
+      'Run 12 INFO from server: MANIFEST-101 bad manifest',
+    ];
+    for (const line of lines) {
       expect(parseServerLog(`${line}\n`, ctx), line).toMatchObject(manifest);
       expect(parseServerOutput('', `${line}\n`, ctx), line).toMatchObject(manifest);
     }
@@ -208,6 +217,50 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
       expect(parseServerOutput('', `${line}\n`, ctx), line).toMatchObject(props);
       expect(parseServerLog(`${line}\n`, ctx), line).toEqual(parseServerLog(`${PROPS}\n`, ctx));
     }
+  });
+
+  it('a timer\'s month, day and zone names are still a timer\'s words', () => {
+    const ctx = context();
+    const want = parseServerLog(`${DEFAULT('ERROR', CODED)}\n`, ctx);
+    for (const timer of ['Fri Dec 11 00:43:52.835 2026', 'Mon 07 Sep 2026 00:43:52 GMT', 'Dec 11 12:43:52 AM', 'Sat May 02 00:43:52 UTC']) {
+      expect(parseServerLog(`${timer} ERROR ${TARGET}: ${CODED}\n`, ctx), timer).toEqual(want);
+      expect(parseServerLog(`${timer} ERROR ${CODED}\n`, ctx), timer).toEqual(want);
+      expect(parseServerLog(`${timer}  INFO ${CODED}\n`, ctx), timer).toEqual([]);
+    }
+  });
+
+  it('a load line inside a tracing head keeps its route, whatever the head', () => {
+    const ctx = context();
+    const load = 'route /about: IR file about.ir: LOAD-102 bad signature';
+    const want = [{ layer: 'bind', code: 'LOAD-102', severity: 'error', route: '/about', message: 'bad signature' }];
+    const lines = [
+      `ERROR forma_server::ir: ${load}`,
+      `2026-12-11T00:43:52Z ERROR ${load}`,
+      `2026-12-11 00:43:52 ERROR forma_server::ir: ${load}`,
+      `${RFC} ERROR ThreadId(01) forma_server::ir: ${load}`,
+      `${RFC} ERROR tokio-runtime-worker ${load}`,
+      `${RFC} ERROR my worker ${load}`,
+      `${RFC} ERROR request{method=GET uri=/about}: ${load}`,
+      `app-1  | ${RFC} ERROR ${load}`,
+      `app-1  | ERROR forma_server::ir: ${load}`,
+      DEFAULT('ERROR', load),
+      DEFAULT('ERROR', `${load} code="LOAD-102" route=/about`),
+    ];
+    for (const line of lines) {
+      expect(parseServerLog(`${line}\n`, ctx), line).toMatchObject(want);
+      expect(parseServerLog(`${line}\n`, ctx), line).toHaveLength(1);
+      expect(parseServerOutput(`${line}\n`, '', ctx), line).toMatchObject(want);
+    }
+    // On stderr a line that is not the default head's is read there, with the route the bare line has.
+    expect(parseServerOutput('', `ERROR forma_server::ir: ${load}\n`, ctx)).toMatchObject(want);
+    expect(parseServerOutput('', `2026-12-11T00:43:52Z ERROR ${load}\n`, ctx)).toMatchObject(want);
+    // By its level, as every tracing line: a WARN line is a warning, an INFO line nothing.
+    expect(parseServerLog(` WARN forma_server::ir: ${load}\n`, ctx)).toMatchObject([{ code: 'LOAD-102', severity: 'warning', route: '/about' }]);
+    expect(parseServerLog(` INFO forma_server::ir: ${load}\n`, ctx)).toEqual([]);
+    // A load form the message only quotes is not the line's own: the code, and no route.
+    const quoted = parseServerLog(`${DEFAULT('ERROR', `while starting: ${load}`)}\n`, ctx);
+    expect(quoted).toMatchObject([{ code: 'LOAD-102', severity: 'error', message: 'bad signature' }]);
+    expect(quoted[0].route).toBeUndefined();
   });
 
   it('verify full never drops a WARN or ERROR line on stderr that is not the default head\'s', () => {
