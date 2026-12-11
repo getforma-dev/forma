@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-174): CLI-001's line that says which crate to set in
+  `Cargo.toml` names one required with a wildcard (`3.1.*`) too.
+
 - Bug bash round 6 (BB-172): `forma agents` gives the line that installs the CLI
   in an app whose `package.json` does not declare it (`npm ci` where it does and
   it is not installed), with `--client` or without.

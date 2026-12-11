@@ -231,8 +231,8 @@ function pinnedCrates(project: Project, minor: string): string[] {
       tables.push(value);
       const { package: crate = key, version } = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : { version: value };
       if (typeof crate !== 'string' || !(RELEASE_CRATES as readonly string[]).includes(crate) || typeof version !== 'string') continue;
-      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`.
-      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)/, '^')).join(' ');
+      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`, but not one with a wildcard (BB-174).
+      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)(?!\d+(?:\.\d+)*\.[*xX])/, '^')).join(' ');
       if (!rangeAdmitsMinor(range, minor)?.admits) found.add(crate);
     }
   }
