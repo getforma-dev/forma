@@ -137,6 +137,8 @@ export const VERIFY_NEXT = Object.freeze({
   cleanFailed: 'Fix the error cargo reports, then run forma verify full again',
   /** Several bins and no default (BB-061): verify ran none. */
   defaultRun: 'Add default-run = "<the server\'s bin>" to [package] in Cargo.toml, then run forma verify full again',
+  /** The server found no frontend beside a built one (BB-060): its binary is not this folder's, or is older than the frontend. */
+  noFrontend: 'Run cargo clean in the app root, then forma verify full again',
   /** The binary still holds another folder's path after verify's own clean and rebuild (BB-060). */
   otherFolder: 'Run cargo clean in the app root, then forma verify full again; if the finding stays, make the #[folder = "..."] it names resolve inside this app',
 });
@@ -767,6 +769,15 @@ async function serveLevel(project: Project, config: BuildConfig | null, manifest
   serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
+/**
+ * What each template's server prints when its Assets hold no manifest.json.
+ * With this run's manifest there, the server's binary reads another folder: a
+ * debug build of rust-embed reads the folder it was built in, and cargo calls
+ * the binary fresh after that folder is renamed or moved (BB-060); or cargo
+ * built it before the frontend, with the files compiled in.
+ */
+const NO_FRONTEND = /\bFrontend not built\b/;
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
@@ -787,6 +798,10 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
         column: 0,
         message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${firstLine ? `: ${firstLine}` : ''}`,
       });
+      if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
+        st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);
+        st.next.push(VERIFY_NEXT.noFrontend);
+      }
     }
     return;
   }
@@ -908,7 +923,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     if (stale) {
       const files = shownInputs(changed, { root: project.root });
       st.info.push(`inputs changed while verify ran: ${files}`);
-      st.next.unshift(VERIFY_NEXT.stale(files, level));
+      // A stopped run already says to run it again.
+      if (!session.abortedBy) st.next.unshift(VERIFY_NEXT.stale(files, level));
     }
     if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
     if (level === 'build' && errors.length === 0 && !session.abortedBy) st.next.push(VERIFY_NEXT.full);
@@ -918,6 +934,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       next: st.next,
       dist_mode: dist,
       stale,
+      stopped: session.abortedBy !== null,
       versions: report.versions,
       steps: st.steps,
       info: st.info,

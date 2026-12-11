@@ -81,7 +81,10 @@
   `Unhandled 'error' event ... write EPIPE` stack and exit 1. For `forma mcp`
   a client that stops reading stdout ends the session at once, since no reply
   can reach it (exit 0, nothing on stderr); before, the server died with the
-  same stack and a `MaxListenersExceededWarning`.
+  same stack and a `MaxListenersExceededWarning`. Any other failure to write
+  the answer (a full disk, a descriptor that takes no writes) is `forma: the
+  answer could not be written to stdout (ENOSPC)` on stderr and exit 1, with
+  no stack; a refusal keeps its own status.
 
 - Bug bash round 3 (BB-078): `forma mcp` writes nothing but JSON-RPC frames to
   stdout, and answers every call it accepted, when the client closes stdin
@@ -226,7 +229,7 @@
   the 400 characters before it; the pattern that read them was tried from
   every place in those 400 characters (86,000 `#[#[#[mod a;` took 8.6 s; the
   file is now read only in part, in under a second). A file with thousands
-  of `mod` lines packed together (more than about 4,000 of the shortest) is
+  of `mod` lines packed together (more than about 1,600 of the shortest) is
   read only in part for the same reason. A field's visibility and name and a
   `#[props(rename = ..)]` are read by hand too, so that their work is
   counted; what each reads is unchanged. A module name declared more than
@@ -367,7 +370,8 @@
   "Fix each finding at its file:line". Now the step the signal ended is
   `stopped` (a new step state), the step adds no finding and no info line,
   the run says `stopped by SIGTERM; nothing after it ran`, and the one next
-  line is `Run forma verify full again`. The exit is still the signal's. One
+  line is `Run forma verify full again`. The answer is `ok: false` and its
+  text reads `forma verify full: stopped`. The exit is still the signal's. One
   rule where the levels run covers the build, cargo, bind and pages steps.
 
 - Bug bash round 3 (BB-063): `forma verify` calls an input changed by its
@@ -450,9 +454,11 @@
   --no-deps --offline`, which verify now runs after a build that succeeded. A
   clean that fails keeps its answers (CLI-011, CLI-010, CLI-014, else
   VERIFY-002 with cargo's line). Under a shared `CARGO_TARGET_DIR` each app's
-  run rebuilds the app crate when the other app ran last. Not found: a
-  binary built in a folder that no longer exists, which fails at start with
-  VERIFY-003 as before.
+  run rebuilds the app crate when the other app ran last. Not found before
+  the server starts: a binary built in a folder that no longer exists (an app
+  folder renamed, then a plain `cargo build`). It fails at start with
+  VERIFY-003 as before; an info line now says why, and the next line is
+  `Run cargo clean in the app root, then forma verify full again`.
 
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages

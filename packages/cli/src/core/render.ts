@@ -887,6 +887,8 @@ export interface VerifyInput {
   next: string[];
   dist_mode: DistMode;
   stale: boolean;
+  /** A signal verify forwarded ended the run (BB-064): it has no finding, and nothing passed either. */
+  stopped?: boolean;
   versions: Versions;
   steps: Partial<Record<VerifyStep, StepState>>;
   /** Info lines; quoted parts must already be rendered (displayPath, quote). */
@@ -901,7 +903,7 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
     done: input.done,
     next: input.next.map((line) => cap(stripUnsafe(line), CATALOGUE_CAP)),
     schema: 'forma-verify/1',
-    ok: !all.some((d) => d.severity === 'error'),
+    ok: !input.stopped && !all.some((d) => d.severity === 'error'),
     level: input.level,
     dist_mode: input.dist_mode,
     stale: input.stale,
@@ -948,7 +950,9 @@ export function verifyText(data: VerifyData): string {
   const errors = data.diagnostics.filter((d) => d.severity === 'error').length;
   const n = data.total;
   const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
-  const head = data.done ? 'done' : data.ok ? `passed${n ? ` (${plural(n, 'warning')})` : ''}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
+  const warned = n ? ` (${plural(n, 'warning')})` : '';
+  // Not ok, and no error: a signal stopped the run (BB-064). Errors sort first, so a page with none has none after it.
+  const head = data.done ? 'done' : data.ok ? `passed${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
   lines.push(`forma verify ${data.level}: ${head}`);
   for (const d of data.diagnostics) {
     const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : d.route !== undefined ? `route ${quote(d.route)}` : `(${d.layer})`;
