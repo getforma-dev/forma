@@ -251,6 +251,12 @@ export interface EvidenceOptions {
   isCrate?: (dir: string) => boolean;
   /** `dir` with symlinks resolved; itself when it cannot be. */
   realpath?: (dir: string) => string;
+  /**
+   * The crate folders of this build beyond those of `folders`: every package
+   * cargo metadata names, and the app root. A path under one of them is this
+   * checkout's, whatever #[folder] was or was not found in its src/.
+   */
+  own?: readonly string[];
 }
 
 /** The most places in the binary looked at for one folder, the bytes read back from each, and the path starts tried there. */
@@ -289,8 +295,12 @@ function plainWindows(p: string): string {
  * rust-embed compiled in).
  *
  * `elsewhere` when it does not, and holds the attribute's text at the end of
- * a path whose start is a folder with a Cargo.toml that is not this crate's:
- * another checkout of the crate. The start of a path in a binary is not
+ * a path whose start is a folder with a Cargo.toml that is no crate of this
+ * build: another checkout of the crate. A crate of this build (the crate of
+ * any of `folders`, and `options.own`) is never another checkout, and a path
+ * that is one of this checkout's own forms is never another checkout's: two
+ * members of one workspace may hold the same attribute text, and the binary
+ * of one does not link the other. The start of a path in a binary is not
  * marked (string constants lie end to end), so each start the bytes before
  * it allow is tried, the nearest first; only one that names a crate on this
  * machine counts. A path that only looks alike ("/admin/dist" in a route, in
@@ -312,14 +322,25 @@ export function embedEvidence(bytes: Buffer, folders: readonly EmbedFolderAt[], 
   const needle = (s: string): Buffer => fold(Buffer.from(win ? plainWindows(s) : s, 'utf8'));
   const trimmed = (s: string): string => s.replace(win ? /[\\/]+$/ : /\/+$/, '');
 
+  // The forms of every folder as this checkout makes them, and the crates of this build.
+  const formsOf = (f: EmbedFolderAt): string[] => {
+    const written = trimmed(f.folder);
+    if (written === '') return [];
+    const joined = `${trimmed(f.crateDir)}${p.sep}${written}`;
+    const normal = trimmed(p.normalize(joined));
+    return [...new Set([joined, normal, trimmed(real(normal))])];
+  };
+  const ownForms = [...new Set(folders.flatMap(formsOf))].map(needle);
+  const ownCrates = [...new Set([...folders.map((f) => f.crateDir), ...(options.own ?? [])])].flatMap((dir) => [...new Set([dir, real(dir)])]);
+  /** Whether the path that ends at `end` in the binary is one of this checkout's own. */
+  const ownPathEndsAt = (end: number): boolean => ownForms.some((form) => form.length <= end && hay.subarray(end - form.length, end).equals(form));
+
   let found: EmbedEvidence = { kind: 'none' };
   for (const f of folders) {
     const written = trimmed(f.folder);
     if (written === '') continue;
     const joined = `${trimmed(f.crateDir)}${p.sep}${written}`;
-    const normal = trimmed(p.normalize(joined));
-    const forms = [...new Set([joined, normal, trimmed(real(normal))])];
-    if (forms.some((form) => hay.indexOf(needle(form)) >= 0)) {
+    if (formsOf(f).some((form) => hay.indexOf(needle(form)) >= 0)) {
       if (found.kind === 'none') found = { kind: 'here' };
       continue;
     }
@@ -329,6 +350,7 @@ export function embedEvidence(bytes: Buffer, folders: readonly EmbedFolderAt[], 
     search: for (const end of ends) {
       const tail = needle(end);
       for (let at = hay.indexOf(tail), n = 0; at >= 0 && n < OCCURRENCES; at = hay.indexOf(tail, at + 1), n++) {
+        if (ownPathEndsAt(at + tail.length)) continue;
         let from = at;
         while (from > 0 && at - from < RUN_BYTES && bytes[from - 1] >= 0x20 && bytes[from - 1] !== 0x7f) from--;
         const before = bytes.toString('utf8', from, at);
@@ -339,7 +361,8 @@ export function embedEvidence(bytes: Buffer, folders: readonly EmbedFolderAt[], 
         for (const i of starts) {
           const otherCrate = before.slice(i);
           if (otherCrate.length < 2 || !isCrate(otherCrate)) continue;
-          if (samePath(real(otherCrate), f.crateDir, platform)) continue;
+          const realCrate = real(otherCrate);
+          if (ownCrates.some((dir) => samePath(realCrate, dir, platform))) continue;
           found = { kind: 'elsewhere', here: joined, other: `${otherCrate}${bytes.toString('utf8', at, at + tail.length)}`, otherCrate, file: f.file, line: f.line };
           break search;
         }

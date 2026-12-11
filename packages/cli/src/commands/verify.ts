@@ -561,7 +561,8 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
     if (read.why === 'too-large') st.info.push(`cargo: the binary is larger than verify reads (${Math.round((read.size ?? 0) / 1_048_576)} MiB), so verify did not check which folder it embeds`);
     return executable;
   }
-  const evidence = embedEvidence(read.bytes, folders);
+  // Every crate of this build is this checkout's, with or without a #[folder] found in it.
+  const evidence = embedEvidence(read.bytes, folders, { own: [project.root, ...crates.values()].map(realDir) });
   if (evidence.kind !== 'elsewhere') return executable;
   if (rebuilt) {
     const ctx = { root: project.root };
