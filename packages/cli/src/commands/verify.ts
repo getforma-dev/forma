@@ -43,6 +43,7 @@ import { CLI_CATALOGUE } from '../core/compiler.js';
 import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
+  blankRoutesForUnroutedPages,
   browserRoutesForSsrPages,
   buildScript,
   distMode,
@@ -120,6 +121,8 @@ export const VERIFY_NEXT = Object.freeze({
   /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
   manifest: (file: string) =>
     `Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so ${file} matches the server, then run forma verify full again`,
+  /** A page no route carries and a route with no script (BB-178): build.ts's routes, not a rebuild. */
+  routeJs: (buildTs: string) => `Name each server-rendered page in the js list of its route under routes in ${buildTs}, then run forma verify full again`,
   /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
   frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
@@ -510,9 +513,18 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
   for (const { route, page } of browser) {
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
-  st.steps.dist = browser.length ? 'failed' : 'ok';
+  const blank = config ? blankRoutesForUnroutedPages(manifest, config) : null;
+  if (blank) {
+    const [routes, pages] = [blank.routes, blank.pages].map((names) => names.map((n) => projectText(n)).join(', '));
+    const one = blank.routes.length === 1 && blank.pages.length === 1;
+    const message = `${one ? `route ${routes} is a browser shell` : `routes ${routes} are browser shells`} with no script, and no route carries ${blank.pages.length === 1 ? 'page' : 'pages'} ${pages}, which build.ts declares server-rendered: the js list of ${one ? 'that route' : 'those routes'} in build.ts does not name ${blank.pages.length === 1 ? 'it' : 'them'}`;
+    st.diagnostics.push(cliFinding('CLI-007', 'build', message, one ? { route: blank.routes[0], page: blank.pages[0] } : {}));
+    st.next.push(VERIFY_NEXT.routeJs(projectPath(config!.file, { root: project.root })));
+  }
+  const failed = browser.length > 0 || blank !== null;
+  st.steps.dist = failed ? 'failed' : 'ok';
   if (browser.length) st.next.push(ownBuild(project));
-  return browser.length === 0;
+  return !failed;
 }
 
 /**
