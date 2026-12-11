@@ -383,6 +383,9 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const toolchain = ctx.toolchain ?? own ?? freshToolchain;
     let data: CheckData;
     try {
+      // Asked before the compiler layer, so that the two run side by side (BB-153); a refusal is thrown where it is awaited.
+      const typesAsked = args.noTypes ? undefined : toolchain.types?.layer(project);
+      typesAsked?.catch(() => {});
       const compiler = await compilerLayer(project, pathCtx, toolchain);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
       const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
@@ -397,9 +400,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       });
       const types = args.noTypes
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-        : toolchain.types
-          ? await toolchain.types.layer(project)
-          : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+        : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
       await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
       const log = logText ? logLayer(project, config, logText) : null;
