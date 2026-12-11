@@ -60,6 +60,9 @@ const READS: string[] = [
   'const byFile = {};\nfor (const e of entryPoints) byFile[e.outfile] = e.entry;\nsent(byFile);',
   'function list() { const entryPoints = []; entryPoints.push(1); return entryPoints; }\nsent(list());',
   '{ const routes = {}; routes["/x"] = 1; }',
+  'const m = new Map(entryPoints.map((e) => [e.outfile, e]));\nsent(m.get("home.js").entry, m.size);\nm.set("x", 1);\nm.delete("home.js");',
+  'for (const [file, { entry }] of new Map(entryPoints.map((e) => [e.outfile, e]))) sent(file, entry);',
+  'class P { list = []; add(x) { this.list.push(x); } }\nconst p = new P();\np.add(home.entry);\nsent(p);',
   '[1].map((home) => { home.entry = "x"; });',
 ];
 
@@ -112,6 +115,16 @@ const CHANGES: string[] = [
   'entryPoints.filter((e) => e.ssr !== true).forEach((e) => { e.ssr = false; });',
   'const [first] = entryPoints.slice(1);\nfirst.ssr = false;',
   'entryPoints.find((e) => e.entry).ssr = false;',
+  "const m = new Map(entryPoints.map((e) => [e.outfile, e]));\nm.get('home.js').ssr = false;",
+  "const m = new Map([['home', home]]);\nm.get('home').ssr = false;",
+  'for (const [, e] of new Map(Object.entries({ home }))) e.ssr = false;',
+  'const o = Object.fromEntries(entryPoints.map((e) => [e.outfile, e]));\no.home.ssr = false;',
+  'class P { list = entryPoints; add(x) { this.list.push(x); } }\nnew P().add({ entry: "x", outfile: "x.js" });',
+  'class P { #list = entryPoints; add(x) { this.#list.push(x); } }\nnew P().add({ entry: "x", outfile: "x.js" });',
+  'class P { take(list) { list.pop(); } }\nnew P().take(entryPoints);',
+  'class P { take(list) { list.pop(); } }\nconst p = new P();\np.take(entryPoints);',
+  'function P() { this.list = entryPoints; }\nP.prototype.add = function (x) { this.list.push(x); };\nnew P().add({ entry: "x", outfile: "x.js" });',
+  'const o = { list: entryPoints, add(x) { this.list.push(x); } };\no.add({ entry: "x", outfile: "x.js" });',
 ];
 
 describe('BB-105: a change by a way round is a change', () => {
