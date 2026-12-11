@@ -15,8 +15,8 @@
 //   fixes the root, D53) and writes nothing for them.
 // - No approval, trust or autostart setting is ever written.
 // - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
-//   gets an MCP file or entry: claude gets the block, the import and the skill;
-//   every client is told that MCP arrives in 3.2.2.
+//   gets an MCP file or entry: claude and codex get the block, the import and,
+//   with --skill, the skill; every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
 //   CLI-021, which is also a file over the read cap: BB-032), and every
 //   changing file is staged as a temp file beside its target before the first
@@ -29,7 +29,7 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
+import { hoistedNext, installedAbove, majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { declaresPackage, npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
@@ -43,11 +43,11 @@ const BEGIN_PREFIX = '<!-- BEGIN:forma-agent-rules ';
 const IMPORT_LINE = '@AGENTS.md';
 /** The CLI's bin below the app root (D37). */
 const BIN_SEGMENTS = ['admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'] as const;
-/** The bundled skill and where `--skill` copies it, per client (plan §7). */
+/** The bundled skill and where `--skill` copies it, per client: where each reads project skills (plan §7). */
 const SKILL_NAME = 'forma-stack';
 const SKILL_DIRS: Readonly<Record<Client, string | null>> = Object.freeze({
   claude: `.claude/skills/${SKILL_NAME}`,
-  codex: null,
+  codex: `.agents/skills/${SKILL_NAME}`,
   'claude-desktop': null,
 });
 
@@ -611,6 +611,9 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   } catch {
     cli = false;
   }
+  // BB-196: as the version gate reads it, a CLI in a node_modules above admin/ is installed too.
+  const npmDir = path.join(root, 'admin');
+  cli ||= installedAbove(npmDir, 'cli');
   // The block's commands need the CLI (BB-172). npm ci brings one that is declared, and takes away one that is not.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
@@ -618,7 +621,10 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   let line: string | null;
   if (opts.check) line = client === undefined || cli ? null : declared === null ? 'ci' : install;
   else line = declared === false ? install : cli ? null : 'ci';
+  // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
+  const hoisted = hoistedNext(npmDir);
+  const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
-  if (line !== null) next.push(npmLine({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, opts.cwd ?? root, line));
+  for (const args of lines) next.push(npmLine({ root, mode: 'stack', npmDir }, opts.cwd ?? root, args));
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next };
 }

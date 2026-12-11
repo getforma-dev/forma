@@ -243,7 +243,8 @@ export function relativizeText(text: string, ctx: PathContext): string {
 
 /** Names every absolute file path still in `text` `<outside-root>/<basename>`. */
 function outsideRootText(text: string): string {
-  // A directory segment may hold single spaces (`/Users/John Smith/x.ts`); the
+  // A directory segment may hold single spaces (`/Users/John Smith/x.ts`),
+  // never before a word of the form `name=` (a logger's next field); the
   // basename is the shortest run ending in an extension. A colon may lead a
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
   // both leads a path and may sit in a segment, so a path that ends in no file
@@ -252,8 +253,10 @@ function outsideRootText(text: string): string {
   // toJson's `\u0024` or `\u0060` leads no path: it is a `$` or a backtick of
   // a name in quotes (BB-120).
   const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
+  // A spaced word of the form `name=` is a logger's next field (BB-185).
+  const spaced = String.raw` (?![\w.]+=)${seg}`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?!\\u00(?:24|60))(?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?!\\u00(?:24|60))(?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?:${spaced})*[\\/]){1,64}(${seg}(?:${spaced})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
@@ -498,6 +501,8 @@ export interface RawDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** The file whose text esbuild's or TypeScript's message may quote; not shown (BB-177). */
+  quotes?: string;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
   /** A log finding's route, props path and both locations, as verify full gives them. */
   route?: string;

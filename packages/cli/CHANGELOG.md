@@ -2,6 +2,114 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
+  dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
+
+- Bug bash round 7 (DOC-21): recipes/add-layout says that NavigationBranch::new takes
+  `uri.path()`, never the query (RENDER-601), and that Axum's `Query` reads it.
+
+- Bug bash round 7 (DOC-20): recipes/form-post says what to do with an attribute
+  Forma 3.2's JSX types lack: the camelCase spelling, or a declaration in admin/src/jsx.d.ts.
+
+- Bug bash round 7 (DOC-19): the AGENTS.md block's docs heading names
+  `forma docs --search <words>`.
+
+- Bug bash round 7 (DOC-18): recipes/add-prop-field shows text with formatting
+  (Markdown) on an SSR page: parsed in Rust into typed rows, nested createList and createShow.
+
+- Bug bash round 7 (DOC-17): the README and recipes/testing say that check's types
+  layer needs TypeScript 5 or 6: with TypeScript 7, which has no JavaScript API, it is n/a.
+
+- Bug bash round 7: with TypeScript 7 installed, the types layer's n/a line says
+  it has no JavaScript API and that TypeScript 5 or 6 has; a TS2322 for an
+  attribute Forma 3.2's JSX types lack gets a fix line that names jsx.d.ts.
+
+- Bug bash round 7 (BB-196): `forma agents` counts a CLI installed above admin/
+  as installed, and in a workspace that hoists Forma gives the version gate's
+  own line (or none), never `npm ci`.
+
+- Bug bash round 7 (BB-195): in a hoisted workspace where admin/ depends on a
+  package of that workspace, CLI-003 names it and gives no `npm install
+  --no-workspaces`, which would look for it in the registry.
+
+- Bug bash round 7 (BB-194): run in an admin/ that is a link, forma takes the
+  folder whose admin/ it is as the app root; with two such folders, verify full
+  is CLI-003, never done. In such a layout admin/'s files are outside that root
+  by real path, so `forma check` reads none of them, from either folder, and
+  says so; before, check run in the linked folder took it as a TypeScript-only
+  app and ran its compiler, lint and types layers there.
+
+- Bug bash round 7 (BB-193): when the binary cargo reused was built in another
+  folder, `forma verify` also cleans every crate of the build inside the app
+  root (a path crate at any depth, with no embed or [workspace] table); a
+  crate that `cargo vendor` copied into the root is the registry's, and is not
+  cleaned. When target/ itself was built in another folder (its dep-info,
+  before cargo runs), each crate inside the root whose build there names that
+  folder is cleaned too, not only the app crate and the embed crates.
+
+- Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
+  no line holds them as typed, finds the sections that hold every word
+  (`tailwind css`); a query with hits today keeps them.
+
+- Bug bash round 7 (BB-191): recipes/deploy says where each template's address is
+  set: dashboard's `FORMA_HOST`, and the bind line of minimal and native-router,
+  with a sample that keeps loopback the default; a failed Rust advisory's fix.
+
+- Bug bash round 7 (BB-190): a word shaped like a server code that Forma does
+  not define (`LOAD-301`), in an app's own line, is a warning at most: it no
+  longer fails bind in `verify full` or exits 2 in `check --log`.
+
+- Bug bash round 7 (BB-189): when cargo names only other packages as needing a
+  newer Rust, CLI-003 says a crate the app uses asks for it, without quoting the
+  app's rust-version.
+
+- Bug bash round 7 (BB-188): a linker, Xcode's tools or a program cargo could
+  not find is CLI-003, exit 3, naming what to install; before, VERIFY-002, exit 2.
+
+- Bug bash round 7 (BB-187): `rustup target add`, and raising a channel pinned
+  in a rust-toolchain file, are given only when rustup is on the PATH cargo
+  runs with; without it the next line is to install Rust with rustup (naming
+  the target). `rustup update` keeps its line.
+
+- Bug bash round 7 (BB-186): a Rust target that is not installed is CLI-003,
+  exit 3, next `rustup target add`; its E0463 copies are left out.
+
+- Bug bash round 7 (BB-185): a logger's next field after an absolute path
+  (`route=/company/about ir_file=about.ir`) is no part of it, so the route is
+  shown as printed.
+
+- Bug bash round 7 (BB-184): `forma check` reports CHECK-001 where a browser
+  page's module imports a file esbuild has no loader for (`.svg`), in esbuild's
+  words, as the build fails on it.
+
+- Bug bash round 7 (BB-183): `forma info` says a page's route is unknown in
+  main.rs, not "not in main.rs", where a parameter or catch-all route
+  (`/docs/{page}`, `/{*path}`) may serve it.
+
+- Bug bash round 7 (BB-182): a navigation owner `main.rs` does not route, in a
+  group with no outlet in the built manifest, is the layout: `verify full` does
+  not request it and `forma info` says layout (not a route).
+
+- Bug bash round 7 (BB-181): `check --log` reads a log collector's one-line JSON
+  record (Docker's, journald's) as the server lines its values hold, so a
+  finding keeps both places and a wrapped tracing ERROR line is a finding.
+
+- Bug bash round 7 (BB-180): on a Node older than 22 that cannot load the CLI,
+  the launcher says Node.js 22 or later is needed, not `npm ci`.
+
+- Bug bash round 7 (BB-179): after a MANIFEST code, `verify full`'s next line
+  points at `admin/build.ts`, not at the rebuild the run has just done.
+
+- Bug bash round 7 (BB-178): a browser route with no script beside a
+  server-rendered page no route carries is CLI-007, next `routes` in `build.ts`.
+
+- Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
+  outside the app root that esbuild or TypeScript quoted (a link, an `extends`):
+  the finding keeps its code and place, with forma's own message.
+
+- Bug bash round 7 (BB-176): `forma agents --client codex --skill` copies the
+  skill to `.agents/skills/forma-stack/`, where Codex reads a repository's skills.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.

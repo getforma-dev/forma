@@ -43,6 +43,7 @@ import { CLI_CATALOGUE } from '../core/compiler.js';
 import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
+  blankRoutesForUnroutedPages,
   browserRoutesForSsrPages,
   buildScript,
   distMode,
@@ -62,11 +63,27 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import {
+  cargoConfigEnv,
+  cargoDebugDir,
+  CARGO_ARGS,
+  cleanPlan,
+  crateName,
+  depsBuiltElsewhere,
+  embedCrates,
+  INSTALL_RUST,
+  isCargoProgress,
+  parseCargo,
+  parseCleanFailure,
+  rustupOnPath,
+  VERIFY_CARGO_FAILED,
+  type CargoOutcome,
+} from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
+import { appCrates } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
-import { loadBundle } from '../core/knowledge.js';
+import { bundleCodes, loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
 import {
   cap,
@@ -89,7 +106,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
+import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
@@ -117,9 +134,15 @@ export const VERIFY_NEXT = Object.freeze({
   fixThenVerify: (level: 'build' | 'full', placed: boolean) => `Fix each finding${placed ? ' at its file:line' : ''}, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
-  /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
+  /**
+   * A MANIFEST code stopped the server at start (BB-179): this run's build has
+   * just written the manifest (root-relative) from build.ts, so a rebuild
+   * changes nothing; check --log has its own line, where the build may be old.
+   */
   manifest: (file: string) =>
-    `Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so ${file} matches the server, then run forma verify full again`,
+    `Correct in admin/build.ts what the finding names (for MANIFEST-102, put the Forma packages and crates on one version, which forma info lists; for MANIFEST-104, the app name) so ${file} matches the server, then run forma verify full again`,
+  /** A page no route carries and a route with no script (BB-178): build.ts's routes, not a rebuild. */
+  routeJs: (buildTs: string) => `Name each server-rendered page in the js list of its route under routes in ${buildTs}, then run forma verify full again`,
   /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
   frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
@@ -215,6 +238,13 @@ export interface RunState {
   printed?: NonNullable<VerifyInput['output']>;
   /** The folders cargo metadata says cargo writes (BB-150). */
   cargoWrites?: string[];
+  /** The app's Rust sources as scanned after the build: the dist step's scan, read again by the probe (rustScanOf). */
+  rustScan?: RustScan;
+}
+
+/** The scan of the app's Rust sources after the build, once a run. */
+function rustScanOf(project: Project, st: RunState): RustScan {
+  return (st.rustScan ??= scanRust(project.root));
 }
 
 /** The codes whose finding says little more than that a step's tool failed, when it has no place. */
@@ -243,14 +273,15 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
-/** The next line for a cargo command the environment refused. */
-function cargoNext({ code, next }: NonNullable<CargoOutcome['environment']>): string {
+/** The next line for a cargo command the environment refused; rustup's only where rustup is on the PATH cargo ran with (BB-187). */
+function cargoNext({ code, next, withoutRustup }: NonNullable<CargoOutcome['environment']>, env: NodeJS.ProcessEnv): string {
+  if (withoutRustup !== undefined && !rustupOnPath(env)) return withoutRustup;
   return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
 }
 
 /** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
 function cargoMissing(): CliRefusal {
-  return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+  return new CliRefusal('CLI-003', 'cargo was not found on PATH', [INSTALL_RUST]);
 }
 
 /** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
@@ -510,9 +541,18 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
   for (const { route, page } of browser) {
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
-  st.steps.dist = browser.length ? 'failed' : 'ok';
+  const blank = config ? blankRoutesForUnroutedPages(manifest, config) : null;
+  if (blank) {
+    const [routes, pages] = [blank.routes, blank.pages].map((names) => names.map((n) => projectText(n)).join(', '));
+    const one = blank.routes.length === 1 && blank.pages.length === 1;
+    const message = `${one ? `route ${routes} is a browser shell` : `routes ${routes} are browser shells`} with no script, and no route carries ${blank.pages.length === 1 ? 'page' : 'pages'} ${pages}, which build.ts declares server-rendered: the js list of ${one ? 'that route' : 'those routes'} in build.ts does not name ${blank.pages.length === 1 ? 'it' : 'them'}`;
+    st.diagnostics.push(cliFinding('CLI-007', 'build', message, one ? { route: blank.routes[0], page: blank.pages[0] } : {}));
+    st.next.push(VERIFY_NEXT.routeJs(projectPath(config!.file, { root: project.root })));
+  }
+  const failed = browser.length > 0 || blank !== null;
+  st.steps.dist = failed ? 'failed' : 'ok';
   if (browser.length) st.next.push(ownBuild(project));
-  return browser.length === 0;
+  return !failed;
 }
 
 /**
@@ -524,7 +564,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
  * before.
  */
 export function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
-  const scan = scanRust(project.root);
+  const scan = rustScanOf(project, st);
   const link = distLink(project, config, scan);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
@@ -571,8 +611,10 @@ const UNREAD_SHOWN = 5;
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
  * fresh and that reads the OTHER folder's dist. verify cleans the app crate's
- * own artifacts and those of each crate in the root that holds an embed
- * struct (`cargo clean -p <crate> ...`, under target/ only, where verify
+ * own artifacts, those of each crate in the root that holds an embed struct,
+ * and those of every other crate inside the root whose units under
+ * target/debug/deps name another folder too, at any depth (BB-193)
+ * (`cargo clean -p <crate> ...`, under target/ only, where verify
  * already writes: plan §10 A2, D65a), so the cargo step rebuilds them here
  * and the bind and pages steps meet this folder's dist. Only the dep-info of
  * those crates' targets is read: the clean removes it and the build writes it
@@ -630,7 +672,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(cargoNext(failure.environment));
+    st.next.push(cargoNext(failure.environment, env));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
@@ -674,7 +716,22 @@ function depInfoPlan(project: Project, env: NodeJS.ProcessEnv, st: RunState, ski
   }
   if (plan.kind === 'unread') return skipped(plan.why);
   if (plan.kind === 'here') return true;
-  return plan;
+  // BB-193: and every other crate inside the root (a path dependency at any depth, embed or not, by real
+  // path) whose units under target/ name another folder too; one outside the root is no other checkout's (D68a).
+  const realRoot = realDir(project.root);
+  const elsewhere = depsBuiltElsewhere(debug.dir);
+  const crates = [...plan.crates];
+  for (const c of appCrates(realRoot).crates) {
+    if (c.dir === realRoot) continue;
+    try {
+      const toml = readRegular(path.join(c.dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const name = toml.ok ? crateName(toml.text) : null;
+      if (name !== null && PACKAGE_NAME.test(name) && !crates.includes(name) && elsewhere([name, ...c.names])) crates.push(name);
+    } catch {
+      // Not read: the others are cleaned.
+    }
+  }
+  return { ...plan, crates: crates.slice(0, CLEAN_PACKAGES) };
 }
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
@@ -771,6 +828,20 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
     st.next.push(VERIFY_NEXT.otherFolder);
     return null;
   }
+  // BB-193: and every other path package of this build whose Cargo.toml is inside the root, by real
+  // path (a path dependency at any depth, embed or not); one outside it is no other checkout's (D68a),
+  // and a crate vendored into the root is the registry's.
+  const realRoot = realDir(project.root);
+  for (const dir of (outcome.pathManifests ?? []).map((manifest) => path.dirname(manifest))) {
+    if (!isInsideRel(path.relative(realRoot, realDir(dir)))) continue;
+    try {
+      const toml = readRegular(path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const name = toml.ok ? crateName(toml.text) : null;
+      if (name !== null && !crates.has(name)) crates.set(name, dir);
+    } catch {
+      // Not read: the others are cleaned.
+    }
+  }
   const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n)).slice(0, CLEAN_PACKAGES);
   if (names.length === 0) return executable;
   if (!(await ownTarget(project, session, env, st, { crates: names, from: evidence.otherCrate }))) return null;
@@ -856,7 +927,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message), ...outcome.findings);
-    st.next.push(cargoNext(outcome.environment));
+    st.next.push(cargoNext(outcome.environment, env));
     return null;
   }
   st.diagnostics.push(...outcome.findings);
@@ -905,11 +976,12 @@ export function manifestShown(project: Project, config: BuildConfig | null): str
   return projectPath(manifestFile(project, config), { root: project.root });
 }
 
-async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
+async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup, codes: ReadonlySet<string> | null): Promise<void> {
   const started = cargoConfigEnv(project.root, env);
   if (started.unread) st.info.push(started.unread);
-  const r = await serveAndProbe(session, executable, project.root, started.env, manifest);
-  serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
+  const scan = rustScanOf(project, st);
+  const r = await serveAndProbe(session, executable, project.root, started.env, manifest, (route) => routeRegistered(scan, route));
+  serveOutcome(r, { manifest, config, root: project.root, codes, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
 /**
@@ -1076,7 +1148,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         },
         cargo: async () => ((await ownTarget(project, session, env, st)) ? cargoLevel(project, session, env, st) : null),
         serve: async (exe) => {
-          await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
+          await serveLevel(project, config, manifest, exe, session, env, st, catalogue, bundleCodes(report.versions.core));
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
       }));

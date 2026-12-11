@@ -112,6 +112,15 @@ export function loadBundle(version: string, root: string = knowledgeRoot()): Bun
   return { version: picked, dir, rel: `knowledge/${picked}`, diagnostics };
 }
 
+/** The codes of the bundle that serves `version` (BB-190); null when this CLI ships none for it. */
+export function bundleCodes(version: string): ReadonlySet<string> | null {
+  try {
+    return new Set(loadBundle(version).diagnostics.codes.map((r) => r.code));
+  } catch {
+    return null;
+  }
+}
+
 /** Every file under `dir`, as sorted `/`-separated relative paths; [] when it does not exist. */
 export function filesUnder(dir: string): string[] {
   const out: string[] = [];

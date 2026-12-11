@@ -288,7 +288,40 @@ export function searchQuery(query: string): string {
   return stripUnsafe(query).replace(/[\p{Zs}\u2800]+/gu, ' ').trim();
 }
 
-/** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
+/**
+ * The sections that hold every one of `words` (BB-192), when there are two or
+ * more: a section's heading and its own lines, without its subsections. The
+ * sections whose heading holds every word come first, then the others, each in
+ * bundle order. The snippet is the first of the section's lines that holds a word.
+ */
+function wordHits(bundle: Bundle, words: string[]): DocsHit[] {
+  if (words.length < 2) return [];
+  const headingHits: DocsHit[] = [];
+  const textHits: DocsHit[] = [];
+  for (const doc of allDocuments(bundle)) {
+    const lines = docText(bundle, doc.slug).split('\n');
+    // Each section's own lines, its heading's text first; the lines before the first heading are the document's.
+    const own = new Map<DocHeading | null, string[]>([[null, []], ...doc.headings.map((h): [DocHeading, string[]] => [h, [h.text]])]);
+    const headingAt = new Set(doc.headings.map((h) => h.line));
+    lines.forEach((line, i) => {
+      if (headingAt.has(i + 1)) return;
+      let owner: DocHeading | null = null;
+      for (const h of doc.headings) if (h.line <= i + 1 && i + 1 <= h.end && (!owner || h.line > owner.line)) owner = h;
+      own.get(owner)!.push(line.trim());
+    });
+    for (const [h, texts] of own) {
+      const folded = texts.map((t) => t.toLowerCase());
+      if (!words.every((w) => folded.some((t) => t.includes(w)))) continue;
+      const at = folded.findIndex((t) => words.some((w) => t.includes(w)));
+      const word = words.find((w) => folded[at].includes(w))!;
+      const hit = { ref: h ? `${doc.slug}#${h.anchor}` : doc.slug, snippet: snippet(texts[at], folded[at].indexOf(word)) };
+      (h && words.every((w) => folded[0].includes(w)) ? headingHits : textHits).push(hit);
+    }
+  }
+  return [...headingHits, ...textHits];
+}
+
+/** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes); else the sections that hold every word. */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const documents = allDocuments(bundle);
   // The search and its echo read one string (BB-049): `the<U+00A0>app`,
@@ -324,7 +357,7 @@ export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
       });
     }
   }
-  const matches = [...headingHits, ...textHits];
+  const matches = headingHits.length || textHits.length ? [...headingHits, ...textHits] : wordHits(bundle, needle.split(' '));
   const data: DocsSearchData = {
     schema: 'forma-docs/1',
     kind: 'search',

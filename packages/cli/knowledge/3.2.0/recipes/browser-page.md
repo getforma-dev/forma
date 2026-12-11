@@ -43,6 +43,7 @@ Lists use `createList`, never `.map()`; a row is cast `as HTMLElement` (else TS2
 - `import { ReportsPage } from './pages/ReportsPage';`
 - In the router's `children`: `{ id: 'reports', path: 'reports', render: () => <ReportsPage /> as HTMLElement },`
 - In `PAGE_META`: `reports: { title: 'Reports', subtitle: 'Weekly summaries.' },` (the top bar's title).
+- In `PALETTE_ITEMS`: `{ id: 'reports', label: 'Reports', subtitle: 'Weekly summaries' },` (what Cmd+K finds).
 - In `Sidebar`: `{navItem('reports', ICON_BAR_CHART, 'Reports')}`.
 
 `admin/build.ts` does not change: the one `dashboard` entry serves every page.
