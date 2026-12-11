@@ -39,6 +39,11 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
     fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
   },
+  'CLI-003': {
+    title: CODES['CLI-003'].meaning,
+    why: 'Something the command needs is not there: a Forma Stack app (Cargo.toml beside admin/package.json), its npm packages, a build script in its package.json, or cargo and the Rust toolchain the app asks for.',
+    fix: 'Install or add what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
+  },
   'CLI-006': {
     title: CODES['CLI-006'].meaning,
     why: 'A step of verify ran past the bound (540 s unless --timeout says otherwise); its process tree was stopped.',

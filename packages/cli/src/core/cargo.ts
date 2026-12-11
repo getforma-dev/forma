@@ -86,8 +86,8 @@ const LOCK_MISSING = /cannot create the lock file .* because --locked was passed
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
 const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
-/** rustup's own error when there is no toolchain to run cargo with (BB-095); the toolchain it names, when it names one. */
-const NO_TOOLCHAIN = /^error: (?:toolchain '(.*)' is not installed|rustup could not choose a version of cargo to run)/;
+/** rustup's own error when there is no toolchain to run cargo with (BB-095); whether it is a custom one, and its name, when it names one. */
+const NO_TOOLCHAIN = /^error: (?:(custom )?(?:override )?toolchain '([^']*)'(?: specified in override file '.*')? is not installed|rustup could not choose a version of cargo to run)/;
 /** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
 const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
 
@@ -965,8 +965,10 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
   const noToolchain = NO_TOOLCHAIN.exec(firstError);
   if (noToolchain) {
-    const name = noToolchain[1] ?? '';
-    const next = /^[A-Za-z0-9._-]+$/.test(name) ? `rustup toolchain install ${name}` : 'rustup default stable';
+    const [, custom, name = ''] = noToolchain;
+    // A custom toolchain is one the user built: rustup links it and has none to install.
+    const install = custom ? `rustup toolchain link ${name} <path>` : `rustup toolchain install ${name}`;
+    const next = /^[A-Za-z0-9._-]+$/.test(name) ? install : 'rustup default stable';
     return { environment: { code: 'CLI-003', message: firstError, next }, firstError, all };
   }
   const lockMissing = LOCK_MISSING.test(all);
