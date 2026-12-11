@@ -1,0 +1,77 @@
+// BB-203 (bug bash round 9, B.1): two checkouts of one app that share a cargo
+// target folder (CARGO_TARGET_DIR) ran verify full at once. verify's lock was
+// the app's own (target/forma-cli/verify.pid.lock), so one run cleaned and
+// rebuilt the shared binary while the other was starting it, and the other
+// gave a healthy app a false VERIFY-003. verify now also locks the cargo
+// target folder it builds into, when that is not the app's own target/: a
+// second run refuses CLI-013 (exit 3), naming the folder and the other pid.
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { verifyCommand } from '../../src/commands/verify.js';
+import { CliRefusal } from '../../src/core/codes.js';
+import { tempDir, write } from '../fixtures.js';
+import { CLI, stackApp, stubCargo, verifyEnv, WRITES_MANIFEST } from './r3-verify-app.js';
+
+const POSIX = process.platform !== 'win32';
+
+const children: ChildProcess[] = [];
+afterEach(() => {
+  for (const c of children.splice(0)) c.kill('SIGKILL');
+});
+
+/** A live node process that stands in for another forma verify. */
+async function liveOwner(): Promise<number> {
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("up"); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  children.push(child);
+  await new Promise<void>((resolve) => child.stdout!.once('data', () => resolve()));
+  return child.pid!;
+}
+
+/** verify full in `root` with CARGO_TARGET_DIR set to `shared`: the answer, or the refusal. */
+async function verifyFull(root: string, bin: string, shared: string) {
+  try {
+    return await verifyCommand.run({ level: 'full' }, { cwd: root, cliVersion: CLI, env: { ...verifyEnv(bin), CARGO_TARGET_DIR: shared } });
+  } catch (err) {
+    if (err instanceof CliRefusal) return err;
+    throw err;
+  }
+}
+
+describe.skipIf(!POSIX)('BB-203: one verify per cargo target folder', () => {
+  it('a run that shares the target folder of a live run refuses CLI-013, naming the folder and the pid, and runs no cargo', async () => {
+    const shared = path.join(tempDir(), 'shared-target');
+    const owner = await liveOwner();
+    write(path.join(shared, 'forma-cli', 'verify.pid.lock'), `${JSON.stringify({ schema: 'forma-cli-lock/1', owner, ownerCommand: process.execPath })}\n`);
+    const marker = path.join(tempDir(), 'cargo-ran');
+    const root = stackApp(WRITES_MANIFEST());
+    const r = await verifyFull(root, stubCargo(`touch '${marker}'\nexit 101`), shared);
+    expect(r).toBeInstanceOf(CliRefusal);
+    const refusal = r as CliRefusal;
+    expect(refusal.code).toBe('CLI-013');
+    expect(refusal.exit).toBe(3);
+    expect(refusal.message).toContain('shared-target');
+    expect(refusal.message).toContain(String(owner));
+    expect(existsSync(marker)).toBe(false);
+    // Its own lock is released.
+    expect(readdirSync(path.join(root, 'target', 'forma-cli'))).toEqual([]);
+  }, 60_000);
+
+  it('the run holds the lock while cargo runs, and releases it at the end', async () => {
+    const shared = path.join(tempDir(), 'shared-target');
+    const marker = path.join(tempDir(), 'lock-held');
+    const root = stackApp(WRITES_MANIFEST());
+    const bin = stubCargo(`[ -f '${path.join(shared, 'forma-cli', 'verify.pid.lock')}' ] && touch '${marker}'\nexit 101`);
+    await verifyFull(root, bin, shared);
+    expect(existsSync(marker)).toBe(true);
+    expect(existsSync(path.join(shared, 'forma-cli', 'verify.pid.lock'))).toBe(false);
+  }, 60_000);
+
+  it("a target folder that is the app's own target/ is the app's lock alone", async () => {
+    const root = stackApp(WRITES_MANIFEST());
+    const r = await verifyFull(root, stubCargo('exit 101'), path.join(root, 'target'));
+    expect(r).not.toBeInstanceOf(CliRefusal);
+  }, 60_000);
+});
