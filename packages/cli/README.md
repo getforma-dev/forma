@@ -83,9 +83,10 @@ forma add island Clock --page settings --write
 ```
 
 Without `--write`, each prints the diff and writes nothing; its paths start at
-the app root, so that is where `git apply` takes it. With `--write`, all the files are written or none, and the answer holds
-`forma check`'s, with its exit status. Neither runs anything of the app. A coding agent with the MCP
-tools gets the same diff from `scaffold`, which never writes.
+the app root, so that is where `git apply` takes it. With `--write`, all the
+files are written or none, and the answer holds `forma check`'s, with its exit
+status. Neither runs anything of the app. A coding agent with the MCP tools
+gets the same diff from `scaffold`, which never writes.
 
 `forma add page` makes `admin/src/<name>/app.tsx`, its three lines in
 `admin/build.ts`, and in `src/main.rs` the props struct, the bind, the route
@@ -99,9 +100,9 @@ text, to make into yours.
 
 Both know the shapes of the 3.2 templates. In a file of another shape they
 refuse with `CLI-004`, write nothing, and print the code to place by hand: all
-of the page or the island, each part with its place. A page inside a
-native router's layout, that layout itself, and a page that the browser renders
-are `CLI-012`, with the recipe to read.
+of the page or the island, each part with its place. A page inside a native
+router's layout, that layout itself, and a page that the browser renders are
+`CLI-012`, with the recipe to read.
 
 ## The loop, and done
 

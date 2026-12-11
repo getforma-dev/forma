@@ -533,6 +533,15 @@ describe('forma add page: the lines it edits', () => {
     expect((await add(root)).data.diff).toContain("+    '/settings': { js: ['settings'], css: [] },");
   });
 
+  it("a route gets the last one's css as build.ts writes it, and the snippet only a list of plain names", async () => {
+    const root = scaffold('minimal');
+    const build = read(root, 'admin/build.ts').replace("'/about': { js: ['about'], css: ['app'] },", "'/about': { js: ['about'], css: [STYLES] },");
+    writeFileSync(path.join(root, 'admin/build.ts'), build);
+    expect((await add(root)).data.diff).toContain("+    '/settings': { js: ['settings'], css: [STYLES] },");
+    writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
+    expect(String(((await refusal(() => add(root))) as CliRefusal).detail?.snippet)).toContain("    '/settings': { js: ['settings'], css: ['app'] },");
+  });
+
   it('its next line keeps a $ of a field name from the shell', async () => {
     expect((await add(scaffold('minimal'), { props: 'a$(id):String' }).catch((e: Error) => e.message))).toMatch(/is not a TypeScript field name/);
     const { data } = await add(scaffold('minimal'), { props: ' a$b : String ,\n n:u32' });

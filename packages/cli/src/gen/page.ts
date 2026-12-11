@@ -314,8 +314,8 @@ const WHERE = {
   handler: 'a new handler function, beside the others',
 };
 
-/** A route's css list, as build.ts may give it and forma repeats it: plain names. */
-const ROUTE_CSS = /\bcss: \[\s*(?:'[\w./-]+'|"[\w./-]+")?(?:,\s*(?:'[\w./-]+'|"[\w./-]+"))*\s*\]/;
+/** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names. */
+const PLAIN_CSS = /\bcss: \[(?:'[\w.-]{1,40}'(?:, )?){1,4}\]/;
 
 /** What src/main.rs has when its pages take their mode from the manifest, as minimal's do: all that the code of such a page stands on. */
 const ROUTE_MODE_CODE = [
@@ -414,12 +414,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
   const stateBlock = state === null ? '' : mainSource.code.slice(state.start, state.end + 1).join('\n');
   collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, door);
 
-  const buildLines = buildSource.code.filter((l) => l.trim() !== '');
   const lastRoute = routes === null ? '' : (buildSource.code.slice(routes.start + 1, routes.end).filter((l) => l.trim() !== '').at(-1) ?? '');
-  // The build takes no route without its css: the last route's, or where there is no place for one, the first that build.ts gives.
-  const css = (routes === null ? buildLines : [lastRoute]).flatMap((l) => ROUTE_CSS.exec(l)?.[0] ?? [])[0] ?? 'css: []';
   const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
-  const routeLine = `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
+  // The build takes no route without its css.
+  const routeLine = (css = 'css: []') => `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
   const page = pageSource(req.name, props.fields, req.island);
 
   const misses = [...m.misses, ...b.misses];
@@ -429,7 +427,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
       [
         { file: pageRel, where: 'a new file', lines: page.trimEnd().split('\n') },
         { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
-        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine}`] },
+        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine(PLAIN_CSS.exec(buildSource.code.join('\n'))?.[0])}`] },
         { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
         ...(propsImported ? [] : [{ file: mainRel, where: WHERE.propsImport, lines: ['use forma_ir::PageProps;'] }]),
         { file: mainRel, where: 'above struct AppState', lines: parts.struct },
@@ -455,7 +453,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     { at: favicon, lines: [`${indentAt(mainSource, favicon)}${parts.route}`] },
     { at: itemStart(mainSource, faviconFn), lines: [...parts.handler, ''] },
   ];
-  const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine), entryIn(buildSource, ssr!, ssrLine)];
+  const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine(/css: \[[^\]]*\]/.exec(lastRoute)?.[0])), entryIn(buildSource, ssr!, ssrLine)];
   return {
     shape,
     changes: [
