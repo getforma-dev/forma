@@ -5,6 +5,7 @@
 // CHECK-001, where it is written. What the build takes is no finding: each case
 // is asked of the real esbuild as well, with the build's own options.
 
+import { symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
@@ -81,5 +82,39 @@ describe("BB-169: a relative import that resolves to no file is a browser page's
     const r = await check(root);
     expect(r.found).toEqual([]);
     expect(r.exit).toBe(0);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('BB-169: the build reads an import from the real path of the file that holds it', () => {
+  /** A browser app with a linked file (theme.ts) and a linked folder (ui), each leading to admin/lib. */
+  function linked(home: string, files: Record<string, string>): string {
+    const root = app(home);
+    for (const [name, text] of Object.entries(files)) write(path.join(root, 'admin', ...name.split('/')), text);
+    symlinkSync('../../lib/theme.ts', path.join(root, 'admin', 'src', 'home', 'theme.ts'));
+    symlinkSync('../../lib/ui', path.join(root, 'admin', 'src', 'home', 'ui'));
+    return root;
+  }
+
+  it.each([
+    ['a linked file', "import './theme';\n"],
+    ['a module of a linked folder', "import './ui/card';\n"],
+  ])('control: %s, whose imports are there', async (_what, home) => {
+    const root = linked(home, { 'lib/theme.ts': "import './colors';\n", 'lib/colors.ts': '', 'lib/ui/card.ts': "import '../util/u';\n", 'lib/util/u.ts': '' });
+    expect(await build(root)).toEqual([]);
+    expect((await check(root)).found).toEqual([]);
+  });
+
+  it('a file that is beside the link only is not there, and what the linked file imports is followed', async () => {
+    const root = linked("import './theme';\n", { 'src/home/colors.ts': '', 'lib/theme.ts': "import './colors';\nimport './next';\n", 'lib/next.ts': "import './gone';\n" });
+    expect((await build(root)).sort()).toEqual(['Could not resolve "./colors"', GONE]);
+    expect((await check(root)).found.map(([code, , , , file, line, , message]) => [code, file, line, message])).toEqual([
+      ['CHECK-001', 'admin/src/home/theme.ts', 1, 'Could not resolve "./colors"'],
+      ['CHECK-001', 'admin/lib/next.ts', 1, GONE],
+    ]);
+  });
+
+  it('a module that is imported through the link and by its own path is checked once', async () => {
+    const root = linked("import './ui/card';\nimport './ui/button';\n", { 'lib/ui/card.ts': "import './button';\n", 'lib/ui/button.ts': "import './gone';\n", 'lib/theme.ts': '' });
+    expect((await check(root)).found.map((d) => d[7])).toEqual([GONE]);
   });
 });
