@@ -338,10 +338,14 @@ export async function probePages(
   return { findings, pages, last, elsewhere };
 }
 
-/** Whether the page at `url` sent the visitor elsewhere (BB-123): a redirect to another address, a 401 or a 403. */
+/** Whether the page at `url`, on this machine, sent the visitor elsewhere (BB-123): a redirect to another address, a 401 or a 403. */
 function sentElsewhere(status: number, to: string | null, url: URL): boolean {
   if (status === 401 || status === 403) return true;
-  return to !== null && URL.canParse(to, url.href) && new URL(to, url).href !== url.href;
+  if (to === null || !URL.canParse(to, url.href)) return false;
+  const there = new URL(to, url);
+  there.hash = '';
+  if (LOOPBACK_HOSTNAMES.has(there.hostname)) there.hostname = url.hostname;
+  return there.href !== url.href;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
