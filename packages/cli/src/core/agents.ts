@@ -27,7 +27,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, quote, stripUnsafe, toJson } from './render.js';
+import { cap, quote, quoteArg, stripUnsafe, toJson } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
@@ -475,7 +475,9 @@ function aliasedRange(spec: string): string {
  * range cannot resolve to a version of this CLI's minor. `^3.1.0` can resolve
  * to 3.2.x, so it passes; `~3.1`, `3.1.x`, `>=3.1.0 <3.2.0` cannot. A spec
  * that is not a semver range (a tag, a git or file spec) is unknown and passes.
- * An npm: alias of @getforma/core is read by its own range.
+ * An npm: alias of @getforma/core is read by its own range. The refusal
+ * echoes the declared range the way every other echo does (quoteArg): as it
+ * is written, with each invisible character and space look-alike named.
  */
 function refuseDeclared(root: string, cliMinor: string | null): void {
   const spec = declaredRange(root);
@@ -485,7 +487,8 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
   const where =
     verdict.only !== null
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
-      : `admin/package.json declares @getforma/core ${toJson(cap(stripUnsafe(spec.trim()), 40))}, which cannot resolve to ${cliMinor}.x`;
+      : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
+        `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
   throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
 }
 

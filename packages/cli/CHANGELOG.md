@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, last fixes (BB-043): `forma agents`' `CLI-001` for a
+  declared `@getforma/core` range that cannot resolve to this CLI's minor
+  echoes the range as `admin/package.json` holds it, the way every other echo
+  does: spaces kept, each invisible character and space look-alike named
+  (`">=3.3.0<U+00A0><4.0.0"`), capped at 80 characters. Before, a tab read as
+  a plain space, a no-break space was printed raw and padding was dropped.
+
 - Bug bash round 2, last fixes (BB-032, BB-050, D67): `forma agents --check`
   mirrors the write door for `CLI-021`. A target that cannot be edited safely,
   not UTF-8 text or over the 4 MiB read cap, is the same `CLI-021` refusal
