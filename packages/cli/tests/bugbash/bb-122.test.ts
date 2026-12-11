@@ -175,7 +175,8 @@ describe.skipIf(!POSIX)('BB-122: a stopped verify writes its answer before it di
     await running(BUILD, 'json', async (run) => {
       run.kill('SIGTERM');
       await childrenGone(run);
-      await new Promise((r) => setTimeout(r, 1_000));
+      // Well inside the 3 seconds verify waits, so that a runner that stalls here still reads in time.
+      await new Promise((r) => setTimeout(r, 400));
       // Not one byte of the answer is in the pipe yet, so it is there only if verify waits.
       const out = await pipe.read();
       expect((await run.ended).signal).toBe('SIGTERM');
