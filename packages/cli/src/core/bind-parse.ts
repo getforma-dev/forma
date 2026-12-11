@@ -81,6 +81,8 @@ const DEBUG_PART = new RegExp(
 );
 /** The most lines of that form after its first: a PropsError with both places. */
 const DEBUG_LINES = 19;
+/** A line inside any value's pretty Debug form, after a capture prefix: four spaces or more, then a name or key or none, then what opens a value, or a value and its comma. */
+const DEBUG_INSIDE = new RegExp(String.raw`\s{4}(?:\S+: )?(?:${DEBUG_STRING},|(?:\w+ )?\S*[,[({])$`);
 /** The most times a Debug form is quoted again (a String's own Debug form is one; an error that wraps it, two). */
 const DEBUG_QUOTES = 3;
 /** A String that main returned as its error, or that unwrap met, as Rust prints it: its Debug form. */
@@ -702,20 +704,30 @@ function debugBlock(lines: readonly string[], at: number): string[] | null {
 /**
  * `lines`, each error that Rust printed in its pretty Debug form (`{:#?}`,
  * dbg!) joined into one line, as its one-line form is (BB-145), and to the
- * line its list opens on (`bind failed: [`), whose level it then has. Linear:
- * an error's form is at most DEBUG_LINES lines, and no line opens two.
+ * line the print starts on (`bind failed: [`, `cannot start: StartError(`),
+ * whose level it then has. The lines between the two are the print's own:
+ * the wrappers the error is in, their other fields, the errors before it
+ * (DEBUG_INSIDE, at most DEBUG_LINES of them in a row). Linear: an error's
+ * form is at most DEBUG_LINES lines, and no line opens two.
  */
 function joinDebug(lines: readonly string[]): string[] {
   const out: string[] = [];
-  let listed = false;
+  /** Where the print that the line may be a part of starts in `out`, or -1. */
+  let start = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = logLine(lines[i]);
     const block = DEBUG_OPEN.test(line) ? debugBlock(lines, i) : null;
-    const text = block ? [line, ...block].join(' ') : lines[i];
-    if (block && listed) out[out.length - 1] += ` ${text}`;
-    else out.push(text);
-    listed = block ? text.endsWith(',') : /[[(]$/.test(line);
-    i += block?.length ?? 0;
+    if (block) {
+      const text = [line, ...block].join(' ');
+      if (start < 0) start = out.push(text) - 1;
+      else out[start] += ` ${[...out.splice(start + 1), text].join(' ')}`;
+      if (!text.endsWith(',')) start = -1;
+      i += block.length;
+      continue;
+    }
+    out.push(lines[i]);
+    const inside = start >= 0 && out.length - 1 - start <= DEBUG_LINES && DEBUG_INSIDE.test(lines[i].replace(ANSI, '').trimEnd()) && !SERVER_CODE.test(line);
+    if (!inside) start = /[[({]$/.test(line) ? out.length - 1 : -1;
   }
   return out;
 }
