@@ -212,10 +212,11 @@ gains the type and nothing else changes, and claude takes either for its own.
 `--client cursor` merges it into `.cursor/mcp.json`, its path through
 `${workspaceFolder}`. A file that is there without a `forma-stack` entry is
 written again with the entry in it: its other servers and keys stay, laid out
-anew, a byte order mark goes, and a number too large for JavaScript to hold is
-rounded. `codex` and `claude-desktop` keep their MCP config at
-user level, so forma prints an opt-in entry with the absolute path of this
-app's bin and writes none. No approval, trust or autostart setting is ever
+anew, and a byte order mark goes. A number JavaScript cannot hold exactly
+changes (one past its range becomes null), and of a key written twice only the
+last stays. `codex` and `claude-desktop` keep their MCP config at user level,
+so forma prints an opt-in entry with the absolute path of this app's bin and
+writes none. No approval, trust or autostart setting is ever
 written. `--skill` copies the bundled `forma-stack` skill to where the client
 reads project skills: `.claude/skills/` for claude, `.agents/skills/` for codex
 and cursor, `.github/skills/` for vscode; claude-desktop has none.
