@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-102): a BIND or RENDER finding whose props type is
+  declared in another file (`types.ts`, `../shared/types.ts`) names that file,
+  found from the page's entry: `admin/src/shared/types.ts`. Before, it named
+  a file that does not exist, or `<outside-root>/types.ts`.
+
+- Bug bash round 4 (BB-101): a props failure at request time, as forma-server
+  prints it (`RENDER-402 /: RENDER-402 route / props ..`; `RENDER-405 /; ..`),
+  has its route, its prop path and both locations, in `verify full` and
+  `check --log`, also after text a handler writes before the error
+  (`render failed: ..`). Before, only its code and its text.
+
+- Bug bash round 4 (BB-100): a server log in JSON (tracing's `.json()`) is
+  read as the default format is, and an ERROR line that holds a server code
+  anywhere (`error=RENDER-301 /: ..`) is a finding with that code. Before,
+  `check --log` answered "no findings" for such a log of a failed page. A
+  JSON message of several lines gives each line its own finding.
+
+- Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
+  `.unwrap()`, `.expect()` and the startup code in `forma docs server` print
+  them, give the findings their Display form gives, in `check --log` and
+  `verify full`. Before: "no findings", or a bare VERIFY-003. A quoted text
+  after `.expect()`'s own words is read too, and errors joined with `; ` are
+  one finding each.
+
+- Bug bash round 4 (BB-098): in an app that is a member of a cargo workspace
+  above it, a Rust location (cargo's findings, BIND and RENDER lines) is the
+  file inside the app root, `src/main.rs`. Before, it was shown as rustc names
+  it from the workspace root, `apps/minimal/src/main.rs`: no file of the app.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,
