@@ -16,7 +16,7 @@
 // the npm registry and cargo. POSIX only: the copy is `cp -Rp`.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -86,7 +86,7 @@ const elsewhere = (data: VerifyData) => data.info.filter((l) => l.includes('buil
 beforeAll(async () => {
   if (!POSIX) return;
   mkdirSync(work, { recursive: true });
-  for (const name of ['app', 'copy', 'copy3', 'embed', 'b']) rmSync(path.join(work, name), { recursive: true, force: true });
+  for (const name of ['app', 'copy', 'copy3', 'embed', 'b', 'bins']) rmSync(path.join(work, name), { recursive: true, force: true });
   npm(['exec', '--yes', '--', '@getforma/create-app@3.2.0', 'app', '--template', 'minimal'], work);
   npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], path.join(work, 'app', 'admin'));
   app = realpathSync.native(path.join(work, 'app'));
@@ -170,5 +170,26 @@ describe.skipIf(!POSIX)('verify full reads the binary it is about to run for the
     expect(reads(binaryOf(app), b)).toBe(true);
     expect(codes(r.data)).toEqual([]);
     expect(r.data.done).toBe(true);
+  }, 1_800_000);
+});
+
+// BB-061 (T1.4): with default-run = "server", a [[bin]] named "server" and a
+// second bin src/bin/aaa_tool.rs, verify executed the tool, which cargo prints
+// first, and reported VERIFY-003. cargo run starts the server.
+describe.skipIf(!POSIX)('verify full runs the bin cargo run would run (BB-061)', () => {
+  it('default-run names the server beside a tool in src/bin: the server runs, the tool does not', async () => {
+    const bins = copyOf(app, 'bins');
+    const toml = path.join(bins, 'Cargo.toml');
+    const edited = `${readFileSync(toml, 'utf8').replace(/^name = "app"$/m, 'name = "app"\ndefault-run = "server"')}\n[[bin]]\nname = "server"\npath = "src/main.rs"\n`;
+    expect(edited).toContain('default-run = "server"');
+    writeFileSync(toml, edited);
+    mkdirSync(path.join(bins, 'src', 'bin'), { recursive: true });
+    writeFileSync(path.join(bins, 'src', 'bin', 'aaa_tool.rs'), 'fn main() {\n    std::fs::write("target/tool-ran.txt", "the tool ran\\n").ok();\n    println!("aaa_tool: seeding");\n}\n');
+
+    const r = await verifyFull(bins);
+    expect(existsSync(path.join(bins, 'target', 'tool-ran.txt'))).toBe(false);
+    expect(codes(r.data)).toEqual([]);
+    expect(r.data.done).toBe(true);
+    expect(r.exit).toBe(0);
   }, 1_800_000);
 });
