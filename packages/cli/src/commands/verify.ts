@@ -232,6 +232,27 @@ export function writtenInRun(before: FileStamp | null, after: FileStamp | null, 
   return after.mtimeMs % 1000 === 0 && after.mtimeMs + COARSE_MTIME_MS >= started;
 }
 
+/**
+ * The place of each finding the build reported, as the answer shows every
+ * other finding's (BB-065, D68(g)): a file the build named relative to where
+ * its script ran (the npm folder) is resolved against that folder, so
+ * displayPath shows it from the app root, and the column of an esbuild error
+ * line, which esbuild counts from 0, gets 1 added, as forma check adds it
+ * (compiler.ts). Done here, where verify takes the findings, and not in
+ * parseBuildOutput: the parser returns the build's text as printed.
+ * `from` is where the findings came from: only the build's output holds
+ * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
+ * build's own record and its columns are 1-based.
+ */
+export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: string, from: 'output' | 'json'): RawVerifyDiagnostic[] {
+  return findings.map((d) => {
+    if (!d.file) return d;
+    const file = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) ? d.file : path.resolve(npmDir, d.file);
+    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
+    return { ...d, file, column: esbuild ? d.column + 1 : d.column };
+  });
+}
+
 async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
@@ -259,9 +280,10 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     return false;
   }
   const failed = r.code !== 0;
-  const findings = parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir);
+  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
   if (config?.diagnosticsJson) {
-    const fromJson = readDiagnosticsJson(path.resolve(project.npmDir, config.diagnosticsJson), started);
+    const read = readDiagnosticsJson(path.resolve(project.npmDir, config.diagnosticsJson), started);
+    const fromJson = read && placeBuildFindings(read, project.npmDir, 'json');
     if (fromJson) {
       // The JSON is the build's own record: its findings first, stderr fills the gaps.
       const merged = mergeFindings(fromJson.map((d) => ({ ...d, severity: failed && d.severity === 'error' ? 'error' : d.severity })), findings, project.npmDir);

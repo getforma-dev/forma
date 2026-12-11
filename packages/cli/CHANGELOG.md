@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-065): `forma verify` reports an esbuild error at the
+  place `forma check` reports it. Before, `VERIFY-001` named the file relative
+  to `admin/`, where the build script ran, with esbuild's 0-based column
+  (`src/about/app.tsx:6:26` for `admin/src/about/app.tsx:6:27`), a path that
+  does not exist from the app root. Every file the build names relative to
+  the npm folder, in its output or its diagnostics JSON, is now shown from the
+  app root, and the column of an esbuild error line gets 1 added.
+
 - Bug bash round 3 (BB-064): a SIGTERM or SIGINT sent to `forma verify` while
   a step runs is no longer reported as the app failing. Before, the answer
   held `VERIFY-001` "the build script exited with an error" (or `VERIFY-003`
