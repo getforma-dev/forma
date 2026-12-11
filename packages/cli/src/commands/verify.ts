@@ -291,6 +291,8 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   }
   // Taken before the script runs: what it leaves is compared with this.
   const manifestBefore = fileStamp(manifestPath);
+  const reportPath = config?.diagnosticsJson ? path.resolve(project.npmDir, config.diagnosticsJson) : null;
+  const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
   if (r.error) throw r.error;
@@ -302,8 +304,11 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   }
   const failed = r.code !== 0;
   const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
-  if (config?.diagnosticsJson) {
-    const read = readDiagnosticsJson(path.resolve(project.npmDir, config.diagnosticsJson), started);
+  // The diagnostics JSON is this build's only when this run wrote it, told as
+  // the manifest is (by its stamp, not by its time alone: BB-063's class). One
+  // an earlier build left is not read.
+  if (reportPath && writtenInRun(reportBefore, fileStamp(reportPath), started)) {
+    const read = readDiagnosticsJson(reportPath, 0);
     const fromJson = read && placeBuildFindings(read, project.npmDir, 'json');
     if (fromJson) {
       // The JSON is the build's own record: its findings first, stderr fills the gaps.

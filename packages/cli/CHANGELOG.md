@@ -60,7 +60,9 @@
   line and in its next line (`Inputs changed while verify ran
   (admin/src/home/app.tsx): run forma verify full again`). A build that
   writes new bytes into a file under `admin/` on every run stays stale, by
-  name.
+  name. The build's diagnostics JSON is read only when this run wrote it,
+  told by its content and time as the manifest is; before, one an earlier
+  build wrote within a second of the run was taken for this build's.
 
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
