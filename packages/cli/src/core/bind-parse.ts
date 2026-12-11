@@ -57,7 +57,7 @@ const PROPS_LINE =
 const RENDER_PREFIX = String.raw`RENDER-\d{3} \S+[:;] `;
 /** A RenderError that holds PropsErrors: its code, the `:` or `;` after its route, their text. */
 const RENDER_LINE = /^(RENDER-\d{3}) \S+([:;]) (?=(?:BIND|RENDER)-\d{3} route )/;
-/** Between the bind errors of a RENDER-405. */
+/** Between the errors of a RENDER-405, or of a list a server joined with `; `. */
 const BIND_ERRORS = /; (?=(?:BIND|RENDER)-\d{3} route )/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
 // The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
@@ -75,6 +75,10 @@ const DEBUG_ERROR = new RegExp(
 const DEBUG_QUOTES = 3;
 /** A String that main returned as its error, or that unwrap met, as Rust prints it: its Debug form. */
 const QUOTED_ERROR = /(?:^|\s)(?:Error|`Err` value): "([^"\\]*(?:\\.[^"\\]*)*)"$/;
+/** The same at the end of a panic's message, whatever `.expect()` wrote before it. */
+const QUOTED_MESSAGE = /: "([^"\\]*(?:\\.[^"\\]*)*)"$/;
+/** How the line above a panic's message ends: `thread 'main' panicked at src/main.rs:69:70:`. */
+const PANIC_PLACE = /:\d+:\d+:$/;
 const RUST_ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|(.))/g;
 /**
  * A server family's code as a word, then the rest of the line: the fallback for
@@ -482,19 +486,21 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
 }
 
 /**
- * The PropsErrors of a message: its own (parseBindLine), the one of a
- * RenderError::Props (its code is that error's), or each of a RENDER-405's
- * bind errors, as a RENDER-405 whose message starts with the error's own code.
+ * The PropsErrors of a message: its own (parseBindLine) or each of several
+ * joined with `; `, the one of a RenderError::Props (its code is that
+ * error's), or each of a RENDER-405's bind errors, as a RENDER-405 whose
+ * message starts with the error's own code.
  */
 function propsErrors(message: string): BindFinding[] {
   const render = RENDER_LINE.exec(message);
-  if (!render) return [parseBindLine(message)].filter((f) => f !== null);
-  const text = message.slice(render[0].length);
-  if (render[2] === ':') return [parseBindLine(text)].filter((f) => f !== null);
+  const text = render ? message.slice(render[0].length) : message;
+  const one = () => [parseBindLine(text)].filter((f) => f !== null);
+  if (render?.[2] === ':') return one();
   const errors = text.split(BIND_ERRORS).map((e) => parseBindLine(e));
-  // One that is in no props form: the whole line is, and the coded fallback reads it.
-  if (errors.includes(null)) return [];
-  return errors.filter((f) => f !== null).map((f) => ({ ...f, code: render[1], message: `${f.code}: ${f.message}` }));
+  // One that is in no props form is a part of its neighbour's message; in a RENDER-405 the coded fallback reads the line.
+  if (errors.includes(null)) return render ? [] : one();
+  const several = errors.filter((f) => f !== null);
+  return render ? several.map((f) => ({ ...f, code: render[1], message: `${f.code}: ${f.message}` })) : several;
 }
 
 /** The text of a Rust string's Debug form. */
@@ -674,10 +680,11 @@ function messageFindings(message: string, severity: 'error' | 'warning', ctx: Re
 
 /**
  * The findings of a line that is no tracing line. An error that Rust printed
- * as a quoted String is read as the String's text, line by line.
+ * as a quoted String (`panicked`: the line is a panic's message) is read as
+ * the String's text, line by line.
  */
-function bareFindings(line: string, severity: 'error' | 'warning', ctx: ResolveContext): RawVerifyDiagnostic[] {
-  const quoted = QUOTED_ERROR.exec(line);
+function bareFindings(line: string, severity: 'error' | 'warning', ctx: ResolveContext, panicked = false): RawVerifyDiagnostic[] {
+  const quoted = (panicked ? QUOTED_MESSAGE : QUOTED_ERROR).exec(line);
   const lines = quoted ? unescapeRust(quoted[1]).split('\n') : [line];
   return lines.flatMap((l) => messageFindings(cutCapturePrefix(l), severity, ctx, true));
 }
@@ -729,12 +736,14 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
       out.push(d);
     }
   };
+  let panicked = false;
   for (const raw of stderr.split(/\r?\n/)) {
     const line = logLine(raw);
     const tracing = tracingEvent(line);
     // A tracing line is read by its level; INFO and below are never findings.
-    if (!tracing) bareFindings(line, 'error', ctx).forEach(add);
+    if (!tracing) bareFindings(line, 'error', ctx, panicked).forEach(add);
     else if (!tracing.plain) tracingFindings(tracing, ctx).forEach(add);
+    panicked = line.includes('panicked at ') && PANIC_PLACE.test(line);
   }
   for (const raw of stdout.split(/\r?\n/)) {
     const t = tracingEvent(logLine(raw));
