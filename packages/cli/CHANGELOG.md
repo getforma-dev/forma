@@ -14,8 +14,9 @@
   stdout, raw, and the call got no reply. The same line could reach stdout
   when the session ended on a transport error during a build.
 
-- Bug bash round 3 (BB-077): `forma check --log link/../file` reads the file
-  the system reads for that path, or refuses it. With `logs` a link to a
+- Bug bash round 3 (BB-077): `forma check --log link/../file` resolves the
+  link before the `..`, as the system does, and reads that file or refuses
+  it. With `logs` a link to a
   folder outside the app root, `logs/../server.log` names a file outside the
   root, and the check now says so (CLI-002, `the log file logs/../server.log
   is outside the app root`); with a link that stays inside the root, the file
@@ -23,7 +24,9 @@
   resolved, so the check read the root's own `server.log` for a path that
   names another file, or said `no log file` for a file that exists. The MCP
   check tool's `log` takes the same path. A path with no link reads the file
-  it read before.
+  it read before; that includes `missing/../server.log` and
+  `server.log/../server.log`, which still read the root's `server.log` where
+  the system finds no such file.
 
 - Bug bash round 3 (BB-076): `forma check --log` reads a log written in more
   than one text encoding, each line in its own: UTF-8 with UTF-16 lines
@@ -36,8 +39,14 @@
   was picked for the whole log from its first bytes: a log that held a
   BIND-101 line answered `no findings`, exit 0, and whether it did depended
   on whether the part before the line had an odd or an even number of bytes.
-  A log in one encoding is read as before. The file, `--log -` and the MCP
-  check tool share the decoder.
+  A log in one encoding is read as before: in UTF-16 a 0x0A byte that is half
+  of a character (U+4E0A, U+010A) is no line break, and a UTF-8 log with a
+  stray NUL byte, inside a code or before its last line break, is no mix (it
+  keeps its findings and the info line about NUL bytes). One case is still
+  read as a mix: a UTF-16 line whose first characters have no zero byte, are
+  valid UTF-8 as bytes, and end in a character whose second byte is 0x0A
+  (U+0A30 at a line's start, in little-endian). The file, `--log -` and the
+  MCP check tool share the decoder.
 
 - Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
   a tracing line whatever settings tracing-subscriber wrote its head with: no
