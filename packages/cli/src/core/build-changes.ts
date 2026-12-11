@@ -59,11 +59,12 @@ export interface Changes {
   options: ReadonlySet<Node>;
 }
 
-/** The scope a name is declared in; `fn` is the function it is in. */
+/** The scope a name is declared in; `fn` is the function it is in, and `self` the object literal that function's `this` is, when it is a method of one. */
 interface Env {
   names: Map<string, Set<Node>>;
   parent: Env | null;
   fn: Node | null;
+  self: Node | null;
 }
 
 export function propertyKey(prop: Node): string | null {
@@ -126,7 +127,7 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
   };
 
   // 1. The scopes: what each name in the file is a name of.
-  /** An identifier -> what its name may stand for: one set for each declaration. */
+  /** An identifier, or `this` in an object's method -> what it may stand for: one set for each declaration. */
   const nameOf = new Map<Node, Set<Node>>();
   const returns = new Map<Node, Node[]>();
   /** Functions that read `arguments`: their parameters do not say what they do with it. */
@@ -135,24 +136,26 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
   const parentOf = new Map<Node, { node: Node; key: string | null }>();
   const nodes: Node[] = [];
   const uses: Array<[Node, Env]> = [];
+  /** A method -> the object literal it is written in. */
+  const methodOf = new Map<Node, Node>();
   const declare = (env: Env, name: string): Set<Node> => {
     let set = env.names.get(name);
     if (!set) env.names.set(name, (set = new Set()));
     return set;
   };
-  const stack: Array<[Node, Env]> = [[program, { names: new Map(), parent: null, fn: null }]];
+  const stack: Array<[Node, Env]> = [[program, { names: new Map(), parent: null, fn: null, self: null }]];
   while (stack.length) {
     const [node, env] = stack.pop()!;
     spend(1);
     let inner = env;
     if (Array.isArray(node.params)) {
       if (node.type === 'FunctionDeclaration' && node.id) declare(env, node.id.name).add(node);
-      inner = { names: new Map(), parent: env, fn: node };
+      inner = { names: new Map(), parent: env, fn: node, self: node.type === 'ArrowFunctionExpression' ? env.self : (methodOf.get(node) ?? null) };
       if (node.type === 'FunctionExpression' && node.id) declare(inner, node.id.name).add(node);
       for (const p of node.params) for (const id of namesIn(p)) declare(inner, id.name);
       if (node.type === 'ArrowFunctionExpression' && node.body.type !== 'BlockStatement') returns.set(node, [node.body]);
     } else if (node.type === 'BlockStatement' || node.type.startsWith('For') || node.type === 'CatchClause' || node.type === 'SwitchStatement') {
-      inner = { names: new Map(), parent: env, fn: env.fn };
+      inner = { names: new Map(), parent: env, fn: env.fn, self: env.self };
       if (node.type === 'CatchClause') for (const id of namesIn(node.param)) declare(inner, id.name).add(OTHER);
     } else if (node.type === 'VariableDeclaration') {
       let to = env;
@@ -164,6 +167,8 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     else if (node.type === 'Identifier') {
       uses.push([node, env]);
       if (node.name === 'arguments' && env.fn) loose.add(env.fn);
+    } else if (node.type === 'ThisExpression') {
+      if (env.self) nameOf.set(node, new Set([env.self]));
     } else if (node.type === 'ReturnStatement' && node.argument && env.fn) {
       const known = returns.get(env.fn);
       if (known) known.push(node.argument);
@@ -171,6 +176,7 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     } else if (isLiteral(node)) {
       for (const member of node.properties ?? node.elements) {
         const value = unwrap(member?.type === 'ObjectProperty' ? member.value : member);
+        if (member?.type === 'ObjectMethod' || value?.type === 'FunctionExpression') methodOf.set(member.type === 'ObjectMethod' ? member : value, node);
         if (isLiteral(value)) parentOf.set(value, { node, key: member.type === 'ObjectProperty' ? propertyKey(member) : null });
       }
     }
@@ -229,7 +235,7 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     const node = unwrap(expression);
     spend(1);
     if (!node) return NONE;
-    if (node.type === 'Identifier') return nameOf.get(node) ?? new Set([READERS.has(node.name) ? READER : OTHER]);
+    if (node.type === 'Identifier' || node.type === 'ThisExpression') return nameOf.get(node) ?? new Set([READERS.has(node.name) ? READER : OTHER]);
     const known = memo.get(node);
     if (known) return known;
     if (++depth > DEPTH) throw GIVE_UP;
@@ -270,7 +276,7 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
       // Array.prototype.push, but not Object.prototype.hasOwnProperty.
       else if (ref === READER) out.add(key !== null && CHANGES_ARRAY.has(key) ? OTHER : READER);
       else if (ref.type === 'Copy') {
-        if (key !== 'length' && key !== 'size' && !(ref.entry && key === '0')) take(ref.items);
+        if (ref.entry ? key === null || key === '1' : key !== 'length' && key !== 'size') take(ref.items);
       } else if (ref.type === 'ObjectExpression') {
         for (const prop of ref.properties) {
           if (prop.type === 'SpreadElement') {
@@ -303,8 +309,14 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     const obj = isMember(call.callee) ? call.callee.object : null;
     const method = obj && memberKey(call.callee);
     const args: Refs = join(...call.arguments.map(of));
-    if (call.type === 'NewExpression') return copy(call, members(of(call.arguments[0]), null));
     const callee = of(call.callee);
+    if (call.type === 'NewExpression') {
+      // An instance of a class that is not known here: its methods may change what they are given.
+      if (!callee.has(READER)) return new Set([OTHER]);
+      const given = members(of(call.arguments[0]), null);
+      // A Map is made from pairs, and gives them and their members.
+      return copy(call, globalOf(call.callee)?.endsWith('Map') ? join(given, members(given, null)) : given);
+    }
     if (functions(callee).length) return join(returned(callee), callee.has(OTHER) ? new Set([OTHER]) : NONE);
     const first = () => of(call.arguments[0]);
     const each = () => members(first(), null);
@@ -324,6 +336,7 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     if (method === 'flatMap') return copy(call, join(returned(args), members(returned(args), null)));
     if (method === 'entries') return copy(call, copy(call.callee, members(from, null), true));
     if (PLAIN.has(method ?? '')) return NONE;
+    if (method === 'get' && from.size && [...from].every((ref) => ref.type === 'Copy')) return members(from, null);
     if (COPIES.has(method ?? '')) return copy(call, join(members(from, null), args, members(args, null)));
     if (REDUCE.has(method ?? '')) return join(args, returned(args), call.arguments.length < 2 ? members(from, null) : NONE);
     return join(from, members(from, null), args, returned(args), from.size ? new Set([OTHER]) : NONE);
@@ -421,6 +434,9 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
   for (const member of written) mark(of(member.object), memberKey(member));
   const options = new Set<Node>();
   for (const node of nodes) {
+    // What a class's field or an unknown `this` holds, any method may change.
+    if (node.type.startsWith('Class') && node.value) handOver(of(node.value));
+    else if (node.type === 'AssignmentExpression' && isMember(node.left) && node.left.object.type === 'ThisExpression' && of(node.left.object).has(OTHER)) handOver(of(node.right));
     if (!isCall(node)) continue;
     const args: Node[] = node.arguments;
     if (isBuild(node)) {
