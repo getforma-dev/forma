@@ -102,6 +102,27 @@ describe.skipIf(process.platform === 'win32')('BB-193: every crate of this check
     expect(cleans[0].split(' ')).not.toContain('shared');
   }, 60_000);
 
+  it('target/ built in another folder (its dep-info, before cargo runs): the path crates inside the root are cleaned too', async () => {
+    const root = app();
+    write(path.join(root, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ndomain = { path = "crates/domain" }\n');
+    const shared = path.join(realpathSync.native(tempDir()), 'shared');
+    crate(shared, 'shared');
+    crate(path.join(root, 'crates', 'deep'), 'deep');
+    crate(path.join(root, 'crates', 'domain'), 'domain');
+    write(path.join(root, 'crates', 'domain', 'Cargo.toml'), `[package]\nname = "domain"\nversion = "0.1.0"\n\n[dependencies]\ndeep = { path = "../deep" }\nshared = { path = ${JSON.stringify(shared)} }\n`);
+    // The copy's target/ still names the folder it was built in, A.
+    const a = path.join(realpathSync.native(tempDir()), 'A');
+    const debug = path.join(root, 'target', 'debug');
+    write(path.join(debug, 'app.d'), `${path.join(a, 'target', 'debug', 'app')}: ${path.join(a, 'src', 'main.rs')}\n`);
+    for (const name of ['domain', 'deep', 'shared']) {
+      write(path.join(debug, 'deps', `${name}-0123456789abcdef.d`), `${path.join(a, 'target', 'debug', 'deps', `lib${name}-0123456789abcdef.rlib`)}: src/lib.rs\n`);
+    }
+    const cleans = await verify(root, []);
+    expect(cleans).toHaveLength(1);
+    expect(cleans[0].split(' ')).toEqual(expect.arrayContaining(['app', 'domain', 'deep']));
+    expect(cleans[0].split(' ')).not.toContain('shared');
+  }, 60_000);
+
   it("a registry crate in cargo vendor's vendor/ inside the root is no crate of this checkout", async () => {
     const root = app();
     write(path.join(root, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nitoa = "1"\n');
