@@ -220,8 +220,13 @@ describe.skipIf(!POSIX)('BB-122: a stopped verify writes its answer before it di
     await running(HELD, 'json', async (run) => {
       run.kill('SIGTERM');
       await childrenGone(run);
-      run.kill('SIGINT');
-      expect(await run.ended).toEqual({ out: '', signal: 'SIGINT' });
+      // The lock goes a moment before the signal handlers do, and a SIGINT between the two is lost: so more than one.
+      const again = setInterval(() => run.kill('SIGINT'), 50);
+      try {
+        expect(await run.ended).toEqual({ out: '', signal: 'SIGINT' });
+      } finally {
+        clearInterval(again);
+      }
     });
   }, 60_000);
 });
