@@ -144,6 +144,63 @@ describe('BB-071: the Rust scan takes linear time on brackets left open', () => 
     });
   }
 
+  // Found while closing the class after that review: the derive list itself.
+  // Every `#[derive(` cut the text between its parentheses at each comma and
+  // trimmed the pieces, so derive lists closed one inside the other cost one
+  // pass over all they hold per level: 16 s at 18,000 levels (250 KB).
+  for (const count of [18_000, 70_000]) {
+    it(`derive lists closed one inside the other, ${count} levels: under ${BOUND_MS} ms`, { timeout: 900_000 }, () => {
+      const src = HEAD + '#[derive(A, '.repeat(count) + 'PageProps' + ')]'.repeat(count) + '\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      let scan = scanRustSource('', FILE);
+      const ms = fastest(() => {
+        scan = scanRustSource(src, FILE);
+      });
+      expect(ms).toBeLessThan(BOUND_MS);
+      expect(scan.structs).toEqual([]);
+      // At most one line for each derive, each naming it.
+      expect(scan.unknown.length).toBeLessThanOrEqual(count);
+      expect(scan.unknown.every((line) => line.startsWith('a #[derive('))).toBe(true);
+    });
+  }
+
+  it('a derive list longer than 4,096 characters is said to be unread, not guessed at', () => {
+    const src = `#[derive(${'Clone, '.repeat(600)}PageProps)]\nstruct Big { a: u8 }\n#[derive(Clone, PageProps)]\nstruct Small { a: u8 }\n`;
+    const scan = scanRustSource(src, FILE);
+    expect(scan.structs.map((st) => st.name)).toEqual(['Small']);
+    expect(scan.unknown).toEqual([`a #[derive(..)] at ${FILE}:1 is too long for the scan to read`]);
+  });
+
+  // The two below hold at this commit and before it: they pin what the limits leave alone.
+  it('a field type of 4,096 characters is read; one character more and the struct has fields unknown', () => {
+    const type = (extra: number) => `(${'u8, '.repeat(1_023)}u8${' '.repeat(extra)})`;
+    expect(type(0).length).toBe(4_096);
+    const at = scanRustSource(`#[derive(PageProps)]\nstruct A { a: u8, b:${type(0)}}\n`, FILE);
+    expect(at.structs).toEqual([{ name: 'A', file: FILE, line: 2, fields: [{ name: 'a', type: 'u8' }, { name: 'b', type: type(0) }] }]);
+    const over = scanRustSource(`#[derive(PageProps)]\nstruct A { a: u8, b:${type(1)}}\n`, FILE);
+    expect(over.structs).toEqual([{ name: 'A', file: FILE, line: 2, fields: 'unknown' }]);
+  });
+
+  it('a derive list is read as it was: 20000 seeded lists against the split the scan used', () => {
+    const next = prng(710);
+    const parts = ['PageProps', 'PageProps', 'PageProps', '::', '::', ':', ',', ',', ' ', '\n', '\t', 'Clone', 'forma', 'x', 'PageProps2', 'MyPageProps'];
+    let named = 0;
+    for (let k = 0; k < 20_000; k++) {
+      let list = '';
+      const count = 1 + Math.floor(next() * 8);
+      for (let j = 0; j < count; j++) list += parts[Math.floor(next() * parts.length)];
+      const was = list
+        .split(',')
+        .map((d) => d.trim().split('::').pop()?.trim())
+        .includes('PageProps');
+      if (was) named++;
+      const now = scanRustSource(`#[derive(${list})] struct A;`, FILE).structs.length === 1;
+      expect(now, JSON.stringify(list)).toBe(was);
+    }
+    // The lists do name it often enough to tell the two readings apart.
+    expect(named).toBeGreaterThan(2_000);
+  });
+
   it('the scan still reads what it read: closed forms beside the open ones', () => {
     const src = `${HEAD}        .route("/a", get(a))\n        .route("/b", get(b));\n    pages.bind::<Home>("home");\n}\nmod pages;\n#[derive(PageProps)]\nstruct Home { title: String, tags: Vec<Option<String>> }\n${'.route('.repeat(2_000)}\n`;
     const scan = scanRustSource(src, FILE);
