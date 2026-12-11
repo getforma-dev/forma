@@ -202,3 +202,55 @@ describe('BB-043 (review): a version that is not strict semver is told as unread
     expect(strict.err).not.toContain(NOTE);
   });
 });
+
+// FORMA-400 item 3 (BB-043's class): the declared-range gate (BB-056) echoed
+// the range through stripUnsafe, trimmed: a tab between two comparators read
+// as a plain space, a no-break space stayed raw in the message, and padding
+// was dropped, so the sentence named a range admin/package.json does not
+// hold. It is echoed the way every other echo is (quoteArg): as declared,
+// with each invisible character and space look-alike named.
+describe('BB-043 (class): the declared @getforma/core range is echoed exactly, invisible characters named', () => {
+  const declared = (spec: string) => {
+    const root = makeStack(tempDir(), {}, null);
+    write(path.join(root, 'admin', 'package.json'), JSON.stringify({ name: 'admin', private: true, dependencies: { '@getforma/core': spec } }));
+    return root;
+  };
+  const gate = (spec: string) => refusalOf(() => syncAgents(declared(spec), { cliVersion: '3.2.1', check: true, skill: false }));
+  const CASES: Array<[string, string]> = [
+    ['>=3.3.0 <4.0.0', '">=3.3.0<U+00A0><4.0.0"'],
+    ['>=3.3.0\t<4.0.0', '">=3.3.0<U+0009><4.0.0"'],
+    ['>=3.3.0\n<5.0.0', '">=3.3.0<U+000A><5.0.0"'],
+    ['>=3.3.0　<5', '">=3.3.0<U+3000><5"'],
+    ['>=3.3.0 ', '">=3.3.0<U+2007>"'],
+    [' >=3.3.0 ', '" >=3.3.0 "'],
+    ['>=3.3.0  <5.0.0', '">=3.3.0  <5.0.0"'],
+    ['>=3.3.0', '">=3.3.0"'],
+  ];
+
+  for (const [spec, echo] of CASES) {
+    it(`${echo} is what the refusal names`, () => {
+      const refusal = gate(spec);
+      expect(refusal.code).toBe('CLI-001');
+      expect(refusal.message).toContain(`admin/package.json declares @getforma/core ${echo}, which cannot resolve to 3.2.x`);
+      // Nothing but printable ASCII: no raw look-alike, tab or line break.
+      expect(refusal.message).toMatch(/^[\x20-\x7e]+$/);
+    });
+  }
+
+  it('through the door: the JSON message names the look-alike, and no raw one is printed', async () => {
+    const r = await runIn(declared('>=3.3.0 <4.0.0'), ['agents', '--check', '--json']);
+    expect(r.exit).toBe(3);
+    expect((JSON.parse(r.out) as { message: string }).message).toContain('declares @getforma/core ">=3.3.0<U+00A0><4.0.0", which cannot resolve');
+    expect(r.out + r.err).not.toContain(' ');
+    const text = await runIn(declared('>=3.3.0\t<4.0.0'), ['agents']);
+    expect(text.err).toContain('<U+0009>');
+    expect(text.err).not.toContain('">=3.3.0 <4.0.0"');
+  });
+
+  it('the echo is capped like every other argument echo (80 characters)', () => {
+    const long = gate(`>=3.3.0 ${'|| >=4.0.0 '.repeat(9)}|| >=5.0.0`);
+    expect(long.message.length).toBeLessThanOrEqual(300);
+    const quoted = /"(?:[^"\\]|\\.)*"/.exec(long.message)?.[0] ?? '';
+    expect(Array.from(JSON.parse(quoted) as string).length).toBeLessThanOrEqual(80);
+  });
+});
