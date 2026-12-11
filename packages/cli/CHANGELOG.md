@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-063): `forma verify` calls an input changed by its
+  content, and only when a step reads it. Before, an input was every file
+  under the app root, compared by its time, so a generated file the build
+  rewrote with the same bytes, or a log or a database the server wrote in the
+  app root, made every run `stale: true`, exit 2, and `forma verify full`
+  could never say done. The inputs are the files under the npm folder outside
+  `node_modules` and the build's output, and for the cargo step `Cargo.toml`,
+  `Cargo.lock`, `build.rs`, the cargo config and the sources cargo's dep-info
+  names for the app's binary (the `.rs` files in the tree until a first build
+  has written it). A source folder named `dist` or `target` is now an input
+  too. A stale answer names the changed files, the first three, in an info
+  line and in its next line (`Inputs changed while verify ran
+  (admin/src/home/app.tsx): run forma verify full again`). A build that
+  writes new bytes into a file under `admin/` on every run stays stale, by
+  name.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

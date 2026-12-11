@@ -32,7 +32,7 @@
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
@@ -58,6 +58,7 @@ import {
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED } from '../core/cargo.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
+import { changedInputs, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
@@ -109,7 +110,8 @@ export const VERIFY_NEXT = Object.freeze({
   ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
   oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
-  stale: 'Inputs changed while verify ran: run forma verify full again',
+  /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
+  stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
@@ -148,43 +150,17 @@ function readJson(file: string): { value: unknown; error: string | null } {
 // Inputs, for stale:true
 // ---------------------------------------------------------------------------
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.forma', 'dist']);
-const SNAPSHOT_CAP = 50_000;
+// What an input is and when it changed lives in core/inputs.ts (BB-063).
+export { changedInputs, inputsChanged, snapshotInputs };
 
-/** Every input file's mtime: the app tree without node_modules, target, .git, .forma and the build output. */
-export function snapshotInputs(root: string, skip: readonly string[] = []): Map<string, number> {
-  const out = new Map<string, number>();
-  const skipAbs = new Set(skip.map((s) => path.resolve(s)));
-  const walk = (dir: string) => {
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (out.size >= SNAPSHOT_CAP) return;
-      const p = path.join(dir, name);
-      if (skipAbs.has(p)) continue;
-      let s;
-      try {
-        s = statSync(p);
-      } catch {
-        continue;
-      }
-      if (s.isDirectory()) {
-        if (!SKIP_DIRS.has(name)) walk(p);
-      } else out.set(p, s.mtimeMs);
-    }
-  };
-  walk(root);
-  return out;
-}
+/** The most changed inputs a stale answer names one by one; the rest are counted. */
+const STALE_SHOWN = 3;
 
-export function inputsChanged(before: Map<string, number>, after: Map<string, number>): boolean {
-  if (before.size !== after.size) return true;
-  for (const [file, mtime] of after) if (before.get(file) !== mtime) return true;
-  return false;
+/** The changed inputs as the info line and the next line name them: the first few, root-relative, then a count. */
+export function shownInputs(changed: readonly string[], ctx: { root: string }): string {
+  const names = changed.slice(0, STALE_SHOWN).map((file) => displayPath(file, ctx));
+  const more = changed.length - names.length;
+  return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ');
 }
 
 // ---------------------------------------------------------------------------
@@ -636,7 +612,9 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     }
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
-    const before = snapshotInputs(project.root, skip);
+    // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
+    const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
+    const before = snapshotInputs(project.root, skip, sources);
     // verify's own files go under the safe-write controls (plan §10, BB-003):
     // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
     // The lock and the pidfile are created only by link() from a claim file
@@ -698,14 +676,19 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
     }
     manifest = readManifest(manifestPath);
-    const stale = inputsChanged(before, snapshotInputs(project.root, skip));
+    const changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    const stale = changed.length > 0;
     const dist = distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
       st.info.push('admin/dist holds browser-mode routes for server-rendered pages (as npm run build leaves them)');
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
     const done = level === 'full' && complete && errors.length === 0 && !stale;
-    if (stale) st.next.unshift(VERIFY_NEXT.stale);
+    if (stale) {
+      const files = shownInputs(changed, { root: project.root });
+      st.info.push(`inputs changed while verify ran: ${files}`);
+      st.next.unshift(VERIFY_NEXT.stale(files, level));
+    }
     if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
     if (level === 'build' && errors.length === 0) st.next.push(VERIFY_NEXT.full);
     const data = renderVerify({
