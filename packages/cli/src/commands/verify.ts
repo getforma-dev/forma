@@ -66,7 +66,7 @@ import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedC
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
-import { loadBundle } from '../core/knowledge.js';
+import { bundleCodes, loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
 import {
   cap,
@@ -905,11 +905,11 @@ export function manifestShown(project: Project, config: BuildConfig | null): str
   return projectPath(manifestFile(project, config), { root: project.root });
 }
 
-async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
+async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup, codes: ReadonlySet<string> | null): Promise<void> {
   const started = cargoConfigEnv(project.root, env);
   if (started.unread) st.info.push(started.unread);
   const r = await serveAndProbe(session, executable, project.root, started.env, manifest);
-  serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
+  serveOutcome(r, { manifest, config, root: project.root, codes, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
 /**
@@ -1076,7 +1076,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         },
         cargo: async () => ((await ownTarget(project, session, env, st)) ? cargoLevel(project, session, env, st) : null),
         serve: async (exe) => {
-          await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
+          await serveLevel(project, config, manifest, exe, session, env, st, catalogue, bundleCodes(report.versions.core));
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
       }));

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-190): a word shaped like a server code that Forma does
+  not define (`LOAD-301`), in an app's own line, is a warning at most: it no
+  longer fails bind in `verify full` or exits 2 in `check --log`.
+
 - Bug bash round 7 (BB-185): a logger's next field after an absolute path
   (`route=/company/about ir_file=about.ir`) is no part of it, so the route is
   shown as printed.

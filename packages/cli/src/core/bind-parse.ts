@@ -631,15 +631,20 @@ function severityOf(code: string, severity: 'error' | 'warning'): 'error' | 'war
  * FRAME-2xx, RENDER and LOAD outside their forms are the serve layer's. A
  * BIND-2xx is a warning whatever stream it came on (severityOf).
  */
-export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
+export function parseCodedLine(line: string, severity: 'error' | 'warning', codes?: ReadonlySet<string> | null): RawVerifyDiagnostic | null {
   const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
-  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1]);
+  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1], codes);
 }
 
-/** The finding of a code in no fixed form: no route, no place. */
-function codedFinding(code: string, severity: 'error' | 'warning', message: string): RawVerifyDiagnostic {
+/**
+ * The finding of a code in no fixed form: no route, no place. A code that
+ * `codes`, the catalogue's, lacks is a warning at most (BB-190): Forma did
+ * not print it, so it is the app's own word that only looks like a code.
+ */
+function codedFinding(code: string, severity: 'error' | 'warning', message: string, codes?: ReadonlySet<string> | null): RawVerifyDiagnostic {
   const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
-  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message };
+  const read = codes && !codes.has(code) ? 'warning' : severity;
+  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, read), file: '', line: 0, column: 0, message };
 }
 
 /** How the finding's TypeScript file becomes a path: the route's pages, then their entries. */
@@ -648,6 +653,12 @@ export interface ResolveContext {
   config: BuildConfig | null;
   /** The app root, for Rust paths (rustFile). */
   root: string;
+  /**
+   * The server codes this Forma version's catalogue defines (BB-190): a code
+   * read in no fixed form that it lacks is a warning at most. Absent or null
+   * where there is no catalogue: each code as it was read.
+   */
+  codes?: ReadonlySet<string> | null;
 }
 
 /**
@@ -788,7 +799,7 @@ function messageFindings(message: string, severity: 'error' | 'warning', ctx: Re
     if (props.length) return props.map((f) => toFinding(f, severity, ctx));
     const load = LOAD_LINE.exec(text);
     if (load) return [{ layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: bare ? `IR file ${load[2]}: ${load[4]}` : load[4].trim() || load[3], route: load[1] }];
-    const coded = parseCodedLine(text, severity);
+    const coded = parseCodedLine(text, severity, ctx.codes);
     return coded ? [coded] : [];
   };
   const debug = debugFindings(message, read, (f) => toFinding(f, severity, ctx));
@@ -826,7 +837,7 @@ function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnos
     // The first line's own code, unless a later line gives it; with no later finding, a code of any line.
     const text = later.length ? t.whole : [t.whole, ...t.later].join(' ').trim();
     const code = SERVER_CODE.exec(text)?.[0];
-    if (code && !later.some((d) => d.code === code)) found.push(codedFinding(code, severity, text));
+    if (code && !later.some((d) => d.code === code)) found.push(codedFinding(code, severity, text, ctx.codes));
   }
   return [...found, ...later];
 }
