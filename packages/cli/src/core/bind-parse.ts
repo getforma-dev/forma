@@ -469,6 +469,11 @@ function tracingEvent(line: string): TracingEvent | null {
   return { level: head.level, message: stripFields(whole), whole, later: [], plain: head.plain, json: false };
 }
 
+/** The level of a line that is a tracing event in either format (BB-093); null when it is no tracing line. */
+export function logLevel(line: string): TracingHead['level'] | null {
+  return tracingEvent(logLine(line))?.level ?? null;
+}
+
 /** A line of the server's output as the patterns read it: ANSI stripped, trimmed. */
 const logLine = (raw: string): string => raw.replace(ANSI, '').trim();
 

@@ -23,7 +23,7 @@
 // request.
 
 import { connect } from 'node:net';
-import { tracingHead } from './bind-parse.js';
+import { logLevel } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
@@ -365,19 +365,18 @@ function lastPanic(lines: readonly string[]): string | undefined {
   const at = lines.reduce((found, l, i) => (PANIC.test(l) ? i : found), -1);
   if (at < 0) return undefined;
   const rest = lines.slice(at + 1);
-  const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || tracingHead(l) !== null)));
+  const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || logLevel(l) !== null)));
   const text = end < 0 ? rest : rest.slice(0, end);
   return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
 }
 
 /** What stopped the server, where one stream names it (BB-093), the surest first. */
 function namedCause(lines: readonly string[]): string | undefined {
-  const level = (l: string) => tracingHead(l)?.level;
   return (
     lastPanic(lines) ??
     last(lines, (l) => ERROR_START.test(l)) ??
-    last(lines, (l) => level(l) === 'ERROR') ??
-    last(lines, (l) => l !== '' && level(l) === undefined)
+    last(lines, (l) => logLevel(l) === 'ERROR') ??
+    last(lines, (l) => l !== '' && logLevel(l) === null)
   );
 }
 
