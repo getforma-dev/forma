@@ -670,21 +670,23 @@ const TOML_NODES = 100_000;
 
 /**
  * The folders a root Cargo.toml names that may hold a crate: the
- * `[workspace] members` (a trailing `/*` is listed; any other pattern is not
- * read, and `notes` names it) and every `path = "..."` in it (a path
+ * `[workspace] members` (a trailing `/*` is listed, without what `exclude`
+ * names, as cargo does; any other pattern is not read, and `notes` names it)
+ * and every `path = "..."` in it (a path
  * dependency; a target's source file is no folder with a Cargo.toml and
  * falls out later).
  */
 export function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
   const named: string[] = [];
-  const members = tableOf(doc.workspace)?.members;
+  const { members, exclude } = tableOf(doc.workspace) ?? {};
+  const excluded = new Set((Array.isArray(exclude) ? exclude : []).map((e) => path.resolve(realRoot, textOf(e) ?? '')));
   for (const member of Array.isArray(members) ? members : []) {
     const rel = textOf(member);
     if (rel === null) continue;
     if (/\/\*$/.test(rel) && !/[*?[]/.test(rel.slice(0, -2))) {
       try {
         for (const e of readdirSync(path.resolve(realRoot, rel.slice(0, -2)), { withFileTypes: true })) {
-          if (e.isDirectory()) named.push(path.join(rel.slice(0, -2), e.name));
+          if (e.isDirectory() && !excluded.has(path.resolve(realRoot, rel.slice(0, -2), e.name))) named.push(path.join(rel.slice(0, -2), e.name));
         }
       } catch {
         // No such folder: no member there.

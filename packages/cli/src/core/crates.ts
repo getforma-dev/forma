@@ -99,14 +99,15 @@ function renamedCrates(doc: TomlTable): Array<[string, string]> {
   return out;
 }
 
-/** The real path of a folder a Cargo.toml names; null when there is none inside the root, 'unread' when that cannot be told. */
+/** The real path of a folder a Cargo.toml names; null when there is none inside the root, 'unread' when that cannot be told or a folder inside leads outside. */
 function realInside(root: string, folder: string): string | null | 'unread' {
   if (folder.includes('\0')) return null;
+  const inside = (file: string) => file === root || isInsideRel(path.relative(root, file));
   try {
     const real = realpathSync.native(folder);
-    return real === root || isInsideRel(path.relative(root, real)) ? real : null;
+    return inside(real) ? real : inside(folder) ? 'unread' : null;
   } catch (err) {
-    return isMissing(err) || !isInsideRel(path.relative(root, folder)) ? null : 'unread';
+    return isMissing(err) || !inside(folder) ? null : 'unread';
   }
 }
 
