@@ -1,0 +1,189 @@
+// BB-076 (bug bash round 3, T2.6; D68(f)): a log written in more than one
+// text encoding is never answered "no findings". Windows PowerShell 5.1's
+// `2>>` appends UTF-16 LE to a UTF-8 file, and cmd's `2>>` appends UTF-8 to a
+// UTF-16 one. forma picked one encoding for the whole log from its first
+// bytes, so the other part decoded to text no pattern matches: a log that
+// holds a BIND-101 line gave ok:true, total 0, exit 0, and whether it did
+// depended on the byte parity of the part before it.
+
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import { run } from '../../src/cli.js';
+import { UsageError } from '../../src/core/codes.js';
+import { LOG_TEXT_NEXT, readLog } from '../../src/core/log-input.js';
+import { makeCheckApp } from '../check-fixtures.js';
+import { tempDir } from '../fixtures.js';
+import { call, connect } from '../mcp-client.js';
+import * as C from '../verify-corpus.js';
+
+interface Answer {
+  ok: boolean;
+  total: number;
+  info: string[];
+  kind?: string;
+  message?: string;
+  next?: string[];
+  diagnostics: Array<{ code: string; file: string; line: number; prop_path?: string; message: string }>;
+}
+
+async function check(log: Buffer, stdin = false): Promise<{ exit: number; body: Answer }> {
+  const root = makeCheckApp(tempDir());
+  writeFileSync(path.join(root, 'server.log'), log);
+  let out = '';
+  const exit = await run(['check', '--no-types', '--log', stdin ? '-' : 'server.log', '--json'], {
+    cwd: root,
+    env: {},
+    reexec: false,
+    stdout: { write: (s: string) => (out += s) },
+    stderr: { write: () => true },
+    ...(stdin ? { stdin: Readable.from([log]) } : {}),
+  });
+  return { exit, body: JSON.parse(out) as Answer };
+}
+
+/** readLog on bytes from stdin: the decoder alone, without an app. */
+const read = (bytes: Buffer, max?: number) => readLog({ log: '-', cwd: '/', root: '/', stdin: () => Readable.from([bytes]) }, max);
+
+const U8 = (text: string) => Buffer.from(text, 'utf8');
+const LE = (text: string) => Buffer.from(text, 'utf16le');
+const BE = (text: string) => Buffer.from(text, 'utf16le').swap16();
+const BOM_LE = Buffer.from([0xff, 0xfe]);
+const BOM_BE = Buffer.from([0xfe, 0xff]);
+const BIND = C.BIND_101_LABEL;
+
+/** A UTF-8 head of 27 bytes, then the line as PowerShell 5.1's `2>>` appends it: byte parity made the answer. */
+const U8_ODD_THEN_U16 = Buffer.concat([U8('starting up the server now\n'), LE(`${BIND}\r\n`)]);
+const U8_EVEN_THEN_U16 = Buffer.concat([U8('starting up the server now!\n'), LE(`${BIND}\r\n`)]);
+/** PowerShell 5.1's `2>` (a mark, UTF-16 LE, CRLF), then cmd's `2>>` (UTF-8). */
+const U16_THEN_U8 = Buffer.concat([BOM_LE, LE('server starting\r\nlistening soon\r\n'), U8(`${BIND}\n`)]);
+
+describe('check --log: a log in two text encodings (BB-076)', () => {
+  const LOGS: Array<[string, Buffer]> = [
+    ['UTF-8 (an odd number of bytes), then UTF-16 LE', U8_ODD_THEN_U16],
+    ['UTF-8 (an even number of bytes), then UTF-16 LE', U8_EVEN_THEN_U16],
+    ['UTF-16 LE with a byte order mark, then UTF-8', U16_THEN_U8],
+  ];
+  it.each(LOGS)('%s: the BIND-101 line is a finding, exit 2, never a clean answer', async (_name, bytes) => {
+    const utf8 = await check(U8(`${BIND}\n`));
+    expect([utf8.exit, utf8.body.total]).toEqual([2, 1]);
+    const r = await check(bytes);
+    expect({ ok: r.body.ok, total: r.body.total }).not.toEqual({ ok: true, total: 0 });
+    expect(r.exit).toBe(2);
+    expect(r.body.diagnostics).toEqual(utf8.body.diagnostics);
+    expect(r.body.diagnostics[0]).toMatchObject({ code: 'BIND-101', file: 'admin/src/home/app.tsx', line: 4, prop_path: 'label' });
+  });
+
+  it('the byte parity of the part before the UTF-16 line does not change the answer', async () => {
+    const odd = await check(U8_ODD_THEN_U16);
+    const even = await check(U8_EVEN_THEN_U16);
+    expect([odd.exit, odd.body.diagnostics, odd.body.info]).toEqual([even.exit, even.body.diagnostics, even.body.info]);
+  });
+});
+
+// The class (the triage's audit): one decoder serves the file, stdin and the
+// MCP door; every order and pair of encodings; the cut; and what still cannot
+// be read is refused by name, never answered "no findings".
+describe('check --log: mixed encodings, the rest of the class (BB-076)', () => {
+  it('every line is read in its own encoding, whatever the order', async () => {
+    const texts: Array<[string, Buffer, string]> = [
+      ['UTF-8, UTF-16 LE', U8_ODD_THEN_U16, `starting up the server now\n${BIND}\r\n`],
+      ['UTF-16 LE, UTF-8', U16_THEN_U8, `server starting\r\nlistening soon\r\n${BIND}\n`],
+      ['UTF-8, UTF-16 LE, UTF-8', Buffer.concat([U8('one\n'), LE(`${BIND}\r\n`), U8('three\nfour\n')]), `one\n${BIND}\r\nthree\nfour\n`],
+      ['UTF-8, UTF-16 BE', Buffer.concat([U8('one\ntwo\n'), BE(`${BIND}\r\nnext line\r\n`)]), `one\ntwo\n${BIND}\r\nnext line\r\n`],
+      ['UTF-16 BE with a mark, UTF-8', Buffer.concat([BOM_BE, BE('server starting\r\n'), U8(`${BIND}\nlast\n`)]), `server starting\r\n${BIND}\nlast\n`],
+      ['UTF-16 LE without a mark, UTF-8 with no last line break', Buffer.concat([LE('server starting\r\nlistening soon\r\n'), U8(BIND)]), `server starting\r\nlistening soon\r\n${BIND}`],
+      ['UTF-8 with other scripts, UTF-16 LE with other scripts', Buffer.concat([U8('café 名前\n'), LE(`BIND-101 route /café props 名前: \u{1F600} is not a field\r\n`)]), 'café 名前\nBIND-101 route /café props 名前: \u{1F600} is not a field\r\n'],
+    ];
+    for (const [name, bytes, text] of texts) expect((await read(bytes)).text, name).toBe(text);
+  });
+
+  it('an info line names the encodings that were read', async () => {
+    expect((await read(U8_ODD_THEN_U16)).info).toEqual(['log: it mixes text encodings (UTF-8, UTF-16 LE); each line was read in its own']);
+    expect((await read(U16_THEN_U8)).info).toEqual(['log: it mixes text encodings (UTF-16 LE, UTF-8); each line was read in its own']);
+    expect((await read(Buffer.concat([BOM_BE, BE('server starting\r\n'), U8(`${BIND}\n`)]))).info).toEqual(['log: it mixes text encodings (UTF-16 BE, UTF-8); each line was read in its own']);
+    expect((await check(U8_ODD_THEN_U16)).body.info).toContain('log: it mixes text encodings (UTF-8, UTF-16 LE); each line was read in its own');
+    // Nothing in the first log is big-endian, and nothing in it was replaced.
+    expect((await check(U8_ODD_THEN_U16)).body.info.filter((line) => /UTF-16 BE|U\+FFFD/.test(line))).toEqual([]);
+  });
+
+  it('stdin and the MCP check tool read the same mixed log', async () => {
+    const file = await check(U8_ODD_THEN_U16);
+    const piped = await check(U8_ODD_THEN_U16, true);
+    expect([piped.exit, piped.body.diagnostics]).toEqual([2, file.body.diagnostics]);
+    const root = makeCheckApp(tempDir());
+    writeFileSync(path.join(root, 'server.log'), U16_THEN_U8);
+    const client = await connect(root);
+    const sc = (await call(client, 'check', { log: 'server.log', noTypes: true })).structuredContent as unknown as Answer;
+    expect(sc.diagnostics).toEqual(file.body.diagnostics);
+    expect(sc.info).toContain('log: it mixes text encodings (UTF-16 LE, UTF-8); each line was read in its own');
+  });
+
+  it('a long mixed log is cut at its last whole line, and says so', async () => {
+    const head = U8('starting up the server now\n');
+    const line = LE(`${BIND}\r\n`);
+    // An odd cap inside the fourth UTF-16 line.
+    const max = head.length + line.length * 3 + 7;
+    const r = await read(Buffer.concat([head, ...Array.from({ length: 10 }, () => line)]), max);
+    expect(r.text).toBe(`starting up the server now\n${`${BIND}\r\n`.repeat(3)}`);
+    expect(r.info).toEqual([
+      `log cut at 1 MiB: read the first ${head.length + line.length * 3} of more than ${max} bytes, to the last whole line; the rest was not read`,
+      'log: it mixes text encodings (UTF-8, UTF-16 LE); each line was read in its own',
+    ]);
+  });
+
+  it('invalid bytes in either part are replaced, and an info line says which', async () => {
+    const r = await read(Buffer.concat([U8('caf'), Buffer.from([0xe9]), U8('\n'), LE('BIND-101 route / props a'), Buffer.from([0x00, 0xd8]), LE('b: x\r\n')]));
+    expect(r.text).toBe('caf�\nBIND-101 route / props a�b: x\r\n');
+    expect(r.info).toEqual([
+      'log: it mixes text encodings (UTF-8, UTF-16 LE); each line was read in its own',
+      'log: invalid UTF-8 was replaced with U+FFFD',
+      'log: invalid UTF-16 was replaced with U+FFFD',
+    ]);
+  });
+
+  it('a mixed log with a coded line forma cannot read is refused by name, never answered with the other findings alone', async () => {
+    // A UTF-16 line that is mostly not ASCII, without a mark: forma cannot know it (bb-040.test.ts), and it holds a code.
+    const cyrillic = LE(`${'ошибка'.repeat(40)} BIND-102 route / props count: x\r\n`);
+    const logs: Array<[string, Buffer]> = [
+      ['UTF-8 with a finding, then the unreadable line', Buffer.concat([U8(`${BIND}\n`), cyrillic])],
+      ['the unreadable line between UTF-8 lines', Buffer.concat([U8('one\n'), cyrillic, U8(`${BIND}\n`)])],
+      ['UTF-16 with a mark, then a UTF-8 line that is not valid UTF-8', Buffer.concat([BOM_LE, LE(`${BIND}\r\n`), U8('BIND-102 route / props caf'), Buffer.from([0xe9]), U8(': x\n')])],
+    ];
+    for (const [name, bytes] of logs) {
+      const err = await read(bytes).catch((e: unknown) => e);
+      expect(err, name).toBeInstanceOf(UsageError);
+      expect((err as UsageError).message, name).toBe('the log on stdin mixes text encodings; save it as UTF-8 and run it again');
+      expect((err as UsageError).next, name).toEqual([LOG_TEXT_NEXT]);
+    }
+    // After a UTF-16 line forma knows, the same line is UTF-16 too, and is read.
+    const known = await read(Buffer.concat([U8('one\n'), LE(`${BIND}\r\n`), cyrillic]));
+    expect(known.text).toBe(`one\n${BIND}\r\n${'\u043e\u0448\u0438\u0431\u043a\u0430'.repeat(40)} BIND-102 route / props count: x\r\n`);
+    const r = await check(logs[0][1]);
+    expect(r.exit).toBe(2);
+    expect(r.body as unknown).toMatchObject({ ok: false, code: null, kind: 'usage', message: 'the log server.log mixes text encodings; save it as UTF-8 and run it again', next: [LOG_TEXT_NEXT] });
+  });
+
+  it('a log in one encoding is read as before: one info line for UTF-16, none for UTF-8', async () => {
+    expect((await read(U8(`one\n${BIND}\n`))).info).toEqual([]);
+    expect((await read(Buffer.concat([BOM_LE, LE(`one\r\n${BIND}\r\n`)]))).info).toEqual(['log: read as UTF-16 LE text']);
+    expect((await read(BE(`one\r\n${BIND}\r\n`))).info).toEqual(['log: read as UTF-16 BE text']);
+    // A UTF-16 line with no character below U+0100 has no NUL byte: it is still UTF-16.
+    const wide = `名前名前\n${BIND}\n名前`;
+    const r = await read(Buffer.concat([BOM_LE, LE(wide)]));
+    expect([r.text, r.info]).toEqual([wide, ['log: read as UTF-16 LE text']]);
+    // A stray NUL in a UTF-8 line does not make it UTF-16.
+    const stray = await read(U8(`a\0\nb\0c\n${BIND}\n`));
+    expect(stray.text).toBe(`a\0\nb\0c\n${BIND}\n`);
+  });
+
+  it('a 1 MiB log of lines that change encoding is read in linear time', async () => {
+    const pair = Buffer.concat([U8('x\n'), LE('y\r\n')]);
+    const bytes = Buffer.concat(Array.from({ length: Math.floor((1024 * 1024) / pair.length) }, () => pair));
+    const t0 = performance.now();
+    const r = await read(bytes);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(r.text.startsWith('x\ny\r\nx\ny\r\n')).toBe(true);
+  });
+});
