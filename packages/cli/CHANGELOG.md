@@ -20,6 +20,13 @@
   inside a struct inside a struct), and each struct kept the text of
   everything inside it: 10,000 levels took 7 s and 1.8 billion characters of
   type text, and 20,000 levels (728 KB) ended `forma info` with a heap abort.
+  The same holds for a derive list: one longer than 4,096 characters between
+  its parentheses is not read, and the scan says so (`a #[derive(..)] at
+  <file>:<line> is too long for the scan to read`), so a struct under it is
+  not listed and a page bound to it has `fields: "unknown"`. Derive lists
+  closed one inside the other were each cut at every comma once per list
+  around them: 18,000 levels (260 KB) took 16 s and now take 0.1 s. A shorter
+  list is read as before.
 
 - Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
   pager closed early, a harness that dropped the pipe, `forma docs core-api |

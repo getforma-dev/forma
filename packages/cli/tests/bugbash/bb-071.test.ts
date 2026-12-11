@@ -201,6 +201,26 @@ describe('BB-071: the Rust scan takes linear time on brackets left open', () => 
     expect(named).toBeGreaterThan(2_000);
   });
 
+  // Added with the fix: the derive list is searched for the word, and the
+  // whitespace around a find is told by character code. Every character must
+  // count as whitespace exactly when trim() took it for whitespace.
+  it('a derive list is read as it was: each character of the Basic Multilingual Plane around the word', () => {
+    const differ: string[] = [];
+    for (let code = 0; code <= 0xffff; code++) {
+      const c = String.fromCharCode(code);
+      // These change what the scan sees before the list is read (brackets, strings, comments, the list's own separators).
+      if ('()[]{}<>"\'/,:'.includes(c)) continue;
+      const list = `Clone,${c}PageProps${c}`;
+      const was = list
+        .split(',')
+        .map((d) => d.trim().split('::').pop()?.trim())
+        .includes('PageProps');
+      const now = scanRustSource(`#[derive(${list})] struct A;`, FILE).structs.length === 1;
+      if (now !== was) differ.push(code.toString(16));
+    }
+    expect(differ).toEqual([]);
+  });
+
   it('the scan still reads what it read: closed forms beside the open ones', () => {
     const src = `${HEAD}        .route("/a", get(a))\n        .route("/b", get(b));\n    pages.bind::<Home>("home");\n}\nmod pages;\n#[derive(PageProps)]\nstruct Home { title: String, tags: Vec<Option<String>> }\n${'.route('.repeat(2_000)}\n`;
     const scan = scanRustSource(src, FILE);

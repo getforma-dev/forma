@@ -71,6 +71,8 @@ export const RUST_FILE_CAP = 1_048_576;
 export const RUST_FILES_CAP = 64;
 /** Longest field type read, in characters of source; a struct with a longer one has fields 'unknown'. */
 export const FIELD_TYPE_CAP = 4096;
+/** Longest derive list read, in characters between its parentheses; a longer one is listed in `unknown`. */
+export const DERIVE_LIST_CAP = 4096;
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** The run of characters a path of identifiers is written in, from lastIndex on. */
@@ -365,6 +367,40 @@ function fold(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/** What `trim()` and `\s` take for whitespace, by character code: the test runs once per character of a derive list. */
+function isSpaceCode(c: number): boolean {
+  if (c < 0x80) return c === 0x20 || (c >= 0x09 && c <= 0x0d);
+  return c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+}
+
+/**
+ * Whether a derive list (the blanked text between its parentheses) names
+ * PageProps: cut at each comma, some entry's last `::` segment, trimmed, is
+ * that word. The entries are not built: the list is searched for the word,
+ * and each find is looked at where it stands (BB-071).
+ */
+function derivesPageProps(list: string): boolean {
+  const word = 'PageProps';
+  for (let p = list.indexOf(word); p >= 0; p = list.indexOf(word, p + 1)) {
+    // Only whitespace up to the entry's end.
+    let r = p + word.length;
+    while (r < list.length && isSpaceCode(list.charCodeAt(r))) r++;
+    if (r < list.length && list[r] !== ',') continue;
+    // Only whitespace back to the entry's start, or to a path's `::`.
+    let l = p - 1;
+    while (l >= 0 && isSpaceCode(list.charCodeAt(l))) l--;
+    if (l < 0 || list[l] === ',') return true;
+    // A run of colons is cut into `::` from its left: an odd one leaves a `:` on the word's side.
+    let colons = 0;
+    while (l >= 0 && list[l] === ':') {
+      colons++;
+      l--;
+    }
+    if (colons > 0 && colons % 2 === 0) return true;
+  }
+  return false;
+}
+
 /** Brace depth before `offset`; needed only for `mod` declarations. */
 function braceDepth(ix: Brackets, offset: number): number {
   return ix.depth[offset];
@@ -433,11 +469,13 @@ export function scanRustSource(src: string, file: string): FileScan {
     const listOpen = blank.indexOf('(', attrOpen);
     const listClose = matchClose(ix, listOpen);
     if (listClose < 0 || listClose > attrClose) continue;
-    const derives = blank
-      .slice(listOpen + 1, listClose)
-      .split(',')
-      .map((d) => d.trim().split('::').pop()?.trim());
-    if (!derives.includes('PageProps')) continue;
+    // A derive list past the cap is not read, and said so: derive lists closed
+    // one inside the other would each be read once per list around them (BB-071).
+    if (listClose - listOpen - 1 > DERIVE_LIST_CAP) {
+      out.unknown.push(`a #[derive(..)] at ${where(m.index)} is too long for the scan to read`);
+      continue;
+    }
+    if (!derivesPageProps(blank.slice(listOpen + 1, listClose))) continue;
     let i = skipAttrsAndVis(ix, attrClose + 1);
     const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(i, i + 200));
     if (!head) {
