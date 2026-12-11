@@ -12,9 +12,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
+import { rangeAdmitsMinor } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -215,13 +217,36 @@ function sideInText(side: readonly Mismatch[]): string {
 }
 
 /**
+ * The Forma crates the app's Cargo.toml asks for at versions that leave out
+ * the Forma minor `minor` (BB-147: `=3.1.0`), or in words this does not read:
+ * cargo refuses to move those.
+ */
+function pinnedCrates(project: Project, minor: string): string[] {
+  const read = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+  const found = new Set<string>();
+  const tables: TomlValue[] = [read.ok ? readToml(read.text) : null];
+  for (const table of tables) {
+    if (typeof table !== 'object' || table === null) continue;
+    for (const [key, value] of Object.entries(table)) {
+      tables.push(value);
+      const version = typeof value === 'object' && value !== null && !Array.isArray(value) ? value.version : value;
+      if (!(RELEASE_CRATES as readonly string[]).includes(key) || typeof version !== 'string') continue;
+      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`.
+      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)/, '^')).join(' ');
+      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(key);
+    }
+  }
+  return RELEASE_CRATES.filter((name) => found.has(name));
+}
+
+/**
  * The answer for an app whose own packages are at different Forma minors, as
  * read; null when they agree, or no crate was read (BB-116). No CLI can match
  * such an app, so no line names another one: an npm side that is apart, or
  * behind the CLI, is brought to the CLI's minor; else Cargo.lock is brought to
- * npm's version.
+ * npm's version, after the crates that Cargo.toml pins elsewhere.
  */
-function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
+function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
   if (crates.length === 0) return null;
   const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
   if (minors.size < 2) return null;
@@ -236,8 +261,10 @@ function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cli
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
   // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
   if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  const pinned = npmIsOff ? [] : pinnedCrates(project, npmMinor);
+  const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
-    next: old ? [UPGRADE_GUIDE_LINE, ...lines] : lines,
+    next: [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
     message: `Forma versions differ: npm has ${sideInText(npm)} and Cargo.lock has ${sideInText(crates)}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
   };
 }
@@ -356,7 +383,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
-  const apart = disagreement(npm, locked, cliVersion);
+  const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {
     versions: full,

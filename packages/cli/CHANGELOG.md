@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-147): where `Cargo.toml` pins a Forma crate to another
+  version (`=3.1.0`), CLI-001's first next line says which to set there. Its
+  `cargo update` lines fail until that is done.
+
 - Bug bash round 5 (BB-146): a full disk, a read-only file system or a
   toolchain rustup cannot download is CLI-010, exit 3, with a next line that
   fits it. Before: VERIFY-002 findings, "The Rust build failed", exit 2.
