@@ -386,8 +386,9 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
   const npm = npmCliPath(env);
   if (!npm) {
     throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, none ships beside node, and PATH has none', [
+      // npx ships with npm: its line runs once there is one.
+      'Install the npm that ships with Node.js, or put the one you have on PATH',
       npxLine(project, cwd, `verify ${level}`),
-      'If there is no npm here, install the one that ships with Node.js',
     ]);
   }
   // Taken before the script runs: what it leaves is compared with this.
@@ -1006,9 +1007,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    // BB-156: in verify full one that is sure is the error that stands where the server's steps would.
     const server = level === 'full' ? serverNear(project) : null;
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []).filter((line) => !server?.sure || line !== server.line), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
     if (config?.outputUnknown) {
       const why =
@@ -1064,7 +1064,9 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         dist: () => st.steps.dist === 'skipped' || (distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st))),
         tsOnly: () => {
           if (server?.sure) {
+            // BB-156: in verify full it is the error that stands where the server's steps would, and no info line.
             st.steps.cargo = st.steps.bind = st.steps.pages = 'skipped';
+            st.info = st.info.filter((line) => line !== server.line);
             st.diagnostics.push(cliFinding('CLI-003', 'rust', server.line));
             st.next.push(VERIFY_NEXT.adminFolder);
             return;

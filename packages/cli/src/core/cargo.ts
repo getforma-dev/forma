@@ -118,10 +118,11 @@ const NO_TOOLCHAIN = /^error: (?:(custom )?(?:override )?toolchain '([^']*)'(?: 
 /**
  * cargo's words when it stops before it compiles because this Rust is too old
  * for the app or a crate of it (BB-173). Of the `resolver` settings only 3,
- * which cargo 1.84 brought: any other that is not valid is a slip in Cargo.toml.
+ * which cargo 1.84 brought, and of the editions only 2024: any other that is
+ * not valid is a slip in Cargo.toml.
  */
 const RUST_TOO_OLD =
-  /^(?:error: )?(?:rustc .+ is not supported by the following packages?:|package `[^`]+` cannot be built because it requires rustc |`?resolver`? setting `?3`? is not valid|lock file version `?\d+`? (?:was found, but this version of Cargo does not understand this lock file|requires `-Znext-lockfile-bump`)|this version of Cargo is older than |feature `?edition2024`? is required)/;
+  /^(?:error: )?(?:rustc .+ is not supported by the following packages?:|package `[^`]+` cannot be built because it requires rustc |`?resolver`? setting `?3`? is not valid|lock file version `?\d+`? (?:was found, but this version of Cargo does not understand this lock file|requires `-Znext-lockfile-bump`)|this version of Cargo is older than the `2024` edition|feature `?edition2024`? is required)/;
 
 /** cargo's line for a child it ran that a signal ended: "(signal: 9, SIGKILL: kill)". */
 const CARGO_CHILD_SIGNAL = /\(signal: (\d+)(?:, (SIG[A-Z0-9]+))?/;

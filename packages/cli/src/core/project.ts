@@ -261,6 +261,13 @@ export function findProject(cwd: string): Project {
   }
   const bare = chain.find(isStackRoot);
   if (bare !== undefined) return stack(bare);
+  // BB-161: a package.json that does not parse may be the app's.
+  for (const dir of chain) {
+    const read = readJsonFile(path.join(dir, 'package.json'));
+    if (read.ok || read.why !== 'not-json') continue;
+    const file = projectText(path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/'), PATH_ECHO_CAP);
+    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} does not parse: ${projectText(read.error ?? 'it is not JSON')}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
+  }
   throw new CliRefusal(
     'CLI-003',
     'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core',

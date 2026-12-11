@@ -250,6 +250,9 @@ in the table below.
   missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
+  `CHECK-001`, a file that the build will open and that is not there: a browser
+  page's entry, a relative import in its modules, or (a note) a navigation
+  group's client;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it.
@@ -284,8 +287,9 @@ and TypeScript sees any other such file (over 16 MiB there) as missing, named
 in one info line.
 
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
-and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
-are listed, but the check exits 0 with `ok: true` (`done` stays false).
+and warnings (`CHECK-102`, `CHECK-103`, `CHECK-001` of a navigation group's
+client, a non-strict compiler note, a TypeScript warning) are listed, but the
+check exits 0 with `ok: true` (`done` stays false).
 
 `forma info` lists each page `admin/build.ts` declares: its routes, the mode
 build.ts declares (`ssr` or `browser`), the mode the last build left in

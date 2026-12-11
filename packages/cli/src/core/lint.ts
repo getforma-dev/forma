@@ -672,6 +672,11 @@ function buildResolves(fromDir: string, specifier: string): boolean {
   });
 }
 
+/** The same for a path that build.ts gives as an entry: one that does not start with ./ or ../ must be a file as it is written, or esbuild takes it for a package. */
+function entryResolves(fromDir: string, entry: string): boolean {
+  return path.isAbsolute(entry) || /^\.\.?[\\/]/.test(entry) ? buildResolves(fromDir, entry) : maybeFile(path.resolve(fromDir, entry));
+}
+
 /**
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
@@ -852,7 +857,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // BB-169: a navigation group's client file, which the build bundles with the
   // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
   for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
-    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
+    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || entryResolves(base, client)) continue;
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
   }
 

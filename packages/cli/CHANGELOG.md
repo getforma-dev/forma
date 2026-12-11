@@ -60,7 +60,8 @@
 
 - Bug bash round 6 (BB-161): a package.json that does not parse is a VERIFY-001
   of `forma verify` at that file and the parser's line, exit 2; before, it was
-  CLI-003, exit 3, fix `npm ci`.
+  CLI-003, exit 3, fix `npm ci`. In a TypeScript-only app, "No Forma app found
+  here" names the file.
 
 - Bug bash round 6 (BB-160): a server that prints FORMA_LISTENING on stderr or
   inside a log line gets a VERIFY-005 that says so; before, it said that none

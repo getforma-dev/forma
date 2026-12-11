@@ -117,13 +117,14 @@ export interface ProbeRoute {
  * two ('//host' is a network-path reference), no backslash (URL parsers read
  * '/\\host' as '//host'), no control character (the parser drops tabs and
  * newlines, so '/\t/host' would become '//host'). A space is none of these:
- * the parser encodes it, as a browser does (BB-168).
+ * the parser encodes it, as a browser does (BB-168), but for one at the end,
+ * which it drops.
  */
 export function isLocalRoute(route: string): boolean {
-  return /^\/(?![/\\])/.test(route) && !/[\\\u0000-\u001f\u007f]/.test(route);
+  return /^\/(?![/\\])/.test(route) && !/[\\\u0000-\u001f\u007f]| $/.test(route);
 }
 
-/** A route that would leave the server if it were requested: a scheme, '//', or a backslash or control character after the '/'. */
+/** A route that would leave the server if it were requested, or be another: a scheme, '//', a backslash or control character after the '/', or a space at the end. */
 function unsafeRoute(route: string): boolean {
   return !isLocalRoute(route) && (route.startsWith('/') || route.startsWith('\\') || /^[a-z][a-z0-9+.-]*:/i.test(route));
 }
@@ -310,7 +311,7 @@ export async function probePages(
     message,
   });
   for (const route of Object.keys(manifest?.routes ?? {})) {
-    if (unsafeRoute(route)) findings.push(finding(route, `route ${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash); verify sent it no request`));
+    if (unsafeRoute(route)) findings.push(finding(route, `route ${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash, no space at the end); verify sent it no request`));
   }
   for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
     const url = probeUrl(base, route);

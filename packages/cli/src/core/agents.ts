@@ -611,8 +611,9 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   } catch {
     cli = false;
   }
-  // The block's commands need the CLI (BB-172). npm ci brings one that is declared, and takes away one that is not.
-  const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli') === true;
+  // The block's commands need the CLI (BB-172). npm ci brings one that is declared, and takes away one that is not;
+  // a package.json that does not parse counts as one that declares it, for npm says what is wrong with that file.
+  const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli') !== false;
   const install = `i -D -E @getforma/cli@${opts.cliVersion}`;
   const line = opts.check ? (client !== undefined && !cli ? install : null) : !declared ? install : cli ? null : 'ci';
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
