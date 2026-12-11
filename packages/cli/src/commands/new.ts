@@ -16,7 +16,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { brokenInstall, CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, StoppedError, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
+import { CLIENT_NAMES, CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
 import { readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
@@ -210,18 +210,27 @@ function exists(p: string): boolean {
 export const VERIFY_FULL_LINE =
   'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
 
+/** When the MCP tools arrive in the new app, in the client's own words. */
+function mcpNextLine(name: string, client: Client): string {
+  switch (client) {
+    case 'claude':
+      return `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`;
+    case 'cursor':
+      return `MCP tools arrive when you open ${name}/ as the project in Cursor (forma-stack is listed under Customize in the sidebar)`;
+    case 'vscode':
+      return `MCP tools arrive when you open ${name}/ in VS Code with the setting chat.mcp.workspaceRootConfig.enabled on (trust forma-stack when asked)`;
+    case 'codex':
+    case 'claude-desktop':
+      return `MCP tools (opt-in): add the printed forma-stack entry to your ${CLIENT_NAMES[client]} config, then start a new session in ${name}/`;
+  }
+}
+
 /** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
 export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
   const next = [`cd ${name}`];
   if (client !== null) {
     next.push('Read AGENTS.md now: the Forma rules for this app');
-    if (mcpDoor()) {
-      next.push(
-        client === 'claude'
-          ? `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`
-          : `MCP tools (opt-in): add the printed forma-stack entry to your ${client === 'codex' ? 'Codex' : 'Claude Desktop'} config, then start a new session in ${name}/`,
-      );
-    }
+    if (mcpDoor()) next.push(mcpNextLine(name, client));
   }
   next.push(`cd admin && npm ci && npm i -D -E @getforma/cli@${cliVersion}`);
   next.push(VERIFY_FULL_LINE);

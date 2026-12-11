@@ -9,10 +9,13 @@
 //   when it has none, and nothing else. Both are spliced as bytes, never
 //   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-021 (D65b).
 // - Only named clients get files. claude: .mcp.json at the root and in admin/
-//   (D39), merging only the forma-stack key; a differing forma-stack entry is
-//   CLI-009 and nothing is written. codex and claude-desktop keep their configs
-//   at user level, so forma prints their entry (with the absolute bin path that
-//   fixes the root, D53) and writes nothing for them.
+//   (D39). vscode: the same root .mcp.json, its entry with a type (D77; VS Code
+//   drops .vscode/mcp.json). cursor: .cursor/mcp.json, its path through
+//   ${workspaceFolder}, since the folder its servers start in is not documented.
+//   Each is merged by the forma-stack key alone; a differing forma-stack entry
+//   is CLI-009 and nothing is written. codex and claude-desktop keep their
+//   configs at user level, so forma prints their entry (with the absolute bin
+//   path that fixes the root, D53) and writes nothing for them.
 // - No approval, trust or autostart setting is ever written.
 // - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
@@ -34,8 +37,16 @@ import { parseJson } from './json.js';
 import { declaresPackage, npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
-export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
+export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
 export type Client = (typeof CLIENTS)[number];
+/** The clients as a sentence names them. */
+export const CLIENT_NAMES: Readonly<Record<Client, string>> = Object.freeze({
+  claude: 'Claude Code',
+  codex: 'Codex',
+  'claude-desktop': 'Claude Desktop',
+  cursor: 'Cursor',
+  vscode: 'VS Code',
+});
 
 export const SERVER_KEY = 'forma-stack';
 export const BLOCK_END = '<!-- END:forma-agent-rules -->';
@@ -43,12 +54,14 @@ const BEGIN_PREFIX = '<!-- BEGIN:forma-agent-rules ';
 const IMPORT_LINE = '@AGENTS.md';
 /** The CLI's bin below the app root (D37). */
 const BIN_SEGMENTS = ['admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'] as const;
-/** The bundled skill and where `--skill` copies it, per client (plan §7). */
+/** The bundled skill and where `--skill` copies it, per client: where each reads project skills (D77). */
 const SKILL_NAME = 'forma-stack';
 const SKILL_DIRS: Readonly<Record<Client, string | null>> = Object.freeze({
   claude: `.claude/skills/${SKILL_NAME}`,
-  codex: null,
+  codex: `.agents/skills/${SKILL_NAME}`,
   'claude-desktop': null,
+  cursor: `.agents/skills/${SKILL_NAME}`,
+  vscode: `.github/skills/${SKILL_NAME}`,
 });
 
 export type FileState = 'missing' | 'stale' | 'current';
@@ -271,16 +284,30 @@ export function mergeImportBytes(existing: Buffer | null): ByteMerge {
 // ---------------------------------------------------------------------------
 
 export interface McpEntry {
+  /** Written for a client whose entries need one; an entry that has it is the same launch. */
+  type?: 'stdio';
   command: string;
   args: string[];
 }
 
-/** The claude entries (D39): the root launches through admin/, admin/ launches directly. */
-export function claudeEntries(): Array<{ rel: string; entry: McpEntry }> {
-  return [
-    { rel: '.mcp.json', entry: { command: 'node', args: [BIN_SEGMENTS.join('/'), 'mcp'] } },
-    { rel: 'admin/.mcp.json', entry: { command: 'node', args: [BIN_SEGMENTS.slice(1).join('/'), 'mcp'] } },
-  ];
+/** The project MCP configs of a client, with our entry for each; none for a client whose config is user-level. */
+export function clientConfigs(client: Client): Array<{ rel: string; entry: McpEntry }> {
+  const bin = BIN_SEGMENTS.join('/');
+  switch (client) {
+    case 'claude':
+      // D39: the root launches through admin/, admin/ launches directly.
+      return [
+        { rel: '.mcp.json', entry: { command: 'node', args: [bin, 'mcp'] } },
+        { rel: 'admin/.mcp.json', entry: { command: 'node', args: [BIN_SEGMENTS.slice(1).join('/'), 'mcp'] } },
+      ];
+    case 'vscode':
+      return [{ rel: '.mcp.json', entry: { type: 'stdio', command: 'node', args: [bin, 'mcp'] } }];
+    case 'cursor':
+      return [{ rel: '.cursor/mcp.json', entry: { type: 'stdio', command: 'node', args: [`\${workspaceFolder}/${bin}`, 'mcp'] } }];
+    case 'codex':
+    case 'claude-desktop':
+      return [];
+  }
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -292,7 +319,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  * other keys only `type: "stdio"` or an empty `env` (what `claude mcp add`
  * writes for the same launch).
  */
-function sameEntry(existing: unknown, ours: McpEntry): boolean {
+function sameEntry(existing: unknown, ours: McpEntry): existing is Record<string, unknown> {
   if (!isPlainObject(existing)) return false;
   for (const [key, value] of Object.entries(existing)) {
     if (key === 'command' || key === 'args') continue;
@@ -323,7 +350,9 @@ function mergeConflict(rel: string, why: string, entry: McpEntry): CliRefusal {
 /**
  * A project MCP config with our forma-stack entry: added under mcpServers,
  * keeping every other key and server; CLI-009 when the file is not a JSON
- * object or already holds a different forma-stack entry.
+ * object or already holds a different forma-stack entry. An entry of ours
+ * without the `type` this client needs gains it, and nothing else changes
+ * (claude and vscode share .mcp.json, and claude takes both ways for its own).
  */
 export function mergeMcpJson(existing: string | null, rel: string, entry: McpEntry): Merge {
   if (existing === null) {
@@ -338,14 +367,19 @@ export function mergeMcpJson(existing: string | null, rel: string, entry: McpEnt
   if (!isPlainObject(parsed)) throw mergeConflict(rel, 'is not a JSON object', entry);
   const servers = parsed.mcpServers;
   if (servers !== undefined && !isPlainObject(servers)) throw mergeConflict(rel, 'has an mcpServers that is not an object', entry);
+  let merged: Record<string, unknown> = { ...entry };
+  let state: FileState = 'missing';
   if (servers !== undefined && Object.hasOwn(servers, SERVER_KEY)) {
-    if (sameEntry(servers[SERVER_KEY], entry)) return { text: existing, state: 'current' };
-    throw mergeConflict(rel, `already has a different ${SERVER_KEY} entry`, entry);
+    const theirs = servers[SERVER_KEY];
+    if (!sameEntry(theirs, entry)) throw mergeConflict(rel, `already has a different ${SERVER_KEY} entry`, entry);
+    if (entry.type === undefined || Object.hasOwn(theirs, 'type')) return { text: existing, state: 'current' };
+    merged = { type: entry.type, ...theirs };
+    state = 'stale';
   }
-  parsed.mcpServers = { ...(servers ?? {}), [SERVER_KEY]: entry };
+  parsed.mcpServers = { ...(servers ?? {}), [SERVER_KEY]: merged };
   const eol = eolOf(existing);
   const text = JSON.stringify(parsed, null, indentOf(existing)).replace(/\n/g, eol);
-  return { text: `${text}${eol}`, state: 'missing' };
+  return { text: `${text}${eol}`, state, ...(state === 'stale' ? { detail: `its ${SERVER_KEY} entry has no "type"` } : {}) };
 }
 
 /**
@@ -364,7 +398,11 @@ export function mergeMcpJsonBytes(existing: Buffer | null, rel: string, entry: M
     }
   }
   const merge = mergeMcpJson(text, rel, entry);
-  return { bytes: existing !== null && merge.state === 'current' ? existing : Buffer.from(merge.text, 'utf8'), state: merge.state };
+  return {
+    bytes: existing !== null && merge.state === 'current' ? existing : Buffer.from(merge.text, 'utf8'),
+    state: merge.state,
+    ...(merge.detail ? { detail: merge.detail } : {}),
+  };
 }
 
 /** The bin path that fixes this app's root (D53), for user-level entries. */
@@ -396,28 +434,42 @@ function userEntry(client: Client, root: string): ClientEntry | null {
 /** The release whose MCP door turns on (D56). */
 export const MCP_RELEASE = '3.2.2';
 
+/** How each client picks the Forma rules up, for the step line while the MCP door is off. */
+const RULES_STEP: Readonly<Record<Client, string>> = Object.freeze({
+  claude: 'CLAUDE.md imports AGENTS.md, so a new session started in the app root loads the Forma rules',
+  codex: 'Codex reads AGENTS.md, so a new session started in the app root loads the Forma rules',
+  'claude-desktop': 'Claude Desktop reads no project file, so point it at AGENTS.md yourself',
+  cursor: 'Cursor reads AGENTS.md, so open the app root as the project to load the Forma rules',
+  vscode: 'VS Code reads AGENTS.md, so open the app root to load the Forma rules',
+});
+
+const NO_APPROVAL = 'forma writes no approval, trust or autostart setting.';
+
 function clientSteps(client: Client, entry: ClientEntry | null): string[] {
-  if (!mcpDoor()) {
-    const name = client === 'claude' ? 'Claude Code' : client === 'codex' ? 'Codex' : 'Claude Desktop';
-    const how =
-      client === 'claude'
-        ? 'CLAUDE.md imports AGENTS.md, so a new session started in the app root loads the Forma rules'
-        : client === 'codex'
-          ? 'Codex reads AGENTS.md, so a new session started in the app root loads the Forma rules'
-          : 'Claude Desktop reads no project file, so point it at AGENTS.md yourself';
-    return [`${name}: ${how}. The forma-stack MCP server arrives in ${MCP_RELEASE}; until then use the forma CLI.`];
+  const name = CLIENT_NAMES[client];
+  if (!mcpDoor()) return [`${name}: ${RULES_STEP[client]}. The forma-stack MCP server arrives in ${MCP_RELEASE}; until then use the forma CLI.`];
+  switch (client) {
+    case 'claude':
+      return [
+        `${name}: start a new session in the app root (restart an open one); when it asks to approve the project MCP server ${SERVER_KEY} from .mcp.json, approve it. ${NO_APPROVAL}`,
+      ];
+    case 'cursor':
+      return [
+        `${name}: open the app root as the project; the server ${SERVER_KEY} is listed under Customize in the sidebar, where you can turn it on or off. ${NO_APPROVAL}`,
+      ];
+    case 'vscode':
+      return [
+        `${name}: open the app root, turn the setting chat.mcp.workspaceRootConfig.enabled on, and trust the server ${SERVER_KEY} when VS Code asks. ${NO_APPROVAL}`,
+      ];
+    case 'codex':
+    case 'claude-desktop': {
+      const where = client === 'codex' ? 'to' : 'under "mcpServers" in';
+      const after = client === 'codex' ? 'then start a new Codex session in the app root' : 'then quit and reopen Claude Desktop and approve the server';
+      return [
+        `${name} (opt-in): its MCP config is user-level, so forma writes none. To serve this app's tools, add the entry below ${where} ${entry?.file ?? 'its config'}, ${after}.`,
+      ];
+    }
   }
-  if (client === 'claude') {
-    return [
-      `Claude Code: start a new session in the app root (restart an open one); when it asks to approve the project MCP server ${SERVER_KEY} from .mcp.json, approve it. forma writes no approval, trust or autostart setting.`,
-    ];
-  }
-  const name = client === 'codex' ? 'Codex' : 'Claude Desktop';
-  const where = client === 'codex' ? 'to' : 'under "mcpServers" in';
-  const after = client === 'codex' ? 'then start a new Codex session in the app root' : 'then quit and reopen Claude Desktop and approve the server';
-  return [
-    `${name} (opt-in): its MCP config is user-level, so forma writes none. To serve this app's tools, add the entry below ${where} ${entry?.file ?? 'its config'}, ${after}.`,
-  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -557,15 +609,15 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   };
   const changes: Change[] = [merged('AGENTS.md', (existing) => mergeBlockBytes(existing, block)), merged('CLAUDE.md', mergeImportBytes)];
   const client = opts.client;
-  if (client === 'claude' && mcpDoor()) {
-    for (const { rel, entry } of claudeEntries()) changes.push(merged(rel, (existing) => mergeMcpJsonBytes(existing, rel, entry)));
+  if (client !== undefined && mcpDoor()) {
+    for (const { rel, entry } of clientConfigs(client)) changes.push(merged(rel, (existing) => mergeMcpJsonBytes(existing, rel, entry)));
   }
   const steps: string[] = [];
   const next: string[] = [];
   if (opts.skill && client !== undefined) {
     const dest = SKILL_DIRS[client];
     if (dest === null) {
-      steps.push(`--skill: ${client} has no project skill folder, so no skill was copied.`);
+      steps.push(`--skill: ${CLIENT_NAMES[client]} has no project skill folder, so no skill was copied.`);
     } else {
       for (const file of skillFiles(dest)) {
         // Compared as bytes (BB-050): a copy is current only when it is the shipped file byte for byte.

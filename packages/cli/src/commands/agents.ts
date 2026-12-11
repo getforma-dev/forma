@@ -21,7 +21,7 @@ const input = z
       .optional()
       .describe(
         mcpDoor()
-          ? 'Also set up this client: claude writes .mcp.json; codex and claude-desktop print an entry'
+          ? 'Also set up this client: claude and vscode write .mcp.json, cursor writes .cursor/mcp.json; codex and claude-desktop print an entry'
           : `Also set up this client (with --skill, its skill); its MCP config arrives in ${MCP_RELEASE}`,
       ),
     skill: z.boolean().optional().describe("Copy the forma-stack skill into the client's project skill folder (needs --client)"),
