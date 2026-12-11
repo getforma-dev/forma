@@ -709,7 +709,7 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
       edit(root, ...pairs);
       const before = snapshot(root);
       const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
-      expect([err.code, err.message], mark).toEqual(['CLI-004', `${WHY} (it has no ${mark}); the generator wrote nothing`]);
+      expect([err.code, err.message], mark).toEqual(['CLI-004', `${WHY} (its code has no "${mark}"); the generator wrote nothing`]);
       expect(err.detail?.sites, mark).toContainEqual(expect.objectContaining({ file: 'src/main.rs', anchor: mark, found: 0 }));
       const snippet = String(err.detail?.snippet);
       for (const part of ['settings: Option<PageHandle<SettingsProps>>,', 'let settings_page = match manifest.route("/settings").map(|route| route.mode) {', 'Some(RouteMode::Browser) => None,', 'None => render_browser_shell(', 'manifest: &state.manifest,']) {
@@ -744,7 +744,7 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
     writeFileSync(path.join(root, 'src/shell.rs'), 'pub fn browser() {}\n');
     expect(read(root, 'src/main.rs')).not.toContain('PageConfig {');
     const err = (await refusal(() => add(root))) as CliRefusal;
-    expect([err.code, err.message]).toEqual(['CLI-004', `${WHY} (it has no PageConfig {); the generator wrote nothing`]);
+    expect([err.code, err.message]).toEqual(['CLI-004', `${WHY} (its code has no "PageConfig {"); the generator wrote nothing`]);
   });
 
   it('bound where build.ts plainly turns ssr on, whatever src/main.rs holds', async () => {

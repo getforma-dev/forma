@@ -307,7 +307,7 @@ function mainShape(code: string, config: BuildConfig): { shape: MainShape; missi
   if (config.ssrMode === 'on' && !config.unread.includes('build call')) return { shape: 'bound', missing: [], why: null };
   const why =
     missing.length < ROUTE_MODE_MARKS.length
-      ? `src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know (it has no ${missing[0]!.shown})`
+      ? `src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know (its code has no "${missing[0]!.shown}")`
       : 'admin/build.ts may leave a page to the browser (it does not plainly turn ssr on), and src/main.rs does not say per route whether Rust or the browser renders it in a form forma knows';
   return { shape: 'route-mode', missing, why };
 }
