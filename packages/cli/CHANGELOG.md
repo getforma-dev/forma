@@ -2,6 +2,91 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-067): the line of a failed `forma verify` build names
+  the folder the build writes and speaks of a previous build only when there
+  was one. Before it was always `a failed build leaves the previous admin/dist
+  in place`, also in a TypeScript-only app, which has no `admin/`, and in an
+  app that was never built, beside `dist: absent` in the same answer. Now it
+  is `a failed build wrote no dist; nothing after the build ran` when no
+  earlier manifest was there (and `wrote dist before it failed` or `removed
+  the previous dist` when the failed build did that), and the folder is the configured `outputDir`
+  from the app root (`admin/dist` in the templates, where the line is
+  unchanged after an earlier build). The other lines that held `admin/` or
+  `admin/dist` as constants follow the app too: the next lines `npm run
+  build:ssr in admin/` and `npm ci in admin/` say `in the app root` in a
+  TypeScript-only app (and name the script verify ran when it wrote no
+  manifest), the browser-mode info line and the CLI-007 message name the real
+  output folder, and `forma explain VERIFY-001` and `CLI-007` no longer name
+  a folder.
+
+- Bug bash round 3 (BB-066): `forma verify full` words a lock wait by the lock
+  cargo names. Before, any `Blocking waiting for file lock` was reported as
+  `cargo is waiting for the target lock, which another process holds (an
+  editor, another build)`, also when another cargo on the machine held the
+  package cache, and verify then looked for process groups to stop. Now only
+  cargo's `build directory` and `artifact directory` are the target lock;
+  any other is `cargo waited for its package cache lock, which another cargo
+  process holds`, and nothing is stopped for it. cargo's whole line is
+  matched, so the same words inside a warning are no lock wait.
+
+- Bug bash round 3 (BB-065): `forma verify` reports an esbuild error at the
+  place `forma check` reports it. Before, `VERIFY-001` named the file relative
+  to `admin/`, where the build script ran, with esbuild's 0-based column
+  (`src/about/app.tsx:6:26` for `admin/src/about/app.tsx:6:27`), a path that
+  does not exist from the app root. Every file the build names relative to
+  the npm folder, in its output or its diagnostics JSON, is now shown from the
+  app root, and the column of an esbuild error line gets 1 added. A name with
+  a namespace, esbuild's name for a module no file holds
+  (`forma-virtual:entry`), is no path and stays as the build printed it.
+
+- Bug bash round 3 (BB-064): a SIGTERM or SIGINT sent to `forma verify` while
+  a step runs is no longer reported as the app failing. Before, the answer
+  held `VERIFY-001` "the build script exited with an error" (or `VERIFY-003`
+  "the server exited with a signal before it listened") and the next line
+  "Fix each finding at its file:line". Now the step the signal ended is
+  `stopped` (a new step state), the step adds no finding and no info line,
+  the run says `stopped by SIGTERM; nothing after it ran`, and the one next
+  line is `Run forma verify full again`. The exit is still the signal's. One
+  rule where the levels run covers the build, cargo, bind and pages steps.
+
+- Bug bash round 3 (BB-063): `forma verify` calls an input changed by its
+  content, and only when a step reads it. Before, an input was every file
+  under the app root, compared by its time, so a generated file the build
+  rewrote with the same bytes, or a log or a database the server wrote in the
+  app root, made every run `stale: true`, exit 2, and `forma verify full`
+  could never say done. The inputs are the files under the npm folder outside
+  `node_modules` and the build's output, and for the cargo step `Cargo.toml`,
+  `Cargo.lock`, `build.rs`, the cargo config, the sources cargo's dep-info
+  names for the app's binary, and every `.rs` file in the tree outside the
+  npm folder, with or without a dep-info (wider than the dep-info, to the
+  safe side: they stand in until a first build has written it and hold a
+  source made while verify ran). A source folder named `dist` or `target` is
+  now an input too. A folder link is followed, and what is left out is
+  decided by the real path: a link in the npm folder that leads back to an
+  ancestor (`admin/up` to the app root) ends at its first turn and brings in
+  no file of the output or of `target/`, a link to a folder or a file inside
+  the npm folder adds nothing, and a file is an input once, under its own
+  name before a link's. What a link out of the npm folder leads to is an
+  input under the link (with `admin/up`, a log in the app root is one). A stale answer names the changed files, the first three, in an info
+  line and in its next line (`Inputs changed while verify ran
+  (admin/src/home/app.tsx): run forma verify full again`). A build that
+  writes new bytes into a file under `admin/` on every run stays stale, by
+  name. The build's diagnostics JSON is read only when this run wrote it,
+  told by its content and time as the manifest is; before, one an earlier
+  build wrote within a second of the run was taken for this build's.
+
+- Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
+  sentence and the network or permission words only where cargo or rustc
+  states them: cargo's own stderr lines and a compiler error that points at
+  no source (a linker that was killed). Before, a Rust error on a line whose
+  text held `(signal: 9, SIGKILL: kill)`, or a failed `build.rs` that printed
+  it, was CLI-014 "out of memory or killed", exit 3, with the real error
+  dropped, and a `build.rs` that printed cargo's lock sentence was CLI-011.
+  Both are VERIFY-002 now, exit 2, with the error cargo reports. What a build
+  script printed (the `--- stdout` and `--- stderr` sections and its
+  `warning: pkg@version:` lines), a source line rustc quotes and a
+  `Cargo.toml` line cargo quotes are the project's text and decide nothing.
+
 - Bug bash round 3 (BB-061, D68a): `forma verify full` runs the bin `cargo
   run` would run, chosen from cargo's own answer (`cargo metadata`): the
   package's `default-run`; else its only bin; else the bin named after the
@@ -47,18 +132,6 @@
   run rebuilds the app crate when the other app ran last. Not found: a
   binary built in a folder that no longer exists, which fails at start with
   VERIFY-003 as before.
-
-- Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
-  sentence and the network or permission words only where cargo or rustc
-  states them: cargo's own stderr lines and a compiler error that points at
-  no source (a linker that was killed). Before, a Rust error on a line whose
-  text held `(signal: 9, SIGKILL: kill)`, or a failed `build.rs` that printed
-  it, was CLI-014 "out of memory or killed", exit 3, with the real error
-  dropped, and a `build.rs` that printed cargo's lock sentence was CLI-011.
-  Both are VERIFY-002 now, exit 2, with the error cargo reports. What a build
-  script printed (the `--- stdout` and `--- stderr` sections and its
-  `warning: pkg@version:` lines), a source line rustc quotes and a
-  `Cargo.toml` line cargo quotes are the project's text and decide nothing.
 
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages

@@ -763,7 +763,8 @@ export function checkText(data: CheckData): string {
 
 export type VerifyLayer = 'build' | 'rust' | 'bind' | 'serve';
 export type VerifyStep = 'build' | 'dist' | 'cargo' | 'bind' | 'pages';
-export type StepState = 'ok' | 'failed' | 'skipped' | 'n/a';
+/** stopped: a signal verify forwarded ended the run in this step (BB-064); nothing is known of the app from it. */
+export type StepState = 'ok' | 'failed' | 'skipped' | 'stopped' | 'n/a';
 /** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, or no manifest. */
 export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent';
 

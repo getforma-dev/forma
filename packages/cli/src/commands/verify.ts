@@ -25,14 +25,15 @@
 // A build step (npm or cargo, or a rustc or linker cargo ran) ended by a
 // signal verify did not send (the OOM killer, a kill from outside) is CLI-014
 // (decision D51), never a code finding; a signal verify forwarded keeps the
-// abort path.
+// abort path: the level it stopped adds no finding, its step is `stopped`
+// (stoppable(), BB-064), and the exit is the signal's.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
 // CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
@@ -59,6 +60,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
+import { changedInputs, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
@@ -95,6 +97,10 @@ const input = z
 // explain reads it without reaching exec.ts (D50).
 export { VERIFY_CATALOGUE };
 
+/** The SSR build as a next line gives it: the script, and where npm runs (`in admin/`, `in the app root`). */
+const ssrBuildIn = (where: string, script: 'build:ssr' | 'build' = 'build:ssr') => `npm run ${script} ${where}, then forma verify full`;
+const npmCiIn = (where: string) => `npm ci ${where} (with network approval), then forma verify again`;
+
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
   fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
@@ -107,16 +113,22 @@ export const VERIFY_NEXT = Object.freeze({
   frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
-  ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
+  /** The line for the templates' layout (the npm folder is admin/); ssrBuildIn is the same line for any app (BB-067). */
+  ssrBuild: ssrBuildIn('in admin/'),
+  ssrBuildIn,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
   oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
-  stale: 'Inputs changed while verify ran: run forma verify full again',
+  /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
+  stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
-  npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
+  npmCi: npmCiIn('in admin/'),
+  npmCiIn,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
+  /** A signal verify forwarded stopped the run (BB-064): nothing is wrong with the app that verify knows of. */
+  again: (level: 'build' | 'full') => `Run forma verify ${level} again`,
   /**
    * The target folder came from another app folder and cargo could not clean
    * it (BB-034). Not 'cargo clean in the app root': that fails the same way.
@@ -153,43 +165,17 @@ function readJson(file: string): { value: unknown; error: string | null } {
 // Inputs, for stale:true
 // ---------------------------------------------------------------------------
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.forma', 'dist']);
-const SNAPSHOT_CAP = 50_000;
+// What an input is and when it changed lives in core/inputs.ts (BB-063).
+export { changedInputs, inputsChanged, snapshotInputs };
 
-/** Every input file's mtime: the app tree without node_modules, target, .git, .forma and the build output. */
-export function snapshotInputs(root: string, skip: readonly string[] = []): Map<string, number> {
-  const out = new Map<string, number>();
-  const skipAbs = new Set(skip.map((s) => path.resolve(s)));
-  const walk = (dir: string) => {
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (out.size >= SNAPSHOT_CAP) return;
-      const p = path.join(dir, name);
-      if (skipAbs.has(p)) continue;
-      let s;
-      try {
-        s = statSync(p);
-      } catch {
-        continue;
-      }
-      if (s.isDirectory()) {
-        if (!SKIP_DIRS.has(name)) walk(p);
-      } else out.set(p, s.mtimeMs);
-    }
-  };
-  walk(root);
-  return out;
-}
+/** The most changed inputs a stale answer names one by one; the rest are counted. */
+const STALE_SHOWN = 3;
 
-export function inputsChanged(before: Map<string, number>, after: Map<string, number>): boolean {
-  if (before.size !== after.size) return true;
-  for (const [file, mtime] of after) if (before.get(file) !== mtime) return true;
-  return false;
+/** The changed inputs as the info line and the next line name them: the first few, root-relative, then a count. */
+export function shownInputs(changed: readonly string[], ctx: { root: string }): string {
+  const names = changed.slice(0, STALE_SHOWN).map((file) => displayPath(file, ctx));
+  const more = changed.length - names.length;
+  return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ');
 }
 
 // ---------------------------------------------------------------------------
@@ -258,6 +244,47 @@ export function writtenInRun(before: FileStamp | null, after: FileStamp | null, 
   return after.mtimeMs % 1000 === 0 && after.mtimeMs + COARSE_MTIME_MS >= started;
 }
 
+/** `<namespace>:<path>` before any slash; two characters at least, so a drive letter is not one. */
+const NAMESPACED = /^[^\\/:]{2,}:/;
+
+/**
+ * The place of each finding the build reported, as the answer shows every
+ * other finding's (BB-065, D68(g)): a file the build named relative to where
+ * its script ran (the npm folder) is resolved against that folder, so
+ * displayPath shows it from the app root, and the column of an esbuild error
+ * line, which esbuild counts from 0, gets 1 added, as forma check adds it
+ * (compiler.ts). Done here, where verify takes the findings, and not in
+ * parseBuildOutput: the parser returns the build's text as printed.
+ * `from` is where the findings came from: only the build's output holds
+ * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
+ * build's own record and its columns are 1-based.
+ * A name with a namespace (`forma-virtual:entry`, esbuild's name for a
+ * module no file holds) is not a path: it stays as printed.
+ */
+export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: string, from: 'output' | 'json'): RawVerifyDiagnostic[] {
+  return findings.map((d) => {
+    if (!d.file) return d;
+    const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
+    const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
+    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
+    return { ...d, file, column: esbuild ? d.column + 1 : d.column };
+  });
+}
+
+/**
+ * Where npm runs, as a next line says it (BB-067): `in admin/` in an app with
+ * a server, `in the app root` in a TypeScript-only one, which has no admin/.
+ */
+export function inNpmFolder(project: Project): string {
+  const shown = displayPath(project.npmDir, { root: project.root });
+  return shown === '.' ? 'in the app root' : `in ${shown}/`;
+}
+
+/** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
+export function outputShown(project: Project, config: BuildConfig | null): string {
+  return displayPath(outputFolder(project, config), { root: project.root });
+}
+
 async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
@@ -275,6 +302,8 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   }
   // Taken before the script runs: what it leaves is compared with this.
   const manifestBefore = fileStamp(manifestPath);
+  const reportPath = config?.diagnosticsJson ? path.resolve(project.npmDir, config.diagnosticsJson) : null;
+  const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
   if (r.error) throw r.error;
@@ -285,9 +314,13 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     return false;
   }
   const failed = r.code !== 0;
-  const findings = parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir);
-  if (config?.diagnosticsJson) {
-    const fromJson = readDiagnosticsJson(path.resolve(project.npmDir, config.diagnosticsJson), started);
+  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
+  // The diagnostics JSON is this build's only when this run wrote it, told as
+  // the manifest is (by its stamp, not by its time alone: BB-063's class). One
+  // an earlier build left is not read.
+  if (reportPath && writtenInRun(reportBefore, fileStamp(reportPath), started)) {
+    const read = readDiagnosticsJson(reportPath, 0);
+    const fromJson = read && placeBuildFindings(read, project.npmDir, 'json');
     if (fromJson) {
       // The JSON is the build's own record: its findings first, stderr fills the gaps.
       const merged = mergeFindings(fromJson.map((d) => ({ ...d, severity: failed && d.severity === 'error' ? 'error' : d.severity })), findings, project.npmDir);
@@ -297,34 +330,49 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
     st.steps.build = 'failed';
     st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-    st.next.push(VERIFY_NEXT.npmCi);
+    st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
     return false;
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
   st.steps.build = failed ? 'failed' : 'ok';
-  if (failed) st.info.push('a failed build leaves the previous admin/dist in place; nothing after the build ran');
+  const manifestAfter = fileStamp(manifestPath);
+  if (failed) {
+    // What the failed build left, by the folder it writes and by the manifest's
+    // stamp before and after: "previous" only when an earlier build's manifest
+    // was there and is as it was (BB-067).
+    const folder = outputShown(project, config);
+    const same = manifestBefore !== null && manifestAfter !== null && manifestAfter.mtimeMs === manifestBefore.mtimeMs && manifestAfter.size === manifestBefore.size && manifestAfter.hash === manifestBefore.hash;
+    const left = same
+      ? `leaves the previous ${folder} in place`
+      : manifestAfter
+        ? `wrote ${folder} before it failed`
+        : manifestBefore
+          ? `removed the previous ${folder}`
+          : `wrote no ${folder}`;
+    st.info.push(`a failed build ${left}; nothing after the build ran`);
+  }
   if (!failed) {
-    const manifestAfter = fileStamp(manifestPath);
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
       // The script passed but wrote no manifest in this run (BB-015): what
-      // admin/dist holds, if anything, is an earlier build's, and the binary
-      // would embed it.
+      // the output folder holds, if anything, is an earlier build's, and the
+      // binary would embed it.
       const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
-      st.next.push(VERIFY_NEXT.ssrBuild);
+      // The script verify ran, where it ran: an app without build:ssr has no other to name.
+      st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), script));
       return false;
     }
   }
   return !failed;
 }
 
-function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
+function distLevel(project: Project, manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
   if (!manifest) {
     st.steps.dist = 'failed';
-    st.diagnostics.push(cliFinding('CLI-007', 'build', 'the build wrote no readable dist/manifest.json'));
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `the build wrote no readable ${manifestShown(project, config)}`));
     return false;
   }
   const browser = config ? browserRoutesForSsrPages(manifest, config) : [];
@@ -332,7 +380,7 @@ function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: Ru
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${route} is a browser shell, but build.ts declares its page ${page} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
-  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuild);
+  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
   return browser.length === 0;
 }
 
@@ -436,11 +484,6 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo clean was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
     st.next.push(VERIFY_NEXT.signalled);
-    return false;
-  }
-  if (session.abortedBy && (r.signal || r.code !== 0)) {
-    // verify forwarded a signal: the abort path reports it, as for the build.
-    st.steps.cargo = 'failed';
     return false;
   }
   if (failure?.environment) {
@@ -602,16 +645,45 @@ function realDir(dir: string): string {
   }
 }
 
+/** cargo's whole line while it waits for a lock: `    Blocking waiting for file lock on <what>`, and nothing else on it. */
+const LOCK_WAIT = new RegExp(`^\\s*${LOCK_WAIT_LINE} on (\\S.*?)\\s*$`);
+/**
+ * The names cargo gives the locks of this app's target folder (cargo 1.93:
+ * `artifact directory` for target/debug, `build directory` for the rest). A
+ * group an earlier verify left can hold these, and only these.
+ */
+const TARGET_LOCKS: ReadonlySet<string> = new Set(['build directory', 'artifact directory']);
+
+/**
+ * The lock a stderr line of cargo says it waits for (BB-066), as cargo names
+ * it (`package cache`, `build directory`), stripped and capped: it is the
+ * child's text. Null for any other line, also one that only holds the words.
+ */
+export function lockWait(line: string): { what: string; target: boolean } | null {
+  const m = LOCK_WAIT.exec(line);
+  if (!m) return null;
+  const what = cap(stripUnsafe(m[1]), 80);
+  return what ? { what, target: TARGET_LOCKS.has(m[1]) } : null;
+}
+
 /** `again`: the build after builtHere's clean, with the cargo metadata the first build already asked for. */
 async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, again?: { meta: CargoMeta | null }): Promise<string | null> {
-  let lockNoted = false;
+  const noted = new Set<string>();
   let reaping: Promise<void> = Promise.resolve();
   const r = await session.run('cargo build', 'cargo', [...CARGO_ARGS], {
     cwd: project.root,
     env: { ...env, CARGO_TERM_COLOR: 'never' },
     onStderrLine: (line) => {
-      if (lockNoted || !line.includes(LOCK_WAIT_LINE)) return;
-      lockNoted = true;
+      const wait = lockWait(line);
+      // One line for each lock, however often cargo says it waits.
+      const key = wait?.target ? 'target' : wait?.what;
+      if (!wait || key === undefined || noted.has(key)) return;
+      noted.add(key);
+      if (!wait.target) {
+        // Another cargo's lock (the package cache while it downloads, say): no group of an earlier verify holds it.
+        st.info.push(`cargo waited for its ${wait.what} lock, which another cargo process holds`);
+        return;
+      }
       reaping = session.reapPrevious().then((n) => {
         st.info.push(
           n > 0
@@ -630,12 +702,6 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo build was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
     st.next.push(VERIFY_NEXT.signalled);
-    return null;
-  }
-  if (session.abortedBy && (r.signal || r.code !== 0)) {
-    // verify forwarded a signal (it reached rustc and the linker too): the abort
-    // path reports it, nothing else runs, and no CLI-014 is made of it.
-    st.steps.cargo = 'failed';
     return null;
   }
   // cargo's own answer names the bin to run (BB-061); the crate name stands in when cargo gives none.
@@ -762,7 +828,9 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     }
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
-    const before = snapshotInputs(project.root, skip);
+    // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
+    const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
+    const before = snapshotInputs(project.root, skip, sources);
     // verify's own files go under the safe-write controls (plan §10, BB-003):
     // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
     // The lock and the pidfile are created only by link() from a claim file
@@ -794,13 +862,13 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
       }
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
-      complete = await runLevels(level, project.mode === 'ts-only', live, {
+      complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
           const built = await buildLevel(project, config, manifestPath, session, env, st);
           manifest = readManifest(manifestPath);
           return built;
         },
-        dist: () => distLevel(manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
+        dist: () => distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
@@ -810,7 +878,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
-      });
+      }));
     } catch (err) {
       if (!(err instanceof ExecTimeout)) throw err;
       const layer: VerifyLayer = err.label.startsWith('cargo') ? 'rust' : err.label.startsWith('npm') ? 'build' : 'serve';
@@ -820,20 +888,27 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       await session.close();
     }
     if (session.abortedBy) {
+      // The step it stopped is marked by stoppable(); what is left to say is which signal, and to run again.
       complete = false;
       st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
+      st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = readManifest(manifestPath);
-    const stale = inputsChanged(before, snapshotInputs(project.root, skip));
+    const changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    const stale = changed.length > 0;
     const dist = distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
-      st.info.push('admin/dist holds browser-mode routes for server-rendered pages (as npm run build leaves them)');
+      st.info.push(`${outputShown(project, config)} holds browser-mode routes for server-rendered pages (as npm run build leaves them)`);
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
     const done = level === 'full' && complete && errors.length === 0 && !stale;
-    if (stale) st.next.unshift(VERIFY_NEXT.stale);
+    if (stale) {
+      const files = shownInputs(changed, { root: project.root });
+      st.info.push(`inputs changed while verify ran: ${files}`);
+      st.next.unshift(VERIFY_NEXT.stale(files, level));
+    }
     if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
-    if (level === 'build' && errors.length === 0) st.next.push(VERIFY_NEXT.full);
+    if (level === 'build' && errors.length === 0 && !session.abortedBy) st.next.push(VERIFY_NEXT.full);
     const data = renderVerify({
       level,
       done,
@@ -859,6 +934,41 @@ export interface Levels {
   tsOnly(): void;
   cargo(): Promise<string | null>;
   serve(executable: string): Promise<boolean>;
+}
+
+/**
+ * The one rule for a signal verify forwarded (BB-064, D51's abort path): a
+ * level that returns once `live()` is false was stopped, whatever it made of
+ * its child's exit. What it added to the answer (findings, info and next
+ * lines, step states) is discarded, its step is `stopped`, and it reports
+ * failure so no later level starts. A killed build script is then no
+ * VERIFY-001, a killed cargo no VERIFY-002 and a killed server no VERIFY-003,
+ * and no level needs a branch of its own for it. The dist and TypeScript-only
+ * levels start no child and wait for nothing, so no signal lands inside them.
+ */
+export function stoppable(st: RunState, live: () => boolean, levels: Levels): Levels {
+  const guard = async <T>(step: VerifyStep, stoppedAs: T, run: () => Promise<T>): Promise<T> => {
+    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps } };
+    let result = stoppedAs;
+    try {
+      result = await run();
+    } catch (err) {
+      // Stopped between two children of one level: the session refuses the next spawn by throwing.
+      if (live() || err instanceof ExecTimeout) throw err;
+    }
+    if (live()) return result;
+    st.diagnostics.length = mark.diagnostics;
+    st.info.length = mark.info;
+    st.next.length = mark.next;
+    st.steps = { ...mark.steps, [step]: 'stopped' };
+    return stoppedAs;
+  };
+  return {
+    ...levels,
+    build: () => guard('build', false, () => levels.build()),
+    cargo: () => guard<string | null>('cargo', null, () => levels.cargo()),
+    serve: (executable) => guard('bind', false, () => levels.serve(executable)),
+  };
 }
 
 /**
