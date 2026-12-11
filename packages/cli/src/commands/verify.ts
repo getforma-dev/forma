@@ -371,6 +371,9 @@ function rootCrate(project: Project): string | null {
   }
 }
 
+/** The most unread crates and names ownTarget names one by one; the rest are counted. */
+const UNREAD_SHOWN = 5;
+
 /**
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
@@ -387,10 +390,13 @@ function rootCrate(project: Project): string | null {
  * writes it (cargoDebugDir: the environment and the cargo configs). When that
  * folder cannot be worked out, or the crate names cannot be read from
  * Cargo.toml, the check is skipped with an info line that says so, never in
- * silence. A failed clean is read as a failed build is: CLI-011 for the lock
- * file, CLI-010 for the network or a permission, CLI-014 for a signal from
- * outside; anything else is VERIFY-002, with cargo's own first error line in
- * the message and a next line to fix what cargo reports.
+ * silence; a crate, a members pattern or a target name that could not be read
+ * gets an info line of its own (the first UNREAD_SHOWN, then a count), and
+ * the check goes on for the rest. A failed clean is read as a failed build
+ * is: CLI-011 for the lock file, CLI-010 for the network or a permission,
+ * CLI-014 for a signal from outside; anything else is VERIFY-002, with
+ * cargo's own first error line in the message and a next line to fix what
+ * cargo reports.
  */
 async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const skipped = (why: string): true => {
@@ -407,6 +413,12 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // Not read: cleanPlan says so.
   }
   const plan = cleanPlan(project.root, toml, debug.dir);
+  // Each crate, members pattern or target name the plan left out, by name and reason (BB-034's class).
+  const notes = plan.notes ?? [];
+  for (const note of notes.slice(0, UNREAD_SHOWN)) st.info.push(`cargo: ${note}`);
+  if (notes.length > UNREAD_SHOWN) {
+    st.info.push(`cargo: ${notes.length - UNREAD_SHOWN} more crates or names were not read, so verify did not check whether they were built in another folder`);
+  }
   if (plan.kind === 'unread') return skipped(plan.why);
   if (plan.kind === 'here') return true;
   const from = plan.from;

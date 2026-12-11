@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, last fixes (BB-034, never in silence): before the cargo
+  step, `forma verify full` names what it could not read while it checks
+  whether `target/` was built in another folder, one info line each: a crate
+  whose `Cargo.toml` is over the read cap, is not TOML or holds a package name
+  cargo's name rule rejects; a `[workspace] members` pattern other than a
+  trailing `/*`; the crate folders past the first 64; a `[[bin]]` or `[lib]`
+  name cargo's rule rejects (`cargo: the crate in crates/big was not read (its
+  Cargo.toml is larger than verify reads, 1 MiB), so verify did not check
+  whether it was built in another folder`). The first five are named and the
+  rest are counted. The app's own package name, when cargo's rule rejects it,
+  is named in the line that skips the check. Before, each was left out
+  without a word.
+
 - Bug bash round 2, last fixes (BB-034): when `forma verify full` has to clean
   a `target/` that was built in another folder and `cargo clean` fails for a
   reason other than the lock file, the network or a permission, the

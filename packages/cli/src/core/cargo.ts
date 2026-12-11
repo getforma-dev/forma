@@ -22,7 +22,7 @@ import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { readRegular } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, stripUnsafe } from './render.js';
+import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 
@@ -464,6 +464,21 @@ export function crateName(cargoToml: string): string | null {
 const BIN_TARGETS = 1024;
 
 /**
+ * What the built-elsewhere check could not read, as the end of an info line
+ * (BB-034's class, never in silence): the crate, pattern or target, the
+ * reason in brackets, and what verify therefore did not check. A name or a
+ * path from Cargo.toml is shown as every echo shows one (quoteArg).
+ */
+function unreadNote(what: string, why: string, subject: 'it was' | 'they were' | 'the crates it names were' = 'it was'): string {
+  return `${what} ${subject === 'they were' ? 'were' : 'was'} not read (${why}), so verify did not check whether ${subject} built in another folder`;
+}
+
+/** Why a package or target name is not read: cargo's name rule rejects it (cargoName), or it is no text at all. */
+function nameWhy(kind: 'package name' | 'name', v: TomlValue | undefined): string {
+  return typeof v === 'string' ? `its ${kind} ${quoteArg(v)} is not a name cargo takes` : `its ${kind} could not be read`;
+}
+
+/**
  * The dep-info names (target/debug/<name>.d) of the targets of the crate in
  * `dir`, as its Cargo.toml and src/ say: each [[bin]] (a `bin = [{ ... }]`
  * is the same), the bins cargo finds on its own (src/main.rs, src/bin/*.rs,
@@ -479,35 +494,45 @@ export function crateArtifacts(dir: string, cargoToml: string): string[] {
   return doc ? artifactsOf(dir, doc) : [];
 }
 
-function artifactsOf(dir: string, doc: TomlTable): string[] {
+/**
+ * `notes` takes an unreadNote for each target whose name cargo's rule
+ * rejects, and for the targets past a bound; `crate` is how a note names the
+ * crate ("the app crate", "the crate in crates/x").
+ */
+function artifactsOf(dir: string, doc: TomlTable, notes: string[] = [], crate = 'the crate'): string[] {
   const name = packageName(doc);
   const pkg = tableOf(doc.package);
   if (name === null || pkg === null) return [];
-  const bins = (Array.isArray(doc.bin) ? doc.bin.slice(0, BIN_TARGETS) : []).flatMap((b) => (isTable(b) ? [{ name: textOf(b.name), path: textOf(b.path) }] : []));
+  const declared = Array.isArray(doc.bin) ? doc.bin : [];
+  if (declared.length > BIN_TARGETS) notes.push(unreadNote(`${declared.length - BIN_TARGETS} [[bin]] targets of ${crate}`, `verify reads the first ${BIN_TARGETS}`, 'they were'));
+  const bins = declared.slice(0, BIN_TARGETS).flatMap((b) => (isTable(b) ? [{ name: textOf(b.name), path: textOf(b.path) }] : []));
   const takenNames = new Set(bins.map((b) => b.name));
   const takenFiles = new Set(bins.flatMap((b) => (b.path === null ? [] : [path.normalize(b.path)])));
   const out = new Set<string>();
-  const add = (candidate: string | null, prefix = ''): void => {
+  const add = (candidate: string | null, target: string, prefix = ''): void => {
     const ok = cargoName(candidate);
     if (ok !== null) out.add(prefix + (prefix ? ok.replace(/-/g, '_') : ok));
+    else if (candidate !== null) notes.push(unreadNote(`${target} of ${crate}`, nameWhy('name', candidate)));
   };
-  for (const b of bins) add(b.name);
+  for (const b of bins) add(b.name, 'a [[bin]] target');
   if (pkg.autobins !== false) {
     const found: Array<[name: string, file: string]> = [];
     if (existsSync(path.join(dir, 'src', 'main.rs'))) found.push([name, path.join('src', 'main.rs')]);
     try {
-      for (const e of readdirSync(path.join(dir, 'src', 'bin'), { withFileTypes: true }).slice(0, PATH_CRATES)) {
+      const entries = readdirSync(path.join(dir, 'src', 'bin'), { withFileTypes: true });
+      if (entries.length > PATH_CRATES) notes.push(unreadNote(`${entries.length - PATH_CRATES} entries of src/bin in ${crate}`, `verify reads the first ${PATH_CRATES}`, 'they were'));
+      for (const e of entries.slice(0, PATH_CRATES)) {
         if (e.isFile() && e.name.endsWith('.rs')) found.push([e.name.slice(0, -3), path.join('src', 'bin', e.name)]);
         else if (e.isDirectory() && existsSync(path.join(dir, 'src', 'bin', e.name, 'main.rs'))) found.push([e.name, path.join('src', 'bin', e.name, 'main.rs')]);
       }
     } catch {
       // No src/bin: no bin there.
     }
-    for (const [bin, file] of found) if (!takenNames.has(bin) && !takenFiles.has(file)) add(bin);
+    for (const [bin, file] of found) if (!takenNames.has(bin) && !takenFiles.has(file)) add(bin, 'a bin target in src/bin');
   }
   const lib = tableOf(doc.lib);
   if (lib !== null || (pkg.autolib !== false && existsSync(path.join(dir, 'src', 'lib.rs')))) {
-    add(lib !== null && lib.name !== undefined ? textOf(lib.name) : name, 'lib');
+    add(lib !== null && lib.name !== undefined ? textOf(lib.name) : name, 'the [lib] target', 'lib');
   }
   return [...out];
 }
@@ -565,10 +590,11 @@ const TOML_NODES = 100_000;
 /**
  * The folders a root Cargo.toml names that may hold a crate: the
  * `[workspace] members` (a trailing `/*` is listed; any other pattern is not
- * read) and every `path = "..."` in it (a path dependency; a target's source
- * file is no folder with a Cargo.toml and falls out later).
+ * read, and `notes` names it) and every `path = "..."` in it (a path
+ * dependency; a target's source file is no folder with a Cargo.toml and
+ * falls out later).
  */
-function crateFolders(realRoot: string, doc: TomlTable): string[] {
+function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
   const named: string[] = [];
   const members = tableOf(doc.workspace)?.members;
   for (const member of Array.isArray(members) ? members : []) {
@@ -584,6 +610,8 @@ function crateFolders(realRoot: string, doc: TomlTable): string[] {
       }
     } else if (!/[*?[]/.test(rel)) {
       named.push(rel);
+    } else {
+      notes.push(unreadNote(`the workspace members pattern ${quoteArg(rel)}`, 'verify lists only a pattern that ends in /*', 'the crates it names were'));
     }
   }
   const queue: TomlValue[] = [doc];
@@ -607,9 +635,12 @@ function crateFolders(realRoot: string, doc: TomlTable): string[] {
  * Cargo.toml names (crateFolders), each with its package name and the
  * dep-info names of its targets. Their sources are not read here. A crate
  * outside the root did not move with the app and is left out; so is one
- * whose name cannot be read.
+ * whose name cannot be read. A crate that is left out because it could not
+ * be read (its Cargo.toml is over the cap, is not TOML, or holds a package
+ * name cargo's rule rejects; a members pattern; the folders past the bound)
+ * gets a line in `notes`, as does a target name of a crate that was read.
  */
-function pathCrates(root: string, doc: TomlTable): EmbedCrate[] {
+function pathCrates(root: string, doc: TomlTable, notes: string[] = []): EmbedCrate[] {
   let realRoot: string;
   try {
     realRoot = realpathSync.native(root);
@@ -618,7 +649,12 @@ function pathCrates(root: string, doc: TomlTable): EmbedCrate[] {
   }
   const out: EmbedCrate[] = [];
   const seen = new Set<string>();
-  for (const rel of crateFolders(realRoot, doc).slice(0, PATH_CRATES)) {
+  const folders = crateFolders(realRoot, doc, notes);
+  if (folders.length > PATH_CRATES) {
+    const more = folders.length - PATH_CRATES;
+    notes.push(unreadNote(`${more} crate folder${more === 1 ? '' : 's'} that Cargo.toml names`, `verify reads the first ${PATH_CRATES}`, more === 1 ? 'it was' : 'they were'));
+  }
+  for (const rel of folders.slice(0, PATH_CRATES)) {
     if (rel.includes('\0')) continue;
     let dir: string;
     try {
@@ -629,11 +665,28 @@ function pathCrates(root: string, doc: TomlTable): EmbedCrate[] {
     const inRoot = path.relative(realRoot, dir);
     if (inRoot === '' || !isInsideRel(inRoot) || seen.has(dir)) continue;
     seen.add(dir);
+    const crate = `the crate in ${quoteArg(rel)}`;
     const toml = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
-    const member = toml.ok ? readToml(toml.text) : null;
-    const name = member === null ? null : packageName(member);
-    if (member === null || name === null || out.some((c) => c.name === name)) continue;
-    out.push({ name, dir, artifacts: artifactsOf(dir, member) });
+    if (!toml.ok) {
+      // No Cargo.toml there: no crate (a target's source file, a folder that is gone). Any other reason is said.
+      if (toml.why === 'too-large') notes.push(unreadNote(crate, `its Cargo.toml is larger than verify reads, ${CARGO_TOML_CAP / 1_048_576} MiB`));
+      else if (toml.why !== 'missing') notes.push(unreadNote(crate, toml.why === 'not-file' ? 'its Cargo.toml is not a regular file' : 'its Cargo.toml could not be read'));
+      continue;
+    }
+    const member = readToml(toml.text);
+    if (member === null) {
+      notes.push(unreadNote(crate, 'its Cargo.toml is not TOML verify can read'));
+      continue;
+    }
+    // No [package]: a manifest of a workspace only, which has no targets of its own.
+    if (member.package === undefined) continue;
+    const name = packageName(member);
+    if (name === null) {
+      notes.push(unreadNote(crate, nameWhy('package name', tableOf(member.package)?.name)));
+      continue;
+    }
+    if (out.some((c) => c.name === name)) continue;
+    out.push({ name, dir, artifacts: artifactsOf(dir, member, notes, crate) });
   }
   return out;
 }
@@ -650,8 +703,13 @@ export function embedCrates(root: string, cargoToml: string, holds: (dir: string
   return doc === null ? [] : pathCrates(root, doc).filter((c) => holds(c.dir));
 }
 
-/** What cleanPlan found: built here, built in another folder (the crates to clean), or names it could not read. */
-export type CleanPlan = { kind: 'here' } | { kind: 'elsewhere'; crates: string[]; from: string } | { kind: 'unread'; why: string };
+/**
+ * What cleanPlan found: built here, built in another folder (the crates to
+ * clean), or names it could not read. `notes`, there only when it holds one:
+ * a line for each crate, members pattern or target name the plan had to
+ * leave out (unreadNote), so no part of the check is skipped in silence.
+ */
+export type CleanPlan = ({ kind: 'here' } | { kind: 'elsewhere'; crates: string[]; from: string } | { kind: 'unread'; why: string }) & { notes?: string[] };
 
 /**
  * What a target/ built in another folder needs (BB-034, D65a). The crates
@@ -673,19 +731,26 @@ export function cleanPlan(root: string, cargoToml: string | null, debugDir: stri
   const doc = cargoToml === null ? null : readToml(cargoToml);
   if (doc === null) return { kind: 'unread', why: 'Cargo.toml could not be read' };
   const rootName = packageName(doc);
-  if (doc.package !== undefined && rootName === null) return { kind: 'unread', why: 'the package name in Cargo.toml could not be read' };
+  if (doc.package !== undefined && rootName === null) {
+    // The name itself, when it is one cargo's rule rejects (cargo refuses it too).
+    const declared = tableOf(doc.package)?.name;
+    return { kind: 'unread', why: typeof declared === 'string' ? `the package name ${quoteArg(declared)} in Cargo.toml is not a name cargo takes` : 'the package name in Cargo.toml could not be read' };
+  }
   if (rootName === null && tableOf(doc.workspace) === null) return { kind: 'unread', why: 'Cargo.toml names no package and no workspace' };
-  const members = pathCrates(root, doc).filter((m) => m.name !== rootName);
-  if (rootName === null && members.length === 0) return { kind: 'unread', why: 'the member crates of the workspace in Cargo.toml could not be read' };
+  const notes: string[] = [];
+  const noted = <P extends CleanPlan>(plan: P): P => (notes.length ? { ...plan, notes } : plan);
+  const rootArtifacts = rootName === null ? [] : artifactsOf(root, doc, notes, 'the app crate');
+  const members = pathCrates(root, doc, notes).filter((m) => m.name !== rootName);
+  if (rootName === null && members.length === 0) return noted({ kind: 'unread', why: 'the member crates of the workspace in Cargo.toml could not be read' });
 
-  const rootFrom = rootName === null ? null : builtElsewhere(debugDir, artifactsOf(root, doc));
+  const rootFrom = rootName === null ? null : builtElsewhere(debugDir, rootArtifacts);
   const memberFrom = new Map(members.map((m) => [m.name, builtElsewhere(debugDir, m.artifacts)]));
-  if (rootFrom === null && [...memberFrom.values()].every((from) => from === null)) return { kind: 'here' };
+  if (rootFrom === null && [...memberFrom.values()].every((from) => from === null)) return noted({ kind: 'here' });
 
   const embed = members.filter((m) => holds(m.dir));
   const from = rootFrom ?? embed.map((m) => memberFrom.get(m.name) ?? null).find((f) => f !== null) ?? null;
-  if (from === null) return { kind: 'here' };
-  return { kind: 'elsewhere', crates: [...(rootName === null ? [] : [rootName]), ...embed.map((m) => m.name)], from };
+  if (from === null) return noted({ kind: 'here' });
+  return noted({ kind: 'elsewhere', crates: [...(rootName === null ? [] : [rootName]), ...embed.map((m) => m.name)], from });
 }
 
 /** The most folders above the app looked at for a cargo config. */
