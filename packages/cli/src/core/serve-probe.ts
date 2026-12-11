@@ -293,6 +293,10 @@ export async function probePages(
       if (exited()) return { findings, pages, last };
       pages++;
       const status = await get(url, route, accept, session);
+      if (typeof status === 'string') {
+        // A sandbox refused the connection (BB-094): that says nothing about any page.
+        return { findings: [{ layer: 'serve', code: 'CLI-010', severity: 'error', file: '', line: 0, column: 0, message: localRefusalMessage(status) }], pages, last };
+      }
       for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
       if (status === null && exited()) return { findings, pages, last };
       if (status !== 200) {
@@ -305,7 +309,11 @@ export async function probePages(
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
+/** CLI-010's message where a sandbox refuses the network, with the refusal Node gave (`listen EPERM`). */
+export const localRefusalMessage = (refusal: string): string => `this sandbox refuses local connections (${refusal})`;
+
+/** The status of one GET; null when it got no answer, or the refusal (`connect EPERM`) of a sandbox that lets no connection out. */
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${route}`);
   try {
@@ -316,9 +324,10 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
     });
     await res.arrayBuffer();
     return res.status;
-  } catch {
+  } catch (err) {
     if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${route}`);
-    return null;
+    const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
+    return errno === 'EPERM' || errno === 'EACCES' ? `connect ${errno}` : null;
   }
 }
 

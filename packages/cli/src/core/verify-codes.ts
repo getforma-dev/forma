@@ -56,8 +56,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-010': {
     title: CODES['CLI-010'].meaning,
-    why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
-    fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
+    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, or a permission error.',
+    fix: 'Run cargo fetch --locked once with network approval, or leave the sandbox that refused it, then run forma verify full again.',
   },
   'CLI-014': {
     title: CODES['CLI-014'].meaning,

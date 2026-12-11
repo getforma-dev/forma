@@ -165,6 +165,11 @@ export function npmEnvironmentFailure(text: string): boolean {
   return /\bnpm (?:ERR!|error) code (?:E403|E401|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EACCES|EPERM)\b/.test(stripUnsafe(text));
 }
 
+/** Node's refusal of a local pipe or port in a failed build's output (tsx opens one): a sandbox without network (BB-094). Null when there is none. */
+export function localRefusal(text: string): string | null {
+  return /\b(?:listen|connect) (?:EPERM|EACCES)\b/.exec(text)?.[0] ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // admin/dist
 // ---------------------------------------------------------------------------

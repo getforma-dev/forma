@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-094): in a sandbox that refuses local connections (tsx's
+  `listen EPERM`, or verify's own requests) `forma verify` answers CLI-010,
+  exit 3, and asks for a run outside it. Before, it blamed the build or pages.
+
 - Bug bash round 4 (BB-092): a program `forma verify` cannot start is no
   internal error: CLI-010, exit 3, with the errno for npm and cargo, VERIFY-003
   for the app's binary. The steps that passed stay in the answer.

@@ -46,6 +46,7 @@ import {
   buildScript,
   distMode,
   distLink,
+  localRefusal,
   manifestFile,
   outputFolder,
   mergeFindings,
@@ -81,7 +82,7 @@ import {
   type VerifyStep,
 } from '../core/render.js';
 import { readInPart } from '../core/rust-scan.js';
-import { exitCause, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, localRefusalMessage, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -127,6 +128,9 @@ export const VERIFY_NEXT = Object.freeze({
   npmCiIn,
   /** npm or cargo is there and could not be started (BB-092). */
   notStarted: (program: 'npm' | 'cargo') => `Run forma verify again where ${program} can be run: check its permissions, or ask for approval outside the sandbox`,
+  /** A sandbox refused the network on this machine (BB-094). */
+  sandbox: (level: 'build' | 'full') =>
+    `Run forma verify ${level} again outside the sandbox (with approval): it builds the app, compiles it and requests its pages on 127.0.0.1`,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
@@ -303,7 +307,7 @@ export function outputShown(project: Project, config: BuildConfig | null): strin
   return displayPath(outputFolder(project, config), { root: project.root });
 }
 
-async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
   if (!script) {
@@ -345,11 +349,15 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
       findings.splice(0, findings.length, ...merged.filter((d) => !(d.code === VERIFY_BUILD_FAILED && !d.file && merged.length > 1)));
     }
   }
-  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
-    st.steps.build = 'failed';
-    st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-    st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
-    return false;
+  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file)) {
+    const npmFailed = npmEnvironmentFailure(r.stderr);
+    const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
+    if (npmFailed || refusal) {
+      st.steps.build = 'failed';
+      st.diagnostics.push(cliFinding('CLI-010', 'build', refusal ? localRefusalMessage(refusal) : `npm run ${script} failed on the network or a permission`));
+      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      return false;
+    }
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
@@ -833,6 +841,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     return;
   }
   if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${r.died.route}`}`));
+  if (r.findings.some((d) => d.code === 'CLI-010')) st.next.push(VERIFY_NEXT.sandbox('full'));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
   st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
@@ -900,7 +909,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(project, config, manifestPath, session, env, st);
+          const built = await buildLevel(level, project, config, manifestPath, session, env, st);
           manifest = readManifest(manifestPath);
           return built;
         },
