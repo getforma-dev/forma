@@ -7,8 +7,16 @@
  * module's variable; nothing reassigns it here, and `constantViolations` stays
  * empty. The compiler read the flag to know its own imports, so every page was
  * refused with a false BUILD-611.
+ *
+ * The repository's lockfile holds a Babel older than that, the one the
+ * templates' lockfiles pin under the compiler, so the pages below are compiled
+ * with Babel made to answer as 7.29.16 and later do: they fail without the fix
+ * whichever Babel is installed.
+ * The weekly Compatibility Check runs the suite with the real newest Babel 7.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse } from '@babel/parser';
+import _traverse, { Scope } from '@babel/traverse';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -24,6 +32,53 @@ import { renderDefaults } from './helpers/render';
 const dirs: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
+/**
+ * Babel as 7.29.16 and later: a named or default import's binding is registered
+ * with `constant` false, and no constantViolations. The compiler loads this same
+ * module. The file's afterEach undoes it.
+ */
+function importsAreLive(): void {
+  const register = Scope.prototype.registerBinding;
+  vi.spyOn(Scope.prototype, 'registerBinding').mockImplementation(function (this: Scope, kind, path, bindingPath) {
+    register.call(this, kind, path, bindingPath);
+    const declaration = path.parent;
+    if (String(kind) !== 'module' || path.isImportNamespaceSpecifier()) return;
+    if (declaration.type === 'ImportDeclaration' && declaration.phase === 'source') return;
+    for (const name of Object.keys(path.getBindingIdentifiers())) this.getOwnBinding(name)!.constant = false;
+  });
+}
+
+/** What Babel itself says of each binding at the top of `source`: its `constant`, and how often it is reassigned. */
+function bindingsOf(source: string): Record<string, [constant: boolean, violations: number]> {
+  const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
+  let found: Record<string, [boolean, number]> = {};
+  traverse(parse(source, { sourceType: 'module' }), {
+    Program(path) {
+      found = Object.fromEntries(Object.entries(path.scope.bindings)
+        .map(([name, binding]) => [name, [binding.constant, binding.constantViolations.length]]));
+    },
+  });
+  return found;
+}
+
+describe('Babel made to answer as 7.29.16 and later', () => {
+  const source = "import fallback, { named, named as alias } from './a';\nimport * as space from './b';\nconst local = 1;\nlet moved = 1;\nmoved = 2;\nalias = 3;\n";
+  const newest = { fallback: [false, 0], named: [false, 0], alias: [false, 1], space: [true, 0], local: [true, 0], moved: [false, 1] };
+  const installed = bindingsOf(source);
+
+  it('a named or default import is not constant, though nothing reassigns it', () => {
+    importsAreLive();
+    expect(bindingsOf(source)).toEqual(newest);
+  });
+
+  it('and nothing of it stays for the next test', () => {
+    expect(bindingsOf(source)).toEqual(installed);
+    importsAreLive();
+    vi.restoreAllMocks();
+    expect(bindingsOf(source)).toEqual(installed);
+  });
+});
+
 const CORE = "import { h, mount, activateIslands, createList, createSignal } from '@getforma/core';\n";
 function emit(files: Record<string, string>): Uint8Array {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'forma-live-bindings-'))); dirs.push(dir);
@@ -36,6 +91,8 @@ function emit(files: Record<string, string>): Uint8Array {
 const html = (files: Record<string, string>) => renderDefaults(emit(files), { stripMarkers: true });
 
 describe('an imported binding that nothing reassigns is proved', () => {
+  beforeEach(importsAreLive);
+
   it('a page entry with a named core mount import', () => {
     const entry = "import { mount } from '@getforma/core';\nfunction Page() { return <p>hello</p>; }\nmount(() => Page(), '#app');\n";
     expect(inspectEntryMounts(entry, 'app.tsx')).toMatchObject({ start: entry.indexOf('mount(()') });
@@ -85,6 +142,8 @@ describe('an imported binding that nothing reassigns is proved', () => {
 });
 
 describe('a binding that is really reassigned is still refused', () => {
+  beforeEach(importsAreLive);
+
   it.each([
     ['mount', "import { mount } from '@getforma/core';\nmount = other;\nmount(() => Page(), '#app');\n", /BUILD-611 app\.tsx:3:.*must be called directly/s],
     ['a core namespace', "import * as core from '@getforma/core';\ncore = other;\ncore.h('p', null);\n", /BUILD-611 app\.tsx:3:.*core namespace/s],

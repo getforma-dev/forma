@@ -8,8 +8,11 @@ name: Compatibility Check
 # links @getforma/core to packages/core.
 #
 # Then the compiler's suite again, with the newest Babel its package.json allows
-# (BB-121): an app installs that one, not the one our lockfile holds, and Babel
-# 7.29.16 broke every server-rendered page with no change of ours.
+# (BB-121). Our lockfile holds an older one, the one the templates' lockfiles pin
+# under the compiler, and the release checks that they agree; so every other job
+# runs that one. An app without a lockfile installs the newest, and Babel 7.29.16
+# broke every server-rendered page with no change of ours. This job is the only
+# one that runs it.
 on:
   schedule:
     - cron: '0 0 * * 1'  # Every Monday at midnight UTC
