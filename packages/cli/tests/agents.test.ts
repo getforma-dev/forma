@@ -364,10 +364,10 @@ describe('forma agents: MCP door off (3.2.1, D56)', () => {
     door.on = true;
   });
 
-  it('ships with MCP_DOOR false', async () => {
+  it('ships with MCP_DOOR true (3.2.2)', async () => {
     const actual = await vi.importActual<typeof import('../src/core/release.js')>('../src/core/release.js');
-    expect(actual.MCP_DOOR).toBe(false);
-    expect(actual.mcpDoor()).toBe(false);
+    expect(actual.MCP_DOOR).toBe(true);
+    expect(actual.mcpDoor()).toBe(true);
   });
 
   it('--client claude --skill writes the block, the import and the skill, and no .mcp.json', () => {
