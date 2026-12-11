@@ -83,10 +83,11 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | R
   },
 ];
 
-/** The catalogue entry of a TypeScript error. */
-export function typesCatalogue(code: string, message = ''): CatalogueEntry {
+/** The catalogue entry of a TypeScript error; a TypeScript-only app has no admin/ folder, so its fix lines name src/ at the app root. */
+export function typesCatalogue(code: string, message = '', mode?: Project['mode']): CatalogueEntry {
   const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message.test(message)));
-  return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
+  if (!known) return TYPES_CATALOGUE_ENTRY;
+  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? known.fix.replaceAll('admin/src/', 'src/') : known.fix };
 }
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */

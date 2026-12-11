@@ -41,6 +41,13 @@ describe("a TS2322 for an attribute Forma's JSX types lack", () => {
     expect(typesCatalogue('TS2322', message).fix).toContain('jsx.d.ts');
   });
 
+  it('a TypeScript-only app, which has no admin/ folder, is pointed at src/', () => {
+    const message = "Property 'inputmode' does not exist on type 'InputHTMLAttributes'.";
+    expect(typesCatalogue('TS2322', message, 'ts-only').fix).not.toContain('admin/');
+    expect(typesCatalogue('TS2322', message, 'ts-only').fix).toContain('src/jsx.d.ts');
+    expect(typesCatalogue('TS2322', message, 'stack').fix).toContain('admin/src/jsx.d.ts');
+  });
+
   it('control: another TS2322 on an attribute keeps the plain fix', () => {
     const message = "Type '{ onClick: string; }' is not assignable to type 'HTMLAttributes<HTMLDivElement>'. Types of property 'onClick' are incompatible.";
     expect(typesCatalogue('TS2322', message).fix).not.toContain('jsx.d.ts');

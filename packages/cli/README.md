@@ -109,7 +109,7 @@ general one.
 | `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
 | `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
 | `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
-| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
+| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build, or name the page in its route's `js` in `build.ts` |
 | `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
 | `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
 | `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
