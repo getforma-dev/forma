@@ -307,6 +307,8 @@ export const PLANTS = Object.freeze({
   // whose app.tsx would be a BUILD-610 and a TS2554 (the Page() call without
   // its props). Neither layer reads through the link (plan §10 A1, D58.2).
   'entry-outside-root': (fx) => fx.linkOutside('admin/src/about', { 'app.tsx': MAP_PROP_APP, 'page.tsx': MAP_PROP_PAGE }),
+  // forma agents --client cursor: a forma-stack entry that forma did not write.
+  'cursor-entry-differs': (fx) => fx.write('.cursor/mcp.json', `${JSON.stringify({ mcpServers: { 'forma-stack': { command: 'npx', args: ['forma', 'mcp'] } } }, null, 2)}\n`),
   // forma agents (#250): the managed block edited by hand, so --check finds it stale.
   'agents-block-hand-edit': (fx) => fx.replace('AGENTS.md', '## 3. Loop', '## 3. Loop (edited by hand)'),
   // BB-011: the BEGIN marker's stamp edited to shell source, so --check finds it stale.
@@ -371,7 +373,7 @@ const VERIFY_ARGS = ['full', '--timeout', '1500'];
 const AGENTS_JSON = { schema: 'forma-agents/1', required: ['ok', 'check', 'client', 'block', 'files', 'steps', 'next'] };
 const NEW_JSON = { schema: 'forma-new/1', required: ['ok', 'dir', 'template', 'client', 'files', 'steps', 'next'] };
 /** Everything forma agents may write, removed before and after each agents row. */
-const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude'];
+const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
 /** The 3.2.1 block's first line (templates/agents-block.md). */
 const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->';
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
@@ -753,6 +755,47 @@ main.push(
       forbid: [NO_ABS_PATH],
     },
   })),
+  // The editors' clients (3.2.2): cursor's own file, and the root .mcp.json of
+  // vscode; each with the skill where the client reads it.
+  {
+    id: 'minimal/agents/cursor',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'cursor', '--skill'], cleanup: AGENTS_FILES,
+    expect: {
+      exit: 0,
+      json: { ...AGENTS_JSON, equal: { ok: true, client: 'cursor', 'files.2.path': '.cursor/mcp.json', 'files.2.written': true }, contains: { 'steps.0': ['Customize in the sidebar'] } },
+      files: {
+        present: ['AGENTS.md', 'CLAUDE.md', '.agents/skills/forma-stack/SKILL.md'],
+        absent: ['.mcp.json', 'admin/.mcp.json'],
+        contains: { '.cursor/mcp.json': ['"type": "stdio"', '"${workspaceFolder}/admin/node_modules/@getforma/cli/bin/forma.js"'] },
+      },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    id: 'native-router/agents/vscode',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'vscode', '--skill'], cleanup: AGENTS_FILES,
+    expect: {
+      exit: 0,
+      json: { ...AGENTS_JSON, equal: { ok: true, client: 'vscode', 'files.2.path': '.mcp.json', 'files.2.written': true }, contains: { 'steps.0': ['chat.mcp.workspaceRootConfig.enabled'] } },
+      files: {
+        present: ['AGENTS.md', 'CLAUDE.md', '.github/skills/forma-stack/SKILL.md'],
+        absent: ['admin/.mcp.json', '.vscode'],
+        contains: { '.mcp.json': ['"type": "stdio"', '"admin/node_modules/@getforma/cli/bin/forma.js"'] },
+      },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    id: 'minimal/agents/cursor/CLI-009',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'agents', args: ['--client', 'cursor'], plant: 'cursor-entry-differs', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      codes: ['CLI-009'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-009' }, contains: { message: ['.cursor/mcp.json already has a different forma-stack entry'] } },
+      files: { absent: ['AGENTS.md', 'CLAUDE.md'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
   {
     id: 'ts-only/agents/CLI-003',
     app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'agents', args: [], cleanup: AGENTS_FILES,

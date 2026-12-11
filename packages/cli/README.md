@@ -26,8 +26,11 @@ npm i -D -E @getforma/cli@3.2.1
 npx --offline --no-install @getforma/cli agents --client claude
 ```
 
-The second line writes the Forma rules into `AGENTS.md` and an `@AGENTS.md`
-line into `CLAUDE.md`; `--client` also takes `codex` and `claude-desktop`.
+The second line writes the Forma rules into `AGENTS.md`, an `@AGENTS.md` line
+into `CLAUDE.md`, and the client's MCP config, so that its next session has
+forma's read-only tools. `--client` takes `claude`, `cursor`, `vscode`, `codex`
+and `claude-desktop`; the last two keep that config at user level, so forma
+prints the entry to add.
 
 Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <command>`,
 written `forma <command>` below. At the app root the same command is
@@ -53,7 +56,7 @@ forma explain <CODE>             # why, the fix, and a failing and a passing exa
 forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
 forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
 forma new <name> --template minimal|native-router|dashboard [--agents <client>]
-forma mcp                        # from 3.2.2: the read-only tools for an MCP client; 3.2.1 writes no MCP config
+forma mcp                        # the read-only tools (info, check, explain, docs); the client starts it, from the config forma agents writes
 ```
 
 forma reads a Rust server only where `Cargo.toml` stands beside
@@ -159,7 +162,7 @@ npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per s
 npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
 npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
 npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
-node scripts/check-block.mjs           # the 3.2.1 agents block
+node scripts/check-block.mjs           # the agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 node scripts/check-recipes.mjs         # the recipes: budget, links, commands, target template
 node scripts/check-skill.mjs           # the forma-stack skill
@@ -191,7 +194,7 @@ serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
 `check` and `info` stay listed and answer `CLI-005` with the shell line that
 runs them.
 
-`forma agents [--client claude|codex|claude-desktop] [--skill] [--check]`
+`forma agents [--client claude|cursor|vscode|codex|claude-desktop] [--skill] [--check]`
 (step 3.2) writes the Forma rules block into `AGENTS.md` at the app root,
 between `<!-- BEGIN:forma-agent-rules 3.2.0 cli=<version> -->` and
 `<!-- END:forma-agent-rules -->`, rendered from `templates/agents-block.md`;
@@ -200,14 +203,17 @@ nothing. `CLAUDE.md` gains one `@AGENTS.md` line when it has none. Only a
 named client gets files: `--client claude` merges the `forma-stack` server
 into `.mcp.json` at the root (`node admin/node_modules/@getforma/cli/bin/forma.js mcp`)
 and in `admin/` (`node node_modules/@getforma/cli/bin/forma.js mcp`), keeping
-every other server, and prints the approve-and-restart step; `codex` and
-`claude-desktop` keep their MCP config at user level, so forma prints an
-opt-in entry with the absolute path of this app's bin and writes none. No
-approval, trust or autostart setting is ever written. In 3.2.1 the MCP door
-is off (`MCP_DOOR` in `src/core/release.ts`, D56): no client gets an MCP file
-or entry (MCP from 3.2.2), `--client claude` writes the block, the import and,
-with `--skill`, the skill, and every client is told that MCP arrives in 3.2.2.
-`--skill` copies the bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+every other server, and prints the approve-and-restart step. `--client vscode`
+merges it into the same root `.mcp.json`, with `"type": "stdio"`, for VS Code's
+setting `chat.mcp.workspaceRootConfig.enabled`; an entry that claude wrote
+gains the type and nothing else changes, and claude takes either for its own.
+`--client cursor` merges it into `.cursor/mcp.json`, its path through
+`${workspaceFolder}`. `codex` and `claude-desktop` keep their MCP config at
+user level, so forma prints an opt-in entry with the absolute path of this
+app's bin and writes none. No approval, trust or autostart setting is ever
+written. `--skill` copies the bundled `forma-stack` skill to where the client
+reads project skills: `.claude/skills/` for claude, `.agents/skills/` for codex
+and cursor, `.github/skills/` for vscode; claude-desktop has none.
 `--check` writes nothing and exits 2 when a file is missing or stale. It runs
 nothing.
 

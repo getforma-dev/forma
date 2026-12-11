@@ -25,12 +25,12 @@ Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, o
 Below, `forma <cmd>` means the line for a shell in `admin/`. If the tool is
 missing in an app that lists it, run `npm ci` in `admin/`.
 
-MCP clients (from @getforma/cli 3.2.2): `forma agents --client claude` writes
-the project's MCP entry, which launches
-`{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`
-under the `forma-stack` key. Its read-only tools (`info`, `check`, `explain`,
-`docs`) arrive in the next session started in the app; approve the server when
-the client asks.
+MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
+project's MCP entry under the `forma-stack` key; Claude Code's launches
+`{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`.
+With `codex` or `claude-desktop` it prints the entry for your own config. The
+read-only tools (`info`, `check`, `explain`, `docs`) arrive in the next session
+started at the app root; approve the server when the client asks.
 
 ## 2. Start from the app's AGENTS.md block
 
@@ -88,8 +88,7 @@ Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in
 page's props, and one GET per route without a parameter in build.ts. The first
 run compiles Rust: give the command a 10-minute timeout or run it in the
 background and read its result. An API or form route of `src/main.rs` is yours to
-try. A clean `forma check`, or MCP `check` (from @getforma/cli 3.2.2), is
-not done. If the app has tests (`npm test`, `cargo test`), they pass too.
+try. A clean `forma check`, or MCP `check`, is not done. If the app has tests (`npm test`, `cargo test`), they pass too.
 
 Without the tool (it cannot be installed), done means: the frontend build exits
 0 in `admin/` (minimal: `npm run build:ssr`; others: `npm run build`);

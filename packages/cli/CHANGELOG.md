@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- 3.2.2, the MCP door (D56, D77): `forma agents --client claude` and
+  `forma new --agents claude` write the project's `.mcp.json`, so that Claude
+  Code offers forma's read-only tools (`info`, `check`, `explain`, `docs`) in
+  its next session. Two more clients: `--client cursor` writes
+  `.cursor/mcp.json`, and `--client vscode` the root `.mcp.json` with a
+  `type`, which claude takes for its own. `--skill` also copies the skill for
+  codex and cursor (`.agents/skills/`) and vscode (`.github/skills/`). No
+  approval, trust or autostart setting is written.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.
