@@ -90,7 +90,7 @@ describe('check --log: mixed encodings, the rest of the class (BB-076)', () => {
     const texts: Array<[string, Buffer, string]> = [
       ['UTF-8, UTF-16 LE', U8_ODD_THEN_U16, `starting up the server now\n${BIND}\r\n`],
       ['UTF-16 LE, UTF-8', U16_THEN_U8, `server starting\r\nlistening soon\r\n${BIND}\n`],
-      ['UTF-8, UTF-16 LE, UTF-8', Buffer.concat([U8('one\n'), LE(`${BIND}\r\n`), U8('three\nfour\n')]), `one\n${BIND}\r\nthree\nfour\n`],
+      ['UTF-8, UTF-16 LE, UTF-8', Buffer.concat([U8('one\n'), LE(`${BIND}\r\n`), U8(`three\n${BIND}\n`)]), `one\n${BIND}\r\nthree\n${BIND}\n`],
       ['UTF-8, UTF-16 BE', Buffer.concat([U8('one\ntwo\n'), BE(`${BIND}\r\nnext line\r\n`)]), `one\ntwo\n${BIND}\r\nnext line\r\n`],
       ['UTF-16 BE with a mark, UTF-8', Buffer.concat([BOM_BE, BE('server starting\r\n'), U8(`${BIND}\nlast\n`)]), `server starting\r\n${BIND}\nlast\n`],
       ['UTF-16 LE without a mark, UTF-8 with no last line break', Buffer.concat([LE('server starting\r\nlistening soon\r\n'), U8(BIND)]), `server starting\r\nlistening soon\r\n${BIND}`],
@@ -235,6 +235,166 @@ describe('check --log: mixed encodings, the rest of the class (BB-076)', () => {
     const t0 = performance.now();
     const r = await read(bytes);
     expect(performance.now() - t0).toBeLessThan(2000);
-    expect(r.text.startsWith('x\ny\r\nx\ny\r\n')).toBe(true);
+    expect(r.text.startsWith('x\ny\r\n')).toBe(true);
+  });
+});
+
+// The review of the second fix: a 0x0A byte is also the second byte of a
+// character (little-endian: Gurmukhi, U+0A00 to U+0A7F; big-endian: U+4E0A
+// and every U+xx0A). After a byte order mark, or a line whose NUL bytes
+// showed UTF-16, text with no NUL byte is that UTF-16 whenever it can be:
+// only bytes that spell a server code in another encoding say otherwise.
+describe('check --log: a UTF-16 log in one encoding is never read as a mix (BB-076)', () => {
+  const ORDERS: Array<[string, Buffer, (text: string) => Buffer]> = [
+    ['LE', BOM_LE, LE],
+    ['BE', BOM_BE, BE],
+  ];
+  const WIDE = 'BIND-101 route /café props 名前: 不是字段';
+  const ROWS = ORDERS.flatMap(([order, mark, encode]) =>
+    (['\n', '\r\n'] as const).map((eol): [string, string, Buffer, (text: string) => Buffer, string] => [order, JSON.stringify(eol), mark, encode, eol]),
+  );
+
+  it.each(ROWS)('UTF-16 %s, line breaks %s: lines of Gurmukhi and of U+xx0A characters are text, with no finding', async (order, _eol, mark, encode, eol) => {
+    for (const text of [`ਸਰਵਰ ਚਾਲੂ ਹੋ ਰਿਹਾ ਹੈ${eol}`, `上传失败${eol}`, `上上${eol}ਸਰ${eol}上ਸ上ਸ${eol}`]) {
+      const bytes = Buffer.concat([mark, encode(text)]);
+      const r = await read(bytes);
+      expect([r.text, r.info], text).toEqual([text, [`log: read as UTF-16 ${order} text`]]);
+      const c = await check(bytes);
+      expect([c.exit, c.body.ok, c.body.total], text).toEqual([0, true, 0]);
+      expect(c.body.info.filter((line) => line.startsWith('log:')), text).toEqual([`log: read as UTF-16 ${order} text`]);
+    }
+  });
+
+  it.each(ROWS)('UTF-16 %s, line breaks %s: the finding after such lines keeps its route and prop', async (order, _eol, mark, encode, eol) => {
+    for (const text of [`starting${eol}ਰਰ${eol}${WIDE}${eol}`, `上传失败${eol}starting 上${eol}${WIDE}${eol}`, `ਸ上${eol}${WIDE}${eol}上名`, `${WIDE}${eol}上名`, `${WIDE}${eol}ਰਰ`]) {
+      const bytes = Buffer.concat([mark, encode(text)]);
+      const r = await read(bytes);
+      expect([r.text, r.info], text).toEqual([text, [`log: read as UTF-16 ${order} text`]]);
+      const c = await check(bytes);
+      expect(c.exit, text).toBe(2);
+      expect(c.body.diagnostics, text).toMatchObject([{ code: 'BIND-101', prop_path: '名前', message: '不是字段' }]);
+      expect((c.body.diagnostics[0] as { route?: string }).route, text).toBe('/café');
+    }
+  });
+
+  it.each(ROWS)('UTF-16 %s, line breaks %s: a message of such characters is the message, not replaced bytes', async (order, _eol, mark, encode, eol) => {
+    const text = `ਸ${eol}MANIFEST-101 ${eol}MANIFEST-101 ਾਰa上`;
+    const bytes = Buffer.concat([mark, encode(text)]);
+    const r = await read(bytes);
+    expect([r.text, r.info]).toEqual([text, [`log: read as UTF-16 ${order} text`]]);
+    const c = await check(bytes);
+    expect(c.body.diagnostics.map((d) => [d.code, d.message])).toEqual([
+      ['MANIFEST-101', 'MANIFEST-101'],
+      ['MANIFEST-101', 'ਾਰa上'],
+    ]);
+  });
+
+  // A seeded generator (mulberry32): the text is the oracle, as the decoder of a whole file in one encoding reads it.
+  function random(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const ASCII = 'abcXYZ 019:/-.[]';
+  const CODED = ['BIND-101 route / props a: b', 'MANIFEST-101 bad manifest', 'route /about: IR file about.ir: LOAD-102 bad signature', 'ERROR app: HEAD-102 title'];
+  /** Characters with a 0x0A or 0x0D byte in either half, and their neighbours. */
+  const HALVES = [0x0a0a, 0x0a0d, 0x0d0a, 0x010a, 0x4e0a, 0x4e0d, 0x0a00, 0x0d00, 0x4e00, 0x0a4e, 0x0100];
+  const ALPHABETS: Array<[string, (next: () => number) => string]> = [
+    ['Gurmukhi and ASCII', (next) => (next() < 0.6 ? String.fromCharCode(0x0a00 + Math.floor(next() * 0x80)) : ASCII[Math.floor(next() * ASCII.length)])],
+    ['CJK and ASCII', (next) => (next() < 0.6 ? String.fromCharCode(0x4e00 + Math.floor(next() * 0x80)) : ASCII[Math.floor(next() * ASCII.length)])],
+    ['characters that hold a line break byte', (next) => (next() < 0.7 ? String.fromCharCode(HALVES[Math.floor(next() * HALVES.length)]) : ASCII[Math.floor(next() * ASCII.length)])],
+  ];
+  function fuzzText(next: () => number, char: (next: () => number) => string): string {
+    let text = '';
+    const lines = 1 + Math.floor(next() * 6);
+    for (let i = 0; i < lines; i++) {
+      if (next() < 0.25) text += CODED[Math.floor(next() * CODED.length)];
+      if (next() < 0.5) text += ' ';
+      for (let n = Math.floor(next() * 10); n > 0; n--) text += char(next);
+      if (i < lines - 1 || next() < 0.7) text += next() < 0.5 ? '\n' : '\r\n';
+    }
+    return text;
+  }
+
+  it.each(ORDERS.flatMap(([order, mark, encode]) => ALPHABETS.map(([name, char]): [string, string, Buffer, (text: string) => Buffer, (next: () => number) => string] => [order, name, mark, encode, char])))(
+    'UTF-16 %s, %s: 3,000 seeded logs in one encoding are read as the whole file decodes',
+    async (order, _name, mark, encode, char) => {
+      const next = random(0xb076);
+      const wrong: string[] = [];
+      for (let i = 0; i < 3000; i++) {
+        const text = fuzzText(next, char);
+        if (text === '') continue;
+        const r = await read(Buffer.concat([mark, encode(text)])).catch((e: unknown) => ({ text: `refused: ${(e as Error).message}`, info: [] as string[] }));
+        if (r.text !== text || r.info.join('|') !== `log: read as UTF-16 ${order} text`) wrong.push(`${JSON.stringify(text)} -> ${JSON.stringify(r.text)} ${JSON.stringify(r.info)}`);
+      }
+      expect(wrong.slice(0, 3)).toEqual([]);
+      expect(wrong.length).toBe(0);
+    },
+    30_000,
+  );
+
+  it.each(ORDERS)('UTF-16 %s without a mark: after a line whose NUL bytes showed UTF-16, such characters are text', async (order, _mark, encode) => {
+    for (const text of [`starting\nਰਰ\n上上\n${WIDE}\n`, `${WIDE} ਸਰ上\r\nਸਰ上\r\n上ਸ\r\n`, `starting ਸ上 up\nਸ上ਸ上\n${WIDE}`]) {
+      const r = await read(encode(text));
+      expect([r.text, r.info], text).toEqual([text, [`log: read as UTF-16 ${order} text`]]);
+      const c = await check(encode(text));
+      expect(c.body.diagnostics, text).toMatchObject([{ code: 'BIND-101', prop_path: '名前', message: text.startsWith(WIDE) ? '不是字段 ਸਰ上' : '不是字段' }]);
+    }
+  });
+
+  it('UTF-8 lines after UTF-16 ones are read as UTF-8 from the first one, when the bytes spell a server code', async () => {
+    const bytes = Buffer.concat([BOM_LE, LE('ਸਰਵਰ\r\n'), U8(`ab\ncd\n${BIND}\n`)]);
+    const r = await read(bytes);
+    expect([r.text, r.info]).toEqual([`ਸਰਵਰ\r\nab\ncd\n${BIND}\n`, ['log: it mixes text encodings (UTF-16 LE, UTF-8); each line was read in its own']]);
+  });
+
+  it('bytes after UTF-16 lines that spell no server code are that UTF-16, as a log in one encoding is read', async () => {
+    // 'ab\ncd\n' is also three UTF-16 characters: nothing says it is UTF-8, and no finding is in it.
+    const r = await read(Buffer.concat([BOM_LE, LE('one\r\n'), U8('ab\ncd\n'), LE(`${BIND}\r\n`)]));
+    expect(r.text).toBe(`one\r\n${U8('ab\ncd\n').toString('utf16le')}${BIND}\r\n`);
+    expect(r.info).toEqual(['log: read as UTF-16 LE text']);
+    const c = await check(Buffer.concat([BOM_LE, LE('one\r\n'), U8('ab\ncd\n'), LE(`${BIND}\r\n`)]));
+    expect(c.exit).toBe(2);
+    expect(c.body.diagnostics).toMatchObject([{ code: 'BIND-101', prop_path: 'label' }]);
+  });
+
+  it('an odd number of UTF-8 bytes between UTF-16 parts does not take the findings after them', async () => {
+    // PowerShell 5.1's `2>`, cmd's `2>>` (no code in it), PowerShell's `2>>`: the last part starts on an odd byte.
+    const bytes = Buffer.concat([BOM_LE, LE('one\r\n'), U8('abc\nde\n'), LE(`${BIND}\r\nlast\r\n`)]);
+    const r = await read(bytes);
+    expect([r.text, r.info]).toEqual([`one\r\nabc\nde\n${BIND}\r\nlast\r\n`, ['log: it mixes text encodings (UTF-16 LE, UTF-8); each line was read in its own']]);
+    const be = await read(Buffer.concat([BOM_BE, BE('one\r\n'), U8('abc\nde\n'), BE(`${BIND}\r\nlast\r\n`)]));
+    expect(be.text).toBe(`one\r\nabc\nde\n${BIND}\r\nlast\r\n`);
+    const c = await check(bytes);
+    expect(c.exit).toBe(2);
+    expect(c.body.diagnostics).toMatchObject([{ code: 'BIND-101', prop_path: 'label' }]);
+  });
+
+  it('a part in the other byte order after UTF-16 lines is read in its own when it spells a server code', async () => {
+    const r = await read(Buffer.concat([BOM_LE, LE('one\r\n'), BE(`starting\r\n${BIND}\r\n`)]));
+    expect([r.text, r.info]).toEqual([`one\r\nstarting\r\n${BIND}\r\n`, ['log: it mixes text encodings (UTF-16 LE, UTF-16 BE); each line was read in its own']]);
+    const back = await read(Buffer.concat([BOM_BE, BE('one\r\n'), LE(`starting\r\n${BIND}\r\n`)]));
+    expect(back.text).toBe(`one\r\nstarting\r\n${BIND}\r\n`);
+  });
+
+  it('a 1 MiB UTF-16 log of coded lines and characters that hold a line break byte is read in linear time', async () => {
+    const line = LE(`ਸਰਵਰ 上上 ${BIND}\n`);
+    const bytes = Buffer.concat([BOM_LE, ...Array.from({ length: Math.floor((1024 * 1024 - 2) / line.length) }, () => line)]);
+    const t0 = performance.now();
+    const r = await read(bytes);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(r.info).toEqual(['log: read as UTF-16 LE text']);
+    // A UTF-8 line with a code after every UTF-16 line: each line asks what follows it.
+    const pair = Buffer.concat([LE('ab y\r\n'), U8(`${BIND}\n`)]);
+    const mixed = Buffer.concat([BOM_LE, ...Array.from({ length: Math.floor((1024 * 1024 - 2) / pair.length) }, () => pair)]);
+    const t1 = performance.now();
+    const m = await read(mixed);
+    expect(performance.now() - t1).toBeLessThan(2000);
+    expect(m.text.startsWith(`ab y\r\n${BIND}\nab y\r\n${BIND}\n`)).toBe(true);
   });
 });
