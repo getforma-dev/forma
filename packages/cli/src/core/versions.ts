@@ -19,7 +19,7 @@ import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
-export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.2' });
+export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.3' });
 
 /** The first next line for an app below the oldest minor the CLI serves. */
 export const UPGRADE_GUIDE_LINE =
