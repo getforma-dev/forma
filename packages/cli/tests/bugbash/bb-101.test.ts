@@ -44,6 +44,22 @@ describe("a request-time props failure has its route, its prop path and both loc
     expect(cutCapturePrefix(`app-1  | ${PROPS}`)).toBe(PROPS);
   });
 
+  it('a handler that writes text before the error: what the same text on a bare line gives', () => {
+    const ctx = context();
+    for (const error of [PROPS, `RENDER-405 /; ${TYPE}; ${GONE}`, TYPE, 'route /about: IR file about.87b21233.ir: LOAD-102 bad signature']) {
+      const want = parseServerLog(`${handler(error, error.split(' ')[0], '/')}\n`, ctx);
+      expect(want[0].route, error).toBeTruthy();
+      for (const line of [handler(`render failed: ${error}`, 'RENDER-402', '/'), `${TIME} ERROR minimal: render failed: ${error}`, `${TIME} ERROR render failed error=${error}`]) {
+        expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
+      }
+      const json = JSON.stringify({ timestamp: TIME, level: 'ERROR', fields: { message: `render failed: ${error}` }, target: 'minimal' });
+      expect(parseServerLog(`${json}\n`, ctx), json).toEqual(want);
+    }
+    // Text that names another code first is that code's line, and a WARN line is what it was.
+    expect(parseServerLog(`${handler(`HEAD-101 bad title: ${PROPS}`, 'HEAD-101', '/')}\n`, ctx)).toMatchObject([{ code: 'HEAD-101', file: '' }]);
+    expect(parseServerLog(`${TIME}  WARN minimal: render failed error=${TYPE}\n`, ctx)).toEqual([]);
+  });
+
   it('every props code, and a route with a colon and a parameter', () => {
     const ctx = context();
     for (const code of ['RENDER-401', 'RENDER-402', 'RENDER-403', 'RENDER-404']) {
