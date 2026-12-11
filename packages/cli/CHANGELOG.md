@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-142): `forma info` takes `/people/{id}` in build.ts and
+  `/people/{person_id}` in main.rs for the one route they are, and no longer
+  says "route not in main.rs".
+
 - Bug bash round 5 (BB-134): `forma info` shows every route that build.ts gives
   a page, not only the first: `routes /, /overview` in text, `routes` in JSON.
 

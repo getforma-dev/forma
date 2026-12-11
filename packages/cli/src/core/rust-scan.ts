@@ -1217,13 +1217,19 @@ export function embedFolders(scan: RustScan): RustEmbedFolder[] {
   return embedReport(scan).folders;
 }
 
+/** A route with its parameters' names left out, as axum's router compares two: `/people/{id}`, `/people/{person_id}` and `/people/:id` are one (BB-142). */
+export function routeShape(route: string): string {
+  return route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+}
+
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
 export type PageStruct = { name: string; file: string | null; line: number | null; fields: RustField[] | 'unknown' } | null | 'unknown';
 
 /** The struct a page binds: matched by the page name in `bind::<T>("page")`, or by one of its `routes` (BB-104). */
 export function pageStruct(scan: RustScan, page: string, routes: readonly string[] = []): PageStruct {
   if (!scan.read) return 'unknown';
-  const binds = scan.binds.filter((b) => b.page !== null && (b.page === page || routes.includes(b.page)));
+  const shapes = routes.map(routeShape);
+  const binds = scan.binds.filter((b) => b.page !== null && (b.page === page || shapes.includes(routeShape(b.page))));
   if (binds.length === 0) return scan.bindsComplete ? null : 'unknown';
   const types = new Set(binds.map((b) => b.type));
   if (types.size !== 1) return 'unknown';
@@ -1237,6 +1243,7 @@ export function pageStruct(scan: RustScan, page: string, routes: readonly string
 /** Whether the Rust sources register `route`: true, false, or 'unknown'. */
 export function routeRegistered(scan: RustScan, route: string): boolean | 'unknown' {
   if (!scan.read) return 'unknown';
-  if (scan.routes.some((r) => r.path === route)) return true;
+  const shape = routeShape(route);
+  if (scan.routes.some((r) => r.path !== null && routeShape(r.path) === shape)) return true;
   return scan.routesComplete ? false : 'unknown';
 }

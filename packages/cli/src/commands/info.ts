@@ -18,7 +18,7 @@ import { distLink, manifestFile } from '../core/build-report.js';
 import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, projectPath, projectText, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
-import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
+import { pageStruct, readInPart, routeRegistered, routeShape, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
 
@@ -242,7 +242,10 @@ function structFor(scan: RustScan | null, config: BuildConfig, page: string, ctx
   // A bind at a route binds the route's page: the first its js names (BB-104; packages/build manifest.ts).
   const found = pageStruct(scan, page, Object.keys(config.routes).filter((route) => config.routes[route][0] === page));
   // One at a route that build.ts may hold, but that was not read there, may be this page's.
-  if (found === null && routesUnread(config) && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
+  if (found === null && routesUnread(config)) {
+    const read = new Set(Object.keys(config.routes).map(routeShape));
+    if (scan.binds.some((b) => b.page?.startsWith('/') && !read.has(routeShape(b.page)))) return 'unknown';
+  }
   if (found === null || found === 'unknown') return found;
   if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
     cut.push(`page ${shownName(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${shownName(found.name)} were left out (at most ${INFO_CAPS.fields})`);
