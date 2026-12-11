@@ -29,7 +29,7 @@ MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
 project's MCP entry under the `forma-stack` key; Claude Code's launches
 `{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`.
 With `codex` or `claude-desktop` it prints the entry for your own config. The
-read-only tools (`info`, `check`, `explain`, `docs`) arrive in the next session
+read-only tools (`info`, `check`, `explain`, `docs`, `scaffold`) arrive in the next session
 started at the app root; approve the server when the client asks.
 
 ## 2. Start from the app's AGENTS.md block
