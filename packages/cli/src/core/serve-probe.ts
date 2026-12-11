@@ -316,6 +316,7 @@ export const localRefusalMessage = (refusal: string): string => `this sandbox re
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${route}`);
+  const restore = loopbackDirect();
   try {
     const res = await fetch(url, {
       redirect: 'manual',
@@ -328,12 +329,29 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
     if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${route}`);
     const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
     return errno === 'EPERM' || errno === 'EACCES' ? `connect ${errno}` : null;
+  } finally {
+    restore();
   }
 }
 
+/**
+ * Keeps this process's requests to the loopback address out of the proxy that
+ * NODE_USE_ENV_PROXY turns on (BB-097), until the function it returns is
+ * called: Node reads NO_PROXY, its lower-case name first, at each request.
+ */
+function loopbackDirect(): () => void {
+  const { no_proxy: before, NO_PROXY: upper } = process.env;
+  process.env.no_proxy = [before ?? upper, '127.0.0.1', '[::1]'].filter(Boolean).join(',');
+  return () => {
+    if (before === undefined) delete process.env.no_proxy;
+    else process.env.no_proxy = before;
+  };
+}
+
 const PANIC = /\bpanicked at (.*)$/;
-/** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace. */
+/** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace; after its first line also an Error line or a log line. */
 const PANIC_END = /^(?:$|note:|stack backtrace:)/;
+const ERROR_START = /^[Ee]rror\b/;
 
 /** The last line that passes `test`, or undefined. */
 function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
@@ -351,7 +369,6 @@ function lastPanic(lines: readonly string[]): string | undefined {
 }
 
 /** What stopped the server, where one stream names it (BB-093), the surest first. */
-const ERROR_START = /^[Ee]rror\b/;
 function namedCause(lines: readonly string[]): string | undefined {
   const level = (l: string) => tracingHead(l)?.level;
   return (

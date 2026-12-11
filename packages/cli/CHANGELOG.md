@@ -2,13 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-097): the requests `forma verify full` makes to the app
+  it started do not go through the proxy that `NODE_USE_ENV_PROXY=1` turns on.
+  Before, the proxy refused them: VERIFY-004 on every page of a healthy app.
+
 - Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
   first error line with the list under it, with the place of a tsc error, else
-  its last line. Before, `exited with an error and named no code` for most.
+  its last line, else npm's own error (`Missing script: "typecheck"`). Before,
+  `exited with an error and named no code` for most.
 
 - Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
   rustup cannot choose, is CLI-003, exit 3, with the `rustup` line that installs
-  one. Before, VERIFY-002, exit 2: `Fix the Rust error at its file:line`.
+  or links one. Before, VERIFY-002, exit 2: `Fix the Rust error at its
+  file:line`.
 
 - Bug bash round 4 (BB-094): in a sandbox that refuses local connections (tsx's
   `listen EPERM`, or verify's own requests) `forma verify` answers CLI-010,
