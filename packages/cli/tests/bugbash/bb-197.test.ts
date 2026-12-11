@@ -31,6 +31,16 @@ describe('BB-197: the jsx.d.ts line is for a standard attribute only', () => {
     expect(typesCatalogue('TS2322', lacking(name, type)).fix).toContain('jsx.d.ts');
   });
 
+  it('capture (HTML Media Capture) keeps the jsx.d.ts line', () => {
+    expect(typesCatalogue('TS2322', lacking('capture', 'InputHTMLAttributes')).fix).toContain('jsx.d.ts');
+  });
+
+  it("an SVG name in camelCase gets the line with SVG's hyphenated spelling", () => {
+    const fix = typesCatalogue('TS2322', lacking('vectorEffect', 'SVGAttributes<SVGPathElement>')).fix;
+    expect(fix).toContain('jsx.d.ts');
+    expect(fix).toContain('vector-effect');
+  });
+
   it("recipes/form-post's 'Do not drop the attribute' is about a standard attribute", () => {
     const recipe = readFileSync(path.join(import.meta.dirname, '..', '..', 'knowledge', '3.2.0', 'recipes', 'form-post.md'), 'utf8');
     const paragraph = recipe.split('\n').find((l) => l.includes('Do not drop')) ?? '';
