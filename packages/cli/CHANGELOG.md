@@ -45,7 +45,8 @@
 
 - Bug bash round 5 (BB-144): `info` and `verify` read the crates inside the app
   that Cargo.toml names by path too. Before: a false CLI-007, `rust none` and
-  `no #[folder]` for what such a crate holds. One not read leaves it unknown.
+  `no #[folder]` for what such a crate holds. One not read, as one outside the
+  app, leaves it unknown.
 
 - Bug bash round 5 (BB-143): verify's headline counts the errors over all
   findings, not over those a cut answer shows; its JSON has the count as

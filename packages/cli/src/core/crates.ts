@@ -1,7 +1,7 @@
 // The crates of an app (BB-144): the root's own and those inside the app root
 // that a Cargo.toml names by path, a dependency or a workspace member, and so
 // on from each of them. The Cargo.toml files are read (cargo.ts's readToml);
-// cargo is not run. A crate outside the root is not the app's and is not read.
+// cargo is not run. A crate outside the root is not read, and `unread` says so (D74(d)).
 
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -30,6 +30,7 @@ export function appCrates(root: string): AppCrates {
   const crates: AppCrate[] = [];
   const renamed: Array<[string, string]> = [];
   const unread: string[] = [];
+  let outside = false;
   const queue = [root];
   for (const dir of queue) {
     const file = path.join(dir, 'Cargo.toml');
@@ -58,7 +59,10 @@ export function appCrates(root: string): AppCrates {
     for (const rel of named.slice(0, PATH_CRATES)) {
       const real = realInside(root, path.resolve(dir, rel));
       if (real === 'unread') unread.push(`${projectPath(path.resolve(dir, rel), { root })} could not be read`);
-      else if (real !== null && !queue.includes(real)) {
+      else if (real === 'outside') {
+        if (!outside) unread.push('a crate outside the app was not read');
+        outside = true;
+      } else if (real !== null && !queue.includes(real)) {
         if (queue.length > PATH_CRATES) {
           unread.push(`more than ${PATH_CRATES} crates; ${projectPath(real, { root })} and later ones were not read`);
           return { crates, unread };
@@ -99,16 +103,17 @@ function renamedCrates(doc: TomlTable): Array<[string, string]> {
   return out;
 }
 
-/** The real path of a folder a Cargo.toml names; null when there is none inside the root, 'unread' when that cannot be told or a folder inside leads outside. */
-function realInside(root: string, folder: string): string | null | 'unread' {
+/** The real path of a folder a Cargo.toml names; 'outside' when it is not inside the root, null when there is none there, 'unread' when that cannot be told or a folder inside leads outside. */
+function realInside(root: string, folder: string): string | null | 'unread' | 'outside' {
   if (folder.includes('\0')) return null;
   const inside = (file: string) => file === root || isInsideRel(path.relative(root, file));
   try {
     const real = realpathSync.native(folder);
-    return inside(real) ? real : inside(folder) ? 'unread' : null;
+    if (inside(real)) return real;
   } catch (err) {
-    return isMissing(err) || !inside(folder) ? null : 'unread';
+    if (isMissing(err) && inside(folder)) return null;
   }
+  return inside(folder) ? 'unread' : 'outside';
 }
 
 /** The text of a Cargo.toml whose real path is inside the root. */
