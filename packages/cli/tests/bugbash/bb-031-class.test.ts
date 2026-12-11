@@ -172,7 +172,8 @@ describe("B. the machine's state is not a finding against the page (BB-031)", ()
     ]);
     expect(BUNDLE_FAILURE).toBe('CHECK-001');
     expect(found[0].message).toContain('file name too long');
-    expect(found[1]).toMatchObject({ file: '/app/admin/src/home/app.tsx', line: 1, column: 8 });
+    // path.resolve: on Windows the root /app/admin is on the current drive (D:\app\admin).
+    expect(found[1]).toMatchObject({ file: path.resolve('/app/admin/src/home/app.tsx'), line: 1, column: 8 });
   });
 
   it('the same for a file ("Cannot read file ...: file name too long"), also when a too-many-open-files page is beside it', async () => {
