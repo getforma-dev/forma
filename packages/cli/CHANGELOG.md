@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-136): `forma explain`'s fail excerpt keeps the faulty line
+  when it must shrink (BUILD-612, 613 and 616 lost it). Two sides cut to one
+  text print their file paths only (BUILD-622).
+
 - Bug bash round 5 (BB-137): CHECK-101's fix no longer offers a local that holds
   the first value, which the compiler refuses (BUILD-102, BUILD-610). For a
   one-time read: render the value the signal starts from.
