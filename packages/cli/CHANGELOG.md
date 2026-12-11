@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
+  outside the app root that esbuild or TypeScript quoted (a link, an `extends`):
+  the finding keeps its code and place, with forma's own message.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.

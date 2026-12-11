@@ -365,6 +365,8 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
   const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
   let loc = m.location ?? null;
   let file = loc?.file ? path.resolve(npmDir, loc.file) : '';
+  // The file esbuild read, before the place may move: its text may be quoted (BB-177).
+  const quotes = !coded && file !== '' && !FS_ERROR.test(text) ? file : undefined;
   if (!coded && foreignLocation(file, text)) {
     // Not the app's place: the finding belongs to the entry itself, page-level.
     loc = null;
@@ -383,6 +385,7 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     line: Number(loc?.line) || 0,
     column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
     message: coded ? text.replace(LEADING_CODE, '') : text,
+    ...(quotes !== undefined ? { quotes } : {}),
   };
 }
 
