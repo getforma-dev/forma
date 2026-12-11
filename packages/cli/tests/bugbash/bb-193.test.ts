@@ -34,8 +34,8 @@ function crate(dir: string, name: string): string {
   return path.join(dir, 'Cargo.toml');
 }
 
-/** verify full; cargo build names the app's bin and `libs` (reused), and its binary holds another checkout's folder until a clean. */
-async function verify(root: string, libs: string[]): Promise<string[]> {
+/** verify full; cargo build names the app's bin, `libs` (path crates) and `vendored` (registry crates), all reused, and its binary holds another checkout's folder until a clean. */
+async function verify(root: string, libs: string[], vendored: string[] = []): Promise<string[]> {
   const other = path.join(realpathSync.native(tempDir()), 'orig', 'app');
   write(path.join(other, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n');
   const bin = tempDir();
@@ -47,6 +47,7 @@ async function verify(root: string, libs: string[]): Promise<string[]> {
   const lines = (fresh: boolean) =>
     [
       ...libs.map((file) => JSON.stringify({ reason: 'compiler-artifact', package_id: `path+file://${path.dirname(file)}#0.1.0`, manifest_path: file, target: { kind: ['lib'], name: 'x' }, fresh: true })),
+      ...vendored.map((file) => JSON.stringify({ reason: 'compiler-artifact', package_id: `registry+https://github.com/rust-lang/crates.io-index#${path.basename(path.dirname(file))}@0.1.0`, manifest_path: file, target: { kind: ['lib'], name: 'x' }, fresh: true })),
       JSON.stringify({ reason: 'compiler-artifact', package_id: id, manifest_path: manifest, target: { kind: ['bin'], name: 'app' }, executable: exe, fresh }),
       '',
     ].join('\n');
@@ -99,5 +100,15 @@ describe.skipIf(process.platform === 'win32')('BB-193: every crate of this check
     expect(cleans).toHaveLength(1);
     expect(cleans[0].split(' ')).toEqual(expect.arrayContaining(['app', 'domain', 'deep']));
     expect(cleans[0].split(' ')).not.toContain('shared');
+  }, 60_000);
+
+  it("a registry crate in cargo vendor's vendor/ inside the root is no crate of this checkout", async () => {
+    const root = app();
+    write(path.join(root, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nitoa = "1"\n');
+    const vendored = crate(path.join(root, 'vendor', 'itoa'), 'itoa');
+    const cleans = await verify(root, [], [vendored]);
+    expect(cleans).toHaveLength(1);
+    expect(cleans[0].split(' ')).toContain('app');
+    expect(cleans[0].split(' ')).not.toContain('itoa');
   }, 60_000);
 });
