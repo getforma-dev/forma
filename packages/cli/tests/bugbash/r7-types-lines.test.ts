@@ -13,8 +13,10 @@ import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
 
 describe('the types layer with TypeScript 7', () => {
-  // TypeScript 7.0.2's package.json names no main entry. One that names an entry
-  // without the API keeps its line (tests/types.test.ts, a typescript that noApi).
+  // TypeScript 7.0.2's package.json names no main entry. A known gap: a TypeScript
+  // 7 or later that names a main entry and has no API keeps the old line ('has no
+  // JS API'), because tests/types.test.ts on main pins that line for a 9.9.9 that
+  // noApi. It is recorded in FORMA-400 for a ruling.
   it.each([
     ['7.0.2', { name: 'typescript', version: '7.0.2' }],
     ['10.1.0', { name: 'typescript', version: '10.1.0' }],

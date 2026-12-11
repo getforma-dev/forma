@@ -806,13 +806,13 @@ function named(name: string): string {
   return shown.startsWith('"') ? shown : `'${shown}'`;
 }
 
-/** esbuild's words for a file that is not there. */
 /** esbuild's words for a file it has no loader for, with the file's path in the app. */
 function noLoader(file: string, ctx: PathContext): string {
   const ext = projectText(path.extname(file));
   return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
 }
 
+/** esbuild's words for a file that is not there. */
 function notResolved(specifier: string): string {
   const shown = projectText(specifier);
   return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
