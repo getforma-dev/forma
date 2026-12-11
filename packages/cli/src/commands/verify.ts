@@ -476,15 +476,44 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   return true;
 }
 
+/** cargo's whole line while it waits for a lock: `    Blocking waiting for file lock on <what>`, and nothing else on it. */
+const LOCK_WAIT = new RegExp(`^\\s*${LOCK_WAIT_LINE} on (\\S.*?)\\s*$`);
+/**
+ * The names cargo gives the locks of this app's target folder (cargo 1.93:
+ * `artifact directory` for target/debug, `build directory` for the rest). A
+ * group an earlier verify left can hold these, and only these.
+ */
+const TARGET_LOCKS: ReadonlySet<string> = new Set(['build directory', 'artifact directory']);
+
+/**
+ * The lock a stderr line of cargo says it waits for (BB-066), as cargo names
+ * it (`package cache`, `build directory`), stripped and capped: it is the
+ * child's text. Null for any other line, also one that only holds the words.
+ */
+export function lockWait(line: string): { what: string; target: boolean } | null {
+  const m = LOCK_WAIT.exec(line);
+  if (!m) return null;
+  const what = cap(stripUnsafe(m[1]), 80);
+  return what ? { what, target: TARGET_LOCKS.has(m[1]) } : null;
+}
+
 async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<string | null> {
-  let lockNoted = false;
+  const noted = new Set<string>();
   let reaping: Promise<void> = Promise.resolve();
   const r = await session.run('cargo build', 'cargo', [...CARGO_ARGS], {
     cwd: project.root,
     env: { ...env, CARGO_TERM_COLOR: 'never' },
     onStderrLine: (line) => {
-      if (lockNoted || !line.includes(LOCK_WAIT_LINE)) return;
-      lockNoted = true;
+      const wait = lockWait(line);
+      // One line for each lock, however often cargo says it waits.
+      const key = wait?.target ? 'target' : wait?.what;
+      if (!wait || key === undefined || noted.has(key)) return;
+      noted.add(key);
+      if (!wait.target) {
+        // Another cargo's lock (the package cache while it downloads, say): no group of an earlier verify holds it.
+        st.info.push(`cargo waited for its ${wait.what} lock, which another cargo process holds`);
+        return;
+      }
       reaping = session.reapPrevious().then((n) => {
         st.info.push(
           n > 0

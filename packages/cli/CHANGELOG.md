@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-066): `forma verify full` words a lock wait by the lock
+  cargo names. Before, any `Blocking waiting for file lock` was reported as
+  `cargo is waiting for the target lock, which another process holds (an
+  editor, another build)`, also when another cargo on the machine held the
+  package cache, and verify then looked for process groups to stop. Now only
+  cargo's `build directory` and `artifact directory` are the target lock;
+  any other is `cargo waited for its package cache lock, which another cargo
+  process holds`, and nothing is stopped for it. cargo's whole line is
+  matched, so the same words inside a warning are no lock wait.
+
 - Bug bash round 3 (BB-065): `forma verify` reports an esbuild error at the
   place `forma check` reports it. Before, `VERIFY-001` named the file relative
   to `admin/`, where the build script ran, with esbuild's 0-based column
