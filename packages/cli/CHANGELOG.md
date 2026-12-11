@@ -67,11 +67,15 @@
   error finding, exit 2. One recognizer reads the head in one pass, so the
   same line gives the same finding behind a capture prefix too. A level word
   is the head's only where a head can stand: as the line's first word, after
-  a timer, or after a capture prefix that ends in `|`, `:` or `]`. A line
-  that holds a level word anywhere else (`Error: failed with INFO while
-  reading: MANIFEST-101 ...`, env_logger's `[<time> ERROR app] BIND-101 ...`)
-  is no tracing line and gives the finding it gave before. A thread name may
-  hold spaces. On stderr, `forma verify full` still leaves a line that starts
+  a timer, or after a capture prefix that ends in `|`, `:` or `]`. A timer's
+  words are digits with a time's punctuation and the names a time holds (the
+  months, the days, AM, PM, UTC, GMT). A line that holds a level word
+  anywhere else (`Error: failed with INFO while reading: MANIFEST-101 ...`,
+  `Got INFO from server: MANIFEST-101 ...`, env_logger's `[<time> ERROR app]
+  BIND-101 ...`) is no tracing line and gives the finding it gave before. A
+  thread name may hold spaces. A load line inside a tracing head (`ERROR
+  forma_server::ir: route /about: IR file about.ir: LOAD-102 ...`) keeps its
+  route under every head, the default one included. On stderr, `forma verify full` still leaves a line that starts
   as the default head does to the stdout pass; a WARN or ERROR line in any
   other shape is read there by its level, never dropped.
 

@@ -84,6 +84,8 @@ const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 // last one ended (sticky, no backtracking over a part already read).
 const THREAD_ID = /ThreadId\(\d+\)(?!\S)/y;
 const PROPS_AT = /(?:BIND|RENDER)-\d{3} route /y;
+/** The load form's start at a position: `\S+` reads the one word after `route `, once for each `route` word (linear, as LOAD_HEAD is). */
+const LOAD_AT = /route \S+: IR file /y;
 const PLAIN_WORD = /\S+/y;
 /** The target as tracing's default settings write it, with the space after it. */
 const TARGET_AT = /[\w:]+:\s/y;
@@ -91,9 +93,14 @@ const TARGET_AT = /[\w:]+:\s/y;
 const PREFIX_END = /[|:\]]$/;
 /** The characters of a label up to a space or the `{` that opens a span's fields. */
 const LABEL_RUN = /[^\s{]*/y;
-/** A word a timer prints: digits and a time's punctuation, a month or day name, AM or PM. */
+/**
+ * A word a timer prints: digits and a time's punctuation, or one of the names
+ * a time holds (the twelve months, the seven days, AM, PM, UTC, GMT). The
+ * names are listed: any other capitalized word (`Got`, `App`, `The`) is a
+ * word of some line's text, and the level word after it is no head's level.
+ */
 const TIMER_CHARS = /^[\d:.,+\-/TZs]+$/;
-const TIMER_NAME = /^(?:[A-Z][a-z]{2}|[AP]M|UTC|GMT)$/;
+const TIMER_NAME = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun|[AP]M|UTC|GMT)$/;
 const RFC_DATE = /^\d{4}-\d{2}-\d{2}T/;
 /** The most words of a timer before the level (`Fri Dec 11 00:43:52.835 2026 +01:00`). */
 const TIMER_WORDS = 6;
@@ -244,11 +251,17 @@ function headLevel(line: string, level: number, after: number): { plain: boolean
   return plain ? { plain } : null;
 }
 
-/** Whether a part of the head that follows the thread's name, or the props form, starts at `at`. */
+/**
+ * Whether a part of the head that follows the thread's name, or a fixed form
+ * of the message (props, load), starts at `at`. The load form's `route` and
+ * `/about:` are the message's words, never a thread's name and a label.
+ */
 function headPartAt(line: string, at: number): boolean {
   if (threadIdEnd(line, at) >= 0 || labelEnd(line, at) >= 0) return true;
   PROPS_AT.lastIndex = at;
-  return PROPS_AT.test(line);
+  if (PROPS_AT.test(line)) return true;
+  LOAD_AT.lastIndex = at;
+  return LOAD_AT.test(line);
 }
 
 /**
@@ -485,12 +498,23 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
   };
 }
 
-/** The finding of a tracing line, by its level: a WARN line's is a warning, an ERROR line's an error, any other level's none. */
+/**
+ * The finding of a tracing line, by its level: a WARN line's is a warning, an
+ * ERROR line's an error, any other level's none. Its message is read in the
+ * forms a bare line has (props, load, a code in no fixed form), so a line
+ * keeps its route whatever head it has.
+ */
 function tracingFinding(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic | null {
   if (t.level !== 'WARN' && t.level !== 'ERROR') return null;
   const severity = t.level === 'WARN' ? 'warning' : 'error';
   const bind = parseBindLine(t.message);
-  return bind ? toFinding(bind, severity, ctx) : parseCodedLine(t.message, severity);
+  if (bind) return toFinding(bind, severity, ctx);
+  // The load form, as the bare line on stderr gives it: the route is the
+  // line's own. The message is the text after the code, as the coded
+  // fallback always gave it for a tracing line (bb-042.test.ts).
+  const load = LOAD_LINE.exec(t.message);
+  if (load) return { layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: load[4].trim() || load[3], route: load[1] };
+  return parseCodedLine(t.message, severity);
 }
 
 /**
