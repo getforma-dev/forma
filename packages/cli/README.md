@@ -79,8 +79,9 @@ server log; `forma verify full --timeout <seconds>` (default 540);
 
 A clean `forma check` is not done: only `verify full` builds the app, starts
 its server and requests each route without a parameter in build.ts (open one
-like `/blog/:slug`, and the other routes of `src/main.rs`, yourself). It runs the app's `main()`, so never run it with
-production credentials in the environment.
+like `/blog/:slug`, and the other routes of `src/main.rs`, yourself). It runs
+the app's `main()`, so never run it with production credentials in the
+environment.
 
 ## Exit statuses
 
@@ -128,7 +129,7 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 | Code | Meaning |
 | --- | --- |
-| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line) |
+| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line), or `package.json` does not parse |
 | `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
 | `VERIFY-003` | The app's server exited before verify finished its requests |
 | `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
@@ -247,8 +248,8 @@ in the table below.
   entry and the modules it imports (one outside the app root is named in an info
   line, not read); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
-  entries are not a plain literal, so the check could not find the pages
-  without running it and points to `forma verify build`;
+  entries are not a plain literal, or that has no `entryPoints`, so the check
+  could not find the pages without running it and points to `forma verify build`;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it.
