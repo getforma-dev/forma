@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.js';
 import { agentsCommand, type AgentsData } from '../src/commands/agents.js';
 import { newNextLines, VERIFY_FULL_LINE } from '../src/commands/new.js';
-import { CLIENTS, type Client } from '../src/core/agents.js';
+import { CLIENTS, mergeMcpJson, type Client } from '../src/core/agents.js';
 import { CliRefusal } from '../src/core/codes.js';
 import { ownPackageDir, ownVersion } from '../src/core/versions.js';
 import { makeStack, tempDir, write } from './fixtures.js';
@@ -229,6 +229,26 @@ describe('forma agents --client vscode', () => {
         expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(false);
       }
     }
+  });
+});
+
+describe('forma agents: the README says what a file rewritten with the entry keeps', () => {
+  const README = readFileSync(path.join(ownPackageDir(), 'README.md'), 'utf8').replace(/\s+/g, ' ');
+  const SENTENCE =
+    'A file that is there without a `forma-stack` entry is written again with the entry in it: its other servers and keys stay, laid out anew, and a byte order mark goes. A number JavaScript cannot hold exactly changes (one past its range becomes null), and of a key written twice only the last stays.';
+  const added = (text: string) => mergeMcpJson(text, '.mcp.json', { command: 'node', args: ['x'] });
+
+  it('holds the sentence, and each of its claims is what the merge does', () => {
+    const kept = added('\uFEFF{"a":{"b":[1,"c"]},"mcpServers":{"other":{"command":"y"}}}');
+    expect(kept.state).toBe('missing');
+    expect(kept.text.startsWith('{\n')).toBe(true);
+    expect(JSON.parse(kept.text)).toEqual({ a: { b: [1, 'c'] }, mcpServers: { other: { command: 'y' }, 'forma-stack': { command: 'node', args: ['x'] } } });
+    expect(added('{"n": 12345678901234567890}').text).toContain('"n": 12345678901234567000');
+    expect(added('{"a": 1e400}').text).toContain('"a": null');
+    const twice = added('{"k":1,"k":2}').text;
+    expect(twice).toContain('"k": 2');
+    expect(twice).not.toContain('"k": 1');
+    expect(README.includes(SENTENCE), 'the README holds the sentence').toBe(true);
   });
 });
 
