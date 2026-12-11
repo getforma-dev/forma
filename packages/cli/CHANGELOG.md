@@ -12,7 +12,10 @@
 
 - Bug bash round 7 (BB-194): run in an admin/ that is a link, forma takes the
   folder whose admin/ it is as the app root; with two such folders, verify full
-  is CLI-003, never done.
+  is CLI-003, never done. In such a layout admin/'s files are outside that root
+  by real path, so `forma check` reads none of them, from either folder, and
+  says so; before, check run in the linked folder took it as a TypeScript-only
+  app and ran its compiler, lint and types layers there.
 
 - Bug bash round 7 (BB-193): when the binary cargo reused was built in another
   folder, `forma verify` also cleans every crate of the build inside the app
