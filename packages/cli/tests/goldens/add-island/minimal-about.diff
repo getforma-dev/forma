@@ -1,0 +1,32 @@
+--- a/admin/src/about/app.tsx
++++ b/admin/src/about/app.tsx
+@@ -1,4 +1,4 @@
+-import { h, mount } from '@getforma/core';
++import { h, mount, activateIslands, createSignal } from '@getforma/core';
+ 
+ function About() {
+   return (
+@@ -9,9 +9,23 @@
+         server-rendered build sends no JavaScript.
+       </p>
+       <p><a href="/">Back to app</a></p>
++      <Clock open={false} />
+     </main>
+   );
+ }
++
++type ClockProps = { open: boolean };
++
++function Clock(props: ClockProps) {
++  const [open, setOpen] = createSignal(props.open);
++  return (
++    <section aria-label="Clock">
++      <button onClick={() => setOpen(!open())}>Clock</button>
++      <p>{() => (open() ? 'Open' : 'Closed')}</p>
++    </section>
++  );
++}
+ 
++await activateIslands({ Clock });
+ // The native build uses About as its empty-props root and publishes no JS.
+ mount(() => About(), '#app');

@@ -1,0 +1,28 @@
+--- a/admin/src/home/app.tsx
++++ b/admin/src/home/app.tsx
+@@ -27,11 +27,24 @@
+       </p>
+       <Counter count={props.count} />
+       <p><a href="/about">About this app</a></p>
++      <Clock open={false} />
+     </main>
+   );
+ }
++
++type ClockProps = { open: boolean };
++
++function Clock(props: ClockProps) {
++  const [open, setOpen] = createSignal(props.open);
++  return (
++    <section aria-label="Clock">
++      <button onClick={() => setOpen(!open())}>Clock</button>
++      <p>{() => (open() ? 'Open' : 'Closed')}</p>
++    </section>
++  );
++}
+ 
+-await activateIslands({ Counter });
++await activateIslands({ Counter, Clock });
+ // SSR uses this call to select Home, then removes it from the browser product.
+ // An explicit Browser build retains the mount and its independent zero default.
+ mount(() => Home({ count: 0 }), '#app');

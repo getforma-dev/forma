@@ -6,75 +6,31 @@
 // verify full.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
-import { run } from '../src/cli.js';
+import { describe, expect, it } from 'vitest';
 import { addCommand, type AddData } from '../src/commands/scaffold.js';
-import { createAppBin } from '../src/commands/new.js';
-import { CliRefusal, UsageError } from '../src/core/codes.js';
+import type { CliRefusal } from '../src/core/codes.js';
 import { COMMANDS } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
-import { ownVersion } from '../src/core/versions.js';
 import { UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ownVersion } from '../src/core/versions.js';
 import { useNames } from '../src/gen/page.js';
 import { planProps } from '../src/gen/props-map.js';
-import { install, makeTsOnly, tempDir, write } from './fixtures.js';
+import { makeTsOnly, tempDir, write } from './fixtures.js';
+import { forma, read, refusal, scaffold } from './scaffold-app.js';
 
 const CLI = ownVersion();
-const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-add-')));
-afterAll(() => rmSync(work, { recursive: true, force: true }));
 const GOLDENS = fileURLToPath(new URL('./goldens/add-page/', import.meta.url));
 const COMPILER = fileURLToPath(new URL('../../compiler/src/', import.meta.url));
 const GEN = fileURLToPath(new URL('../src/gen/', import.meta.url));
 
-let count = 0;
-function scaffold(template: 'minimal' | 'native-router' | 'dashboard'): string {
-  const parent = path.join(work, String(count++));
-  mkdirSync(parent);
-  const r = spawnSync(process.execPath, [createAppBin(), 'app', '--template', template], {
-    cwd: parent,
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: 'forma-cli-test',
-      GIT_AUTHOR_EMAIL: 'forma-cli-test@example.invalid',
-      GIT_COMMITTER_NAME: 'forma-cli-test',
-      GIT_COMMITTER_EMAIL: 'forma-cli-test@example.invalid',
-    },
-    encoding: 'utf8',
-    timeout: 60_000,
-  });
-  if (r.status !== 0) throw new Error(`create-app failed: ${r.stderr}`);
-  const root = path.join(parent, 'app');
-  // What the version gate reads of an install (CLI-003).
-  install(path.join(root, 'admin'), { core: '3.2.0', build: '3.2.0' });
-  return root;
-}
-
 const COMMAND = 'forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write';
 const SETTINGS = ['add', 'page', 'settings', '--route', '/settings', '--props', 'theme:String,count:u32', '--island', 'Toggle'];
 
-async function forma(cwd: string, argv: string[]): Promise<{ exit: number; out: string; err: string }> {
-  let out = '';
-  let err = '';
-  const exit = await run(argv, { cwd, reexec: false, stdout: { write: (c: string) => (out += c) }, stderr: { write: (c: string) => (err += c) } });
-  return { exit, out, err };
-}
-
-const read = (root: string, rel: string) => readFileSync(path.join(root, rel), 'utf8');
 const snapshot = (root: string) => ['src/main.rs', 'admin/build.ts'].map((f) => read(root, f));
-
-async function refusal(fn: () => unknown): Promise<CliRefusal | UsageError> {
-  try {
-    await fn();
-  } catch (err) {
-    if (err instanceof CliRefusal || err instanceof UsageError) return err;
-    throw err;
-  }
-  throw new Error('expected a refusal');
-}
 
 const add = async (root: string, args: Partial<Parameters<typeof addCommand.run>[0]> = {}) =>
   addCommand.run({ kind: 'page', name: 'settings', route: '/settings', ...args }, { cwd: root, cliVersion: CLI });
@@ -98,7 +54,7 @@ describe('forma add page: golden diffs, byte-stable, nothing written without --w
       const json = JSON.parse((await forma(root, [...SETTINGS, '--json'])).out) as AddData;
       expect(json).toMatchObject({ schema: 'forma-add/1', ok: true, written: false, shape: template === 'minimal' ? 'route-mode' : 'bound' });
       expect(json.diff).toBe(golden);
-      expect(json.untrusted_fields).toEqual(['diff']);
+      expect(json.untrusted_fields).toEqual(['diff', 'files[].path']);
       expect(json.files).toEqual([
         { path: 'admin/src/settings/app.tsx', action: 'create' },
         { path: 'admin/build.ts', action: 'edit' },

@@ -1,0 +1,25 @@
+--- a/admin/src/home/app.tsx
++++ b/admin/src/home/app.tsx
+@@ -9,7 +9,20 @@
+   </section>;
+ }
+ function Home(props: HomeProps) {
+-  return <main><h1>Home</h1><p>This page is already present in the server HTML.</p><Counter count={props.count} /></main>;
++  return <main><h1>Home</h1><p>This page is already present in the server HTML.</p><Counter count={props.count} /><Clock open={false} /></main>;
+ }
++
++type ClockProps = { open: boolean };
++
++function Clock(props: ClockProps) {
++  const [open, setOpen] = createSignal(props.open);
++  return (
++    <section aria-label="Clock">
++      <button onClick={() => setOpen(!open())}>Clock</button>
++      <p>{() => (open() ? 'Open' : 'Closed')}</p>
++    </section>
++  );
++}
++
+-activateIslands({ Counter });
++activateIslands({ Counter, Clock });
+ mount(() => Home({ count: 0 }), '#app');
