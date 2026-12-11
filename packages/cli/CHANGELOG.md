@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
+  a tracing line whatever settings tracing-subscriber wrote its head with: no
+  timer (`without_time()`), a time that holds a space, a thread name or
+  `ThreadId(01)`, no target (`with_target(false)`), a file and line after the
+  target, or the spans an `#[instrument]` handler adds
+  (`request{method=GET uri=/}:`). The finding has its file, both locations,
+  its route and prop, and a message without tracing's fields; a WARN line is
+  a warning, and an INFO, DEBUG or TRACE line is no finding. Before, only
+  `<one word> LEVEL <target>:` was known: any other shape gave the code with
+  no location and `; Rust src/main.rs:22:5 code="BIND-201" route=/` left in
+  the message, and an INFO line in those shapes that quoted a refusal was an
+  error finding, exit 2. One recognizer reads the head in one pass (the first
+  level word of the line, when no server code stands before it), so the same
+  line gives the same finding behind a capture prefix too.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

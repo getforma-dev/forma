@@ -19,9 +19,12 @@
 // A captured log may put a prefix before each line (docker compose's
 // `app-1  | `, journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's
 // `Error: `). cutCapturePrefix removes it before any pattern runs, so every
-// family's line gives the finding its bare line gives (BB-042). A line that
-// already is a tracing line, and a line whose text before a fixed form names
-// a server code, are not cut: both parse as they did before there was a cut.
+// family's line gives the finding its bare line gives (BB-042). A line whose
+// text before a fixed form names a server code is not cut.
+// A tracing line is known by one recognizer, tracingHead, whatever settings
+// tracing-subscriber wrote its head with (BB-075): its level decides the
+// severity and the quiet rule, and its message is read without tracing's
+// fields. Every place that knows a tracing line asks tracingHead.
 
 import path from 'node:path';
 import type { Manifest } from './build-report.js';
@@ -49,13 +52,10 @@ const CODED_SEPARATOR = /^[\s:]+/;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 /**
- * A tracing line: timestamp, level, target, then the message and its fields.
- * The message is `[^]*`: with `.`, a U+2028 in it made `\s+(.*)$` retry every
- * split of the spaces before it (quadratic).
+ * A tracing level as a whole word. The first one in a line is the line's
+ * level. Each position reads a fixed number of characters (linear, D60).
  */
-const TRACING = /^\S+\s+(WARN|ERROR)\s+[\w:]+:\s+([^]*)$/;
-/** Any tracing line, whatever its level. */
-const TRACING_ANY = /^\S+\s+(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+[\w:]+:\s/;
+const LEVEL = /(?<!\S)(TRACE|DEBUG|INFO|WARN|ERROR)(?!\S)/;
 // tracing's structured fields after the message: ` code="BIND-201" route=/ path=extra`.
 // Every log-parsing pattern runs in linear time (D60, A3: a log is untrusted).
 // One regex for the whole tail, `\s+code=..(?:\s+\w+=(?:"[^"]*"|\S+))*\s*$`, was
@@ -71,16 +71,25 @@ const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // Each is tried from every position of the line and stays linear (D60):
 // - PROPS_HEAD reads a fixed number of characters;
 // - LOAD_HEAD's `\S+` reads the one word after `route `, and a later try
-//   starts after a space, so no word is read by two tries;
-// - TRACING_HEAD starts only at the start of a word that opens with a date,
-//   and reads that word, the level and the target: at most three words a try.
-// tracing's default timer prints an RFC 3339 time; a line with another timer
-// (uptime()'s `0.123456s`, a time of day) is known as a tracing line only
-// without a prefix, by TRACING_ANY, and cutCapturePrefix leaves it whole.
+//   starts after a space, so no word is read by two tries.
+// A tracing line is not found by a pattern of its time: tracingHead finds its
+// level (BB-075).
 const PROPS_HEAD = /(?<![\w-])(?:BIND|RENDER)-\d{3} route /;
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
-const TRACING_HEAD = /(?<!\S)\d{4}-\d{2}-\d{2}T\S*\s+(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+[\w:]+:\s/;
-const HEADS: readonly RegExp[] = [TRACING_HEAD, PROPS_HEAD, LOAD_HEAD];
+const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
+// The parts of a tracing head after the level, each read once from where the
+// last one ended (sticky, no backtracking over a part already read).
+const THREAD_ID = /ThreadId\(\d+\)(?!\S)/y;
+const PROPS_AT = /(?:BIND|RENDER)-\d{3} route /y;
+const PLAIN_WORD = /\S+/y;
+/** The characters of a label up to a space or the `{` that opens a span's fields. */
+const LABEL_RUN = /[^\s{]*/y;
+/** A word a timer prints: digits and a time's punctuation, a month or day name, AM or PM. */
+const TIMER_CHARS = /^[\d:.,+\-/TZs]+$/;
+const TIMER_NAME = /^(?:[A-Z][a-z]{2}|[AP]M|UTC|GMT)$/;
+const RFC_DATE = /^\d{4}-\d{2}-\d{2}T/;
+/** The most words of a timer before the level (`Fri Dec 11 00:43:52.835 2026 +01:00`). */
+const TIMER_WORDS = 6;
 const FIELD = /\s+\w+=(?:"[^"]*"(?=\s|$)|\S+)/y;
 const SPACE = /\s*/y;
 
@@ -93,18 +102,133 @@ export interface BindFinding {
   rust: SourceLocation | null;
 }
 
+/** A tracing line's head, as tracingHead reads it. */
+export interface TracingHead {
+  /** Where the tracing line starts: its timer, or its level when it has none. Text before it is a capture prefix. */
+  start: number;
+  level: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+  /** Where the message starts: after the level and every part of the head that follows it. */
+  message: number;
+}
+
+const WHITESPACE = /\s/;
+
+/** `at`, or the first position after the whitespace that starts there. */
+function afterSpace(line: string, at: number): number {
+  SPACE.lastIndex = at;
+  SPACE.exec(line);
+  return SPACE.lastIndex;
+}
+
+/** The end of the `ThreadId(N)` word at `at`, or -1. */
+function threadIdEnd(line: string, at: number): number {
+  THREAD_ID.lastIndex = at;
+  return THREAD_ID.exec(line) ? THREAD_ID.lastIndex : -1;
+}
+
+/**
+ * The end of the label at `at`, or -1: a part of the head that ends in a
+ * colon and is followed by a space. Spans (`request{method=GET uri=/}:`,
+ * `serve:request{..}:`, joined with no space), the target
+ * (`forma_server::pages:`) and the file and line (`src/pages.rs:99:`,
+ * `src/pages.rs:`, `99:`) are all labels. A span's fields run from `{` to the
+ * next `}:` and may hold spaces. A word that names a server code is never a
+ * label: it is the message (`BIND-102: count is not a number`).
+ * Linear: a label is read once, left to right, and a `{` with no `}:` after
+ * it ends the read of the whole line's head.
+ */
+function labelEnd(line: string, at: number): number {
+  let i = at;
+  for (;;) {
+    LABEL_RUN.lastIndex = i;
+    LABEL_RUN.exec(line);
+    i = LABEL_RUN.lastIndex;
+    if (line[i] !== '{') break;
+    const close = line.indexOf('}:', i);
+    if (close < 0) return -1;
+    i = close + 1;
+  }
+  if (i === at || i >= line.length || line[i - 1] !== ':') return -1;
+  return SERVER_CODE.test(line.slice(at, i)) ? -1 : i;
+}
+
+/**
+ * Where the tracing line whose level is at `level` starts: at its timer. The
+ * timer's words are read back from the level, at most TIMER_WORDS of them,
+ * each one made of a time's characters or a month, day or zone name; a word
+ * that opens with an RFC 3339 date (tracing's default timer) is the whole
+ * timer, so a capture's own time before it (docker compose logs -t) stays in
+ * the prefix. Linear: each word is read once.
+ */
+function timerStart(line: string, level: number): number {
+  let start = level;
+  for (let words = 0; words < TIMER_WORDS; words++) {
+    let end = start;
+    while (end > 0 && WHITESPACE.test(line[end - 1])) end--;
+    let begin = end;
+    while (begin > 0 && !WHITESPACE.test(line[begin - 1])) begin--;
+    if (begin === end) break;
+    const word = line.slice(begin, end);
+    if (!((TIMER_CHARS.test(word) && /\d/.test(word)) || TIMER_NAME.test(word))) break;
+    start = begin;
+    if (RFC_DATE.test(word)) break;
+  }
+  return start;
+}
+
+/**
+ * The head of a tracing line (ANSI stripped, trimmed), as tracing-subscriber's
+ * Full format writes it under any of its settings (BB-075); null when `line`
+ * is not a tracing line. In order: the timer's words (none with
+ * without_time(), several for a time that holds a space), the level as a
+ * whole word, the thread's name and `ThreadId(N)` (with_thread_names,
+ * with_thread_ids), the spans the event is in (`request{method=GET uri=/}:`),
+ * the target (absent with_target(false)), the file and line (with_file,
+ * with_line_number), then the message.
+ * - The level is the first level word of the line. Text before it is the
+ *   timer and any capture prefix (docker compose's `app-1  | `, journald's
+ *   `Dec 10 04:00:00 host app[123]: `). When that text names a server code or
+ *   starts a load line, the line is that refusal and its level word is part
+ *   of its message, so it is no tracing line.
+ * - The thread's name is one word with no shape of its own. It is read as one
+ *   only when a part of the head, or the props form, follows it; otherwise
+ *   the word is the message's first.
+ * - Every label after that (labelEnd) is the head's; the message starts at
+ *   the first word that is none.
+ * One pass, left to right, over patterns that each read a position once: no
+ * pattern per timer, and linear in the line's length (D60).
+ */
+export function tracingHead(line: string): TracingHead | null {
+  const m = LEVEL.exec(line);
+  if (!m) return null;
+  const before = line.slice(0, m.index);
+  if (SERVER_CODE.test(before) || LOAD_HEAD.test(before)) return null;
+  let at = afterSpace(line, m.index + m[1].length);
+  if (threadIdEnd(line, at) < 0 && labelEnd(line, at) < 0) {
+    PLAIN_WORD.lastIndex = at;
+    const word = PLAIN_WORD.exec(line);
+    if (word && !SERVER_CODE.test(word[0])) {
+      const next = afterSpace(line, PLAIN_WORD.lastIndex);
+      PROPS_AT.lastIndex = next;
+      if (next > at + word[0].length && (threadIdEnd(line, next) >= 0 || labelEnd(line, next) >= 0 || PROPS_AT.test(line))) at = next;
+    }
+  }
+  const id = threadIdEnd(line, at);
+  if (id >= 0) at = afterSpace(line, id);
+  for (let end = labelEnd(line, at); end >= 0; end = labelEnd(line, at)) at = afterSpace(line, end);
+  return { start: timerStart(line, m.index), level: m[1] as TracingHead['level'], message: at };
+}
+
 /**
  * `line` (ANSI stripped, trimmed) without a capture prefix: from where its
- * first fixed form starts (a tracing line's time, a props line's code, a
+ * first fixed form starts (a tracing line's timer, a props line's code, a
  * load line's `route`), or as it is when it holds none or starts with one.
- * The leftmost start wins, so a tracing line that quotes a props line is
- * still a tracing line, and a props line whose message quotes anything is
- * still a props line. A line in no fixed form keeps its prefix: the coded
- * fallback finds a code anywhere in it.
- * A line that already is a tracing line (TRACING_ANY: one word, a level, a
- * target) has no prefix, whatever its timer prints: it is read by its level,
- * as it was before there was a cut, so a props or load form inside its
- * message never takes its head away. TRACING_ANY is anchored and linear.
+ * A tracing line (tracingHead) starts at its timer, whatever the timer
+ * prints, and is never cut inside: a props or load form in its message never
+ * takes its head away, so it is read by its level. A props line whose message
+ * quotes anything is still a props line (the leftmost start wins). A line in
+ * no fixed form keeps its prefix: the coded fallback finds a code anywhere in
+ * it.
  * Text that names a server code is no capture prefix either: a coded line
  * in no fixed form that quotes a fixed form later (`MANIFEST-101 bad manifest
  * (while handling BIND-101 route / props x: y)`) keeps its own code. A cut
@@ -112,7 +236,13 @@ export interface BindFinding {
  * reads a fixed number of characters at each position (linear).
  */
 export function cutCapturePrefix(line: string): string {
-  if (TRACING_ANY.test(line)) return line;
+  const head = tracingHead(line);
+  if (head) return line.slice(head.start);
+  return cutFixedForm(line);
+}
+
+/** cutCapturePrefix for a line that is no tracing line. */
+function cutFixedForm(line: string): string {
   let at = -1;
   for (const head of HEADS) {
     const i = line.search(head);
@@ -122,9 +252,20 @@ export function cutCapturePrefix(line: string): string {
   return line.slice(at);
 }
 
-/** A line of the server's output as the patterns read it: ANSI stripped, trimmed, a capture prefix cut. */
-function logLine(raw: string): string {
-  return cutCapturePrefix(raw.replace(ANSI, '').trim());
+/** A line of the server's output as the two passes read it. */
+interface LogLine {
+  /** The level and the message (tracing's fields stripped) of a tracing line; null for any other line. */
+  tracing: { level: TracingHead['level']; message: string } | null;
+  /** The line without a capture prefix. */
+  text: string;
+}
+
+/** A line of the server's output as the patterns read it: ANSI stripped, trimmed, known as a tracing line or cut at its fixed form. */
+function logLine(raw: string): LogLine {
+  const line = raw.replace(ANSI, '').trim();
+  const head = tracingHead(line);
+  if (!head) return { tracing: null, text: cutFixedForm(line) };
+  return { tracing: { level: head.level, message: stripFields(line.slice(head.message)) }, text: line.slice(head.start) };
 }
 
 /** Parses one line in the PropsError Display form; null when it is not one. */
@@ -142,11 +283,10 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
-/** Strips ANSI and a tracing prefix and fields; null when the line is not a WARN or ERROR event. */
+/** Strips ANSI and a tracing head and fields; null when the line is not a WARN or ERROR event. */
 export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message: string } | null {
-  const m = TRACING.exec(line.replace(ANSI, '').trim());
-  if (!m) return null;
-  return { level: m[1] as 'WARN' | 'ERROR', message: stripFields(m[2]) };
+  const t = logLine(line).tracing;
+  return t && (t.level === 'WARN' || t.level === 'ERROR') ? { level: t.level, message: t.message } : null;
 }
 
 /**
@@ -272,7 +412,10 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
     }
   };
   for (const raw of stderr.split(/\r?\n/)) {
-    const line = logLine(raw);
+    const read = logLine(raw);
+    // A tracing line is the stdout pass's, read by its level; INFO and below are never findings.
+    if (read.tracing) continue;
+    const line = read.text;
     const bind = parseBindLine(line);
     if (bind) {
       add(toFinding(bind, 'error', ctx));
@@ -283,14 +426,12 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
       add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
       continue;
     }
-    // A tracing line is the stdout pass's, read by its level; INFO and below are never findings.
-    if (TRACING_ANY.test(line)) continue;
     const coded = parseCodedLine(line, 'error');
     if (coded) add(coded);
   }
   for (const raw of stdout.split(/\r?\n/)) {
-    const t = tracingMessage(logLine(raw));
-    if (!t) continue;
+    const t = logLine(raw).tracing;
+    if (!t || (t.level !== 'WARN' && t.level !== 'ERROR')) continue;
     const severity = t.level === 'WARN' ? 'warning' : 'error';
     const bind = parseBindLine(t.message);
     if (bind) {
