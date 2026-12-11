@@ -102,3 +102,62 @@ describe('BB-107: one info line says which call was read', () => {
     expect(info.info?.filter((l) => l.includes('calls build()'))).toEqual([]);
   });
 });
+
+// A call that was not read whole: the widget's call was picked in its place,
+// which gave verify full the very CLI-007 that BB-107 is about, and check "no
+// findings" with no line that the app's call could not be read.
+describe('BB-107: a call that was not read whole', () => {
+  const SHARED = "import { pages } from './app.options.js';\n";
+  const SPREAD = "await build({ ...pages, outputDir: 'dist', routes: { '/': { js: ['home'], css: [] } } });\n";
+  const options = (change: string) => `const options = { ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], outputDir: 'dist' };\n${change}\nawait build(options);\n`;
+  const link = (root: string) => {
+    const project = findProject(root);
+    return distLink(project, readBuildConfig(project)).state;
+  };
+
+  it('its outputDir is known, and the server embeds that folder: it is the one read', async () => {
+    for (const calls of [WIDGET + SHARED + SPREAD, SHARED + SPREAD + WIDGET]) {
+      const root = app(calls, embeds('admin/dist/'));
+      expect(readBuildConfig(findProject(root))?.unread).toContain('build call');
+      expect(link(root)).toBe('same');
+      const { exit, data } = (await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: CLI })) as { exit: number; data: CheckData };
+      expect(exit).toBe(0);
+      expect(data.diagnostics.map((d) => d.code)).toEqual(['CHECK-103']);
+      expect(data.info).toContain(LINE);
+      expect(data.info.join('\n')).not.toContain('declares no server-rendered entry');
+    }
+    expect(pages(app(WIDGET + options('Object.assign(options, { strict: true });'), embeds('admin/dist/')))).toEqual(['home']);
+  });
+
+  it('its folder is not known, and the server embeds no folder that another call writes: it is the one read', () => {
+    for (const change of ['Object.assign(options, more);', 'more(options);', 'options[key] = 1;']) {
+      const root = app(WIDGET + options(change), embeds('admin/dist/'));
+      const config = readBuildConfig(findProject(root));
+      expect(config?.unread, change).toEqual(['build call']);
+      expect(config?.calls, change).toMatchObject({ count: 2, line: 5 });
+      expect(link(root), change).toBe('same');
+    }
+    // Two folders of the frontend: which the call writes is not known, and nothing is said of it.
+    const two = app(WIDGET + options('more(options);'), embeds('admin/dist/', 'admin/public/'));
+    expect(readBuildConfig(findProject(two))?.unread).toEqual(['build call']);
+    expect(link(two)).not.toBe('differs');
+  });
+
+  it('nothing says which is embedded: the first with server-rendered pages, and the other is named as not read', async () => {
+    for (const calls of [APP + options('more(options);'), options('more(options);') + APP]) {
+      const root = app(calls, embeds());
+      const config = readBuildConfig(findProject(root));
+      expect(config?.entryPoints.map((e) => e.page)).toEqual(['home']);
+      expect(config?.unread).toEqual(['build call']);
+      const { data } = (await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: CLI })) as { data: CheckData };
+      expect(data.diagnostics.map((d) => d.code)).toContain('CHECK-103');
+    }
+    expect(readBuildConfig(findProject(app(WIDGET + options('more(options);'), null)))?.unread).toEqual(['build call']);
+  });
+
+  it('control: the call the server embeds was read, so the other is no matter', () => {
+    const config = readBuildConfig(findProject(app(options('more(options);') + APP, embeds('admin/dist/'))));
+    expect(config?.unread).toEqual([]);
+    expect(config?.entryPoints.map((e) => e.page)).toEqual(['home']);
+  });
+});
