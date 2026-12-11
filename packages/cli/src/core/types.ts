@@ -97,6 +97,8 @@ interface Session {
   builder?: TS.SemanticDiagnosticsBuilderProgram;
   /** Where the imports of the builder's program resolved to. */
   resolved?: Resolutions | null;
+  /** The files of the builder's program that declare for other files: see declaring(). */
+  declaring?: string;
 }
 
 /** Where each import of a program resolved to ('' for nowhere), by file, name and mode. */
@@ -120,6 +122,17 @@ function resolutions(program: TS.Program): Resolutions | null {
 function sameResolutions(before: Resolutions, now: Resolutions): boolean {
   for (const [key, file] of now) if ((before.get(key) ?? file) !== file) return false;
   return true;
+}
+
+/**
+ * The files of a program that declare names for files that do not import them
+ * (a script, `declare global`, `declare module '...'`), each with its version.
+ * TypeScript's builder does not see every file that a change to one reaches.
+ */
+function declaring(ts: TypeScript, program: TS.Program): string {
+  const widely = (st: TS.Statement): boolean => ts.isModuleDeclaration(st) && (ts.isStringLiteral(st.name) || (st.flags & ts.NodeFlags.GlobalAugmentation) !== 0);
+  const files = program.getSourceFiles().filter((sf) => !ts.isExternalModule(sf) || sf.statements.some(widely));
+  return JSON.stringify(files.map((sf) => [sf.fileName, (sf as TS.SourceFile & { version?: string }).version]));
 }
 
 const sessions = new Map<string, Session>();
@@ -435,8 +448,8 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
   // A new program every time, over the cached source files: one that is given
   // the old program takes the old resolutions of unchanged files from it
-  // (BB-111). The builder adds the findings of the files it knows to be
-  // unaffected, which holds only while the imports resolve as they did.
+  // (BB-111). The old builder's findings are taken over only while the imports
+  // resolve as they did and no file that declares for the others changed.
   const program = ts.createProgram({
     rootNames,
     options,
@@ -445,10 +458,16 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     ...(parsed.projectReferences ? { projectReferences: parsed.projectReferences } : {}),
   });
   const resolved = resolutions(program);
-  const same = resolved !== null && s.resolved != null && sameResolutions(s.resolved, resolved);
+  const declares = declaring(ts, program);
+  const same = resolved !== null && s.resolved != null && sameResolutions(s.resolved, resolved) && s.declaring === declares;
   s.resolved = resolved;
+  s.declaring = declares;
   s.builder = ts.createSemanticDiagnosticsBuilderProgram(program, s.host, same ? s.builder : undefined, configErrors);
   const b = s.builder;
+  // The builder has taken over the findings of every unchanged file. This
+  // drops those of the files a changed one reaches, which it does only when
+  // asked for the affected files one by one; none is checked here.
+  b.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true);
   const inside: TS.SourceFile[] = [];
   for (const sf of b.getProgram().getSourceFiles()) {
     const real = outside(sf.fileName);
