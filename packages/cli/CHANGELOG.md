@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-168): `forma verify full` requests a page whose route
+  holds a space, as a browser does (`%20`); before, the route was refused as
+  no path on the server (VERIFY-004), and the app was never done.
+
 - Bug bash round 6 (BB-161): a package.json that does not parse is a VERIFY-001
   of `forma verify` at that file and the parser's line, exit 2; before, it was
   CLI-003, exit 3, fix `npm ci`.
