@@ -290,7 +290,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
       throw new CliRefusal(
         'CLI-003',
-        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}`,
+        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`,
         ['npm install --no-workspaces'],
         { dir: project.npmDir, untrusted_fields: ['dir'] },
       );

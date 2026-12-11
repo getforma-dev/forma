@@ -59,14 +59,15 @@ const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
 });
 
 /** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
-const FORMA_TYPE_FIXES: readonly { code: string; message: string; fix: string }[] = [
+const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fix: string }[] = [
   {
-    code: 'TS2322',
+    // TS2345 where the row is a function with a block body.
+    codes: ['TS2322', 'TS2345'],
     message: "Type 'Element' is not assignable to type 'string | number | HTMLElement'",
-    fix: "In a createList row, cast the JSX: r => (<li>…</li>) as HTMLElement (Forma 3.2's types need it)",
+    fix: "In a createList row, cast the JSX it returns: (<li>…</li>) as HTMLElement (Forma 3.2's types need it)",
   },
   {
-    code: 'TS2786',
+    codes: ['TS2786'],
     message: "Its return type 'unknown' is not a valid JSX element",
     fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
   },
@@ -74,7 +75,7 @@ const FORMA_TYPE_FIXES: readonly { code: string; message: string; fix: string }[
 
 /** The catalogue entry of a TypeScript error. */
 export function typesCatalogue(code: string, message = ''): CatalogueEntry {
-  const known = FORMA_TYPE_FIXES.find((f) => f.code === code && message.includes(f.message));
+  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && message.includes(f.message));
   return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
 }
 

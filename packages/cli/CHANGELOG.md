@@ -19,8 +19,8 @@
 
 - Bug bash round 4 (BB-117, BB-118): the `AGENTS.md` block and the skill show
   the list row and the `browserOnly` component in the form Forma 3.2's types
-  take, and `forma check`'s fix line for the TS2322 and the TS2786 they gave
-  names that form.
+  take, and `forma check`'s fix line for the TS2322, TS2345 and TS2786 they
+  gave names that form.
 
 - Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
   minors, CLI-001 says which side is at which version, and the next lines bring
@@ -32,8 +32,9 @@
   and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
 
 - Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
-  refused as that (CLI-003), with a next line that clears it, `npm install
-  --no-workspaces`. Before: "Forma is not installed", next `npm ci`, for ever.
+  refused as that (CLI-003), with a next line that clears it until the next
+  install at the workspace's root, `npm install --no-workspaces`. Before:
+  "Forma is not installed", next `npm ci`, for ever.
 
 - Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
   esbuild failed to load, the next call loads it in a fresh worker, so
