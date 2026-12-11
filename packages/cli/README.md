@@ -9,6 +9,7 @@ work in them. In an app made by `@getforma/create-app` it:
 - explains every diagnostic code, with a failing and a passing example;
 - reads the Forma docs and recipes of the app's version from its own files,
   with no network;
+- adds a page, or an island in one, as a diff or written to the files;
 - writes the Forma rules for coding agents into the app's `AGENTS.md`.
 
 The CLI is installed in the app at an exact version. Its minor is the app's
@@ -54,9 +55,11 @@ forma verify build               # the frontend build, with its findings
 forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route without a parameter in build.ts
 forma explain <CODE>             # why, the fix, and a failing and a passing example
 forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
+forma add page <name> --route <path>   # a page that Rust renders: the diff; --write writes it and checks the app
+forma add island <Name> --page <page>  # an island in such a page: the diff; --write writes it and checks the app
 forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
 forma new <name> --template minimal|native-router|dashboard [--agents <client>]
-forma mcp                        # the read-only tools (info, check, explain, docs); the client starts it, from the config forma agents writes
+forma mcp                        # the read-only tools (info, check, explain, docs, scaffold); the client starts it, from the config forma agents writes
 ```
 
 forma reads a Rust server only where `Cargo.toml` stands beside
@@ -66,10 +69,38 @@ forma reads a Rust server only where `Cargo.toml` stands beside
 `forma --version` prints the version. More flags: `forma check --no-types`
 skips the TypeScript layer and `forma check --log <file|->` reads a captured
 server log; `forma verify full --timeout <seconds>` (default 540);
+`forma add page --props "theme:String,count:u32" --island Toggle`;
 `forma agents --client claude --skill` also copies the `forma-stack` skill;
 `forma info --cursor <n>`, `forma check --cursor <n>` and
 `forma docs --cursor <n>` continue a cut answer. The recipes are
 `forma docs recipes` and `forma docs recipes/<name>`.
+
+## Adding a page or an island
+
+```sh
+forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write
+forma add island Clock --page settings --write
+```
+
+Without `--write`, each prints the diff and writes nothing; `git apply` takes
+that diff. With it, all the files are written or none, and the answer holds
+`forma check`'s. Neither runs anything of the app. A coding agent with the MCP
+tools gets the same diff from `scaffold`, which never writes.
+
+`forma add page` makes `admin/src/<name>/app.tsx`, its three lines in
+`admin/build.ts`, and in `src/main.rs` the props struct, the bind, the route
+and the handler. The handler passes empty values: give it the real ones. A
+number is `f64` in Rust unless `--props` names another numeric type.
+
+`forma add island` edits the page's own file: the component, its name in
+`activateIslands`, what it needs from `@getforma/core`, and `<Clock />` at the
+end of the page's root element. The component is a button that opens a line of
+text, to make into yours.
+
+Both know the shapes of the 3.2 templates. In a file of another shape they
+refuse with `CLI-004` and print the code to place by hand. A page inside a
+native router's layout, that layout itself, and a page that the browser renders
+are `CLI-012`, with the recipe to read.
 
 ## The loop, and done
 
@@ -161,6 +192,7 @@ npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with
 npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per session, --docs-only, no network
 npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
 npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
+npm test -- scaffold-                  # steps 6.1-6.3: forma add and the tool scaffold, golden diffs per template
 npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
 node scripts/e2e.mjs                   # every command and MCP tool, on the packed CLI in fresh 3.2.0 apps
 node scripts/agent-e2e.mjs             # step 5.3: a scripted agent's session, through the shell and through .mcp.json
@@ -172,8 +204,8 @@ node scripts/check-skill.mjs           # the forma-stack skill
 
 ### How each command is built
 
-`forma mcp` serves the read-only tools of the command table (today `info`,
-`check`, `explain` and `docs`) to an MCP client over stdio, as the server
+`forma mcp` serves the read-only tools of the command table (`info`, `check`,
+`explain`, `docs` and `scaffold`) to an MCP client over stdio, as the server
 `forma-stack`. It serves the app it is installed in and nothing else, so a
 client launches it from the app root with
 `node admin/node_modules/@getforma/cli/bin/forma.js mcp`; run from anywhere
@@ -193,8 +225,8 @@ call abandons a bundle at its deadline or meets a service that died (at once
 when no other call holds the service, otherwise when the last one lets go);
 the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
-`check` and `info` stay listed and answer `CLI-005` with the shell line that
-runs them.
+`check`, `info` and `scaffold` stay listed and answer `CLI-005` with the shell
+line that runs them.
 
 `forma agents [--client claude|cursor|vscode|codex|claude-desktop] [--skill] [--check]`
 (step 3.2) writes the Forma rules block into `AGENTS.md` at the app root,
@@ -243,6 +275,35 @@ denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
 bytes), or when a file `forma agents` would merge into is larger than forma
 reads (4 MiB): save it as UTF-8 text under 4 MiB, then re-run. Every code is
 in the table below.
+
+`forma add page <name> --route /x [--props "a:String,n:u32"] [--island Name] [--write]`
+and `forma add island <Name> --page <page> [--write]` (steps 6.1 and 6.2), and
+the MCP tool `scaffold` (6.3), share one planner, `src/gen/plan.ts`: it reads
+the nearest app, checks its versions and its install, and gives each file's
+change. A page (`src/gen/page.ts`) is put in by anchors: each edit site in
+`src/main.rs` and `admin/build.ts` is one line of the 3.2.0 templates, and a
+missing or repeated one is `CLI-004` with the snippet. The struct comes from the
+compiler's `pagePropsRust`, vendored in `src/gen/props-rust.ts` and held
+byte-equal by a test; a TS `number` is `f64` unless `--props` names a narrower
+Rust numeric type (D31). On native-router the page is a standalone page outside
+the navigation layout. An existing page folder is `CLI-018`; a name or route
+already in use (routes compared as `forma info` compares them), a name
+`src/main.rs` imports, a Rust keyword or an item it declares is a usage
+refusal. An island (`src/gen/island.ts`) is put in by the page's syntax tree
+(`src/gen/page-file.ts`): one `mount` of a function, whose page is one element.
+Another shape is `CLI-004`; a name that is taken in the file, or registered by
+another page of the same navigation group (the build's `BUILD-827`), is a usage
+refusal. A file that is not UTF-8 text, or is over 1 MiB, is `CLI-021`, and a
+link `CLI-017`.
+
+Without `--write` the same app and arguments give the same bytes. The diff
+shows each character that a terminal acts on or a reader cannot see as
+`<U+XXXX>`, with one `info` line; `--write` keeps the true bytes, and inserted
+lines end as the file's own do. `--write` stages every file before it renames
+one (`writeAllSafe`), then runs the fast check, types layer included: the
+answer's `check` is its `forma-check/1` object, or its refusal, and the exit
+status is the check's. The answer stays within 12,000 characters: fewer
+findings first, then a diff that says it is cut.
 
 `forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads

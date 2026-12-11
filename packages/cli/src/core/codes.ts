@@ -76,9 +76,10 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
     exit: 3,
     next: "Fix the file's permissions, or pick a folder you can write to",
   },
-  // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
-  // that it cannot edit byte for byte.
-  // Two callers, both in agents.ts: 'not UTF-8 text' is refuseUnplaceable
+  // D65(b) (bug bash BB-032, BB-050): a file forma agents or forma add would
+  // have to edit that it cannot edit byte for byte.
+  // Three callers: forma add's readSource (gen/source.ts), and two in
+  // agents.ts: 'not UTF-8 text' is refuseUnplaceable
   // (BB-050), and 'larger than forma reads' is the write door's refusal of a
   // file over the read cap (BB-032: it is refused, not read whole and
   // appended to).

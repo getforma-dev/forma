@@ -177,7 +177,7 @@ describe('forma add page: refusals', () => {
     expect((await forma(root, ['add', 'page', 'a', 'b', '--route', '/a'])).err).toContain('forma add takes <kind> <name>, not also b');
     expect((await forma(root, ['add', 'widget', 'a', '--route', '/a'])).err).toContain('invalid kind');
     expect((await forma(root, ['add', 'page', 'a'])).err).toBe('forma: forma add page needs --route, the path of the page, such as --route /settings\nnext: forma add --help\n');
-    expect((await forma(root, ['add', '--help'])).out).toMatch(/^Usage: forma add <kind> <name> \[flags\] \[--json\]/);
+    expect((await forma(root, ['add', '--help'])).out).toMatch(/^Usage: forma add <page\|island> <name> \[flags\] \[--json\]\n/);
   });
 });
 

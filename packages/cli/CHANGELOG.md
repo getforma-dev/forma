@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- 3.2.3, the scaffold (P6, D77): `forma add page <name> --route /x [--props
+  "a:String,n:u32"] [--island Name]` gives the diff of a page that Rust renders:
+  its TypeScript, the three `build.ts` keys, and the Rust struct, bind, route
+  and handler. `forma add island <Name> --page <page>` gives the diff of an
+  island in one. `--write` writes the files, all or none, and answers with the
+  fast check, whose exit status it takes. A file of another shape is `CLI-004`
+  with the code to place by hand; a router layout or a browser page is
+  `CLI-012`. A fifth MCP tool, `scaffold`, gives the same diff and never writes.
+
 - 3.2.2, the MCP door (D56, D77): `forma agents --client claude` and
   `forma new --agents claude` write the project's `.mcp.json`, so that Claude
   Code offers forma's read-only tools (`info`, `check`, `explain`, `docs`) in

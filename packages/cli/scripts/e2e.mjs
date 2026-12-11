@@ -97,10 +97,10 @@ let codeExits = {};
 
 async function builtCommands() {
   const mod = await import(pathToFileURL(path.join(CLI_DIR, 'dist', 'cli.js')).href);
-  if (!Array.isArray(mod.COMMANDS)) throw new Error('dist/cli.js does not export COMMANDS');
+  if (!Array.isArray(mod.TABLE)) throw new Error('dist/cli.js does not export TABLE');
   if (!mod.CODES || typeof mod.CODES !== 'object') throw new Error('dist/cli.js does not export CODES');
   codeExits = Object.fromEntries(Object.entries(mod.CODES).map(([code, info]) => [code, info.exit]));
-  return mod.COMMANDS.map((c) => ({ name: c.name, mcpTool: c.mcpTool }));
+  return mod.TABLE.map((c) => ({ name: c.name, mcpTool: c.mcpTool }));
 }
 
 /** The exit status the CLI door gives an MCP refusal: its code's (codes.ts), 2 for a usage refusal, 1 for a failure. */

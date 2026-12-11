@@ -112,9 +112,9 @@ const EXIT_WORDS: Record<2 | 3, string> = {
 
 /** What to change for the CLI codes whose refusal has no next line to run. */
 const CLI_FIX: Partial<Record<CliCode, string>> = {
-  // BB-080: what clears forma agents' CLI-004; the catalogue next line that follows is forma add's (3.2.3).
+  // BB-080: what clears forma agents' CLI-004, then forma add's, whose the catalogue next line is too.
   'CLI-004':
-    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line.',
+    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line. For forma add: the refusal prints the code and where each part of it goes.',
   // BB-081.
   'CLI-017':
     'Look at the path the refusal names (ls -ld). A link: replace it with a plain file or folder of the app\'s own. A directory where forma writes a file, or a file where it needs a folder: move or remove it. Then re-run the command.',
@@ -125,9 +125,13 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 
 /** Why, for the CLI codes whose meaning alone does not say what happened. */
 const CLI_WHY: Partial<Record<CliCode, string>> = {
-  // BB-080: in 3.2.1 forma agents is the one command that refuses with CLI-004.
+  // BB-080: forma agents and, from 3.2.3, forma add refuse with CLI-004.
   'CLI-004':
-    'forma found no single place to write. forma agents replaces only the text between one BEGIN:forma-agent-rules marker line and the one END:forma-agent-rules marker line below it in AGENTS.md. It refuses when the file holds another number of either marker (two blocks after a merge, a marker line deleted) or has the END line above the BEGIN line. Nothing was written to any file.',
+    'forma found no single place to write. forma agents replaces only the text between one BEGIN:forma-agent-rules marker line and the one END:forma-agent-rules marker line below it in AGENTS.md. It refuses when the file holds another number of either marker (two blocks after a merge, a marker line deleted) or has the END line above the BEGIN line. forma add edits src/main.rs, admin/build.ts and the file of a page only in the shapes of the 3.2 templates: it refuses when a line it puts its own beside is missing or there twice, or the file of a page has another shape. Nothing was written to any file.',
+  'CLI-012':
+    'forma add writes a page that Rust renders, or an island in one. It puts no page inside a native router\'s layout, edits no such layout, and adds nothing to a page that the browser renders: each takes choices that are yours, and a recipe gives the steps.',
+  'CLI-018':
+    'forma new makes the app\'s folder, and forma add page a folder for the page under admin/src/. One of that name is there already, and was left as it was.',
   // BB-081: the code's meaning names the link faults; forma agents, forma new and forma verify use it for two more.
   'CLI-017':
     'forma writes a file of its own (AGENTS.md, CLAUDE.md, a client config, a skill copy, verify\'s files under target/forma-cli/) only as a plain file in plain folders. It refuses when the target or a folder on the way is a symlink, or the target has more than one hard link: a write there could change a file outside the app. The same code refuses a target that is a directory or another thing that is not a regular file, and a file where a folder is needed. Nothing was written; the refusal names the path and which of these it found.',
@@ -136,7 +140,7 @@ const CLI_WHY: Partial<Record<CliCode, string>> = {
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
   // D65(b).
   'CLI-021':
-    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file. A file over the read cap is never read: forma agents refuses it with this code (AGENTS.md, CLAUDE.md, or a client config it would merge its entry into). forma agents --check refuses both, the file that is not UTF-8 text and the file over the read cap, with this code too: it names the first such file in the order it checks them, and calls no such file stale.',
+    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file. A file over the read cap is never read: forma agents refuses it with this code (AGENTS.md, CLAUDE.md, or a client config it would merge its entry into). forma agents --check refuses both, the file that is not UTF-8 text and the file over the read cap, with this code too: it names the first such file in the order it checks them, and calls no such file stale. forma add refuses a file it would edit the same way: one that is not UTF-8 text, or is over 1 MiB.',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);
