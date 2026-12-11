@@ -3,8 +3,16 @@
 // every answer, and the findings were cut to one a page to make room. At most
 // 16 lines, as forma info's: past that, the last one counts the rest.
 
+import { cpSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { checkCommand } from '../../src/commands/check.js';
 import { checkText, renderCheck, type CheckInput } from '../../src/core/render.js';
+import { ownVersion } from '../../src/core/versions.js';
+import { makeTsOnly, tempDir, write } from '../fixtures.js';
+
+const OWN_TS = path.dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
 
 const answer = (lines: number, cursor = 0) => {
   const input: CheckInput = {
@@ -41,4 +49,19 @@ describe("BB-112: check's info lines are bounded", () => {
     expect(data.info).toHaveLength(16);
     expect(data.info[0]).toContain('cursor 40 is past the end');
   });
+
+  it("a line that says what was not read stays: the log's, and a layer's n/a", async () => {
+    const mono = tempDir();
+    const app = makeTsOnly(path.join(mono, 'app'));
+    cpSync(OWN_TS, path.join(app, 'node_modules', 'typescript'), { recursive: true });
+    for (let i = 0; i < 40; i++) write(path.join(mono, 'shared', `token-${i}.ts`), `export const t${i} = ${i};\n`);
+    write(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions: { module: 'ESNext', moduleResolution: 'bundler', lib: ['ES5'], types: [] }, include: ['src', '../shared'] }));
+    write(path.join(app, 'src', 'a.ts'), 'export const a = 1;\n');
+    write(path.join(app, 'server.log'), 'a line of the log\n'.repeat(80_000));
+    const { info } = (await checkCommand.run({ log: 'server.log' }, { cwd: app, cliVersion: ownVersion() })).data;
+    expect(info).toHaveLength(16);
+    expect(info.filter((l) => l.startsWith('log cut at 1 MiB'))).toHaveLength(1);
+    expect(info.filter((l) => l.startsWith('compiler layer n/a'))).toHaveLength(1);
+    expect(info[15]).toMatch(/^\d+ more info lines were left out$/);
+  }, 60_000);
 });
