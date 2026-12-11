@@ -84,10 +84,40 @@ describe('the bin verify runs is chosen from cargo metadata, never by position (
     expect(none.executable).toBeNull();
     expect(none.findings.map((d) => d.code)).toEqual(['VERIFY-002']);
     expect(none.findings[0].message).toMatch(/api.*worker.*seed|seed.*api.*worker/);
-    // A member's bin does not stand in for the root package's.
-    const lib = parse(artifact('seed', tools), '', 0, ROOT, 'mini', null, meta(pkg('mini', []), pkg('tools', ['seed'], null, tools)));
+    // A member's bin does not stand in for the root package's: with no default-members cargo names the root package alone.
+    const mini = pkg('mini', []);
+    const lib = parse(artifact('seed', tools), '', 0, ROOT, 'mini', null, { packages: [mini, pkg('tools', ['seed'], null, tools)], defaultMembers: [mini.id] });
     expect(lib.executable).toBeNull();
     expect(lib.findings).toEqual([]);
+  });
+
+  // The review of PR 270: [package] name = "mini" (a lib only), [workspace] members = ["server"],
+  // default-members = [".", "server"]. `cargo run` runs target/debug/server, and so did verify
+  // before BB-061's fix; with it the bin-less root package was the only candidate, so verify ran
+  // nothing and said "cargo built no binary for the root package".
+  it('a root package with no bin: the packages cargo builds there (default-members) stand in for it', () => {
+    const server = path.join(ROOT, 'server', 'Cargo.toml');
+    const lib = pkg('mini', []);
+    const one = pkg('server', ['server'], null, server);
+    const r = parse(artifact('server', server), '', 0, ROOT, 'mini', null, meta(lib, one));
+    expect(r.executable).toBe(exeOf(ROOT, 'server'));
+    expect(r.findings).toEqual([]);
+    // Two bins among them: the one default-run, else none is run and VERIFY-002 names them.
+    const out = [artifact('seed', server), artifact('server', server)].join('\n');
+    expect(parse(out, '', 0, ROOT, 'mini', null, meta(lib, pkg('server', ['seed', 'server'], 'server', server))).executable).toBe(exeOf(ROOT, 'server'));
+    const none = parse(out, '', 0, ROOT, 'mini', null, meta(lib, pkg('server', ['seed', 'server'], null, server)));
+    expect(none.executable).toBeNull();
+    expect(none.findings.map((d) => d.code)).toEqual(['VERIFY-002']);
+    expect(none.findings[0].message).toMatch(/seed.*server/);
+    // No bin is taken for being named after the bin-less root package: cargo run takes none by name.
+    const named = [artifact('mini', server), artifact('server', server)].join('\n');
+    expect(parse(named, '', 0, ROOT, 'mini', null, meta(lib, pkg('server', ['mini', 'server'], null, server))).executable).toBeNull();
+    // A cargo that does not name its default members (before 1.71): the choice is the one verify had, the only bin cargo built.
+    expect(parse(artifact('server', server), '', 0, ROOT, 'mini', null, { packages: [lib, one], defaultMembers: null }).executable).toBe(exeOf(ROOT, 'server'));
+    // Guard: a root package with a bin is the only candidate, whatever default-members names.
+    const rooted = parse([artifact('mini'), artifact('server', server)].join('\n'), '', 0, ROOT, 'mini', null, meta(pkg('mini', ['mini']), one));
+    expect(rooted.executable).toBe(exeOf(ROOT, 'mini'));
+    expect(rooted.findings).toEqual([]);
   });
 
   it('a build that failed says its own error, not the choice', () => {
