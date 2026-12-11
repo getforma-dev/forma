@@ -14,7 +14,8 @@
 //   the FORMA-301 navigation budget note, are not findings);
 // - the diagnostics JSON, when build.ts names one and the run wrote it (with an
 //   esbuild failure build() writes none, REPORT-0.1 D1);
-// - esbuild's `<file>:<l>:<c>: ERROR: message` lines, as VERIFY-001.
+// - esbuild's `<file>:<l>:<c>: ERROR: message` lines, as VERIFY-001, and its
+//   `error: message` lines, which have no place (BB-139).
 // A failed build with none of these gives one VERIFY-001 with what the script
 // said (scriptError, BB-096).
 
@@ -48,12 +49,16 @@ const FORMATTED = new RegExp(String.raw`^(\S.*?):(\d+):(\d+)  (${CODE})  (.*)$`)
 const PAGE_LEVEL = new RegExp(String.raw`^\(page (.*)\)  (${CODE})  (.*)$`);
 const IR_LINE = new RegExp(String.raw`^\s*IR: (${CODE}) (?:\1 )?(.+?):(\d+):(\d+): (.*)$`);
 // Only BUILD codes: the build also logs notes such as `FORMA-301 N3/N4: ...` budgets.
-const THROWN = /^\s*(?:-\s+)?(?:[A-Za-z]*Error(?: \[\w+\])?: )?(?:@getforma\/build: )?(BUILD-\d{3})(?::\s*|\s+)(.*)$/;
+const THROWN = /^\s*(?:-\s+)?(?:[A-Za-z]*Error(?: \[\w+\])?: |error: )?(?:@getforma\/build: )?(BUILD-\d{3})(?::\s*|\s+)(.*)$/;
 const ESBUILD_ERROR = /^(?:✘ \[ERROR\] )?(\S.*?):(\d+):(\d+): ERROR: (.*)$/;
-const ERROR_LINE = /^(?:[A-Za-z]*Error(?: \[\w+\])?|✘ \[ERROR\]): ?(.*)$/;
+/** The page a coded error with no place names: `BUILD-606 IR emission failed for home: ...`. */
+const FAILED_FOR = / failed for (\S+): /;
+const ERROR_LINE = /^(?:[A-Za-z]*Error(?: \[\w+\])?|✘ \[ERROR\]|error): ?(.*)$/;
+/** The heading esbuild's API puts above its error lines. */
+const ERROR_HEADING = /\bBuild failed with \d+ errors?:$/;
 
 /** A line that names the error of a build script (BB-096): a JavaScript error, tsc's, esbuild's, or a shell's for a missing command or file. */
-const NAMES_ERROR = /Error(?: \[\w+\])?:|\berror TS\d+: |\[ERROR\]|command not found|is not recognized|No such file/;
+const NAMES_ERROR = /Error(?: \[\w+\])?:|^error: |\berror TS\d+: |\[ERROR\]|command not found|is not recognized|No such file/;
 /** tsc's own form of an error: `src/a.ts(1,14): error TS2322: text`. */
 const TSC_ERROR = /^(\S.*?)\((\d+),(\d+)\): (error TS\d+: .*)$/;
 /** A line that goes on with the error above it: indented or a list item, and no line of a stack. */
@@ -83,7 +88,9 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
-    const at = lines.findIndex((l) => NAMES_ERROR.test(l));
+    const names = (l: string) => NAMES_ERROR.test(l);
+    const own = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
+    const at = own < 0 ? lines.findIndex(names) : own;
     if (at < 0) continue;
     const line = lines[at].trim();
     const under = lines.slice(at + 1);
@@ -156,7 +163,8 @@ export function parseBuildOutput(text: string, failed: boolean, base: string, sc
       mergeFindings(esbuild, [{ layer: 'build', code: VERIFY_BUILD_FAILED, severity: 'error', file, line: +l, column: +c, message: msg }], base);
     } else if ((m = THROWN.exec(line))) {
       const [, code, msg] = m;
-      mergeFindings(found, [{ layer: 'build', code, severity, file: '', line: 0, column: 0, message: cleanMessage(code, msg) }], base);
+      const page = FAILED_FOR.exec(line)?.[1];
+      mergeFindings(found, [{ layer: 'build', code, severity, file: '', line: 0, column: 0, ...(page ? { page } : {}), message: cleanMessage(code, msg) }], base);
     }
   }
   if (failed) mergeFindings(found, esbuild, base);

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-139): `forma verify` reads a plugin error that esbuild
+  prints with no place (`error: BUILD-606 ...`): the BUILD finding with its
+  page, or VERIFY-001 with its text, not "Build failed with 1 error:".
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3
