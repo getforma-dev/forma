@@ -257,7 +257,9 @@ in the table below.
   group's client;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
-  warm on a second call in the same process; `--no-types` skips it.
+  warm on a second call in the same process; `--no-types` skips it. It uses
+  TypeScript's JavaScript API, which TypeScript 5 and 6 have and 7 has not:
+  with `typescript` 7 the layer is `n/a`.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-17): the README and recipes/testing say that check's types
+  layer needs TypeScript 5 or 6: with TypeScript 7, which has no JavaScript API, it is n/a.
+
 - Bug bash round 7 (DOC-19): the AGENTS.md block's docs heading names
   `forma docs --search <words>`.
 
