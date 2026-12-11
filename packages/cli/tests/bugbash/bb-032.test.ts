@@ -7,10 +7,11 @@
 // 000), with an absolute path in the text. D62(c): reads of agents are in the
 // coded surface; §19: a refusal has a code and one next.
 //
-// The answer: --check lists a file over the cap as stale ('larger than forma
-// reads'), exit 2; the write door refuses with a code before the first write:
-// CLI-021 (D65b), "Cannot edit this file safely (not UTF-8 text, or larger
-// than forma reads)", exit 2.
+// The answer (D65b, D67): a file over the cap is refused with a code before
+// the first write, CLI-021, "Cannot edit this file safely (not UTF-8 text, or
+// larger than forma reads)", exit 2. --check mirrors the write door: it
+// refuses the same file with the same code, and names the first such file in
+// the order agents checks its targets. An over-cap file is never 'stale'.
 
 import { chmodSync, closeSync, existsSync, ftruncateSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -61,37 +62,98 @@ interface AgentsAnswer {
 }
 
 describe('agents reads its files with a cap (BB-032)', () => {
-  it('--check, AGENTS.md one byte over the cap: stale, "larger than forma reads", and the other file still answered', () => {
+  it('--check, AGENTS.md one byte over the cap: the CLI-021 refusal of the write door, never "stale"', () => {
     const root = makeStack(tempDir());
     syncAgents(root, { skill: false, check: false, cliVersion: CLI });
     growTo(path.join(root, 'AGENTS.md'), SOURCE_FILE_CAP + 1);
-    const outcome = syncAgents(root, { skill: false, check: true, cliVersion: CLI });
-    expect(outcome.files).toEqual([
-      { path: 'AGENTS.md', state: 'stale', detail: 'larger than forma reads', written: false },
-      { path: 'CLAUDE.md', state: 'current', written: false },
-    ]);
+    const refusals = [true, false].map((check) => {
+      let caught: unknown;
+      try {
+        syncAgents(root, { skill: false, check, cliVersion: CLI });
+      } catch (err) {
+        caught = err;
+      }
+      return caught as { code: string; exit: number; message: string; next: string[] };
+    });
+    expect(refusals[0]).toMatchObject({ code: 'CLI-021', exit: 2 });
+    expect(refusals[0].message).toBe('AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing');
+    expect(refusals[0].next).toEqual(['Save AGENTS.md as UTF-8 text under 4 MiB, then re-run']);
+    // --check mirrors the write door: the same code, message and next line.
+    expect(refusals[0].message).toBe(refusals[1].message);
+    expect(refusals[0].next).toEqual(refusals[1].next);
+    expect(statSync(path.join(root, 'AGENTS.md')).size).toBe(SOURCE_FILE_CAP + 1);
   });
 
-  it('--check --json, a 600 MB AGENTS.md: exit 2 with a files[] answer, never an internal error', async () => {
+  it('--check --json, a 600 MB AGENTS.md: the CLI-021 refusal, exit 2, never an internal error and never a files[] answer', async () => {
     const root = makeStack(tempDir());
     await forma(root, ['agents']);
     growTo(path.join(root, 'AGENTS.md'), HUGE);
     const r = await forma(root, ['agents', '--check', '--json']);
     expect(r.exit).toBe(2);
     const body = JSON.parse(r.out) as AgentsAnswer;
-    expect(body.kind).toBeUndefined();
+    expect(body.kind).not.toBe('failure');
     expect(body.ok).toBe(false);
-    expect(body.files!.find((f) => f.path === 'AGENTS.md')).toMatchObject({ state: 'stale', detail: 'larger than forma reads' });
-    expect(body.next.length).toBeGreaterThan(0);
+    expect(body.code).toBe('CLI-021');
+    expect(body.message).toContain('AGENTS.md is larger than forma reads (4 MiB)');
+    expect(body.message).not.toContain(root);
+    expect(body.files).toBeUndefined();
+    expect(r.out).not.toContain('stale');
+    expect(body.next).toEqual(['Save AGENTS.md as UTF-8 text under 4 MiB, then re-run']);
+    expect(statSync(path.join(root, 'AGENTS.md')).size).toBe(HUGE);
   });
 
-  it('--check, a 600 MB CLAUDE.md: the same answer for that file', async () => {
+  it('--check, a 600 MB CLAUDE.md: the same refusal, naming that file', async () => {
     const root = makeStack(tempDir());
     await forma(root, ['agents']);
     growTo(path.join(root, 'CLAUDE.md'), HUGE);
     const r = await forma(root, ['agents', '--check', '--json']);
     expect(r.exit).toBe(2);
-    expect((JSON.parse(r.out) as AgentsAnswer).files!.find((f) => f.path === 'CLAUDE.md')).toMatchObject({ state: 'stale', detail: 'larger than forma reads' });
+    const body = JSON.parse(r.out) as AgentsAnswer;
+    expect(body.code).toBe('CLI-021');
+    expect(body.message).toContain('CLAUDE.md is larger than forma reads (4 MiB)');
+    expect(r.out).not.toContain('stale');
+    const text = await forma(root, ['agents', '--check']);
+    expect(text.exit).toBe(2);
+    expect(text.err.split('\n')[0]).toMatch(/^forma: CLI-021 /);
+    expect(text.err).toContain('CLAUDE.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing');
+    expect(text.out + text.err).not.toContain('stale');
+  });
+
+  // D67: --check names the first file it cannot edit safely, in the order
+  // agents checks its targets (AGENTS.md, CLAUDE.md, then the client's
+  // configs), whichever of the two reasons each file has.
+  it('--check names the first unsafe file in target order, for either reason', () => {
+    const UTF16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('# notes\r\n', 'utf16le')]);
+    const refusalOf = (root: string) => {
+      try {
+        syncAgents(root, { skill: false, check: true, cliVersion: CLI });
+      } catch (err) {
+        return err as { code: string; message: string };
+      }
+      throw new Error('forma agents --check did not refuse');
+    };
+    const big = (root: string, rel: string) => {
+      writeFileSync(path.join(root, rel), '# mine\n');
+      growTo(path.join(root, rel), SOURCE_FILE_CAP + 1);
+    };
+    // Over the cap, then not UTF-8: AGENTS.md is named.
+    let root = makeStack(tempDir());
+    big(root, 'AGENTS.md');
+    writeFileSync(path.join(root, 'CLAUDE.md'), UTF16);
+    expect(refusalOf(root)).toMatchObject({ code: 'CLI-021' });
+    expect(refusalOf(root).message).toMatch(/^AGENTS\.md is larger than forma reads/);
+    // Not UTF-8, then over the cap: AGENTS.md is named, for its own reason.
+    root = makeStack(tempDir());
+    writeFileSync(path.join(root, 'AGENTS.md'), UTF16);
+    big(root, 'CLAUDE.md');
+    expect(refusalOf(root)).toMatchObject({ code: 'CLI-021' });
+    expect(refusalOf(root).message).toMatch(/^AGENTS\.md is not UTF-8 text/);
+    // A missing AGENTS.md is no refusal: the first unsafe file is CLAUDE.md.
+    // (A client config in the same order: tests/bugbash/bb-050.test.ts, the MCP door on.)
+    root = makeStack(tempDir());
+    big(root, 'CLAUDE.md');
+    expect(refusalOf(root)).toMatchObject({ code: 'CLI-021' });
+    expect(refusalOf(root).message).toMatch(/^CLAUDE\.md is larger than forma reads/);
   });
 
   it('the write door, a 600 MB AGENTS.md: a coded refusal naming the file, and nothing is written', async () => {
@@ -130,10 +192,12 @@ describe('agents reads its files with a cap (BB-032)', () => {
     }
   });
 
-  it('forma explain CLI-021 names the file over the read cap as one of its sources', () => {
+  it('forma explain CLI-021 names the file over the read cap as one of its sources, and says --check refuses both', () => {
     const data = explainOwnCode(loadBundle('3.2.0'), 'CLI-021')!;
     expect(data.why).toContain('larger than forma reads (4 MiB)');
     expect(data.why).toContain('over the read cap');
+    expect(data.why).toContain('forma agents --check refuses both');
+    expect(data.why).not.toContain('lists it as stale');
   });
 
   it.skipIf(!POSIX || ROOT_USER)('--check --client claude --skill with .claude/ at mode 000: CLI-019 naming the folder, no absolute path', async () => {

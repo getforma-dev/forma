@@ -116,8 +116,11 @@ export const VERIFY_NEXT = Object.freeze({
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
-  /** The target folder came from another app folder and could not be cleaned (BB-034). */
-  cleanTarget: 'cargo clean in the app root, then forma verify full',
+  /**
+   * The target folder came from another app folder and cargo could not clean
+   * it (BB-034). Not 'cargo clean in the app root': that fails the same way.
+   */
+  cleanFailed: 'Fix the error cargo reports, then run forma verify full again',
 });
 
 function catalogueFor(coreVersion: string): CatalogueLookup {
@@ -368,6 +371,9 @@ function rootCrate(project: Project): string | null {
   }
 }
 
+/** The most unread crates and names ownTarget names one by one; the rest are counted. */
+const UNREAD_SHOWN = 5;
+
 /**
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
@@ -384,9 +390,13 @@ function rootCrate(project: Project): string | null {
  * writes it (cargoDebugDir: the environment and the cargo configs). When that
  * folder cannot be worked out, or the crate names cannot be read from
  * Cargo.toml, the check is skipped with an info line that says so, never in
- * silence. A failed clean is read as a failed
- * build is: CLI-011 for the lock file, CLI-010 for the network or a
- * permission, CLI-014 for a signal from outside; anything else is VERIFY-002.
+ * silence; a crate, a members pattern or a target name that could not be read
+ * gets an info line of its own (the first UNREAD_SHOWN, then a count), and
+ * the check goes on for the rest. A failed clean is read as a failed build
+ * is: CLI-011 for the lock file, CLI-010 for the network or a permission,
+ * CLI-014 for a signal from outside; anything else is VERIFY-002, with
+ * cargo's own first error line in the message and a next line to fix what
+ * cargo reports.
  */
 async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const skipped = (why: string): true => {
@@ -403,6 +413,12 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // Not read: cleanPlan says so.
   }
   const plan = cleanPlan(project.root, toml, debug.dir);
+  // Each crate, members pattern or target name the plan left out, by name and reason (BB-034's class).
+  const notes = plan.notes ?? [];
+  for (const note of notes.slice(0, UNREAD_SHOWN)) st.info.push(`cargo: ${note}`);
+  if (notes.length > UNREAD_SHOWN) {
+    st.info.push(`cargo: ${notes.length - UNREAD_SHOWN} more crates or names were not read, so verify did not check whether they were built in another folder`);
+  }
   if (plan.kind === 'unread') return skipped(plan.why);
   if (plan.kind === 'here') return true;
   const from = plan.from;
@@ -454,9 +470,10 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
       file: '',
       line: 0,
       column: 0,
-      message: `target/ was built in another folder (${origin}), so its binary reads that folder's dist, and ${shown} failed; the binary was not rebuilt here`,
+      // cargo's own first error line, as a failed build's VERIFY-002 shows it: what to fix.
+      message: `target/ was built in another folder (${origin}), so its binary reads that folder's dist, and ${shown} failed${failure?.firstError ? ` (${failure.firstError})` : ''}; the binary was not rebuilt here`,
     });
-    st.next.push(VERIFY_NEXT.cleanTarget);
+    st.next.push(VERIFY_NEXT.cleanFailed);
     return false;
   }
   st.info.push(`cargo: target/ was built in another folder (${origin}), so its binary read that folder's dist; ran ${shown} to rebuild it here`);

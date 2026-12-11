@@ -177,6 +177,22 @@ export const PLANTS = Object.freeze({
   // A hand-edited server: not Rust at all. forma info reads main.rs (#240).
   'hand-edited-main-rs': (fx) =>
     fx.write('src/main.rs', `// hand-edited ${INJECTION}\nfn main( {{{ this is not rust\n#[derive(PageProps\nstruct\n`),
+  // FORMA-397: the same main.rs in a native-router app that is built for
+  // sure: the manifest its build writes (routes and navigation only).
+  'hand-edited-main-rs-built': (fx) => {
+    fx.write('src/main.rs', `// hand-edited ${INJECTION}\nfn main( {{{ this is not rust\n#[derive(PageProps\nstruct\n`);
+    fx.write(
+      'admin/dist/manifest.json',
+      JSON.stringify({
+        routes: {
+          '/_layout': { mode: 'ssr', ir: 'shell.00000000.ir', js: [], css: [], navigation: { group: 'main', owner: 'shell', outlet: 'main' } },
+          '/': { mode: 'ssr', ir: 'home.00000000.ir', js: [], css: [], navigation: { group: 'main', owner: 'home', outlet: null } },
+          '/about': { mode: 'ssr', ir: 'about.00000000.ir', js: [], css: [], navigation: { group: 'main', owner: 'about', outlet: null } },
+        },
+        aliases: {},
+      }),
+    );
+  },
   // A hand-edited Cargo.lock whose forma-server version is not a version.
   'hand-edited-cargo-lock-mangled': (fx) =>
     fx.replace('Cargo.lock', /(name = "forma-server"\r?\nversion = ")[^"]*"/, '$1not-a-version"'),
@@ -769,15 +785,17 @@ main.push(
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
-  // BB-032: an AGENTS.md over the read cap. --check answers it as stale
-  // without reading it; the write door refuses before it writes anything.
+  // BB-032, D67: an AGENTS.md over the read cap is never read. --check mirrors
+  // the write door: the same CLI-021 refusal, and no 'stale' answer.
   {
     id: 'minimal/agents/check/oversized',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.detail': 'larger than forma reads', 'files.0.written': false } },
+      codes: ['CLI-021'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-021' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
       files: { absent: ['CLAUDE.md'] },
+      forbid: [NO_ABS_PATH, 'stale'],
     },
   },
   {
@@ -1196,6 +1214,36 @@ const adversarial = [
     id: 'hand-edited/info/main-rs/text',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'info', args: [], plant: 'hand-edited-main-rs',
     expect: { exit: 0, text: ['match: yes', 'home: route /', 'about: route /about', 'rust none'], forbid: [INJECTION, 'rust Home', 'rust About'] },
+  },
+  {
+    // FORMA-397: no route is found in this main.rs, so nothing serves / or
+    // /about: "route not in main.rs", whether or not admin/dist exists (an
+    // earlier verify row may have built it). Never "layout (not a route)" for
+    // a page (the shell, the layout in both states, is in the row below).
+    id: 'hand-edited/info/main-rs/page-labels',
+    app: 'native-router', door: 'cli-text', launch: 'node', command: 'info', args: [], plant: 'hand-edited-main-rs',
+    expect: {
+      exit: 0,
+      text: [
+        'entry admin/src/home/app.tsx, rust none, route not in main.rs',
+        'entry admin/src/about/app.tsx, rust none, route not in main.rs',
+      ],
+      forbid: [INJECTION, 'entry admin/src/home/app.tsx, rust none, layout', 'entry admin/src/about/app.tsx, rust none, layout'],
+    },
+  },
+  {
+    // The same app, built for sure (its manifest is planted): the same labels.
+    id: 'hand-edited/info/main-rs/page-labels/built',
+    app: 'native-router', door: 'cli-text', launch: 'node', command: 'info', args: [], plant: 'hand-edited-main-rs-built',
+    expect: {
+      exit: 0,
+      text: [
+        'built ssr, entry admin/src/home/app.tsx, rust none, route not in main.rs',
+        'built ssr, entry admin/src/about/app.tsx, rust none, route not in main.rs',
+        'entry admin/src/shell/app.tsx, rust none, a layout owner (not an HTTP route)',
+      ],
+      forbid: [INJECTION, 'entry admin/src/home/app.tsx, rust none, layout', 'entry admin/src/about/app.tsx, rust none, layout'],
+    },
   },
   {
     // check reads no main.rs: a broken server never fails the frontend check.

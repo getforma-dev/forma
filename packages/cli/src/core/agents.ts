@@ -18,15 +18,16 @@
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
 //   every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
-//   CLI-021, which is also a file over the read cap: BB-032), and every changing file is staged as a temp file beside its
-//   target before the first rename (CLI-019: safe-write.ts writeAllSafe,
-//   BB-035), so a refusal leaves every file as it was.
+//   CLI-021, which is also a file over the read cap: BB-032), and every
+//   changing file is staged as a temp file beside its target before the first
+//   rename (CLI-019: safe-write.ts writeAllSafe, BB-035), so a refusal leaves
+//   every file as it was. --check refuses the same targets the same way (D67).
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, quote, stripUnsafe, toJson } from './render.js';
+import { cap, quote, quoteArg, stripUnsafe, toJson } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
@@ -474,7 +475,9 @@ function aliasedRange(spec: string): string {
  * range cannot resolve to a version of this CLI's minor. `^3.1.0` can resolve
  * to 3.2.x, so it passes; `~3.1`, `3.1.x`, `>=3.1.0 <3.2.0` cannot. A spec
  * that is not a semver range (a tag, a git or file spec) is unknown and passes.
- * An npm: alias of @getforma/core is read by its own range.
+ * An npm: alias of @getforma/core is read by its own range. The refusal
+ * echoes the declared range the way every other echo does (quoteArg): as it
+ * is written, with each invisible character and space look-alike named.
  */
 function refuseDeclared(root: string, cliMinor: string | null): void {
   const spec = declaredRange(root);
@@ -484,7 +487,8 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
   const where =
     verdict.only !== null
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
-      : `admin/package.json declares @getforma/core ${toJson(cap(stripUnsafe(spec.trim()), 40))}, which cannot resolve to ${cliMinor}.x`;
+      : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
+        `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
   throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
 }
 
@@ -497,7 +501,7 @@ interface Change {
   merge: ByteMerge;
 }
 
-/** Why --check calls a file over the read cap stale. */
+/** What a file over the read cap is called in its CLI-021 refusal. */
 export const TOO_LARGE_DETAIL = 'larger than forma reads';
 
 /**
@@ -525,15 +529,17 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   }
   if (installed === null) refuseDeclared(root, cliMinor);
   const block = renderBlock(opts.cliVersion);
-  // A file over the read cap is never read (BB-032). --check answers it as
-  // stale; the write door refuses before the first write, since nothing can
-  // be merged into a file that was not read: CLI-021 (D65b), the code of a
-  // file forma cannot edit safely. A file that was read is merged by its
+  // A file over the read cap is never read (BB-032), and nothing can be
+  // merged into a file that was not read: CLI-021 (D65b), the code of a file
+  // forma cannot edit safely, before the first write. --check mirrors the
+  // write door (D67): it refuses the same file with the same words, whether
+  // the file is over the cap or not UTF-8 (refuseUnplaceable, in the merge),
+  // so the first such file in the order below is the one named, and no
+  // over-cap file is called stale. A file that was read is merged by its
   // bytes (BB-050).
   const merged = (rel: string, merge: (existing: Buffer | null) => ByteMerge): Change => {
     const existing = readSafeBytes(root, rel);
     if (existing !== TOO_LARGE) return { rel, merge: merge(existing) };
-    if (opts.check) return { rel, merge: { bytes: Buffer.alloc(0), state: 'stale', detail: TOO_LARGE_DETAIL } };
     throw new CliRefusal('CLI-021', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
       `Save ${rel} as UTF-8 text under ${SAFE_READ_CAP / 1_048_576} MiB, then re-run`,
     ]);

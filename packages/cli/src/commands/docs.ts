@@ -28,12 +28,28 @@ export const SEARCH_MAX_HITS = 10;
 const SNIPPET_MAX = 100;
 /** The most characters of a search query an answer echoes. */
 const SEARCH_ECHO_CAP = 100;
+/** The fewest characters a search query has once normalized (searchQuery). */
+const SEARCH_MIN = 2;
 const TARGET = /^([a-z0-9][a-z0-9/-]*?)(?:\.md)?(?:#(.*))?$/;
 
 const input = z
   .object({
     target: z.string().min(1).max(200).optional().describe('A slug, or slug#anchor for one section'),
-    search: z.string().min(2).max(100).optional().describe('Words to find in headings and text (case-insensitive)'),
+    search: z
+      .string()
+      .min(SEARCH_MIN)
+      .max(100)
+      // The floor is on the string that is searched (D66(e)): 'a<U+00A0>'
+      // searches "a", and a query of blanks searches nothing, so each is
+      // refused as 'a' is, in the schema's own too-small issue, which both
+      // doors word the same way.
+      .superRefine((value, ctx) => {
+        if (value.length >= SEARCH_MIN && searchQuery(value).length < SEARCH_MIN) {
+          ctx.addIssue({ code: 'too_small', origin: 'string', minimum: SEARCH_MIN, inclusive: true, input: value });
+        }
+      })
+      .optional()
+      .describe('Words to find in headings and text (case-insensitive)'),
     cursor: z.number().int().min(1).optional().describe('Line to continue from (a truncated answer names it)'),
   })
   .strict();
@@ -259,15 +275,17 @@ const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searc
 
 /**
  * The string a search looks for, which is also the string its answer echoes
- * (BB-049): the query with its unsafe characters stripped, every space
- * separator (the no-break, figure, narrow no-break and ideographic spaces
- * ...), tab and line break a plain space, runs of spaces folded to one and
- * both ends trimmed. An answer never names one string beside the count of
- * another: a look-alike is not echoed as the plain space while it was
- * searched as itself, nor named while the plain query was searched.
+ * (BB-049): the query with its unsafe characters stripped, every blank (the
+ * space separators: the no-break, figure, narrow no-break and ideographic
+ * spaces ...; the blank braille pattern U+2800, which the echo rule counts
+ * as a space look-alike too), tab and line break a plain space, runs of
+ * spaces folded to one and both ends trimmed. An answer never names one
+ * string beside the count of another: a look-alike is not echoed as the
+ * plain space while it was searched as itself, nor named while the plain
+ * query was searched. The 2-character floor is on this string (D66(e)).
  */
 export function searchQuery(query: string): string {
-  return stripUnsafe(query).replace(/\p{Zs}+/gu, ' ').trim();
+  return stripUnsafe(query).replace(/[\p{Zs}\u2800]+/gu, ' ').trim();
 }
 
 /** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
@@ -280,7 +298,7 @@ export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
   const seen = new Set<string>();
-  if (needle.length >= 2) {
+  if (needle.length >= SEARCH_MIN) {
     for (const doc of documents) {
       for (const h of doc.headings) {
         if (!h.text.toLowerCase().includes(needle)) continue;

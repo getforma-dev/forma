@@ -151,6 +151,69 @@ describe("B. the machine's state is not a finding against the page (BB-031)", ()
     expect(machine).toEqual([]);
   });
 
+  // D66(f), a pin with no fix (FORMA-400 item 6): an import path too long for
+  // the machine is the page's own CHECK-001. esbuild meets it in its Go
+  // process and says so in Go's words for the errno, "file name too long";
+  // only EMFILE and ENFILE are machine state in that wording. The texts and
+  // the location are esbuild 0.28.1's own, from a build of an entry that
+  // imports a module whose name has 300 characters (macOS, NAME_MAX 255).
+  it("esbuild's own words for a path too long (\"Cannot read directory ...: file name too long\"): the page's own CHECK-001, never a skipped page", async () => {
+    const long = 'a'.repeat(300);
+    const esbuild = failing([
+      { text: `Cannot read directory "${long}": file name too long`, location: null },
+      { text: `Could not resolve "./${long}"`, location: { ...at(1, 'x'), column: 7, lineText: `import "./${long}";`, length: long.length + 4 } },
+    ]);
+    const machine: Array<[string, string]> = [];
+    const found = await checkEntries(COMPILER, esbuild, [entry('home'), entry('about')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+    expect(machine).toEqual([]);
+    expect(found.map((d) => [d.code, d.page])).toEqual([
+      [BUNDLE_FAILURE, 'home'],
+      [BUNDLE_FAILURE, 'home'],
+    ]);
+    expect(BUNDLE_FAILURE).toBe('CHECK-001');
+    expect(found[0].message).toContain('file name too long');
+    // path.resolve: on Windows the root /app/admin is on the current drive (D:\app\admin).
+    expect(found[1]).toMatchObject({ file: path.resolve('/app/admin/src/home/app.tsx'), line: 1, column: 8 });
+  });
+
+  it('the same for a file ("Cannot read file ...: file name too long"), also when a too-many-open-files page is beside it', async () => {
+    const esbuild: LoadedEsbuild = {
+      version: '0',
+      file: '',
+      build: async (options) => {
+        const page = path.basename(path.dirname((options.entryPoints as string[])[0]));
+        const text = page === 'home' ? `Cannot read file "src/home/${'b'.repeat(300)}.ts": file name too long` : 'Cannot read file "src/about/list.ts": too many open files';
+        throw Object.assign(new Error('Build failed with 1 error'), { errors: [{ id: '', notes: [], pluginName: '', text, location: null }] });
+      },
+    };
+    const machine: Array<[string, string]> = [];
+    const found = await checkEntries(COMPILER, esbuild, [entry('home'), entry('about')], '/app/admin', undefined, { onMachine: (page, e) => machine.push([page, e]) });
+    expect(found.map((d) => [d.code, d.page])).toEqual([[BUNDLE_FAILURE, 'home']]);
+    expect(machine).toEqual([['about', 'EMFILE']]);
+  });
+
+  // The real esbuild, so the pin holds its wording and not a copy of it. Not
+  // on Windows, where the file system's own limit and message differ.
+  it.skipIf(process.platform === 'win32')('the real esbuild, an entry that imports a module with a 300-character name: CHECK-001 on the page, with "file name too long"', async () => {
+    const real = await import('esbuild');
+    const admin = path.join(tempDir(), 'admin');
+    const file = path.join(admin, 'src', 'home', 'app.tsx');
+    write(file, `import "./${'a'.repeat(300)}";\nexport const x = 1;\n`);
+    const esbuild: LoadedEsbuild = { version: real.version, file: '', build: (options) => real.build(options as never) as never };
+    const machine: Array<[string, string]> = [];
+    try {
+      const found = await checkEntries(COMPILER, esbuild, [{ page: 'home', entry: file, client: file, navigationOwner: false } as SsrEntry], admin, undefined, {
+        onMachine: (page, e) => machine.push([page, e]),
+      });
+      expect(machine).toEqual([]);
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.every((d) => d.code === 'CHECK-001' && d.page === 'home')).toBe(true);
+      expect(found.map((d) => d.message).join('\n')).toContain('file name too long');
+    } finally {
+      await real.stop();
+    }
+  }, 60_000);
+
   it("control: a file of the page that is missing (ENOENT) stays the page's CHECK-001 (BB-020)", async () => {
     const esbuild = rejecting(() => "ENOENT: no such file or directory, open '/app/admin/src/home/app.tsx'");
     const found = await checkEntries(COMPILER, esbuild, [entry('home')], '/app/admin');

@@ -163,6 +163,56 @@ describe.skipIf(process.platform === 'win32')('verify full reads a cargo clean t
     expect(r.kept).toBe(true);
   }, 60_000);
 
+  // FORMA-400 item 4 (BB-034): the VERIFY-002 of a failed clean said only
+  // that the clean failed, and its next line was 'cargo clean in the app
+  // root, ...', which fails the same way. The message carries cargo's own
+  // first error line, and the next line is to fix what cargo reports.
+  it("a clean that fails for another reason: the message carries cargo's first error line, and the next line is not another cargo clean", async () => {
+    for (const member of [false, true]) {
+      const r = await run(app(member), `warning: unused manifest key: package.foo\n${SAYS.other}\n\nCaused by:\n  TOML parse error at line 3, column 1`);
+      expect(codes(r)).toEqual(['VERIFY-002']);
+      const message = r.data.diagnostics[0].message;
+      expect(message).toContain(`cargo clean -p app${member ? ' -p site-assets' : ''} failed`);
+      // cargo's line as the renderer shows it: a path outside the app is named by its file only (D66(d)).
+      expect(message).toContain(`cargo clean -p app${member ? ' -p site-assets' : ''} failed (error: failed to parse manifest at \`<outside-root>/Cargo.toml\`)`);
+      expect(message).not.toContain('unused manifest key');
+      expect(message).toContain('target/ was built in another folder (else)');
+      expect(r.exit).toBe(2);
+      expect(r.data.next).toEqual(['Fix the error cargo reports, then run forma verify full again']);
+      expect(r.data.next.join('\n')).not.toMatch(/cargo clean/);
+      expect(r.kept).toBe(true);
+    }
+  }, 60_000);
+
+  it("the clean of the whole target fails for another reason: cargo's line for that clean, the same next line", async () => {
+    // -p names a package cargo does not know, so everything is cleaned; that clean fails too.
+    const root = app(true);
+    const bin = tempDir();
+    const log = path.join(bin, 'cargo.log');
+    write(
+      path.join(bin, 'cargo'),
+      `#!/bin/sh\necho "$*" >> '${log}'\ncase " $* " in *" -p "*) echo 'error: package ID specification \`site-assets\` did not match any packages' >&2; exit 101;; esac\necho 'error: could not remove build directory' >&2\nexit 101\n`,
+    );
+    chmodSync(path.join(bin, 'cargo'), 0o755);
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter) };
+    for (const key of ['FORMA_CLI_NO_EXEC', 'Path', 'CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_TARGET']) delete env[key];
+    const r = (await verifyCommand.run({ level: 'full' }, { cwd: root, cliVersion: CLI, env })) as { exit: number; data: VerifyData };
+    expect(readFileSync(log, 'utf8').split('\n').filter(Boolean)).toEqual(['clean --locked -p app -p site-assets', 'clean --locked']);
+    expect(r.data.diagnostics.map((d) => d.code)).toEqual(['VERIFY-002']);
+    expect(r.data.diagnostics[0].message).toContain('cargo clean failed (error: could not remove build directory)');
+    expect(r.data.diagnostics[0].message).not.toContain('did not match any packages');
+    expect(r.data.next).toEqual(['Fix the error cargo reports, then run forma verify full again']);
+    expect(r.exit).toBe(2);
+  }, 60_000);
+
+  it('a clean that fails and says nothing: no empty quotation, the same next line', async () => {
+    const r = await run(app(false), SAYS.other, 'exit 101');
+    expect(codes(r)).toEqual(['VERIFY-002']);
+    expect(r.data.diagnostics[0].message).toContain('cargo clean -p app failed');
+    expect(r.data.diagnostics[0].message).not.toMatch(/\(\)|\(cargo clean failed\)/);
+    expect(r.data.next).toEqual(['Fix the error cargo reports, then run forma verify full again']);
+  }, 60_000);
+
   it('control: cargo says a package name matched nothing: the whole target is cleaned, then the build runs', async () => {
     const r = await run(app(true), SAYS.noLock, 'echo "error: package ID specification \\`site-assets\\` did not match any packages" >&2; exit 101');
     expect(r.calls).toEqual(['clean --locked -p app -p site-assets', 'clean --locked', 'build --locked --message-format=json']);

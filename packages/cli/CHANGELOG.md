@@ -2,6 +2,62 @@
 
 ## [Unreleased]
 
+- `forma info` gives a native-router page one label whether or not
+  `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
+  by explicit routes, with no fallback, so a page `main.rs` does not route is
+  `route not in main.rs` before the build as it is after it, and a page it
+  routes has no route note in either state. Before, every navigation owner
+  `main.rs` did not route was `layout (not a route)` until the build. Before a
+  build the layout is the owner whose own entry declares the outlet
+  (`data-forma-outlet`), the fact the build writes into the manifest; only
+  when no entry of the group shows an outlet is an unrouted owner still taken
+  for the layout.
+
+- Bug bash round 2, last fixes (BB-034, never in silence): before the cargo
+  step, `forma verify full` names what it could not read while it checks
+  whether `target/` was built in another folder, one info line each: a crate
+  whose `Cargo.toml` is over the read cap, is not TOML or holds a package name
+  cargo's name rule rejects; a `[workspace] members` pattern other than a
+  trailing `/*`; the crate folders past the first 64; a `[[bin]]` or `[lib]`
+  name cargo's rule rejects (`cargo: the crate in crates/big was not read (its
+  Cargo.toml is larger than verify reads, 1 MiB), so verify did not check
+  whether it was built in another folder`). The first five are named and the
+  rest are counted. The app's own package name, when cargo's rule rejects it,
+  is named in the line that skips the check. Before, each was left out
+  without a word.
+
+- Bug bash round 2, last fixes (BB-034): when `forma verify full` has to clean
+  a `target/` that was built in another folder and `cargo clean` fails for a
+  reason other than the lock file, the network or a permission, the
+  `VERIFY-002` message carries cargo's own first error line (`cargo clean -p
+  app failed (error: failed to parse manifest at ...)`), and the next line is
+  `Fix the error cargo reports, then run forma verify full again`. Before, the
+  message named no reason and the next line was `cargo clean in the app root,
+  ...`, which fails the same way.
+
+- Bug bash round 2, last fixes (BB-043): `forma agents`' `CLI-001` for a
+  declared `@getforma/core` range that cannot resolve to this CLI's minor
+  echoes the range as `admin/package.json` holds it, the way every other echo
+  does: spaces kept, each invisible character and space look-alike named
+  (`">=3.3.0<U+00A0><4.0.0"`), capped at 80 characters. Before, a tab read as
+  a plain space, a no-break space was printed raw and padding was dropped.
+
+- Bug bash round 2, last fixes (BB-032, BB-050, D67): `forma agents --check`
+  mirrors the write door for `CLI-021`. A target that cannot be edited safely,
+  not UTF-8 text or over the 4 MiB read cap, is the same `CLI-021` refusal
+  (exit 2) under `--check` as without it, and it names the first such file in
+  the order agents checks its targets (`AGENTS.md`, `CLAUDE.md`, then a client
+  config). A file over the cap is no longer listed as `stale` under
+  `--check`. `forma explain CLI-021` says `--check` refuses both.
+
+- Bug bash round 2, last fixes (BB-049, D66(e)): `forma docs --search` applies
+  its 2-character floor to the query it searches, the normalized one, in the
+  shell and over MCP. `a<U+00A0>` searches "a", so it is refused exactly as
+  `a` is (`invalid search: it must be at least 2 characters`, exit 2), and so
+  is a query of blanks only; before, each answered `"...": 0 sections`. The
+  blank braille pattern U+2800 counts as a blank in the normalization, as it
+  does in every echo.
+
 - Bug bash round 2 (BB-049): a flag-value refusal stays true to what was
   passed and is in the CLI's own words. A padded number flag is echoed as one
   JSON string with its spaces kept and gets its own reason (`invalid cursor:
@@ -155,9 +211,9 @@
   names the mismatch; an `outputDir` that is not a literal is named unread.
 - `forma agents` and `forma agents --check` read `AGENTS.md`, `CLAUDE.md`, a
   client config and each skill file through one descriptor with a 4 MiB cap
-  (BB-032), instead of whole. Under `--check` a file over the cap is listed
-  as stale (`larger than forma reads`), exit 2; the write door refuses with
-  `CLI-021` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
+  (BB-032), instead of whole. A file over the cap is refused with `CLI-021`
+  (D65b, exit 2) before anything is written, under `--check` too (D67, the
+  entry above); a skill copy over the cap is a differing
   copy (`CLI-009`). A folder on the way that cannot be searched refuses with
   `CLI-019` and the root-relative path, where it was an uncoded internal error
   with an absolute path. The Rust scan and the types layer's file stamp use

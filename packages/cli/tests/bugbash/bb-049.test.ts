@@ -416,13 +416,76 @@ describe('BB-049 (review 3): docs --search echoes the query it searched', () => 
     expect((joined.structuredContent as { query: string }).query).toBe('theapp');
   });
 
-  it('a query of look-alikes only searched nothing, and the echo is empty', async () => {
+  // D66(e), the floor (FORMA-400 item 1): the 2-character floor is on the
+  // normalized query, the string that is searched. 'a<U+00A0>' searches "a",
+  // so it is refused exactly as 'a' is; a query of blanks only searches
+  // nothing and is refused too. Neither answers '"...": 0 sections'.
+  const UNDER_THE_FLOOR: Array<[string, string]> = [
+    ['a\u00a0', 'a and U+00A0'],
+    ['\u00a0a', 'U+00A0 and a'],
+    ['a ', 'a and a space'],
+    ['a\t', 'a and a tab'],
+    ['a\u2800', 'a and the blank braille pattern'],
+    ['a\u200b', 'a and a zero-width space'],
+    ['\u00a0'.repeat(100), '100 no-break spaces'],
+    [' \u3000\t\u2007 ', 'mixed blanks'],
+    ['  ', 'two spaces'],
+    ['\u2800\u2800', 'two blank braille patterns'],
+    ['\u200b\u200b\u200b', 'three zero-width spaces'],
+  ];
+
+  it('the shell door: a query under 2 characters once normalized is refused exactly as "a" is', async () => {
     const root = makeStack(tempDir());
-    for (const query of ['\u00a0'.repeat(100), ' \u3000\t\u2007 ']) {
-      const r = await runIn(root, ['docs', '--search', query, '--json']);
-      expect(JSON.parse(r.out)).toMatchObject({ query: '', total: 0, hits: [] });
+    const plain = await runIn(root, ['docs', '--search', 'a']);
+    expect(plain.exit).toBe(2);
+    expect(plain.err.split('\n')[0]).toBe('forma: invalid search: it must be at least 2 characters');
+    const plainJson = await runIn(root, ['docs', '--search', 'a', '--json']);
+    for (const [query, name] of UNDER_THE_FLOOR) {
       const text = await runIn(root, ['docs', '--search', query]);
-      expect(line(text.out)).toBe('forma docs --search "": 0 sections');
+      expect(text.exit, name).toBe(2);
+      expect(text.out, name).toBe(plain.out);
+      expect(text.err, name).toBe(plain.err);
+      expect(text.out + text.err, name).not.toMatch(/: 0 sections/);
+      const json = await runIn(root, ['docs', '--search', query, '--json']);
+      expect(json.exit, name).toBe(2);
+      expect(json.out, name).toBe(plainJson.out);
+    }
+  });
+
+  it('the MCP door refuses the same queries exactly as it refuses "a"', async () => {
+    const client = await connect(makeStack(tempDir()));
+    const plain = await call(client, 'docs', { search: 'a' });
+    expect(plain.isError).toBe(true);
+    expect(textOf(plain).split('\n')[0]).toBe('forma: invalid search for docs: it must be at least 2 characters');
+    for (const [query, name] of UNDER_THE_FLOOR) {
+      const result = await call(client, 'docs', { search: query });
+      expect(result.isError, name).toBe(true);
+      expect(textOf(result), name).toBe(textOf(plain));
+      expect(result.structuredContent, name).toEqual(plain.structuredContent);
+    }
+  });
+
+  it('U+2800 (blank braille) is a blank in the normalization: it searches and echoes as a space', async () => {
+    const root = makeStack(tempDir());
+    const plain = await runIn(root, ['docs', '--search', 'the app']);
+    for (const query of ['the\u2800app', '\u2800the \u2800 app\u2800']) {
+      const text = await runIn(root, ['docs', '--search', query]);
+      expect(text.exit).toBe(0);
+      expect(text.out).toBe(plain.out);
+      const json = JSON.parse((await runIn(root, ['docs', '--search', query, '--json'])).out);
+      expect(json.query).toBe('the app');
+    }
+    const client = await connect(root);
+    const viaMcp = await call(client, 'docs', { search: 'the\u2800app' });
+    expect((viaMcp.structuredContent as { query: string }).query).toBe('the app');
+  });
+
+  it('a query that keeps 2 characters once normalized is searched', async () => {
+    const root = makeStack(tempDir());
+    for (const [query, echo] of [['a\u00a0b', 'a b'], ['\u00a0ab\u2800', 'ab'], [' a  b ', 'a b']]) {
+      const r = await runIn(root, ['docs', '--search', query, '--json']);
+      expect(r.exit, echo).toBe(0);
+      expect(JSON.parse(r.out).query, echo).toBe(echo);
     }
   });
 
