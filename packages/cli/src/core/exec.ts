@@ -1075,7 +1075,10 @@ export class ProcessSession {
   /** Stops one child's group and waits for it. */
   async stop(s: Spawned): Promise<void> {
     if (s.pid > 0) await stopTree(s.pid, this.platform);
-    await Promise.race([s.exited, sleep(KILL_GRACE_MS * 2)]);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([s.exited, new Promise<void>((resolve) => (timer = setTimeout(resolve, KILL_GRACE_MS * 2)))]);
+    // Left running, it would keep a run that has its answer out from ending.
+    clearTimeout(timer);
   }
 
   /**
