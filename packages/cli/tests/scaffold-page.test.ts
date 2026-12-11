@@ -739,6 +739,81 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
     expect(snapshot(root)).toEqual(before);
   });
 
+  const LITERAL = 'let state = Arc::new(AppState {\n        manifest,\n        home: home_page,\n        about: about_page,\n    });\n';
+  const HELPER = [
+    'fn app_state(',
+    '    manifest: forma_server::AssetManifest,',
+    '    home: Option<PageHandle<HomeProps>>,',
+    '    about: Option<PageHandle<AboutProps>>,',
+    ') -> Arc<AppState> {',
+    '    Arc::new(AppState {',
+    '        manifest,',
+    '        home,',
+    '        about,',
+    '    })',
+    '}',
+  ];
+  const BELOW = 'src/main.rs: the anchor "Arc::new(AppState {" is not below pages.finalize() in the same block, where settings_page is in scope; the generator wrote nothing';
+
+  it('the AppState literal must be below pages.finalize() in its block, where the bind declares the page (B-1 again)', async () => {
+    for (const [name, pairs] of [
+      // Repro 1: the literal in a helper fn; the app builds and starts as it is.
+      ['a helper fn', [[LITERAL, 'let state = app_state(manifest, home_page, about_page);\n'], ['async fn favicon(', `${HELPER.join('\n')}\n\nasync fn favicon(`]]],
+      // The same helper as an item inside main, below finalize: it cannot see main's locals.
+      ['a fn inside main', [[LITERAL, `${HELPER.map((l) => `    ${l}`).join('\n')}\n    let state = app_state(manifest, home_page, about_page);\n`]]],
+      // Repro 2: finalize moved below the literal, which the template's comment allows.
+      ['above pages.finalize()', [[/    pages\.finalize\(\)\.unwrap_or_else\(\|errors\| \{\n[^]*?\n    \}\);\n/, ''], ['    let app = Router::new()', '    pages.finalize().unwrap_or_else(|errors| {\n        for error in errors {\n            eprintln!("{error}");\n        }\n        std::process::exit(1);\n    });\n\n    let app = Router::new()']]],
+    ] as [string, [string | RegExp, string][]][]) {
+      const root = scaffold('minimal');
+      edit(root, ...pairs);
+      expect(read(root, 'src/main.rs').match(/^\s*pages\.finalize\(\)/gm)?.length, name).toBe(1);
+      const before = snapshot(root);
+      const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+      expect([err.code, err.message], name).toEqual(['CLI-004', BELOW]);
+      expect(err.detail?.sites, name).toContainEqual({ file: 'src/main.rs', anchor: 'Arc::new(AppState {', found: 1, where: 'inside the Arc::new(AppState { ... }) literal' });
+      expect(String(err.detail?.snippet), name).toContain('        settings: settings_page,');
+      expect(snapshot(root), name).toEqual(before);
+      expect(existsSync(path.join(root, 'admin/src/settings')), name).toBe(false);
+    }
+    // native-router's bound shape: the same.
+    const root = scaffold('native-router');
+    const main = read(root, 'src/main.rs');
+    const literal = /    let state = Arc::new\(AppState \{\n([^]*?)\n    \}\);\n/.exec(main)!;
+    const fields = literal[1]!.split('\n').map((l) => l.trim().replace(/,$/, ''));
+    expect(fields).toContain('home: home_page');
+    const params = fields.map((f) => f.split(':')[0]!.trim());
+    const types = /struct AppState \{\n([^]*?)\n\}/.exec(main)![1]!.split('\n').map((l) => l.trim().replace(/,$/, ''));
+    const helper = `fn app_state(${types.join(', ')}) -> Arc<AppState> {\n    Arc::new(AppState {\n${params.map((p) => `        ${p},`).join('\n')}\n    })\n}\n\n`;
+    const args = fields.map((f) => (f.includes(':') ? f.split(':')[1]!.trim() : f));
+    writeFileSync(path.join(root, 'src/main.rs'), main.replace(literal[0], `    let state = app_state(${args.join(', ')});\n`).replace('async fn home(', `${helper}async fn home(`));
+    const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-004', BELOW]);
+  });
+
+  it('finds the fn that holds pages.finalize() where its attribute is on the same line', async () => {
+    const root = scaffold('minimal');
+    edit(root, ['#[tokio::main]\nasync fn main() {', '#[tokio::main] async fn main() {']);
+    expect((await add(root)).exit).toBe(0);
+    // No fn line that forma reads: CLI-004, never the whole file.
+    const split = scaffold('minimal');
+    edit(split, ['async fn main() {', 'async fn\nmain() {']);
+    const none = (await refusal(() => add(split, { write: true }))) as CliRefusal;
+    expect([none.code, none.message]).toEqual(['CLI-004', 'src/main.rs: forma finds no fn line above pages.finalize() whose block holds it; the generator wrote nothing']);
+    expect(none.detail?.sites).toEqual([{ file: 'src/main.rs', anchor: 'fn that holds pages.finalize()', found: 0, where: 'before pages.finalize()' }]);
+    // The helper's own manifest (as above) is still CLI-004.
+    edit(
+      root,
+      ['let manifest =', 'let asset_manifest ='],
+      ['(&manifest)', '(&asset_manifest)'],
+      ['manifest.route(', 'asset_manifest.route('],
+      ['        manifest,\n', '        manifest: asset_manifest,\n'],
+      ['    pages.finalize()', '    if !declared(&asset_manifest, "/") {\n        std::process::exit(1);\n    }\n    pages.finalize()'],
+      ['async fn favicon(', 'fn declared(manifest: &forma_server::AssetManifest, route: &str) -> bool {\n    manifest.route(route).is_some()\n}\n\nasync fn favicon('],
+    );
+    const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-004', `${WHY} (the fn that holds pages.finalize() has no "manifest.route("); the generator wrote nothing`]);
+  });
+
   it('a mark by its qualified path counts: CLI-004 for the import, as bugbash found it', async () => {
     for (const [name, pairs] of [
       ['PageConfig', [['PageConfig, ', ''], ['&PageConfig {', '&forma_server::PageConfig {']]],
