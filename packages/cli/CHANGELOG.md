@@ -17,7 +17,9 @@
   A list that is only read stays read. Where the routes were not read, info takes
   a page's route from the built manifest, else says `route unknown`, `built
   unknown`; where the output folder was not, verify looks in the folder the
-  server embeds and makes no CLI-007 out of it.
+  server embeds. A run that did not write that folder is CLI-007; where that
+  folder is not known either, verify says `dist not checked`, and verify full
+  exits 2.
 
 - Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
   route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.

@@ -29,7 +29,7 @@
 // (stoppable(), BB-064), and the exit is the signal's.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
-// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
+// on a verify full that did not check the dist, CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
@@ -81,7 +81,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { embedReport, readInPart, scanRust } from '../core/rust-scan.js';
+import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
 import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
@@ -291,6 +291,20 @@ export function outputShown(project: Project, config: BuildConfig | null): strin
   return displayPath(outputFolder(project, config), { root: project.root });
 }
 
+/**
+ * The folders the server embeds, when build.ts does not say which one it
+ * writes (BB-105) and the Rust sources say all of them, one the frontend's
+ * own: when the run writes into none, what the server serves is an earlier
+ * build's, wherever this one went. Else null.
+ */
+function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir: string; file: string; line: number; own: boolean }> | null {
+  if (!config?.outputUnknown || project.mode !== 'stack') return null;
+  const read = embedReport(scanRust(project.root));
+  if (!read.whole) return null;
+  const embeds = embedDirs(project.root, read.folders).map((e) => ({ ...e, own: e.dir !== project.npmDir && isInsideRel(path.relative(project.npmDir, e.dir)) }));
+  return embeds.some((e) => e.own) ? embeds : null;
+}
+
 async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
@@ -308,6 +322,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   }
   // Taken before the script runs: what it leaves is compared with this.
   const manifestBefore = fileStamp(manifestPath);
+  const embeds = embedsKnown(project, config)?.map((e) => ({ ...e, manifest: path.join(e.dir, 'manifest.json'), before: fileStamp(path.join(e.dir, 'manifest.json')) }));
   const reportPath = config?.diagnosticsJson ? path.resolve(project.npmDir, config.diagnosticsJson) : null;
   const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
@@ -359,6 +374,17 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     st.info.push(config?.outputUnknown ? 'the build failed; nothing after it ran' : `a failed build ${left}; nothing after the build ran`);
   }
   if (!failed) {
+    if (embeds && !embeds.some((e) => writtenInRun(e.before, fileStamp(e.manifest), started))) {
+      const e = embeds.find((own) => own.own)!;
+      const ctx = { root: project.root };
+      const left = fileStamp(e.manifest) ? 'the dist there is from an earlier build' : `there is no ${displayPath(e.manifest, ctx)}`;
+      st.steps.dist = 'failed';
+      st.diagnostics.push(
+        cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${displayPath(e.manifest, ctx)} in this run, and the server embeds ${displayPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
+      );
+      st.next.push(VERIFY_NEXT.oneDist);
+      return false;
+    }
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
       // The script passed but wrote no manifest in this run (BB-015): what
       // the output folder holds, if anything, is an earlier build's, and the
@@ -938,7 +964,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       changed = changed.filter((f) => !wrote.some((dir) => f.startsWith(dir)));
     }
     const stale = changed.length > 0;
-    const dist = distMode(manifest);
+    const dist = st.steps.dist === 'skipped' ? 'unknown' : distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
       st.info.push(`${outputShown(project, config)} holds browser-mode routes for server-rendered pages (as npm run build leaves them)`);
     }
@@ -1033,11 +1059,11 @@ export async function runLevels(level: 'build' | 'full', tsOnly: boolean, live: 
   return levels.serve(exe);
 }
 
-/** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0. */
+/** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0; a verify full that did not check the dist (BB-105) is not done, and so no 0. */
 export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode {
   const env = raw.some((d) => d.severity === 'error' && /^CLI-\d{3}$/.test(d.code) && CODES[d.code as CliCode]?.exit === 3);
   if (env) return EXIT.environment;
-  if (!data.ok || data.stale) return EXIT.refused;
+  if (!data.ok || data.stale || (data.level === 'full' && data.steps.dist === 'skipped')) return EXIT.refused;
   return EXIT.ok;
 }
 

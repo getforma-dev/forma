@@ -775,8 +775,8 @@ export type VerifyLayer = 'build' | 'rust' | 'bind' | 'serve';
 export type VerifyStep = 'build' | 'dist' | 'cargo' | 'bind' | 'pages';
 /** stopped: a signal verify forwarded ended the run in this step (BB-064); nothing is known of the app from it. */
 export type StepState = 'ok' | 'failed' | 'skipped' | 'stopped' | 'n/a';
-/** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, or no manifest. */
-export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent';
+/** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, no manifest, or unknown when verify did not check it (the dist step is 'skipped': BB-105). */
+export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent' | 'unknown';
 
 export interface SourceLocation {
   file: string;
@@ -940,6 +940,7 @@ const DIST_WORDS: Record<DistMode, string> = {
   browser: 'browser (every route a browser shell)',
   mixed: 'mixed (some routes server-rendered, some browser shells)',
   absent: 'absent (no manifest)',
+  unknown: 'not checked',
 };
 
 const loc = (l: SourceLocation) => `${quote(l.file)}:${l.line}:${l.col}`;
@@ -952,7 +953,7 @@ export function verifyText(data: VerifyData): string {
   const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
   const warned = n ? ` (${plural(n, 'warning')})` : '';
   // Not ok, and no error: a signal stopped the run (BB-064). Errors sort first, so a page with none has none after it.
-  const head = data.done ? 'done' : data.ok ? `passed${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
+  const head = data.done ? 'done' : data.ok ? `${data.steps.dist === 'skipped' ? 'dist not checked' : 'passed'}${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
   lines.push(`forma verify ${data.level}: ${head}`);
   for (const d of data.diagnostics) {
     const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : d.route !== undefined ? `route ${quote(d.route)}` : `(${d.layer})`;
