@@ -23,7 +23,7 @@ import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/v
 import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
-export type BuiltMode = 'ssr' | 'browser' | 'missing';
+export type BuiltMode = 'ssr' | 'browser' | 'missing' | 'unknown';
 
 export interface InfoRustStruct {
   name: string;
@@ -36,17 +36,17 @@ export interface InfoRustStruct {
 export interface InfoPage {
   /** The page name: the entry's outfile without `.js`. */
   name: string;
-  /** The first build.ts route that serves the page, or null. */
+  /** The first build.ts route that serves the page, or null; of routes that could not be read, the built manifest's, or 'unknown'. */
   route: string | null;
   /** From build.ts: ssr for an SSR build's entry without `ssr: false`. */
   mode_declared: DeclaredMode;
-  /** From admin/dist/manifest.json: its route's mode (browser when it has no IR), or missing. */
+  /** From admin/dist/manifest.json: its route's mode (browser when it has no IR), or missing; unknown when the route is. */
   mode_built: BuiltMode;
   /** The browser entry, root-relative. */
   entry: string;
   /** The `#[derive(PageProps)]` struct the page binds; null when none is bound; 'unknown' when the scan cannot tell. */
   rust_struct: InfoRustStruct | null | 'unknown';
-  /** Whether src/main.rs registers the route; null when the page has no route. */
+  /** Whether the Rust sources register the route; null when the page has no route. */
   rust_route: boolean | null | 'unknown';
   /** CLI-007 when declared ssr and built browser. */
   flag: 'CLI-007' | null;
@@ -144,6 +144,8 @@ const value = (text: string) => cap(stripUnsafe(text), MESSAGE_CAP);
 interface ManifestRoute {
   mode: BuiltMode;
   navigation: { group: string; owner: string; outlet: string | null } | null;
+  /** The page it serves, as far as the manifest says. */
+  page: string | null;
 }
 
 interface Manifest {
@@ -189,6 +191,9 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
   }
   if (!isRecord(json) || !isRecord(json.routes)) return { routes: null, info: [`${shown} has no routes object; built modes were not read`] };
   const routes = new Map<string, ManifestRoute>();
+  /** A built file -> its name before the hash, `home.js` or `home.ir`. */
+  const names = new Map(isRecord(json.aliases) ? Object.entries(json.aliases).map(([alias, built]) => [built, alias]) : []);
+  const pageOf = (built: unknown): string | null => (typeof built === 'string' ? path.posix.basename(names.get(built) ?? built).replace(/\.(js|ir)$/, '') : null);
   for (const [route, r] of Object.entries(json.routes)) {
     if (!isRecord(r)) continue;
     // A route is server-rendered only with mode "ssr" and its IR (REPORT-0.2 §4).
@@ -198,7 +203,9 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
       isRecord(nav) && typeof nav.group === 'string' && typeof nav.owner === 'string'
         ? { group: nav.group, owner: nav.owner, outlet: typeof nav.outlet === 'string' ? nav.outlet : null }
         : null;
-    routes.set(route, { mode, navigation });
+    // A route serves the page its first script names; a static page has its IR alone (packages/build manifest.ts).
+    const page = navigation?.owner ?? pageOf(r.ir) ?? pageOf(Array.isArray(r.js) ? r.js[0] : null);
+    routes.set(route, { mode, navigation, page });
   }
   return { routes, info: [] };
 }
@@ -220,13 +227,17 @@ export function ssrBuildLine(project: Project, cwd: string): string {
   return CODES['CLI-007'].next ?? 'Run the SSR build';
 }
 
+/** Whether build.ts may hold routes that were not read. */
+function routesUnread(config: BuildConfig): boolean {
+  return config.unread.includes('routes') || config.unread.includes('build call');
+}
+
 function structFor(scan: RustScan | null, config: BuildConfig, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
   if (!scan) return null;
   // A bind at a route binds the route's page: the first its js names (BB-104; packages/build manifest.ts).
   const found = pageStruct(scan, page, Object.keys(config.routes).filter((route) => config.routes[route][0] === page));
   // One at a route that build.ts may hold, but that was not read there, may be this page's.
-  const routesUnread = config.unread.includes('routes') || config.unread.includes('build call');
-  if (found === null && routesUnread && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
+  if (found === null && routesUnread(config) && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
   if (found === null || found === 'unknown') return found;
   if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
     cut.push(`page ${name(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${name(found.name)} were left out (at most ${INFO_CAPS.fields})`);
@@ -277,7 +288,9 @@ export function appShape(
   const base = path.dirname(config.file);
   const routeOf = (page: string): string | null => {
     for (const [route, pagesOfRoute] of Object.entries(config.routes)) if (pagesOfRoute.includes(page)) return route;
-    return null;
+    if (!routesUnread(config)) return null;
+    for (const [route, r] of manifest.routes ?? []) if (r.page === page) return route;
+    return 'unknown';
   };
   const listedGroups = new Set<string>();
   const outletOwners = new Set<string>();
@@ -302,7 +315,7 @@ export function appShape(
   };
   const pages: InfoPage[] = config.entryPoints.map((e) => {
     const route = routeOf(e.page);
-    const rustRoute = !scan || route === null ? null : routeRegistered(scan, route);
+    const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
     // its outlet. Before a build the same fact is in the owner's entry: an
@@ -316,7 +329,7 @@ export function appShape(
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
       (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || groups.every((g) => layoutsIn(g).size === 0)));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
-    const built: BuiltMode = manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
+    const built: BuiltMode = route === 'unknown' ? 'unknown' : manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
       name: name(e.page),
       route: route === null ? null : value(route),
