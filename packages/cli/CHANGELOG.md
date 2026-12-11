@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-137): CHECK-101's fix no longer offers a local that holds
+  the first value, which the compiler refuses (BUILD-102, BUILD-610). For a
+  one-time read: render the value the signal starts from.
+
 - Bug bash round 5 (BB-128): without `@getforma/compiler`, `forma check` no
   longer says that no page is server-rendered when `build.ts` declares one, or
   could not be read. It says that those pages were not checked.

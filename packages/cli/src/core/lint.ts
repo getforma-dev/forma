@@ -54,7 +54,7 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   [REACTIVE_READ]: {
     title: 'Signal read once in a reactive position',
     why: 'A component runs once, so a signal or memo that can change, called directly as a JSX child or a non-event attribute value, is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes. A signal can change when its setter is kept (const [count, setCount] = createSignal(0)); a memo can change when its function reads such a signal. The 3.2 compiler does not report this; BUILD-304 does from 3.3.',
-    fix: 'Wrap the read so core re-runs it: {() => count()} for a child, class={() => cls()} for a non-event attribute. For an intentional one-time read, assign it to a local first (const initial = count()), or drop the setter when nothing ever sets the signal.',
+    fix: 'Read the signal in a function, which core re-runs: {() => count()} for a child, class={() => cls()} for a non-event attribute. When nothing ever sets the signal, drop its setter instead: const [count] = createSignal(0). For an intentional one-time read, render the value the signal starts from (the prop or the literal).',
   },
   [MISSING_SSR_ENTRY]: {
     title: 'Mounted page missing from ssrEntryPoints',
