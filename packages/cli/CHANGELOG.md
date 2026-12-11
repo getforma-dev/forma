@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-184): `forma check` reports CHECK-001 where a browser
+  page's module imports a file esbuild has no loader for (`.svg`), in esbuild's
+  words, as the build fails on it.
+
 - Bug bash round 7 (BB-183): `forma info` says a page's route is unknown in
   main.rs, not "not in main.rs", where a parameter or catch-all route
   (`/docs/{page}`, `/{*path}`) may serve it.

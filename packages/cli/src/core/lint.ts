@@ -112,6 +112,8 @@ interface RequiredImport {
   specifier: string;
   line: number;
   column: number;
+  /** It has import attributes (`with { type: 'text' }`), which choose how the build loads the file (BB-184). */
+  attributes?: boolean;
 }
 
 interface FileAnalysis {
@@ -548,11 +550,15 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     if (typeof value !== 'string') return;
     relative(value);
-    must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call));
+    const attributes = (call.arguments?.length ?? 0) > 1 || !!call.options;
+    must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call), attributes);
   };
-  const must = (source: Node, kept: () => boolean = () => true) => {
-    if (/^\.\.?(?:\/|$)/.test(source.value) && source.loc && kept()) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1 });
+  const must = (source: Node, kept: () => boolean = () => true, attributes = false) => {
+    if (/^\.\.?(?:\/|$)/.test(source.value) && source.loc && kept()) {
+      required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...(attributes ? { attributes } : {}) });
+    }
   };
+  const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
   // In TypeScript, esbuild drops an import none of whose names is used as a value.
   const script = /\.[cm]?jsx?$/i.test(filename);
   let used: Set<Node> | null = null;
@@ -562,13 +568,13 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       case 'ImportDeclaration':
         if (node.importKind === 'type') break;
         relative(node.source.value);
-        must(node.source, () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue));
+        must(node.source, () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue), declared(node));
         break;
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
         if (!node.source || node.exportKind === 'type') break;
         relative(node.source.value);
-        must(node.source);
+        must(node.source, undefined, declared(node));
         break;
       case 'ImportExpression':
         called(node, node.source);
@@ -672,6 +678,25 @@ function buildResolves(fromDir: string, specifier: string): boolean {
   });
 }
 
+/** The extensions esbuild loads with no `loader` option, as it compares them: by case (BB-184). */
+const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
+
+/**
+ * The file a relative import names as written, when the app's build has no
+ * loader for its extension (BB-184); null when it names none, or esbuild finds
+ * the module by an extension it adds. @getforma/build 3.2 takes no loader or
+ * plugin from build.ts. A file with no extension is loaded as JavaScript.
+ */
+function unloadable(fromDir: string, specifier: string): string | null {
+  for (const name of [specifier, specifier.replace(/[?#].*$/, '')]) {
+    const file = path.resolve(fromDir, name);
+    if (!isFile(file)) continue;
+    const ext = path.extname(file);
+    return ext && !BUILD_LOADERS.has(ext) ? file : null;
+  }
+  return null;
+}
+
 /**
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
@@ -682,6 +707,8 @@ function buildResolves(fromDir: string, specifier: string): boolean {
 export interface WalkHooks {
   /** A relative import that resolves to no file, in a module that was read (BB-169). */
   onUnresolved?: (file: string, at: RequiredImport) => void;
+  /** A relative import that the build keeps, of a file it has no loader for (BB-184), in a module that was read. */
+  onNoLoader?: (file: string, at: RequiredImport, loaded: string) => void;
   onOutside?: (real: string) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }) => void;
   onUnread?: (file: string, why: NotRead) => void;
@@ -720,7 +747,13 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     }
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
-    if (hooks.onUnresolved) for (const at of analysis.required ?? []) if (!buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
+    for (const at of analysis.required ?? []) {
+      if (hooks.onUnresolved && !buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
+      else if (hooks.onNoLoader && !at.attributes) {
+        const loaded = unloadable(dir, at.specifier);
+        if (loaded) hooks.onNoLoader(file, at, loaded);
+      }
+    }
     for (const specifier of analysis.imports) {
       const resolved = resolveRelative(dir, specifier);
       if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
@@ -774,6 +807,12 @@ function named(name: string): string {
 }
 
 /** esbuild's words for a file that is not there. */
+/** esbuild's words for a file it has no loader for, with the file's path in the app. */
+function noLoader(file: string, ctx: PathContext): string {
+  const ext = projectText(path.extname(file));
+  return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
+}
+
 function notResolved(specifier: string): string {
   const shown = projectText(specifier);
   return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
@@ -893,6 +932,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
               },
               onUnresolved: (importer, { specifier, line, column }) => {
                 add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
+              },
+              onNoLoader: (importer, { line, column }, loaded) => {
+                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
               },
               onUnread: (unread, why) => {
                 if (why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
