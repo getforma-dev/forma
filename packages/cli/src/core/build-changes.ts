@@ -55,6 +55,8 @@ const GIVE_UP = new Error('past the budget');
 export interface Changes {
   /** Each literal that is changed: the keys of an object that are, or null for any of them, and for a list. */
   changed: ReadonlyMap<Node, ReadonlySet<string> | null>;
+  /** Of those, each that a call which the file does not hold may change -> that call. */
+  givenTo: ReadonlyMap<Node, Node>;
   /** The object literals that are, or are spread into, the options of a build() call. */
   options: ReadonlySet<Node>;
 }
@@ -409,11 +411,13 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
 
   // 3. The changes.
   const changed = new Map<Node, Set<string> | null>();
-  const record = (literal: Node, key: string | null) => {
+  const givenTo = new Map<Node, Node>();
+  const record = (literal: Node, key: string | null, call?: Node) => {
     // A literal holds those written in it: a change to one is a change to it, at its key.
     let at: { node: Node; key: string | null } | undefined = { node: literal, key };
     for (; at; at = parentOf.get(at.node)) {
       spend(1);
+      if (call && !givenTo.has(at.node)) givenTo.set(at.node, call);
       const had = changed.get(at.node);
       if (at.key === null || at.node.type === 'ArrayExpression') changed.set(at.node, null);
       else if (had) had.add(at.key);
@@ -424,10 +428,10 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     for (const ref of refs) if (isLiteral(ref)) record(ref, key);
   };
   /** All that `refs` hold, however deep: they are in the hands of a function that the file does not hold. */
-  const handOver = (refs: Refs) => {
+  const handOver = (refs: Refs, call?: Node) => {
     const seen = new Set<Node>(refs);
     for (const ref of seen) {
-      if (isLiteral(ref)) record(ref, null);
+      if (isLiteral(ref)) record(ref, null, call);
       for (const member of members(new Set([ref]), null)) seen.add(member);
     }
   };
@@ -459,14 +463,14 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     if (!callee.has(OTHER) && (callee.has(READER) || (fns.length > 0 && !fns.some((fn) => loose.has(fn))))) continue;
     if (on.size && [...on].every((ref) => ref.type === 'ArrayExpression' || ref.type === 'Copy')) {
       // An array's own method: only a callback from elsewhere may change its members.
-      if ((EACH.has(method) || REDUCE.has(method)) && of(args[0]).has(OTHER)) handOver(members(on, null));
+      if ((EACH.has(method) || REDUCE.has(method)) && of(args[0]).has(OTHER)) handOver(members(on, null), node);
       continue;
     }
-    for (const arg of args) handOver(of(arg));
+    for (const arg of args) handOver(of(arg), node);
   }
   for (const ref of options) {
     if (ref.type !== 'ObjectExpression') options.delete(ref);
     else for (const prop of ref.properties) if (prop.type === 'SpreadElement') for (const spread of of(prop.argument)) options.add(spread);
   }
-  return { changed, options };
+  return { changed, givenTo, options };
 }

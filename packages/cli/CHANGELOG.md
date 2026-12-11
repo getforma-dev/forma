@@ -14,7 +14,8 @@
 - Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
   after it declares it (a push in a loop, an assignment, Object.assign) is named
   as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.
-  A list that is only read stays read. Where the routes were not read, info takes
+  A list that is only read stays read; where a call may change it, info and check
+  name the call's line. Where the routes were not read, info takes
   a page's route from the built manifest, else says `route unknown`, `built
   unknown`; where the output folder was not, verify looks in the folder the
   server embeds. A run that did not write that folder is CLI-007; where that

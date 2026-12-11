@@ -48,6 +48,8 @@ export interface BuildConfig {
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
+  /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
+  givenAt?: number;
   /** `outputDir` when it is a literal string (the build's default is `dist`). */
   outputDir?: string;
   /** Set when build.ts does not say for certain which folder it writes: `outputDir`, or its default, is then a guess. */
@@ -99,6 +101,8 @@ interface Scope {
   /** The literals the file changes (build-changes.ts): what they say is not what they hold. */
   changes: Changes;
   resolving: Set<string>;
+  /** The calls that may have changed a literal which was therefore not read. */
+  calls: Set<Node>;
 }
 
 function isObject(v: Value): v is { [key: string]: Value } {
@@ -154,6 +158,13 @@ function either(a: Value, b: Value, key: string | undefined): Value {
   return same(a, b) ? a : UNKNOWN;
 }
 
+/** A literal that is not read, because build.ts may change it. */
+function notRead(literal: Node, scope: Scope): Value {
+  const call = scope.changes.givenTo.get(literal);
+  if (call) scope.calls.add(call);
+  return UNKNOWN;
+}
+
 /** Evaluates a literal-shaped expression; anything else is UNKNOWN. `key` is the option it is the value of, when there is one. */
 function evaluate(node: Node, scope: Scope, key?: string): Value {
   if (!node) return UNKNOWN;
@@ -187,7 +198,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       }
     }
     case 'ArrayExpression': {
-      if (scope.changes.changed.has(node)) return UNKNOWN;
+      if (scope.changes.changed.has(node)) return notRead(node, scope);
       const out: Value[] = [];
       for (const el of node.elements) {
         if (!el) continue;
@@ -202,7 +213,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
     case 'ObjectExpression': {
       // Of the build's options, the keys that build.ts changes are not known; any other object it changes is not read (BB-105).
       const changed = scope.changes.changed.get(node);
-      if (changed === null || (changed && !scope.changes.options.has(node))) return UNKNOWN;
+      if (changed === null || (changed && !scope.changes.options.has(node))) return notRead(node, scope);
       // Keyed by build.ts's own text: no prototype, so a key named `__proto__` is a key (BB-070).
       const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
@@ -441,7 +452,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   // In the order of the file.
   calls.sort((a, b) => a.start - b.start);
   const changes = changesIn(ast.program, isBuild);
-  const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set() }, file));
+  const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set(), calls: new Set() }, file));
   for (const c of read) if (c.unread.includes('diagnosticsJson')) c.diagnosticsMaybe = reports;
   if (read.length === 1) return read[0];
   const picked = pickCall(read, embedded());
@@ -456,6 +467,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   const options = call.arguments[0];
   config.entriesAt = startOf((scope && entryPointsKey(options, scope)) ?? call);
   const value = scope ? evaluate(options, scope) : UNKNOWN;
+  for (const given of scope?.calls ?? []) config.givenAt = Math.min(config.givenAt ?? Infinity, startOf(given)?.line ?? Infinity);
   if (!isObject(value)) {
     config.unread.push('build call');
     config.outputUnknown = true;
@@ -602,7 +614,8 @@ export function ssrEntries(config: BuildConfig): SsrEntry[] {
  * statically; a parse failure names Babel's line:col and message.
  */
 export function unreadInfo(config: BuildConfig, who: string): string[] {
-  return config.unread.map((key) => {
+  const given = config.unread.length && config.givenAt ? [`the call at line ${config.givenAt} of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read`] : [];
+  const lines = config.unread.map((key) => {
     if (key === PARSE_FAILURE) {
       const e = config.parseError;
       const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
@@ -610,6 +623,7 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
     }
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
+  return [...lines, ...given];
 }
 
 /** The info line that says which of several build() calls was read (BB-107), for info, check and verify; none for one call. */
