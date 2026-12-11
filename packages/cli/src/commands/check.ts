@@ -41,7 +41,7 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
-import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
@@ -204,7 +204,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
         ? 'compiler layer n/a: every server-rendered entry was skipped'
         : unknown
           ? `compiler layer n/a: it could not run, because ${unknown}; forma verify build runs the real build`
-          : 'compiler layer n/a: build.ts declares no server-rendered entry',
+          : `compiler layer n/a: ${config.calls ? 'the build() call that was read' : 'build.ts'} declares no server-rendered entry`,
     );
     return layer;
   }
@@ -400,7 +400,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
         // A page skipped for its path is named once, whichever layer met it first.
-        info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        info: [...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
         diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
         cursor: args.cursor ?? 0,
         ctx: pathCtx,

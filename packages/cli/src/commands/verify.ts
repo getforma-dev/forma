@@ -39,7 +39,7 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
-import { readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { callsInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   browserRoutesForSsrPages,
@@ -844,13 +844,13 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in dist, and says so (BB-033).
     if (config?.unread.includes('outputDir')) {
       st.info.push('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
     }
     const catalogue = catalogueFor(report.versions.core);
-    const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
+    const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
     const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
     const before = snapshotInputs(project.root, skip, sources);

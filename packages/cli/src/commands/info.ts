@@ -15,7 +15,7 @@ import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
-import { pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
+import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
@@ -380,7 +380,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const pathCtx: PathContext = { root: project.root };
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
-      info.push(...unreadInfo(config, 'info'));
+      info.push(...callsInfo(config, project.root), ...unreadInfo(config, 'info'));
       const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;

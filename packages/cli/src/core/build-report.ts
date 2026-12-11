@@ -24,7 +24,7 @@ import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, stripUnsafe } from './render.js';
-import { embedReport, scanRust, type RustScan } from './rust-scan.js';
+import { embedDirs, embedReport, scanRust, type RustScan } from './rust-scan.js';
 import { table } from './table.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
@@ -219,10 +219,7 @@ export function distLink(project: Project, config: BuildConfig | null, scanned?:
   const built = outputFolder(project, config);
   const read = embedReport(scan);
   const partial = read.partial.length ? { partial: read.partial } : {};
-  const embeds = read.folders.flatMap((e) =>
-    // rust-embed resolves a relative folder against Cargo.toml's folder; a `$VAR` in it is expanded at build time.
-    e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(project.root, e.folder) }] : [],
-  );
+  const embeds = embedDirs(project.root, read.folders);
   if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same', ...partial };
   if (!read.whole) return { state: 'unknown', ...partial };
   const frontend = embeds.find((e) => {

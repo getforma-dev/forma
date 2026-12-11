@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, build.ts (BB-107): of several build() calls forma reads the one
+  whose output folder the server embeds, else the first with server-rendered pages,
+  and one info line says which. Before, it read the first, in silence.
+
 - Bug bash round 4, build.ts (BB-106): of a conditional (`...(x ? {} : { ssr:
   true })`) forma reads the branch that makes pages server-rendered, on either
   side. Where both or neither do, the options that differ are named as not read.

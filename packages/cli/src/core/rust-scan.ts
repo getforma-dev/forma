@@ -1202,6 +1202,15 @@ export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; parti
   return { folders, partial, whole };
 }
 
+/**
+ * The embedded folders whose path is read, with that path: rust-embed resolves
+ * a relative folder against Cargo.toml's folder, and expands a `$VAR` in it at
+ * build time.
+ */
+export function embedDirs(root: string, folders: readonly RustEmbedFolder[]): Array<RustEmbedFolder & { dir: string }> {
+  return folders.flatMap((e) => (e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(root, e.folder) }] : []));
+}
+
 /** The folders of embedReport. */
 export function embedFolders(scan: RustScan): RustEmbedFolder[] {
   return embedReport(scan).folders;

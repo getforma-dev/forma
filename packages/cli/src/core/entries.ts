@@ -2,8 +2,8 @@
 // file is parsed with @babel/parser and read statically; it is never run, so
 // nothing in it executes (plan §10 A1, A2).
 //
-// What is read: the first `build({...})` call (the one imported from
-// @getforma/build), its `ssr`, `entryPoints`, `ssrEntryPoints`,
+// What is read: the `build({...})` call (the one imported from
+// @getforma/build; of several, see pickCall), its `ssr`, `entryPoints`, `ssrEntryPoints`,
 // `navigationGroups` and `routes`, and a literal `outputDir` and
 // `diagnosticsJson`. Values may be literals, top-level `const` bindings to
 // literals, and spreads; a conditional (`...(isSsr ? { ssrEntryPoints: {...} }
@@ -15,6 +15,8 @@
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { notReadInfo, readContained, type Project } from './project.js';
+import { displayPath } from './render.js';
+import { embedDirs, embedReport, scanRust } from './rust-scan.js';
 import { table } from './table.js';
 
 export interface BuildEntryPoint {
@@ -57,6 +59,8 @@ export interface BuildConfig {
   notRead?: string;
   /** Where and why build.ts does not parse (then `unread` holds PARSE_FAILURE). */
   parseError?: { line: number; column: number; message: string };
+  /** Set when build.ts calls build() more than once (BB-107): how often, the line of the call this is, and the folders the other calls write. */
+  calls?: { count: number; line: number; others: string[] };
   /** Where build.ts names its entries: the `entryPoints` key, else the build call (for CHECK-103). */
   entriesAt?: { line: number; column: number };
 }
@@ -441,9 +445,8 @@ function entryPointsKey(options: Node, scope: Scope): Node {
   return prop?.key ?? null;
 }
 
-/** Reads a build.ts source. `file` is used only to report where it came from. */
-export function parseBuildConfig(source: string, file: string): BuildConfig {
-  const config: BuildConfig = {
+function emptyConfig(file: string): BuildConfig {
+  return {
     file,
     ssrMode: 'off',
     entryPoints: [],
@@ -452,6 +455,35 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     routes: table<string[]>(),
     unread: [],
   };
+}
+
+/** The folder a call writes (build.ts stands in the npm directory), or null when its outputDir was not read. */
+function writes(config: BuildConfig): string | null {
+  if (config.unread.includes('outputDir') || config.unread.includes('build call')) return null;
+  return path.resolve(path.dirname(config.file), config.outputDir ?? 'dist');
+}
+
+/**
+ * The one of several build() calls the CLI reads (BB-107): the one whose
+ * output folder the server embeds; when none or several are, the first (of
+ * those) that has server-rendered pages, else the first.
+ */
+function pickCall(calls: BuildConfig[], embedded: string[]): BuildConfig {
+  const served = calls.filter((c) => {
+    const dir = writes(c);
+    return dir !== null && embedded.some((e) => path.relative(e, dir) === '');
+  });
+  const from = served.length ? served : calls;
+  return from.find((c) => ssrEntries(c).length > 0) ?? from[0];
+}
+
+/**
+ * Reads a build.ts source. `file` is used only to say where it came from.
+ * `embedded` gives the folders the app's server embeds (absolute); it is
+ * asked only when build.ts calls build() more than once.
+ */
+export function parseBuildConfig(source: string, file: string, embedded: () => string[] = () => []): BuildConfig {
+  const config = emptyConfig(file);
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
@@ -497,20 +529,27 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   };
   scope.changed = changedNames(ast.program, isBuild);
 
-  let options: Node = null;
-  for (const node of walk(ast.program)) {
-    if (isBuild(node)) {
-      options = node.arguments[0];
-      config.entriesAt = startOf(node);
-      break;
-    }
-  }
-  const entriesKey = entryPointsKey(options, scope);
-  if (entriesKey) config.entriesAt = startOf(entriesKey);
-  if (!options) {
+  const calls: Node[] = [];
+  for (const node of walk(ast.program)) if (isBuild(node)) calls.push(node);
+  if (calls.length === 0) {
     config.unread.push('build call');
     return config;
   }
+  // In the order of the file.
+  calls.sort((a, b) => a.start - b.start);
+  const read = calls.map((call) => readCall(call, scope, file));
+  if (read.length === 1) return read[0];
+  const picked = pickCall(read, embedded());
+  const others = read.filter((c) => c !== picked).flatMap((c) => writes(c) ?? []);
+  picked.calls = { count: read.length, line: startOf(calls[read.indexOf(picked)])?.line ?? 0, others };
+  return picked;
+}
+
+/** One build() call, as a config. */
+function readCall(call: Node, scope: Scope, file: string): BuildConfig {
+  const config = emptyConfig(file);
+  const options = call.arguments[0];
+  config.entriesAt = startOf(entryPointsKey(options, scope) ?? call);
   const value = evaluate(options, scope);
   if (!isObject(value)) {
     config.unread.push('build call');
@@ -612,19 +651,10 @@ export const BUILD_FILE_CAP = 1_048_576;
 export function readBuildConfig(project: Project): BuildConfig | null {
   const file = buildFilePath(project);
   const read = readContained(project.root, file, BUILD_FILE_CAP);
-  if (read.ok) return parseBuildConfig(read.text, file);
+  if (read.ok) return parseBuildConfig(read.text, file, () => (project.mode === 'stack' ? embedDirs(project.root, embedReport(scanRust(project.root)).folders).map((e) => e.dir) : []));
   if (read.why === 'missing') return null;
   const label = project.mode === 'stack' ? 'admin/build.ts' : 'build.ts';
-  return {
-    file,
-    ssrMode: 'off',
-    entryPoints: [],
-    ssrEntryPoints: table<string>(),
-    navigationGroups: [],
-    routes: table<string[]>(),
-    unread: [],
-    notRead: notReadInfo(label, read.why),
-  };
+  return { ...emptyConfig(file), notRead: notReadInfo(label, read.why) };
 }
 
 /**
@@ -659,6 +689,14 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
     }
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
+}
+
+/** The info line that says which of several build() calls was read (BB-107), for info, check and verify; none for one call. */
+export function callsInfo(config: BuildConfig, root: string): string[] {
+  if (!config.calls) return [];
+  const dir = writes(config);
+  const which = dir === null ? `at line ${config.calls.line}` : `that writes ${displayPath(dir, { root })}`;
+  return [`build.ts calls build() ${config.calls.count} times; forma reads the one ${which}`];
 }
 
 /**
