@@ -375,28 +375,32 @@ export function assertVersionsMatch(report: VersionReport): void {
 
 /** Clears the bad pair below: the last @babel/traverse that @getforma/compiler 3.2.0 reads right. */
 const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
-/** The same where pnpm or yarn installed: a dependency of the app's own may leave the compiler's as it is, so these pin it there. pnpm's is a sentence: no one command does it in both pnpm 10 and pnpm 12. */
-const BABEL_NEXT_PNPM = "Add overrides: { '@babel/traverse': 7.29.15 } to pnpm-workspace.yaml (beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile";
+/** The same where pnpm or yarn installed: a dependency of the app's own may leave the compiler's as it is, so these pin it there. pnpm's is a sentence: no one command does it in both pnpm 10 and pnpm 12. Before 10.6, pnpm does not read overrides there. */
+const BABEL_NEXT_PNPM =
+  "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile (pnpm 10.6 or later)";
 const BABEL_NEXT_YARN = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
 
 /**
  * The version of the @babel/traverse that @getforma/compiler 3.2.0 loads,
  * found as Node finds it: from the compiler's real path (pnpm keeps it in
  * node_modules/.pnpm), in the node_modules of each folder above, up to the
- * npm folder's own. Nothing outside that one is read. Null when there is no
- * such compiler, or no such version can be read.
+ * npm folder's own (its real path, where that is a link). Nothing outside that
+ * one is read. `pnpm`: the compiler is in pnpm's store, whose lockfile a
+ * workspace keeps in a folder above. Null when there is no such compiler, or
+ * no such version can be read.
  */
-function compilerBabel(project: Project): string | null {
+function compilerBabel(project: Project): { version: string; pnpm: boolean } | null {
   try {
     const top = realpathSync.native(path.join(project.npmDir, 'node_modules'));
     let dir = containedPath(top, path.join(top, '@getforma', 'compiler'));
     if (readJson(containedPath(top, path.join(dir, 'package.json')))?.version !== '3.2.0') return null;
+    const pnpm = path.relative(top, dir).split(path.sep).includes('.pnpm');
     for (; ; dir = path.dirname(dir)) {
       const modules = dir === top ? top : path.join(dir, 'node_modules');
       const babel = readJsonFile(containedPath(top, path.join(modules, '@babel', 'traverse', 'package.json')));
       if (!babel.ok && babel.why === 'missing' && dir !== top) continue;
       const version = babel.ok ? (babel.value as { version?: unknown } | null)?.version : null;
-      return typeof version === 'string' ? version : null;
+      return typeof version === 'string' ? { version, pnpm } : null;
     }
   } catch {
     // Not there, or it leads out of the npm folder's node_modules.
@@ -412,14 +416,14 @@ function compilerBabel(project: Project): string | null {
  * a command that is to be run again.
  */
 export function babelMisread(project: Project, again?: string): { message: string; next: string } | null {
-  const version = compilerBabel(project);
-  const release = version === null ? null : /^7\.(\d{1,9})\.(\d{1,9})$/.exec(version);
+  const babel = compilerBabel(project);
+  const release = babel && /^7\.(\d{1,9})\.(\d{1,9})$/.exec(babel.version);
   if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
-  const pnpm = isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
+  const pnpm = babel.pnpm || isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
   const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : BABEL_NEXT;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   return {
-    message: `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,
+    message: `@babel/traverse ${babel.version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,
     next,
   };
 }
