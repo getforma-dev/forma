@@ -1290,13 +1290,14 @@ export function embedFolders(scan: RustScan): RustEmbedFolder[] {
 
 /**
  * A route as axum's router compares two: its parameters' names left out
- * (`/people/{id}`, `/people/{person_id}` and `/people/:id` are one, BB-142),
+ * (`/people/{id}`, `/people/{person_id}` and `/people/:id` are one, BB-142;
+ * `/{*rest}` and `/*rest` are one),
  * and percent-decoded (`/%C3%A9cole` is `/école`, BB-164). What does not decode
  * stays as written, and so does an escape that is no other spelling of its
  * character (`%2F` is no slash).
  */
 export function routeShape(route: string): string {
-  const shape = route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+  const shape = route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}').replace(/(?<=\/)\*[^/]*/g, '{*}');
   return shape.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
     try {
       return decodeURI(escapes);
@@ -1329,10 +1330,23 @@ export function pageStruct(scan: RustScan, page: string, routes: readonly string
   return { name: type, file: null, line: null, fields: 'unknown' };
 }
 
-/** Whether the Rust sources register `route`: true, false, or 'unknown'. */
+/** The addresses a route's shape matches: a parameter stands for any text inside one segment, a catch-all for any text. */
+function shapePattern(shape: string): RegExp {
+  const parts = shape.split(/(\{\*?\})/).map((p) => (p === '{}' ? '[^/]+' : p === '{*}' ? '.+' : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  return new RegExp(`^${parts.join('')}$`);
+}
+
+/**
+ * Whether the Rust sources register `route`: true, false, or 'unknown'. An
+ * equal shape is true. A route with no parameter of its own is an address:
+ * where a registered parameter or catch-all route could match it, the
+ * handler decides whether it answers, so it is 'unknown' (BB-183).
+ */
 export function routeRegistered(scan: RustScan, route: string): boolean | 'unknown' {
   if (!scan.read) return 'unknown';
   const shape = routeShape(route);
-  if (scan.routes.some((r) => r.path !== null && routeShape(r.path) === shape)) return true;
+  const shapes = scan.routes.flatMap((r) => (r.path === null ? [] : [routeShape(r.path)]));
+  if (shapes.includes(shape)) return true;
+  if (!/\{\*?\}/.test(shape) && shapes.some((s) => /\{\*?\}/.test(s) && shapePattern(s).test(shape))) return 'unknown';
   return scan.routesComplete ? false : 'unknown';
 }

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bug bash round 7: with TypeScript 7 installed, the types layer's n/a line says
+  it has no JavaScript API and that TypeScript 5 or 6 has; a TS2322 for an
+  attribute Forma 3.2's JSX types lack gets a fix line that names jsx.d.ts.
+
+- Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
+  no line holds them as typed, finds the sections that hold every word
+  (`tailwind css`); a query with hits today keeps them.
+
+- Bug bash round 7 (BB-190): a word shaped like a server code that Forma does
+  not define (`LOAD-301`), in an app's own line, is a warning at most: it no
+  longer fails bind in `verify full` or exits 2 in `check --log`.
+
 - Bug bash round 7 (BB-189): when cargo names only other packages as needing a
   newer Rust, CLI-003 says a crate the app uses asks for it, without quoting the
   app's rust-version.
@@ -17,9 +29,25 @@
 - Bug bash round 7 (BB-186): a Rust target that is not installed is CLI-003,
   exit 3, next `rustup target add`; its E0463 copies are left out.
 
+- Bug bash round 7 (BB-185): a logger's next field after an absolute path
+  (`route=/company/about ir_file=about.ir`) is no part of it, so the route is
+  shown as printed.
+
+- Bug bash round 7 (BB-184): `forma check` reports CHECK-001 where a browser
+  page's module imports a file esbuild has no loader for (`.svg`), in esbuild's
+  words, as the build fails on it.
+
+- Bug bash round 7 (BB-183): `forma info` says a page's route is unknown in
+  main.rs, not "not in main.rs", where a parameter or catch-all route
+  (`/docs/{page}`, `/{*path}`) may serve it.
+
 - Bug bash round 7 (BB-182): a navigation owner `main.rs` does not route, in a
   group with no outlet in the built manifest, is the layout: `verify full` does
   not request it and `forma info` says layout (not a route).
+
+- Bug bash round 7 (BB-181): `check --log` reads a log collector's one-line JSON
+  record (Docker's, journald's) as the server lines its values hold, so a
+  finding keeps both places and a wrapped tracing ERROR line is a finding.
 
 - Bug bash round 7 (BB-180): on a Node older than 22 that cannot load the CLI,
   the launcher says Node.js 22 or later is needed, not `npm ci`.

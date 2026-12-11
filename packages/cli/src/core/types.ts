@@ -63,7 +63,7 @@ const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
 });
 
 /** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
-const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fix: string }[] = [
+const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | RegExp; fix: string }[] = [
   {
     // TS2345 where the row is a function with a block body.
     codes: ['TS2322', 'TS2345'],
@@ -75,11 +75,17 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fi
     message: "Its return type 'unknown' is not a valid JSX element",
     fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
   },
+  {
+    // A standard attribute the page still renders (inputmode, datetime), on one of jsx.d.ts's attribute types.
+    codes: ['TS2322'],
+    message: /Property '[^']+' does not exist on type '\w*(?:HTML|SVG)Attributes\b/,
+    fix: "Forma 3.2's JSX types lack some standard attributes; use the spelling TypeScript suggests, or declare it in admin/src/jsx.d.ts as `forma docs recipes/form-post` shows",
+  },
 ];
 
 /** The catalogue entry of a TypeScript error. */
 export function typesCatalogue(code: string, message = ''): CatalogueEntry {
-  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && message.includes(f.message));
+  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message.test(message)));
   return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
 }
 
@@ -204,8 +210,14 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     const why = read.why === 'not-json' ? 'it is not valid JSON' : notReadReason(read.why === 'missing' ? 'unreadable' : read.why);
     throw new TypesUnavailable(`node_modules/typescript/package.json was not read: ${why}`);
   }
-  const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
-  if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  const { main, version } = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown; version?: unknown }) : {};
+  if (typeof main !== 'string' || main === '') {
+    // TypeScript 7 (the native compiler) ships no entry: it has no JavaScript API.
+    if (typeof version === 'string' && Number(/^(\d+)\./.exec(version)?.[1]) >= 7) {
+      throw new TypesUnavailable(`TypeScript ${projectText(stripUnsafe(version), 80)} has no JavaScript API for forma; TypeScript 5 or 6 has one`);
+    }
+    throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  }
   const shownMain = projectText(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;

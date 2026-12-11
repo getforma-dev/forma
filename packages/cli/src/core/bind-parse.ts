@@ -39,6 +39,10 @@
 // word counts only where a head can stand (the line's start, after a timer,
 // after a capture prefix): any other line that holds one is no tracing line
 // and is read as it was before there was a recognizer.
+// In a log, a line that is one JSON object and no tracing event is a log
+// collector's record (Docker's, journald's, Cloud Logging's): each of its
+// top-level strings that holds a server code is read as the server's lines
+// (BB-181, collectorLines).
 
 import path from 'node:path';
 import type { Manifest } from './build-report.js';
@@ -440,6 +444,12 @@ interface TracingEvent {
   json: boolean;
 }
 
+/** A string that is one server code and nothing else. */
+const CODE_ALONE = new RegExp(`^${SERVER_CODE.source}$`);
+
+/** A JSON event's level, as tracing writes it. */
+const TRACING_LEVEL = /^(?:TRACE|DEBUG|INFO|WARN|ERROR)$/;
+
 /** The keys of a JSON event that are its head, not its fields, when the fields stand beside them (flatten_event). */
 const JSON_HEAD = new Set(['timestamp', 'level', 'message', 'target', 'filename', 'line_number', 'threadName', 'threadId', 'span', 'spans']);
 
@@ -464,7 +474,7 @@ function jsonEvent(line: string): TracingEvent | null {
   try {
     const event = parseJson(line.slice(at)) as Record<string, unknown>;
     const level = event.level;
-    if (typeof level !== 'string' || !/^(?:TRACE|DEBUG|INFO|WARN|ERROR)$/.test(level)) return null;
+    if (typeof level !== 'string' || !TRACING_LEVEL.test(level)) return null;
     const nested = event.fields !== null && typeof event.fields === 'object';
     const fields = nested ? (event.fields as Record<string, unknown>) : event;
     const [message, ...later] = fieldLines(fields.message ?? '');
@@ -621,15 +631,20 @@ function severityOf(code: string, severity: 'error' | 'warning'): 'error' | 'war
  * FRAME-2xx, RENDER and LOAD outside their forms are the serve layer's. A
  * BIND-2xx is a warning whatever stream it came on (severityOf).
  */
-export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
+export function parseCodedLine(line: string, severity: 'error' | 'warning', codes?: ReadonlySet<string> | null): RawVerifyDiagnostic | null {
   const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
-  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1]);
+  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1], codes);
 }
 
-/** The finding of a code in no fixed form: no route, no place. */
-function codedFinding(code: string, severity: 'error' | 'warning', message: string): RawVerifyDiagnostic {
+/**
+ * The finding of a code in no fixed form: no route, no place. A code that
+ * `codes`, the catalogue's, lacks is a warning at most (BB-190): Forma did
+ * not print it, so it is the app's own word that only looks like a code.
+ */
+function codedFinding(code: string, severity: 'error' | 'warning', message: string, codes?: ReadonlySet<string> | null): RawVerifyDiagnostic {
   const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
-  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message };
+  const read = codes && !codes.has(code) ? 'warning' : severity;
+  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, read), file: '', line: 0, column: 0, message };
 }
 
 /** How the finding's TypeScript file becomes a path: the route's pages, then their entries. */
@@ -638,6 +653,12 @@ export interface ResolveContext {
   config: BuildConfig | null;
   /** The app root, for Rust paths (rustFile). */
   root: string;
+  /**
+   * The server codes this Forma version's catalogue defines (BB-190): a code
+   * read in no fixed form that it lacks is a warning at most. Absent or null
+   * where there is no catalogue: each code as it was read.
+   */
+  codes?: ReadonlySet<string> | null;
 }
 
 /**
@@ -778,7 +799,7 @@ function messageFindings(message: string, severity: 'error' | 'warning', ctx: Re
     if (props.length) return props.map((f) => toFinding(f, severity, ctx));
     const load = LOAD_LINE.exec(text);
     if (load) return [{ layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: bare ? `IR file ${load[2]}: ${load[4]}` : load[4].trim() || load[3], route: load[1] }];
-    const coded = parseCodedLine(text, severity);
+    const coded = parseCodedLine(text, severity, ctx.codes);
     return coded ? [coded] : [];
   };
   const debug = debugFindings(message, read, (f) => toFinding(f, severity, ctx));
@@ -816,7 +837,7 @@ function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnos
     // The first line's own code, unless a later line gives it; with no later finding, a code of any line.
     const text = later.length ? t.whole : [t.whole, ...t.later].join(' ').trim();
     const code = SERVER_CODE.exec(text)?.[0];
-    if (code && !later.some((d) => d.code === code)) found.push(codedFinding(code, severity, text));
+    if (code && !later.some((d) => d.code === code)) found.push(codedFinding(code, severity, text, ctx.codes));
   }
   return [...found, ...later];
 }
@@ -868,7 +889,33 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
  * reads it, so the findings are those verify full gives for the same lines.
  */
 export function parseServerLog(text: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
-  return parseServerOutput(text, text, ctx);
+  const lines = text.split(/\r?\n/).flatMap(collectorLines).join('\n');
+  return parseServerOutput(lines, lines, ctx);
+}
+
+/**
+ * The lines of a log line that is a collector's record (BB-181): one JSON
+ * object with no level as tracing writes it. Each top-level string value that
+ * holds a server code, as JSON decodes it, split at line ends, stands in its
+ * place, whatever its key; a value that is a code alone is a field, as in an
+ * access log's record (bb-100.test.ts), not a line. One level only: a line read here is never opened
+ * again, so a tracing JSON line inside is read as that. Any other line,
+ * and a record that holds no code in such a value, is itself.
+ */
+function collectorLines(raw: string): string[] {
+  const line = logLine(raw);
+  if (!line.startsWith('{') || !line.endsWith('}')) return [raw];
+  let record: unknown;
+  try {
+    record = parseJson(line);
+  } catch {
+    return [raw];
+  }
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return [raw];
+  const { level } = record as Record<string, unknown>;
+  if (typeof level === 'string' && TRACING_LEVEL.test(level)) return [raw];
+  const held = Object.values(record).filter((v): v is string => typeof v === 'string' && SERVER_CODE.test(v) && !CODE_ALONE.test(v.trim()));
+  return held.length ? held.flatMap((v) => v.split(/\r?\n/)) : [raw];
 }
 
 /** `text` with each ANSI sequence as spaces of its length: every other character stays where it was. */

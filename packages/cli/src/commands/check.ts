@@ -351,9 +351,9 @@ interface LogLayer {
  * verify full parses the server's output, each a finding of layer log. An
  * error stays an error (exit 2); a warning (BIND-201) is a note (D45).
  */
-export function logLayer(project: Project, config: BuildConfig | null, { text, info }: LogText): LogLayer {
+export function logLayer(project: Project, config: BuildConfig | null, { text, info }: LogText, codes: ReadonlySet<string> | null = null): LogLayer {
   const manifest = readManifest(manifestFile(project, config));
-  const found = parseServerLog(text, { manifest, config, root: project.root });
+  const found = parseServerLog(text, { manifest, config, root: project.root, codes });
   const diagnostics: RawDiagnostic[] = found.map((d) => ({
     layer: 'log',
     code: d.code,
@@ -418,8 +418,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
       await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
-      const log = logText ? logLayer(project, config, logText) : null;
       const bundle = bundleFor(report.versions.core);
+      const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
       const catalogue: CatalogueLookup = (code, message) =>
