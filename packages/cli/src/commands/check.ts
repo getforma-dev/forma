@@ -226,6 +226,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   const { compiler, reason } = await toolchain.compiler(project.npmDir);
   if (!compiler) {
     layer.info.push(`compiler layer n/a: ${reason}`);
+    // What was found without it stands (BB-126).
+    layer.diagnostics = failed;
     return layer;
   }
   let checked: RawDiagnostic[] = [];
