@@ -195,7 +195,12 @@ describe.runIf(POSIX)('BB-079: forma mcp and a client that stops reading', () =>
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.stdin.on('error', () => {});
     const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
-    const frames = () => stdout.split('\n').filter((l) => l !== '');
+    // Whole frames only: what follows the last line break is a reply still on its way (a frame arrives in more than one chunk).
+    const frames = () =>
+      stdout
+        .split('\n')
+        .slice(0, -1)
+        .filter((l) => l !== '');
     const until = async (count: number) => {
       for (let waited = 0; frames().length < count && waited < 15_000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
     };
