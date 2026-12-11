@@ -33,6 +33,10 @@
   5,952 before 17,857 (258 KB) ended `forma info` with a heap abort. The
   derives now share the one list read; the scan still lists the struct once
   for each derive.
+  And a field attribute is read for `props(rename = "..")` at its two ends,
+  not searched quote by quote: an attribute that holds the next struct, with
+  its own such attribute, was searched once per level, so 15,000 levels
+  (990 KB) took 6 s and now take under 0.1 s. A rename is read as before.
 
 - Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
   pager closed early, a harness that dropped the pipe, `forma docs core-api |

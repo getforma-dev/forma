@@ -401,6 +401,44 @@ function derivesPageProps(list: string): boolean {
   return false;
 }
 
+/** What `props(rename = "..")` opens with, from lastIndex on, up to the literal. */
+const RENAME_HEAD = /\s*props\s*\(\s*rename\s*=\s*/y;
+/** A plain string literal, from lastIndex on: it ends at the first quote no backslash stands before. */
+const PLAIN_STRING = /"(?:[^"\\]|\\.)*"/y;
+/** How a raw string literal opens, from lastIndex on. */
+const RAW_OPEN = /r#*"/y;
+
+/**
+ * The literal of a `props(rename = <literal>)` that is the whole of an
+ * attribute's text, src[from, to), or null when the text is not one. It is the
+ * text the pattern
+ *   ^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$
+ * captured. The attribute's two ends are looked at, not searched for: that
+ * pattern walked a raw string quote by quote to the attribute's end, once per
+ * attribute, and an attribute may hold every struct inside it (BB-071).
+ */
+function propsRename(src: string, from: number, to: number): string | null {
+  RENAME_HEAD.lastIndex = from;
+  if (!RENAME_HEAD.test(src)) return null;
+  const start = RENAME_HEAD.lastIndex;
+  // From the end: whitespace, the `)` of props(, whitespace; the literal ends there.
+  let end = to;
+  while (end > start && isSpaceCode(src.charCodeAt(end - 1))) end--;
+  if (end <= start || src[end - 1] !== ')') return null;
+  end--;
+  while (end > start && isSpaceCode(src.charCodeAt(end - 1))) end--;
+  if (src[start] === '"') {
+    PLAIN_STRING.lastIndex = start;
+    return PLAIN_STRING.test(src) && PLAIN_STRING.lastIndex === end ? src.slice(start, end) : null;
+  }
+  RAW_OPEN.lastIndex = start;
+  if (!RAW_OPEN.test(src)) return null;
+  // A raw string closes with a quote and any hashes; the quote is not the one it opened with.
+  let quote = end - 1;
+  while (quote >= RAW_OPEN.lastIndex && src[quote] === '#') quote--;
+  return quote >= RAW_OPEN.lastIndex && src[quote] === '"' ? src.slice(start, end) : null;
+}
+
 /** Brace depth before `offset`; needed only for `mod` declarations. */
 function braceDepth(ix: Brackets, offset: number): number {
   return ix.depth[offset];
@@ -499,8 +537,8 @@ export function scanRustSource(src: string, file: string): FileScan {
         const open = blank.indexOf('[', k);
         const end = open < 0 || open >= b ? -1 : matchClose(ix, open);
         if (end < 0 || end >= b) return 'unknown';
-        const attr = /^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$/.exec(src.slice(open + 1, end));
-        if (attr) rename = stringLiteral(attr[1]) ?? undefined;
+        const named = propsRename(src, open + 1, end);
+        if (named !== null) rename = stringLiteral(named) ?? undefined;
         k = end + 1;
       }
       const vis = /^pub\b\s*(\([^)]*\))?\s*/.exec(blank.slice(k, b));
