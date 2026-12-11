@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-060, D68a): `forma verify full` takes the binary
+  itself as the evidence of where it was built. After `cargo build`, when
+  cargo reused the binary, verify reads its bytes for the path of each
+  `#[folder = "..."]` of the workspace's crates (a debug build of rust-embed
+  holds it, and reads that folder when it runs). This folder's path: nothing
+  is said. The same folder of another checkout of the crate: verify runs
+  `cargo clean -p` on the workspace's packages, builds once more and reads
+  again, with one info line (`cargo: the binary cargo reused was built in
+  another folder (app), so its binary read that folder's dist; ran cargo clean
+  -p app to rebuild it here`); if the binary still holds the other folder it
+  is VERIFY-002 at the `#[folder]`, naming both folders, and the binary is
+  not run. No such path (rust-embed's `debug-embed` feature, a release-style
+  build): nothing is said and nothing is cleaned. Before, the check read only
+  cargo's dep-info file, so three ordinary setups gave done: yes while the
+  server read another folder's `admin/dist`: a copy of a built app after a
+  plain `cargo build` in it, a copy of an app with `build.dep-info-basedir`,
+  and two same-named apps under one `CARGO_TARGET_DIR`. The check before the
+  build stays as it was. The workspace's packages come from `cargo metadata
+  --no-deps --offline`, which verify now runs after a build that succeeded. A
+  clean that fails keeps its answers (CLI-011, CLI-010, CLI-014, else
+  VERIFY-002 with cargo's line). Under a shared `CARGO_TARGET_DIR` each app's
+  run rebuilds the app crate when the other app ran last. Not found: a
+  binary built in a folder that no longer exists, which fails at start with
+  VERIFY-003 as before.
+
 - Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
   sentence and the network or permission words only where cargo or rustc
   states them: cargo's own stderr lines and a compiler error that points at

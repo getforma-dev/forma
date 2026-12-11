@@ -41,6 +41,10 @@ export interface CargoOutcome {
   environment: { code: 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
+  /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
+  reused?: boolean;
+  /** The Cargo.toml of each package with a unit cargo reused. */
+  reusedManifests?: string[];
 }
 
 interface Span {
@@ -950,6 +954,7 @@ export function parseCargo(
   const manifest = path.join(root, 'Cargo.toml');
   const bins: CargoMessage[] = [];
   const rustcOwn: string[] = [];
+  const reusedManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -960,6 +965,7 @@ export function parseCargo(
     }
     if (msg.reason === 'compiler-artifact') {
       if (msg.fresh === false) out.rebuilt++;
+      else if (msg.fresh === true && typeof msg.manifest_path === 'string') reusedManifests.add(msg.manifest_path);
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
@@ -983,6 +989,8 @@ export function parseCargo(
   const pool = own.length ? own : bins.length === 1 ? bins : [];
   const pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
   out.executable = pick?.executable ?? null;
+  if (out.executable !== null) out.reused = pick?.fresh === true;
+  if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
 
   if (exitCode === null) {
     // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.
