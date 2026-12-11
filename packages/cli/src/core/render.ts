@@ -714,17 +714,26 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
   return data;
 }
 
+/** Most info lines a check answer carries, as an info answer's (BB-112). */
+const INFO_CAP = 16;
+
+/** At most `max` info lines: past that, the last one counts the rest. */
+export function capInfo(lines: string[], max: number = INFO_CAP): string[] {
+  return lines.length <= max ? lines : [...lines.slice(0, max - 1), `${lines.length - max + 1} more info lines were left out`];
+}
+
 /**
  * The forma-check/1 answer: done and next first (D40), every finding rendered,
  * at most PAGE_SIZE findings from `cursor`, and fewer when the JSON or the text
- * form would pass ANSWER_CAP; `truncated` and `cursor` say where to go on.
+ * form would pass ANSWER_CAP; `truncated` and `cursor` say where to go on. At
+ * most INFO_CAP info lines, so they cannot crowd the findings out.
  */
 export function renderCheck(input: CheckInput): CheckData {
   const all = input.diagnostics.map((d) => renderDiagnostic(d, input.ctx, input.catalogue, input.docs));
   const start = Math.min(int(input.cursor), all.length);
   // BB-021: a cursor past the end is an empty page that says so.
   const past = pastTheEnd(int(input.cursor), all.length, 'finding', 'check', checkFirstPage(input.flags));
-  if (past) input = { ...input, info: [past, ...input.info] };
+  input = { ...input, info: capInfo(past ? [past, ...input.info] : input.info) };
   let page = all.slice(start, start + PAGE_SIZE);
   for (;;) {
     const data = assemble(input, all, start, page);

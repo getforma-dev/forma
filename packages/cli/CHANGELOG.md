@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-112): `forma check` prints at most 16 info lines, as
+  `forma info` does; past that, the last one counts the rest, so an app that
+  imports a shared folder no longer has its findings cut to one a page.
+
 - Bug bash round 4 (BB-111): in a `forma mcp` session, `check` resolves every
   import again on each call, so a module that was missing and now exists (an
   `npm i`, a JSON file written) is seen without an edit of the file that

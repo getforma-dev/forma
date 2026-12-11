@@ -39,6 +39,6 @@ describe("BB-112: check's info lines are bounded", () => {
   it('a cursor past the end is still said first', () => {
     const data = answer(120, 40);
     expect(data.info).toHaveLength(16);
-    expect(data.info[0]).toContain('cursor 40 is past the last finding');
+    expect(data.info[0]).toContain('cursor 40 is past the end');
   });
 });
