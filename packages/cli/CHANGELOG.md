@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-108): on a page with an island, `forma check` puts a
+  CHECK-001 from esbuild at the line of the file, not of the text the compiler
+  made of it; a line the file does not have, or has twice, gives the file
+  alone.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

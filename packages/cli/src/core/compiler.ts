@@ -29,7 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
-import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
+import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
 import { readJsonFile, readRegular } from './project.js';
 import { quoteArg } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
@@ -49,7 +49,7 @@ interface EsbuildMessage {
   id?: string;
   text?: string;
   pluginName?: string;
-  location?: { file?: string; line?: number; column?: number } | null;
+  location?: { file?: string; line?: number; column?: number; lineText?: string } | null;
 }
 
 // The plugin and build shapes the engine relies on; the real types live in the
@@ -326,6 +326,22 @@ function foreignLocation(file: string, text: string): boolean {
   return FS_ERROR.test(text) || file.split(/[\\/]/).includes('node_modules');
 }
 
+/**
+ * The line of `file` that an error esbuild put at `line` is on (BB-108).
+ * esbuild's place is in the text a plugin gave it, and the compiler's adds
+ * lines to a page with an island: when the file's own line there is not the
+ * one esbuild quotes, it is the one line that equals the quote, or 0 (no
+ * place) when several do or none.
+ */
+function authoredLine(file: string, line: number, lineText: string): number {
+  const read = readRegular(file, SOURCE_FILE_CAP);
+  if (!read.ok) return line;
+  const lines = read.text.split(/\r\n|[\r\n\u2028\u2029]/);
+  if (lines[line - 1] === lineText) return line;
+  const at = lines.indexOf(lineText);
+  return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
+}
+
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
 function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
@@ -336,6 +352,10 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     // Not the app's place: the finding belongs to the entry itself, page-level.
     loc = null;
     file = entry.entry;
+  } else if (!coded && !m.pluginName && loc?.line && typeof loc.lineText === 'string') {
+    // esbuild's own error; a plugin's is placed by the plugin, in the file.
+    const line = authoredLine(file, loc.line, loc.lineText);
+    loc = line === 0 ? null : { ...loc, line };
   }
   return {
     layer: 'compiler',
