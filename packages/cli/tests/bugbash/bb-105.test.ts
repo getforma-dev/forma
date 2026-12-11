@@ -73,10 +73,23 @@ describe('BB-105: a list or object that is changed after it is declared', () => 
     expect(infoText(data)).toContain('pages: unknown');
   });
 
-  it('options that are changed: the build call is what was not read', () => {
-    const config = read(`const options = { entryPoints: [${HOME}] };\noptions.ssr = true;\nawait build(options);\n`);
-    expect(config.unread).toEqual(['build call']);
-    expect(config.entryPoints).toEqual([]);
+  it('options that are changed: the keys that are, where they are written out, else the build call', () => {
+    const options = `const options = { ssr: false, entryPoints: [${HOME}], outputDir: 'out' };\n`;
+    const of = (change: string) => read(`${options}${change}\nawait build(options);\n`);
+    for (const change of ['options.ssr = true;', "options['ssr'] = true;", 'Object.assign(options, { ssr: true });', 'delete options.ssr;']) {
+      const config = of(change);
+      expect(config.unread, change).toEqual([]);
+      expect(config.ssrMode, change).toBe('conditional');
+      expect(config.entryPoints.map((e) => e.page), change).toEqual(['home']);
+      expect(config.outputDir, change).toBe('out');
+    }
+    expect(of('options.outputDir = out;').unread).toEqual(['outputDir']);
+    expect(of('options.entryPoints = [];').unread).toEqual(['entryPoints']);
+    for (const change of ['options[key] = true;', 'Object.assign(options, more);', 'Object.assign(options, { ...more });', 'shared(options);']) {
+      expect(of(change).unread, change).toEqual(['build call']);
+      expect(of(change).entryPoints, change).toEqual([]);
+    }
+    expect(read(`const base = { ssr: true };\nbase.strict = true;\nawait build({ ...base, entryPoints: [${HOME}] });\n`).unread).toEqual([]);
   });
 
   for (const change of LIST) {
