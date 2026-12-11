@@ -17,10 +17,15 @@
 // of up to three runs; the budget is counted, not timed, so what the answer
 // says is the same on every machine.
 
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { infoCommand, type InfoData } from '../../src/commands/info.js';
-import { RUST_FILE_CAP } from '../../src/core/rust-scan.js';
+import { distLink } from '../../src/core/build-report.js';
+import { readBuildConfig } from '../../src/core/entries.js';
+import { findProject } from '../../src/core/project.js';
+import { readInPart, RUST_FILE_CAP, SCAN_WORK_FLOOR, SCAN_WORK_PER_BYTE, scanBudget, scanRust, scanRustSource, scanRustSourceCounted } from '../../src/core/rust-scan.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 import { MINIMAL_MAIN_RS } from '../rust-fixtures.js';
@@ -111,5 +116,205 @@ describe('BB-071 / BB-088: forma info answers on a main.rs that takes more work 
     expect(r.ms).toBeLessThan(BOUND_MS);
     // A .nest( may serve routes the scan does not list: the route is found all the same.
     expect(r.data.pages?.map((p) => [p.name, p.rust_route])).toEqual([['home', true]]);
+  });
+});
+
+// Added with the fix: the budget itself, what a scan that stopped at it
+// answers, and the two readers the fix wrote by hand so that their work could
+// be counted (the attributes before a `mod`, a field's visibility and name).
+
+const FILE = '/app/src/main.rs';
+const headsBeforeOneBody = (heads: number, fields: number) => '#[derive(PageProps) '.repeat(heads) + '] struct A '.repeat(heads) + '{ ' + 'a: u8, '.repeat(fields) + '}\n';
+
+/** A seeded generator (mulberry32): the same inputs on every run. */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('D69(a): the work budget of a scan', () => {
+  it('grows with the file: 64 for each character and a floor of 2 million, worked out from the length alone', () => {
+    expect([SCAN_WORK_PER_BYTE, SCAN_WORK_FLOOR]).toEqual([64, 2_000_000]);
+    expect(scanBudget(0)).toBe(2_000_000);
+    expect(scanBudget(8_045)).toBe(2_514_880);
+    expect(scanBudget(RUST_FILE_CAP)).toBe(69_108_864);
+    expect(scanRustSourceCounted('fn main() {}\n', FILE).budget).toBe(scanBudget(13));
+  });
+
+  // The numbers at this commit: minimal 81,344 of 2,514,880 (3.2 %), dashboard
+  // 83,847 of 2,524,608 (3.3 %), native-router 63,466 of 2,400,320 (2.6 %).
+  // About 10 for each character: eleven passes over the text and little else.
+  it("every 3.2 template's main.rs is read whole for under 100,000, less than a twentieth of its budget", () => {
+    const templates = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'create-app', 'templates');
+    const seen: Record<string, number> = {};
+    for (const name of ['minimal', 'dashboard', 'native-router']) {
+      const src = readFileSync(path.join(templates, name, 'src', 'main.rs'), 'utf8');
+      const r = scanRustSourceCounted(src, FILE);
+      expect('partial' in r.scan, name).toBe(false);
+      expect(r.scan.routes.length, name).toBeGreaterThanOrEqual(5);
+      expect(r.work, name).toBeLessThan(100_000);
+      expect(r.work * 20, name).toBeLessThan(r.budget);
+      seen[name] = r.work;
+    }
+    expect(Object.keys(seen)).toEqual(['minimal', 'dashboard', 'native-router']);
+  });
+
+  it('the work is counted, not timed: the same file costs the same on every run, and a plain file about 10 for each character', () => {
+    const src = MINIMAL_MAIN_RS.repeat(40);
+    const one = scanRustSourceCounted(src, FILE);
+    const two = scanRustSourceCounted(src, FILE);
+    expect(two.work).toBe(one.work);
+    expect(one.work).toBeGreaterThan(8 * src.length);
+    expect(one.work).toBeLessThan(16 * src.length);
+    expect('partial' in one.scan).toBe(false);
+  });
+
+  it('a scan that stops at its budget keeps what it found, is marked partial, and says no list is whole', () => {
+    const src = MINIMAL_MAIN_RS + headsBeforeOneBody(2_000, 6_000);
+    const r = scanRustSourceCounted(src, FILE);
+    expect(r.work).toBe(r.budget);
+    expect(r.scan.partial).toBe(true);
+    expect(r.scan.bindsComplete).toBe(false);
+    expect(r.scan.routesComplete).toBe(false);
+    // The template's two structs stand before the heads, and were read; the binds and routes come after the structs, and were not.
+    expect(r.scan.structs.slice(0, 2).map((st) => [st.name, st.fields])).toEqual([
+      ['HomeProps', [{ name: 'count', type: 'u32' }]],
+      ['AboutProps', []],
+    ]);
+    expect(r.scan.structs.length).toBeGreaterThan(2);
+    expect(r.scan.structs.length).toBeLessThan(2_002);
+    expect([r.scan.binds, r.scan.routes]).toEqual([[], []]);
+    // The same answer on every run.
+    expect(scanRustSource(src, FILE)).toEqual(r.scan);
+  });
+
+  it("the review's files, at the scan: which stop at the budget and which are read whole", () => {
+    const heads = scanRustSourceCounted(MINIMAL_MAIN_RS + headsBeforeOneBody(6_000, 18_000), FILE);
+    expect([heads.scan.partial, heads.work]).toEqual([true, heads.budget]);
+    const mods = scanRustSourceCounted(MINIMAL_MAIN_RS + '#[#[#[mod a;'.repeat(86_000) + '\n', FILE);
+    expect([mods.scan.partial, mods.work]).toEqual([true, mods.budget]);
+    // Each find of these two costs a few characters' work, far less than its own text allows: the files are read whole.
+    const binds = scanRustSourceCounted(MINIMAL_MAIN_RS + '.bind("")'.repeat(115_000) + '\n', FILE);
+    expect('partial' in binds.scan).toBe(false);
+    expect(binds.scan.binds.length).toBe(115_002);
+    expect(binds.work * 4).toBeLessThan(binds.budget);
+    const nests = scanRustSourceCounted(MINIMAL_MAIN_RS + '.nest('.repeat(173_000) + '\n', FILE);
+    expect('partial' in nests.scan).toBe(false);
+    expect(nests.scan.unknown.length).toBe(173_000);
+    expect(nests.work * 4).toBeLessThan(nests.budget);
+  });
+
+  it('a module read only in part is named by its own path; main.rs keeps its answers', () => {
+    const root = app(MINIMAL_MAIN_RS + 'mod big;\n');
+    write(path.join(root, 'src', 'big.rs'), headsBeforeOneBody(2_000, 6_000));
+    const scan = scanRust(root);
+    expect(scan.partial.map((f) => path.relative(root, f).split(path.sep).join('/'))).toEqual(['src/big.rs']);
+    expect([scan.bindsComplete, scan.routesComplete]).toEqual([false, false]);
+    const r = info(root);
+    expect(r.exit).toBe(0);
+    expect(r.data.info?.[0]).toBe(readInPart('src/big.rs'));
+    expect(r.data.info?.filter((line) => line.includes('read only in part'))).toEqual([readInPart('src/big.rs')]);
+    expect(r.data.pages?.map((p) => [p.name, p.rust_struct === null || p.rust_struct === 'unknown' ? p.rust_struct : p.rust_struct.name, p.rust_route])).toEqual([['home', 'HomeProps', true]]);
+  });
+
+  it('a module declared again in the same file is looked for once, and a missing one is said once', () => {
+    const root = app(MINIMAL_MAIN_RS + '#[cfg(unix)]\nmod sys;\n#[cfg(windows)]\nmod sys;\nmod other;\n');
+    const scan = scanRust(root);
+    expect(scan.unknown.map((line) => line.replace(/ declared in .*/, ''))).toEqual(['module sys', 'module other']);
+    expect(scan.partial).toEqual([]);
+  });
+
+  it('a file read whole has no such line, and no partial mark', () => {
+    const root = app(MINIMAL_MAIN_RS);
+    expect(scanRust(root).partial).toEqual([]);
+    expect((info(root).data.info ?? []).filter((line) => line.includes('read only in part'))).toEqual([]);
+  });
+
+  // verify's dist step asks distLink, and prints the line for each file in `partial`.
+  it('the dist link of a file read only in part: never "differs", and the file is named', () => {
+    const embed = (folder: string) => `#[derive(RustEmbed)]\n#[folder = "${folder}"]\nstruct Assets;\nfn main() {}\n`;
+    const link = (mainRs: string) => {
+      const root = app(mainRs);
+      const project = findProject(root);
+      return { root, link: distLink(project, readBuildConfig(project)) };
+    };
+    // build.ts writes admin/dist. Read whole, an embed of another folder of the frontend differs.
+    expect(link(embed('admin/out/')).link.state).toBe('differs');
+    // Read only in part, the text the scan did not reach may name admin/dist: unknown, with the file.
+    const other = link(embed('admin/out/') + headsBeforeOneBody(2_000, 6_000));
+    expect(other.link).toEqual({ state: 'unknown', partial: [path.join(other.root, 'src', 'main.rs')] });
+    // What was read names the build's folder: the same, and the file is still named.
+    const same = link(embed('admin/dist/') + headsBeforeOneBody(2_000, 6_000));
+    expect(same.link).toEqual({ state: 'same', partial: [path.join(same.root, 'src', 'main.rs')] });
+    expect(link(embed('admin/dist/')).link).toEqual({ state: 'same' });
+  });
+});
+
+describe('D69(a): the readers written by hand read what the patterns read', () => {
+  it('the attributes before a mod: 30000 seeded runs against the pattern the scan used', () => {
+    const was = /((?:#\s*\[[^\]]*\]\s*)*)(?:pub\b\s*(?:\([^)]*\))?\s*)?$/;
+    const parts = ['#[cfg(test)]', '#[cfg(test)]', '# [ cfg ( test ) ]', '#[path = "x.rs"]', '#[path]', '#[allow(x)]', '#[a #[b]', '#[', '#', ']', '[', 'pub', 'pub ', 'pub(crate)', 'pub(crate) ', 'pub(in a::b) ', 'pub(', 'pub()', ')', '(', 'xpub ', 'public ', ' ', ' ', '\n', '\t', ' ', 'x', ';', 'fn f();', 'cfg(test)', 'p', 'pubpub ', '_'];
+    const next = prng(881);
+    const seen = { skipped: 0, refused: 0, followed: 0 };
+    for (let k = 0; k < 30_000; k++) {
+      let before = '';
+      // Some runs are longer than the 400 characters the scan looks back over.
+      const count = 1 + Math.floor(next() * (k % 10 === 0 ? 120 : 8));
+      for (let j = 0; j < count; j++) before += parts[Math.floor(next() * parts.length)];
+      const scan = scanRustSource(`${before}mod a;`, FILE);
+      // The pattern needs a boundary before `mod`; without one the scan finds no module at all.
+      const found = !/[A-Za-z0-9_]$/.test(before);
+      const attrs = (was.exec(before.slice(Math.max(0, before.length - 400))) as RegExpExecArray)[1];
+      const expected = !found ? 'none' : /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(attrs) ? 'skipped' : /#\s*\[\s*path\b/.test(attrs) ? 'refused' : 'followed';
+      const got = scan.mods.length === 1 ? 'followed' : scan.unknown.some((line) => line.startsWith('module a at')) ? 'refused' : found ? 'skipped' : 'none';
+      expect(got, JSON.stringify(before)).toBe(expected);
+      if (expected !== 'none') seen[expected]++;
+    }
+    // Each outcome is reached often enough to tell the two readings apart.
+    expect(seen.skipped).toBeGreaterThan(1_000);
+    expect(seen.refused).toBeGreaterThan(1_000);
+    expect(seen.followed).toBeGreaterThan(5_000);
+  });
+
+  it("a field's visibility and name: 30000 seeded fields against the patterns the scan used", () => {
+    const vis = /^pub\b\s*(\([^)]*\))?\s*/;
+    const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/;
+    const parts = ['pub', 'pub ', 'pub(crate) ', 'pub(crate)', 'pub (in a::b)\n', 'pub(', 'pub()', 'public', 'r#', 'r#type', 'a', 'b_2', '_', '9', ' ', ' ', '\n', ' ', ':', ':', ': u8', ': Vec<u8>', '(', ')', 'x'];
+    const next = prng(882);
+    let named = 0;
+    let withVis = 0;
+    for (let k = 0; k < 30_000; k++) {
+      let text = '';
+      const pick = (from: string[]) => from[Math.floor(next() * from.length)];
+      if (k % 2 === 0) {
+        // Half of them are shaped like a field: a visibility or none, a name, a colon or none, a type or none.
+        text = pick(['', '', 'pub ', 'pub(crate) ', 'pub(crate)', 'pub (in a::b)\n', 'pub', 'pub(', 'public ']) + pick(['a', 'b_2', '_', 'r#type', 'r#', '9', 'pub']) + pick([':', ' :', '\n: ', '\u00a0:', '', ' ']) + pick([' u8', 'Vec<u8>', ' Option< String >', '', ' ']);
+      } else {
+        const count = 1 + Math.floor(next() * 6);
+        for (let j = 0; j < count; j++) text += pick(parts);
+      }
+      const structs = scanRustSource(`#[derive(PageProps)] struct A { ${text} }`, FILE).structs;
+      // What the scan read of the field: its leading whitespace is skipped before either pattern is asked.
+      const field = text.trimStart() + ' ';
+      const v = vis.exec(field);
+      const rest = v ? field.slice(v[0].length) : field;
+      const d = decl.exec(rest);
+      const type = d ? rest.slice(d[0].length).replace(/\s+/g, ' ').trim() : '';
+      // A bracket left open or a comma changes where the field ends: nothing to compare.
+      if (/[(),]/.test(text.replace(/pub\s*\([^()]*\)/g, ''))) continue;
+      const expected = d && type ? [{ name: d[1], type }] : 'unknown';
+      expect(structs.length === 1 ? structs[0].fields : null, JSON.stringify(text)).toEqual(text.trim() === '' ? [] : expected);
+      if (expected !== 'unknown') named++;
+      if (expected !== 'unknown' && v) withVis++;
+    }
+    // Fields are read often enough, with a visibility and without, to tell the two readings apart.
+    expect(named).toBeGreaterThan(3_000);
+    expect(withVis).toBeGreaterThan(500);
   });
 });

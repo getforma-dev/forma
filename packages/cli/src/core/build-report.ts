@@ -24,7 +24,7 @@ import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, stripUnsafe } from './render.js';
-import { embedFolders, scanRust, type RustScan } from './rust-scan.js';
+import { embedReport, scanRust, type RustScan } from './rust-scan.js';
 import { table } from './table.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
@@ -201,22 +201,29 @@ export function manifestFile(project: Project, config: BuildConfig | null): stri
  *   (the frontend's own), so the server would serve what an earlier build
  *   left there;
  * - unknown: the Rust sources name no such folder the scan can read (no
- *   attribute, a non-literal one, an embed of something else only).
+ *   attribute, a non-literal one, an embed of something else only), or a
+ *   Rust file was read only in part and what was read names no such folder.
+ * `partial` is there when the scan of some file stopped at its work budget
+ * (D69(a)): the files read only in part. 'differs' is never said then, since
+ * the text the scan did not reach may name the build's folder.
  */
 export type DistLink =
-  | { state: 'same' }
+  | { state: 'same'; partial?: string[] }
   | { state: 'differs'; built: string; embedded: string; file: string; line: number }
-  | { state: 'unknown' };
+  | { state: 'unknown'; partial?: string[] };
 
 export function distLink(project: Project, config: BuildConfig | null, scanned?: RustScan): DistLink {
   const scan = scanned ?? scanRust(project.root);
   if (!scan.read) return { state: 'unknown' };
   const built = outputFolder(project, config);
-  const embeds = embedFolders(scan).flatMap((e) =>
+  const read = embedReport(scan);
+  const partial = read.partial.length ? { partial: read.partial } : {};
+  const embeds = read.folders.flatMap((e) =>
     // rust-embed resolves a relative folder against Cargo.toml's folder; a `$VAR` in it is expanded at build time.
     e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(project.root, e.folder) }] : [],
   );
-  if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same' };
+  if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same', ...partial };
+  if (read.partial.length) return { state: 'unknown', ...partial };
   const frontend = embeds.find((e) => {
     const rel = path.relative(project.npmDir, e.dir);
     return rel === '' || isInsideRel(rel);

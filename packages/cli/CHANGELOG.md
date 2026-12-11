@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-071, BB-088; ruling D69(a)): the scan of each Rust file
+  works within a counted budget, so no `src/main.rs` under the scan's 1 MiB
+  cap makes `forma info` slow or makes it fail. The scan counts one for each
+  character it looks at and one for each item it keeps; a file may cost 64
+  for each character of its source plus 2 million. A scan that would pass
+  that stops and keeps what it found, and `forma info` (and `forma verify`'s
+  dist step, which shares the scan) prints one info line, first: `src/main.rs
+  was read only in part: it takes more work to scan than forma allows, so
+  some routes or props may be missing`. The exit stays 0. A page the scan did
+  not reach has its struct and its route `unknown`, never "none", and the
+  dist step does not say the server embeds another folder on the strength of
+  a file it read only in part. The work is counted, not timed, so the same
+  file gives the same answer on every machine. A plain file costs about 10
+  for each character: the 3.2 templates' `main.rs` cost 63,000 to 84,000 of a
+  budget near 2.5 million.
+  The budget stands in for one more special case: a run of struct heads
+  before one body was read once for each head (2,000 heads before 6,000
+  fields took 4 s; 6,000 before 18,000, 313 KB, ended in a heap abort after
+  39 s); both now answer in about half a second, read only in part.
+  BB-088: a file with more finds than one call takes arguments (about 115,000
+  `.bind("")`, or 173,000 `.nest(`, both under 1 MiB) made `forma info` fail,
+  uncoded, with `Maximum call stack size exceeded`, exit 1. The finds are
+  copied one by one now; both files are read whole, in 0.2 s and 1.2 s.
+  The attributes before a `mod name;` are read in one counted pass back over
+  the 400 characters before it; the pattern that read them was tried from
+  every place in those 400 characters (86,000 `#[#[#[mod a;` took 8.6 s; the
+  file is now read only in part, in under a second). A file with thousands
+  of `mod` lines packed together (more than about 4,000 of the shortest) is
+  read only in part for the same reason. A field's visibility and name and a
+  `#[props(rename = ..)]` are read by hand too, so that their work is
+  counted; what each reads is unchanged. A module name declared more than
+  once in a file (`#[cfg(unix)] mod sys;` beside `#[cfg(windows)] mod sys;`)
+  is looked for once, and a missing one is said once, not once for each line.
+
 - Bug bash round 3 (BB-071): `forma info` (and the Rust scan `forma verify`
   shares) answers in time that grows with the size of `src/main.rs`, not with
   its square, when the file holds many brackets left open: thousands of

@@ -77,6 +77,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
+import { readInPart } from '../core/rust-scan.js';
 import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
@@ -340,8 +341,10 @@ function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: Ru
  */
 function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
   const link = distLink(project, config);
-  if (link.state === 'same') return true;
   const ctx = { root: project.root };
+  // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
+  if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(displayPath(file, ctx)));
+  if (link.state === 'same') return true;
   if (link.state === 'unknown') {
     st.info.push(
       `dist: no #[folder = "..."] in the Rust sources names ${displayPath(outputFolder(project, config), ctx)}, so verify could not tie the build's output to the folder the server embeds`,

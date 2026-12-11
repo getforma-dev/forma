@@ -63,6 +63,8 @@ export interface RustScan {
   routesComplete: boolean;
   /** What could not be read, one short line each; paths are absolute (the renderer relativizes). */
   unknown: string[];
+  /** Absolute paths of the files read only in part: the scan of each stopped at its work budget (D69(a)). */
+  partial: string[];
 }
 
 /** Largest Rust file read; larger files are reported unknown. */
@@ -73,6 +75,60 @@ export const RUST_FILES_CAP = 64;
 export const FIELD_TYPE_CAP = 4096;
 /** Longest derive list read, in characters between its parentheses; a longer one is listed in `unknown`. */
 export const DERIVE_LIST_CAP = 4096;
+
+/**
+ * The work budget of one file's scan (ruling D69(a), BB-071 and BB-088). The
+ * scan counts what it does: one for each character it looks at and one for
+ * each item it keeps (a struct, a field, a bind, a route, a note, a piece of
+ * an argument list). A file may cost SCAN_WORK_PER_BYTE for each character of
+ * its source plus SCAN_WORK_FLOOR; the budget is worked out once, from the
+ * source's length (scanBudget). A scan that would pass it stops, keeps what it
+ * found, and is marked `partial`: the caller says the file was read only in
+ * part, and no answer is "none" where the scan did not look.
+ *
+ * The budget stands in for a list of cases. Three review rounds each found one
+ * more file the scan read in time that grows with the square of its size (a
+ * body read once for each struct head before it was the last); none can cost
+ * more than this now, whatever its shape. The work is counted, not timed, so
+ * the same file gives the same answer on every machine. A plain scan costs
+ * 10 to 12 for each character (eleven passes over the text and little else):
+ * the 3.2 templates' main.rs files (6 to 8 KB) cost 63,000 to 84,000 of a
+ * budget near 2.5 million, about 3 % (tests/bugbash/bb-088.test.ts).
+ */
+export const SCAN_WORK_PER_BYTE = 64;
+export const SCAN_WORK_FLOOR = 2_000_000;
+
+/** The work budget of a source `length` characters long (D69(a)). */
+export function scanBudget(length: number): number {
+  return SCAN_WORK_FLOOR + SCAN_WORK_PER_BYTE * length;
+}
+
+/** The line info and verify print for a file whose scan stopped at its budget; `file` as it is shown. */
+export function readInPart(file: string): string {
+  return `${file} was read only in part: it takes more work to scan than forma allows, so some routes or props may be missing`;
+}
+
+/** Thrown when a scan's budget runs out, and caught by the scan that owns the budget: it never leaves this file. */
+const SPENT = Object.freeze({ scan: 'out of budget' });
+
+/** One scan's work: what it may take, and what is left of it. */
+class Work {
+  readonly budget: number;
+  private left: number;
+  constructor(budget: number) {
+    this.budget = budget;
+    this.left = budget;
+  }
+  /** Counts `n` character visits or kept items; throws SPENT when the budget is passed. */
+  spend(n: number): void {
+    this.left -= n;
+    if (this.left < 0) throw SPENT;
+  }
+  /** What was counted so far (the whole budget, and no more, once it has run out). */
+  get used(): number {
+    return this.budget - Math.max(this.left, 0);
+  }
+}
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** The run of characters a path of identifiers is written in, from lastIndex on. */
@@ -266,7 +322,7 @@ function matchClose(ix: Brackets, open: number): number {
 }
 
 /** Top-level comma-separated ranges of blank[start, end). */
-function splitTop(ix: Brackets, start: number, end: number): Array<[number, number]> {
+function splitTop(ix: Brackets, start: number, end: number, work: Work): Array<[number, number]> {
   const { blank, closeOf, deadAt, spent } = ix;
   const parts: Array<[number, number]> = [];
   let from = start;
@@ -274,6 +330,7 @@ function splitTop(ix: Brackets, start: number, end: number): Array<[number, numb
   // its walk ends, and any other character (a closer or a `>` too) changes nothing.
   let i = start;
   while (i < end) {
+    work.spend(1);
     const c = blank[i];
     if (c === ',') {
       parts.push([from, i]);
@@ -296,6 +353,7 @@ function splitTop(ix: Brackets, start: number, end: number): Array<[number, numb
     // with some still open: only the walk itself knows which, so it is walked.
     const stack: string[] = [];
     for (; i < end; i++) {
+      work.spend(1);
       if (blank[i] === ',' && stack.length === 0) {
         parts.push([from, i]);
         from = i + 1;
@@ -305,15 +363,35 @@ function splitTop(ix: Brackets, start: number, end: number): Array<[number, numb
     }
   }
   parts.push([from, end]);
-  return parts.filter(([a, b]) => blank.slice(a, b).trim() !== '');
+  // A piece of whitespace only is no argument: what `blank.slice(a, b).trim() !== ''` said, counted.
+  const kept: Array<[number, number]> = [];
+  for (const part of parts) {
+    let k = part[0];
+    while (k < part[1] && isSpaceCode(blank.charCodeAt(k))) k++;
+    work.spend(k - part[0] + 2);
+    if (k < part[1]) kept.push(part);
+  }
+  return kept;
 }
 
 /** The value of a string literal that is the whole of `text`, or null. */
 export function stringLiteral(text: string): string | null {
+  return literal(text, new Work(Infinity));
+}
+
+/** stringLiteral, with its work counted. */
+function literal(text: string, work: Work): string | null {
   const t = text.trim();
+  work.spend(text.length - t.length + 1);
   // The two ends are looked at, not searched for: a pattern with `[\s\S]*`
   // walks back over the whole text when the end does not fit, once per
   // argument the scan asks about (BB-071).
+  // What the pattern below walks, and the tail it is held against: the hashes after an `r`.
+  if (t.charCodeAt(0) === 0x72) {
+    let hashes = 1;
+    while (t.charCodeAt(hashes) === 0x23) hashes++;
+    work.spend(2 * hashes);
+  }
   const raw = /^r(#*)"/.exec(t);
   if (raw) {
     const tail = `"${raw[1]}`;
@@ -323,6 +401,7 @@ export function stringLiteral(text: string): string | null {
   const body = t.slice(1, -1);
   let out = '';
   for (let i = 0; i < body.length; i++) {
+    work.spend(1);
     const c = body[i];
     if (c === '"') return null;
     if (c !== '\\') {
@@ -336,7 +415,10 @@ export function stringLiteral(text: string): string | null {
     else if (e === '0') out += '\0';
     else if (e === '\\' || e === '"' || e === "'") out += e;
     else if (e === '\n') {
-      while (/\s/.test(body[i + 1] ?? '')) i++;
+      while (/\s/.test(body[i + 1] ?? '')) {
+        work.spend(1);
+        i++;
+      }
     } else if (e === 'x') {
       out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16));
       i += 2;
@@ -401,13 +483,6 @@ function derivesPageProps(list: string): boolean {
   return false;
 }
 
-/** What `props(rename = "..")` opens with, from lastIndex on, up to the literal. */
-const RENAME_HEAD = /\s*props\s*\(\s*rename\s*=\s*/y;
-/** A plain string literal, from lastIndex on: it ends at the first quote no backslash stands before. */
-const PLAIN_STRING = /"(?:[^"\\]|\\.)*"/y;
-/** How a raw string literal opens, from lastIndex on. */
-const RAW_OPEN = /r#*"/y;
-
 /**
  * The literal of a `props(rename = <literal>)` that is the whole of an
  * attribute's text, src[from, to), or null when the text is not one. It is the
@@ -415,28 +490,67 @@ const RAW_OPEN = /r#*"/y;
  *   ^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$
  * captured. The attribute's two ends are looked at, not searched for: that
  * pattern walked a raw string quote by quote to the attribute's end, once per
- * attribute, and an attribute may hold every struct inside it (BB-071).
+ * attribute, and an attribute may hold every struct inside it (BB-071). It is
+ * read by hand, so that each character looked at is counted (D69(a)).
  */
-function propsRename(src: string, from: number, to: number): string | null {
-  RENAME_HEAD.lastIndex = from;
-  if (!RENAME_HEAD.test(src)) return null;
-  const start = RENAME_HEAD.lastIndex;
+function propsRename(src: string, from: number, to: number, work: Work): string | null {
+  // \s*props\s*\(\s*rename\s*=\s*
+  let start = from;
+  const space = () => {
+    while (start < to && isSpaceCode(src.charCodeAt(start))) start++;
+  };
+  let head = true;
+  for (const word of ['props', '(', 'rename', '=']) {
+    space();
+    if (start + word.length > to || !src.startsWith(word, start)) {
+      head = false;
+      break;
+    }
+    start += word.length;
+  }
+  if (head) space();
+  work.spend(start - from + 1);
+  if (!head) return null;
   // From the end: whitespace, the `)` of props(, whitespace; the literal ends there.
   let end = to;
   while (end > start && isSpaceCode(src.charCodeAt(end - 1))) end--;
-  if (end <= start || src[end - 1] !== ')') return null;
-  end--;
-  while (end > start && isSpaceCode(src.charCodeAt(end - 1))) end--;
+  if (end > start && src[end - 1] === ')') {
+    end--;
+    while (end > start && isSpaceCode(src.charCodeAt(end - 1))) end--;
+  } else end = -1;
+  work.spend(to - Math.max(end, start) + 1);
+  if (end < 0) return null;
   if (src[start] === '"') {
-    PLAIN_STRING.lastIndex = start;
-    return PLAIN_STRING.test(src) && PLAIN_STRING.lastIndex === end ? src.slice(start, end) : null;
+    // A plain string literal ends at the first quote no backslash stands before; a backslash takes any character but a line break.
+    let q = start + 1;
+    let whole = true;
+    while (q < end && src[q] !== '"') {
+      if (src[q] !== '\\') {
+        q++;
+        continue;
+      }
+      const e = src[q + 1];
+      if (e === undefined || e === '\n' || e === '\r' || e === ' ' || e === ' ') {
+        whole = false;
+        break;
+      }
+      q += 2;
+    }
+    work.spend(q - start + 1);
+    return whole && q === end - 1 ? src.slice(start, end) : null;
   }
-  RAW_OPEN.lastIndex = start;
-  if (!RAW_OPEN.test(src)) return null;
-  // A raw string closes with a quote and any hashes; the quote is not the one it opened with.
+  // A raw string opens with r, any hashes and a quote.
+  if (src[start] !== 'r') return null;
+  let opened = start + 1;
+  while (opened < to && src[opened] === '#') opened++;
+  work.spend(opened - start);
+  if (src[opened] !== '"') return null;
+  opened++;
+  // It closes with a quote and any hashes; the quote is not the one it opened with.
   let quote = end - 1;
-  while (quote >= RAW_OPEN.lastIndex && src[quote] === '#') quote--;
-  return quote >= RAW_OPEN.lastIndex && src[quote] === '"' ? src.slice(start, end) : null;
+  while (quote >= opened && src[quote] === '#') quote--;
+  work.spend(end - quote);
+  return quote >= opened && src[quote] === '"' ? src.slice(start, end) : null;
 }
 
 /** Brace depth before `offset`; needed only for `mod` declarations. */
@@ -445,7 +559,7 @@ function braceDepth(ix: Brackets, offset: number): number {
 }
 
 /** Skips whitespace, outer attributes and a visibility from `i`; returns the next offset. */
-function skipAttrsAndVis(ix: Brackets, i: number): number {
+function skipAttrsAndVis(ix: Brackets, i: number, work: Work): number {
   const { blank, skipTo } = ix;
   // Where the skip ends depends only on where it stands, so every place it
   // passes through ends where this call ends. They are remembered: a run of
@@ -454,22 +568,29 @@ function skipAttrsAndVis(ix: Brackets, i: number): number {
   const passed: number[] = [];
   let end: number;
   for (;;) {
+    work.spend(1);
     if (skipTo[i] >= 0) {
       end = skipTo[i];
       break;
     }
     passed.push(i);
+    const from = i;
     while (i < blank.length && /\s/.test(blank[i])) i++;
+    work.spend(i - from);
     end = i;
     if (blank[i] === '#') {
       let j = i + 1;
       while (/\s/.test(blank[j] ?? '')) j++;
+      work.spend(j - i);
       if (blank[j] !== '[') break;
       const close = matchClose(ix, j);
       if (close < 0) break;
       i = close + 1;
       continue;
     }
+    if (!blank.startsWith('pub', i)) break;
+    // The pattern looks at no more than the 200 characters it is given.
+    work.spend(Math.min(200, blank.length - i));
     const vis = /^pub\b\s*(\((?:crate|self|super|in [^)]*)\))?/.exec(blank.slice(i, i + 200));
     if (!vis) break;
     i += vis[0].length;
@@ -487,17 +608,152 @@ export interface FileScan {
   bindsComplete: boolean;
   routesComplete: boolean;
   unknown: string[];
+  /** Present, and true, when the scan stopped at its work budget (D69(a)): the lists hold what it had found by then. */
+  partial?: true;
+}
+
+/** What `^pub\b\s*(\([^)]*\))?\s*` took from blank[k, b): the offset after it, or k when no visibility stands there. Read by hand, counted. */
+function skipFieldVis(blank: string, k: number, b: number, work: Work): number {
+  if (k + 3 > b || !blank.startsWith('pub', k)) return k;
+  if (k + 3 < b && isIdentChar(blank[k + 3])) return k;
+  let v = k + 3;
+  while (v < b && isSpaceCode(blank.charCodeAt(v))) v++;
+  if (v < b && blank[v] === '(') {
+    let close = v + 1;
+    while (close < b && blank[close] !== ')') close++;
+    work.spend(close - v);
+    if (close < b) {
+      v = close + 1;
+      while (v < b && isSpaceCode(blank.charCodeAt(v))) v++;
+    }
+  }
+  work.spend(v - k);
+  return v;
+}
+
+/** What `^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:` found in blank[k, b): the field's name and the offset after its colon, or null. Read by hand, counted. */
+function fieldDecl(blank: string, k: number, b: number, work: Work): { name: string; after: number } | null {
+  let d = k;
+  if (d + 2 <= b && blank.startsWith('r#', d)) d += 2;
+  const nameAt = d;
+  if (d < b && /[A-Za-z_]/.test(blank[d])) d++;
+  while (d > nameAt && d < b && isIdentChar(blank[d])) d++;
+  const nameEnd = d;
+  while (d < b && isSpaceCode(blank.charCodeAt(d))) d++;
+  work.spend(d - k + 1);
+  if (nameEnd === nameAt || d >= b || blank[d] !== ':') return null;
+  return { name: blank.slice(nameAt, nameEnd), after: d + 1 };
+}
+
+/** How far back from a `mod` its attributes are looked for. */
+const MOD_WINDOW = 400;
+/** attrsBefore's tables, one entry for each offset of the window and its end. */
+const MOD_TABLES = {
+  spaceEnd: new Int32Array(MOD_WINDOW + 2),
+  square: new Int32Array(MOD_WINDOW + 2),
+  paren: new Int32Array(MOD_WINDOW + 2),
+  attrEnd: new Int32Array(MOD_WINDOW + 2),
+  good: new Uint8Array(MOD_WINDOW + 2),
+};
+
+/**
+ * The run of attributes right before a `mod`, past any visibility: group 1 of
+ *   ((?:#\s*\[[^\]]*\]\s*)*)(?:pub\b\s*(?:\([^)]*\))?\s*)?$
+ * on blank[lo, hi), where the `mod` stands at `hi`. The scan asked that
+ * pattern; it is tried from every place in the window, and each try may walk
+ * to the window's end (60 microseconds a `mod`, 8.6 s for a file of them). The
+ * same answer is read here from the window's end backwards, in work that is
+ * counted (D69(a)): the pattern fits from a place when a visibility runs from
+ * there to the end, or an attribute stands there (closed by the first `]`)
+ * and the pattern fits from the first character after it that is not
+ * whitespace. The match is the leftmost place it fits from.
+ */
+function attrsBefore(blank: string, lo: number, hi: number, work: Work): string {
+  const n = hi - lo;
+  work.spend(4 * n + 4);
+  const { spaceEnd, square, paren, attrEnd, good } = MOD_TABLES;
+  // For each offset: where the whitespace from it ends, and the first `]` and `)` at or after it (n when none).
+  spaceEnd[n] = square[n] = paren[n] = n;
+  spaceEnd[n + 1] = square[n + 1] = paren[n + 1] = n;
+  for (let i = n - 1; i >= 0; i--) {
+    const c = blank.charCodeAt(lo + i);
+    spaceEnd[i] = isSpaceCode(c) ? spaceEnd[i + 1] : i;
+    square[i] = c === 0x5d ? i : square[i + 1];
+    paren[i] = c === 0x29 ? i : paren[i + 1];
+  }
+  // pub\b\s*(?:\([^)]*\))?\s*$ from q
+  const visibility = (q: number): boolean => {
+    if (q + 3 > n || !blank.startsWith('pub', lo + q)) return false;
+    if (q + 3 < n && isIdentChar(blank[lo + q + 3])) return false;
+    const p = spaceEnd[q + 3];
+    if (p === n) return true;
+    if (blank[lo + p] !== '(') return false;
+    const close = paren[p + 1];
+    return close < n && spaceEnd[close + 1] === n;
+  };
+  good[n] = 1;
+  attrEnd[n] = n;
+  let first = n;
+  for (let q = n - 1; q >= 0; q--) {
+    good[q] = 0;
+    const c = blank.charCodeAt(lo + q);
+    if (c === 0x70 && visibility(q)) {
+      good[q] = 1;
+      attrEnd[q] = q;
+    } else if (c === 0x23) {
+      const open = spaceEnd[q + 1];
+      const close = open < n && blank.charCodeAt(lo + open) === 0x5b ? square[open + 1] : n;
+      const next = close < n ? spaceEnd[close + 1] : -1;
+      if (next >= 0 && good[next]) {
+        good[q] = 1;
+        attrEnd[q] = attrEnd[next];
+      }
+    }
+    if (good[q]) first = q;
+  }
+  return blank.slice(lo + first, lo + attrEnd[first]);
 }
 
 /** Scans one Rust source. `file` (absolute) is used only to say where things are. */
 export function scanRustSource(src: string, file: string): FileScan {
+  return scanRustSourceCounted(src, file).scan;
+}
+
+/** scanRustSource, with what it counted: `work` of the file's `budget` (D69(a)). */
+export function scanRustSourceCounted(src: string, file: string): { scan: FileScan; work: number; budget: number } {
+  const work = new Work(scanBudget(src.length));
+  const scan: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  try {
+    scanInto(scan, src, file, work);
+  } catch (e) {
+    if (e !== SPENT) throw e;
+    // The lists hold what was found by then; the text the scan did not reach may hold more of each.
+    scan.partial = true;
+    scan.bindsComplete = false;
+    scan.routesComplete = false;
+  }
+  return { scan, work: work.used, budget: work.budget };
+}
+
+function scanInto(out: FileScan, src: string, file: string, work: Work): void {
+  // Four passes over the whole text: the blanking, the brackets (there and back) and the line starts.
+  work.spend(4 * src.length);
   const blank = blankRust(src);
   const ix = indexBrackets(blank);
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
   const line = (offset: number) => lineAt(starts, offset);
-  const out: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
   const where = (offset: number) => `${file}:${line(offset)}`;
+  /** Every match of a pattern in the blanked text: one more pass over it. */
+  const all = (pattern: RegExp) => {
+    work.spend(blank.length);
+    return blank.matchAll(pattern);
+  };
+  /** One more line in `unknown`: an item kept. */
+  const note = (text: string) => {
+    work.spend(1);
+    out.unknown.push(text);
+  };
 
   // The struct whose head (`struct Name`) stands at `at`, or null when none
   // does. It is read once: every derive of a run of attributes arrives at the
@@ -508,6 +764,8 @@ export function scanRustSource(src: string, file: string): FileScan {
   const structAt = (at: number): Pick<RustStruct, 'name' | 'line' | 'fields'> | null => {
     const known = readAt.get(at);
     if (known !== undefined) return known;
+    // The pattern looks at no more than the 200 characters it is given.
+    work.spend(Math.min(200, blank.length - at) + 1);
     const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(at, at + 200));
     const struct = head ? { name: head[1], line: line(at), fields: readFields(at + head[0].length) } : null;
     readAt.set(at, struct);
@@ -515,7 +773,9 @@ export function scanRustSource(src: string, file: string): FileScan {
   };
   // The fields of the struct whose name ends at `i`.
   const readFields = (i: number): RustField[] | 'unknown' => {
+    const from = i;
     while (/\s/.test(blank[i] ?? '')) i++;
+    work.spend(i - from + 1);
     if (blank[i] === '<') {
       const close = matchClose(ix, i);
       if (close < 0) return 'unknown';
@@ -528,31 +788,36 @@ export function scanRustSource(src: string, file: string): FileScan {
     const close = matchClose(ix, body);
     if (close < 0) return 'unknown';
     const fields: RustField[] = [];
-    for (const [a, b] of splitTop(ix, body + 1, close)) {
+    for (const [a, b] of splitTop(ix, body + 1, close, work)) {
       let k = a;
       let rename: string | undefined;
       for (;;) {
+        const space = k;
         while (k < b && /\s/.test(blank[k])) k++;
+        work.spend(k - space + 1);
         if (blank[k] !== '#') break;
-        const open = blank.indexOf('[', k);
-        const end = open < 0 || open >= b ? -1 : matchClose(ix, open);
+        // The attribute's bracket, looked for no further than the field goes.
+        let open = k;
+        while (open < b && blank[open] !== '[') open++;
+        work.spend(open - k);
+        const end = open >= b ? -1 : matchClose(ix, open);
         if (end < 0 || end >= b) return 'unknown';
-        const named = propsRename(src, open + 1, end);
-        if (named !== null) rename = stringLiteral(named) ?? undefined;
+        const named = propsRename(src, open + 1, end, work);
+        if (named !== null) rename = literal(named, work) ?? undefined;
         k = end + 1;
       }
-      const vis = /^pub\b\s*(\([^)]*\))?\s*/.exec(blank.slice(k, b));
-      if (vis) k += vis[0].length;
-      const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(blank.slice(k, b));
+      k = skipFieldVis(blank, k, b, work);
+      const decl = fieldDecl(blank, k, b, work);
       if (!decl) return 'unknown';
       // A field whose type runs on past the cap is not read: it holds other
       // items (a struct inside a struct inside a struct), and folding each
       // one's text again for every struct around it grows with the square of
       // the file, in time and in the answer (BB-071).
-      if (b - (k + decl[0].length) > FIELD_TYPE_CAP) return 'unknown';
-      const type = fold(src.slice(k + decl[0].length, b));
+      if (b - decl.after > FIELD_TYPE_CAP) return 'unknown';
+      work.spend(b - decl.after + 1);
+      const type = fold(src.slice(decl.after, b));
       if (!type) return 'unknown';
-      const field: RustField = { name: decl[1], type };
+      const field: RustField = { name: decl.name, type };
       if (rename !== undefined) field.rename = rename;
       fields.push(field);
     }
@@ -560,7 +825,8 @@ export function scanRustSource(src: string, file: string): FileScan {
   };
 
   // #[derive(..., PageProps, ...)] struct Name { field: Type, ... }
-  for (const m of blank.matchAll(/#\s*\[\s*derive\s*\(/g)) {
+  for (const m of all(/#\s*\[\s*derive\s*\(/g)) {
+    work.spend(2 * m[0].length);
     const attrOpen = blank.indexOf('[', m.index);
     const attrClose = matchClose(ix, attrOpen);
     if (attrClose < 0) continue;
@@ -570,21 +836,24 @@ export function scanRustSource(src: string, file: string): FileScan {
     // A derive list past the cap is not read, and said so: derive lists closed
     // one inside the other would each be read once per list around them (BB-071).
     if (listClose - listOpen - 1 > DERIVE_LIST_CAP) {
-      out.unknown.push(`a #[derive(..)] at ${where(m.index)} is too long for the scan to read`);
+      note(`a #[derive(..)] at ${where(m.index)} is too long for the scan to read`);
       continue;
     }
+    work.spend(listClose - listOpen);
     if (!derivesPageProps(blank.slice(listOpen + 1, listClose))) continue;
-    const struct = structAt(skipAttrsAndVis(ix, attrClose + 1));
+    const struct = structAt(skipAttrsAndVis(ix, attrClose + 1, work));
     if (!struct) {
-      out.unknown.push(`a #[derive(PageProps)] at ${where(m.index)} is not on a struct the scan can read`);
+      note(`a #[derive(PageProps)] at ${where(m.index)} is not on a struct the scan can read`);
       continue;
     }
     // One entry for each derive, as before; the field list is the one list read at the head.
+    work.spend(1);
     out.structs.push({ name: struct.name, file, line: struct.line, fields: struct.fields });
   }
 
   // .bind::<T>("page") and .bind("page")
-  for (const m of blank.matchAll(/\.\s*bind\s*(::\s*<|\()/g)) {
+  for (const m of all(/\.\s*bind\s*(::\s*<|\()/g)) {
+    work.spend(m[0].length);
     let i = m.index + m[0].length - 1;
     let type: string | null = null;
     let turbofish = false;
@@ -597,69 +866,79 @@ export function scanRustSource(src: string, file: string): FileScan {
       // for each bracket around it otherwise.
       PATH_CHARS.lastIndex = i + 1;
       PATH_CHARS.exec(src);
+      work.spend(PATH_CHARS.lastIndex - i);
+      if (PATH_CHARS.lastIndex >= close) work.spend(2 * (close - i));
       const plain = PATH_CHARS.lastIndex >= close ? /^(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(fold(src.slice(i + 1, close))) : null;
       type = plain ? plain[1] : null;
       i = close + 1;
+      const space = i;
       while (/\s/.test(blank[i] ?? '')) i++;
+      work.spend(i - space);
       if (blank[i] !== '(') continue;
     }
     const close = matchClose(ix, i);
     if (close < 0) continue;
-    const args = splitTop(ix, i + 1, close);
-    const page = args.length === 1 ? stringLiteral(src.slice(args[0][0], args[0][1])) : null;
+    const args = splitTop(ix, i + 1, close, work);
+    const page = args.length === 1 ? literal(src.slice(args[0][0], args[0][1]), work) : null;
     // A bind without a turbofish is a page bind only with a literal page name
     // (a socket's `.bind(addr)` is not one).
     if (!turbofish && page === null) continue;
     if (page === null) {
       out.bindsComplete = false;
-      out.unknown.push(`a page bind at ${where(m.index)} does not name its page with a string literal`);
+      note(`a page bind at ${where(m.index)} does not name its page with a string literal`);
     }
+    work.spend(1);
     out.binds.push({ page, type, file, line: line(m.index) });
   }
 
   // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
-  for (const m of blank.matchAll(/\.\s*route\s*\(/g)) {
+  for (const m of all(/\.\s*route\s*\(/g)) {
+    work.spend(m[0].length);
     const open = m.index + m[0].length - 1;
     const close = matchClose(ix, open);
     if (close < 0) continue;
-    const args = splitTop(ix, open + 1, close);
+    const args = splitTop(ix, open + 1, close, work);
     if (args.length !== 2) continue;
-    const p = stringLiteral(src.slice(args[0][0], args[0][1]));
+    const p = literal(src.slice(args[0][0], args[0][1]), work);
     if (p === null) {
       out.routesComplete = false;
-      out.unknown.push(`a route at ${where(m.index)} does not name its path with a string literal`);
+      note(`a route at ${where(m.index)} does not name its path with a string literal`);
     }
+    work.spend(1);
     out.routes.push({ path: p, file, line: line(m.index) });
   }
-  for (const m of blank.matchAll(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
+  for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
+    work.spend(m[0].length);
     out.routesComplete = false;
-    out.unknown.push(`.${m[1]}( at ${where(m.index)} may serve routes the scan does not list`);
+    note(`.${m[1]}( at ${where(m.index)} may serve routes the scan does not list`);
   }
 
-  for (const m of blank.matchAll(/(?<![A-Za-z0-9_])include\s*!\s*[([{]/g)) {
+  for (const m of all(/(?<![A-Za-z0-9_])include\s*!\s*[([{]/g)) {
+    work.spend(m[0].length);
     out.bindsComplete = false;
     out.routesComplete = false;
-    out.unknown.push(`include! at ${where(m.index)} pulls in code the scan does not read`);
+    note(`include! at ${where(m.index)} pulls in code the scan does not read`);
   }
 
   // mod name;  (inline `mod name { .. }` bodies are already in this file)
-  for (const m of blank.matchAll(/(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*;/g)) {
+  for (const m of all(/(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*;/g)) {
+    work.spend(m[0].length);
     // Its attributes: the run of #[...] right before it, past any visibility.
     const a = m.index;
-    const before = blank.slice(Math.max(0, a - 400), a);
-    const attrs = /((?:#\s*\[[^\]]*\]\s*)*)(?:pub\b\s*(?:\([^)]*\))?\s*)?$/.exec(before);
-    const attrText = attrs ? attrs[1] : '';
+    const lo = Math.max(0, a - MOD_WINDOW);
+    const attrText = attrsBefore(blank, lo, a, work);
+    // The two patterns below go over the attributes once more each.
+    work.spend(2 * attrText.length);
     if (/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(attrText)) continue;
     if (/#\s*\[\s*path\b/.test(attrText) || braceDepth(ix, a) !== 0) {
       out.bindsComplete = false;
       out.routesComplete = false;
-      out.unknown.push(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
+      note(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
       continue;
     }
+    work.spend(1);
     out.mods.push(m[1]);
   }
-
-  return out;
 }
 
 /** A Rust source through one descriptor (BB-032): no stat first and a read by path after, so a file swapped in between is not read past the cap, and a FIFO never blocks. */
@@ -687,7 +966,7 @@ function modFile(root: string, from: string, name: string): string | null {
 
 /** Scans `<root>/src/main.rs` and the modules it declares. `root` must be a real path. */
 export function scanRust(root: string): RustScan {
-  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, unknown: [], partial: [] };
   const main = path.join(root, 'src', 'main.rs');
   let first: string;
   try {
@@ -724,13 +1003,16 @@ export function scanRust(root: string): RustScan {
       scan.unknown.push(`${file} could not be scanned`);
       continue;
     }
-    scan.structs.push(...result.structs);
-    scan.binds.push(...result.binds);
-    scan.routes.push(...result.routes);
-    scan.unknown.push(...result.unknown);
+    // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
+    for (const struct of result.structs) scan.structs.push(struct);
+    for (const bind of result.binds) scan.binds.push(bind);
+    for (const route of result.routes) scan.routes.push(route);
+    for (const line of result.unknown) scan.unknown.push(line);
+    if (result.partial) scan.partial.push(file);
     scan.bindsComplete &&= result.bindsComplete;
     scan.routesComplete &&= result.routesComplete;
-    for (const name of result.mods) {
+    // A name declared again in the same file names the same module: it is looked for once.
+    for (const name of new Set(result.mods)) {
       const next = modFile(root, file, name);
       if (!next) {
         scan.bindsComplete = false;
@@ -761,37 +1043,60 @@ export interface RustEmbedFolder {
 
 /** Every `#[folder = ...]` attribute in one Rust source (rust-embed's: the folder a struct embeds). */
 export function embedFoldersIn(src: string, file: string): RustEmbedFolder[] {
-  const blank = blankRust(src);
-  const ix = indexBrackets(blank);
-  const starts = [0];
-  for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
-  const out: RustEmbedFolder[] = [];
-  for (const m of blank.matchAll(/#\s*\[\s*folder\s*=/g)) {
-    const open = blank.indexOf('[', m.index);
-    const close = matchClose(ix, open);
-    if (close < 0) continue;
-    // The value is read from the source itself: blankRust emptied the literal.
-    const value = src.slice(m.index + m[0].length, close);
-    out.push({ folder: stringLiteral(value), file, line: lineAt(starts, m.index) });
+  return readEmbedFolders(src, file).folders;
+}
+
+/** embedFoldersIn within the file's work budget (D69(a)): `partial` when the read stopped at it. */
+function readEmbedFolders(src: string, file: string): { folders: RustEmbedFolder[]; partial: boolean } {
+  const work = new Work(scanBudget(src.length));
+  const folders: RustEmbedFolder[] = [];
+  try {
+    // Five passes over the whole text: the blanking, the brackets (there and back), the line starts and the pattern.
+    work.spend(5 * src.length);
+    const blank = blankRust(src);
+    const ix = indexBrackets(blank);
+    const starts = [0];
+    for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
+    for (const m of blank.matchAll(/#\s*\[\s*folder\s*=/g)) {
+      work.spend(2 * m[0].length + 1);
+      const open = blank.indexOf('[', m.index);
+      const close = matchClose(ix, open);
+      if (close < 0) continue;
+      // The value is read from the source itself: blankRust emptied the literal.
+      const value = src.slice(m.index + m[0].length, close);
+      folders.push({ folder: literal(value, work), file, line: lineAt(starts, m.index) });
+    }
+  } catch (e) {
+    if (e !== SPENT) throw e;
+    return { folders, partial: true };
   }
-  return out;
+  return { folders, partial: false };
 }
 
 /**
  * The `#[folder = ...]` attributes of every file the scan read (BB-033): the
  * folders the binary embeds, as written (relative to Cargo.toml's folder).
  * Files are read again through the bounded read; one that changed is skipped.
+ * `partial` lists the files read only in part, by this read or by the scan.
  */
-export function embedFolders(scan: RustScan): RustEmbedFolder[] {
-  const out: RustEmbedFolder[] = [];
+export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; partial: string[] } {
+  const folders: RustEmbedFolder[] = [];
+  const partial = [...scan.partial];
   for (const file of scan.files) {
     try {
-      out.push(...embedFoldersIn(readSmall(file), file));
+      const read = readEmbedFolders(readSmall(file), file);
+      for (const folder of read.folders) folders.push(folder);
+      if (read.partial && !partial.includes(file)) partial.push(file);
     } catch {
       // Unreadable now: the caller treats what is missing as unknown.
     }
   }
-  return out;
+  return { folders, partial };
+}
+
+/** The folders of embedReport. */
+export function embedFolders(scan: RustScan): RustEmbedFolder[] {
+  return embedReport(scan).folders;
 }
 
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
