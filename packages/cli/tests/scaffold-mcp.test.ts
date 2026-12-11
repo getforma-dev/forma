@@ -15,6 +15,7 @@ const sc = (result: { structuredContent?: unknown }) => result.structuredContent
 const PAGE = { kind: 'page', name: 'settings', route: '/settings', props: 'theme:String,count:u32', island: 'Toggle' };
 const PAGE_ARGV = ['add', 'page', 'settings', '--route', '/settings', '--props', 'theme:String,count:u32', '--island', 'Toggle'];
 const FILES = ['src/main.rs', 'admin/build.ts', 'admin/src/about/app.tsx', 'admin/src/home/app.tsx'];
+const ARGUMENTS = 'call scaffold with the arguments its inputSchema in tools/list names';
 const APPLY = 'Apply the diff with your own edit tool, then call check';
 
 describe('mcp: scaffold', () => {
@@ -61,10 +62,10 @@ describe('mcp: scaffold', () => {
     for (const [args, code, next] of [
       [{ kind: 'island', name: 'Clock', page: 'shell' }, 'CLI-012', 'forma docs recipes/add-layout'],
       [{ ...PAGE, layout: true }, 'CLI-012', 'forma docs recipes/add-layout'],
-      [{ ...PAGE, name: 'about' }, 'CLI-018', 'Pick another page name: forma add page <name> --route /settings'],
-      [{ ...PAGE, route: '/about' }, null, 'forma add --help'],
-      [{ kind: 'page', name: 'settings' }, null, 'forma add --help'],
-      [{ kind: 'island', name: 'clock', page: 'about' }, null, 'forma add --help'],
+      [{ ...PAGE, name: 'about' }, 'CLI-018', 'Pick another page name, then call scaffold again'],
+      [{ ...PAGE, route: '/about' }, null, ARGUMENTS],
+      [{ kind: 'page', name: 'settings' }, null, ARGUMENTS],
+      [{ kind: 'island', name: 'clock', page: 'about' }, null, ARGUMENTS],
     ] as const) {
       const result = await call(client, 'scaffold', args);
       expect(result.isError).toBe(true);
@@ -73,9 +74,41 @@ describe('mcp: scaffold', () => {
     writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('    pages.finalize()', '    let _ = pages.finalize()'));
     const result = await call(client, 'scaffold', PAGE);
     expect(sc(result)).toMatchObject({ code: 'CLI-004', sites: [{ file: 'src/main.rs', anchor: 'pages.finalize()', found: 0 }] });
+    expect(sc(result).next).toEqual(['Place the snippet with your own edit tool, then call check']);
     expect(sc(result).snippet).toContain('let settings_page = pages.bind::<SettingsProps>("settings")');
     expect(String(sc(result).snippet).split('\n').length).toBeGreaterThan(5);
-    expect(textOf(result)).toContain('\nsnippet:\n// src/main.rs, before pages.finalize():\n    let settings_page = ');
+    expect(textOf(result)).toContain('\nsnippet:\n// admin/src/settings/app.tsx, a new file:\n');
+    expect(textOf(result)).toContain('\n// src/main.rs, before pages.finalize():\n    let settings_page = ');
+  });
+
+  it("speaks of the tool's arguments, and of no flag of the shell", async () => {
+    const root = scaffold('minimal');
+    const client = await connect(root);
+    for (const [args, message] of [
+      [{ kind: 'page', name: 'settings' }, 'a page needs route, the path of the page, such as /settings'],
+      [{ ...PAGE, page: 'home' }, 'page is for an island; a page names its island with island'],
+      [{ kind: 'island', name: 'Clock' }, 'an island needs page, the page it goes in, such as home (info lists them)'],
+      [{ kind: 'island', name: 'Clock', page: 'about', route: '/x' }, 'route is for a page; an island takes page only'],
+      [{ ...PAGE, route: 'x' }, 'route must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"'],
+      [{ ...PAGE, island: 'toggle' }, 'island must be a PascalCase component name such as Toggle'],
+      [{ ...PAGE, island: 'Settings' }, "island Settings has the page component's own name; pick another"],
+      [{ ...PAGE, props: 'a:int' }, 'props: a has type int; use one of String, string, bool, boolean, number, f64, f32, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize'],
+      [{ ...PAGE, props: 'userName:String,user_name:u32' }, 'props: user_name: fields "userName" and "user_name" both become Rust field user_name'],
+      [{ ...PAGE, route: '/about' }, 'src/main.rs already routes /about; pick another page name or route'],
+    ] as const) {
+      const result = await call(client, 'scaffold', args);
+      expect(sc(result)).toMatchObject({ code: null, kind: 'usage', message, next: [ARGUMENTS] });
+    }
+    // An argument that says no is none.
+    expect((await call(client, 'scaffold', { kind: 'island', name: 'Clock', page: 'about', layout: false })).isError).toBeFalsy();
+    const main = read(root, 'src/main.rs');
+    writeFileSync(path.join(root, 'src/main.rs'), main.replace('struct AppState {', '// \u202e\nstruct AppState {'));
+    expect(sc(await call(client, 'scaffold', PAGE)).info).toEqual(["the diff shows 1 character of the project's lines by name, as <U+XXXX>; leave those as they are in the file"]);
+    // A diff that is cut cannot be applied.
+    writeFileSync(path.join(root, 'src/main.rs'), main.replace('struct AppState {', `// ${'x'.repeat(20_000)}\nstruct AppState {`));
+    const cut = sc(await call(client, 'scaffold', PAGE));
+    expect(cut.info).toEqual([expect.stringMatching(/^the diff is cut to .* so it cannot be applied; forma add --write writes all of it$/)]);
+    expect(cut.next).toEqual(['forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write']);
   });
 
   it('answers CLI-005 under --docs-only, with the shell line that does its work', async () => {

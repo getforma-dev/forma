@@ -187,6 +187,23 @@ describe('forma add island: refusals', () => {
     }
   });
 
+  it('CLI-004 for a page that is no TypeScript: Forma reads the props of an island from their types', async () => {
+    for (const ext of ['jsx', 'js']) {
+      const root = scaffold('minimal');
+      const rel = `admin/src/about/app.${ext}`;
+      writeFileSync(path.join(root, rel), read(root, ABOUT));
+      rmSync(path.join(root, ABOUT));
+      writeFileSync(path.join(root, 'admin/build.ts'), read(root, 'admin/build.ts').replace(/src\/about\/app\.tsx/g, `src/about/app.${ext}`));
+      expect(await refusal(() => add(root, { write: true }))).toMatchObject({
+        code: 'CLI-004',
+        message: `${rel} is not a .tsx file, and an island declares its props in TypeScript; forma wrote nothing`,
+        next: ['Make it a .tsx file, there and in admin/build.ts, then run the command again'],
+        detail: undefined,
+      });
+      expect(read(root, rel)).not.toContain('Clock');
+    }
+  });
+
   it("CLI-004 where the page's file is missing, or Rust renders another one", async () => {
     const root = scaffold('minimal');
     rmSync(path.join(root, ABOUT));

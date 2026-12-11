@@ -350,6 +350,9 @@ export const PLANTS = Object.freeze({
   },
   // forma add page (FORMA-379): main.rs edited by hand, so the route anchor is gone (CLI-004).
   'main-rs-no-favicon-route': (fx) => fx.replace('src/main.rs', '        .route("/favicon.ico", get(favicon))\n', ''),
+  // Its list of the pages Rust renders on one line, where forma add page finds no place for one (CLI-004).
+  'ssr-entries-on-one-line': (fx) =>
+    fx.replace('admin/build.ts', /ssrEntryPoints: \{([^}]*)\}/, (_, inner) => `ssrEntryPoints: { ${inner.trim().replace(/\s+/g, ' ')} }`),
   // forma add island: a page whose root is a fragment has no one place for it (CLI-004).
   'about-root-is-a-fragment': (fx) =>
     fx.write('admin/src/about/app.tsx', "import { h, Fragment, mount } from '@getforma/core';\n\nfunction About() {\n  return <><h1>About</h1></>;\n}\n\nmount(() => About(), '#app');\n"),
@@ -999,9 +1002,36 @@ main.push(
         'forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing',
         'next: Place the printed snippet by hand, then run forma check and forma verify full',
         'snippet:',
+        // All of the page, not only the line whose place is gone.
+        '// admin/src/settings/app.tsx, a new file:',
+        "mount(() => Settings({ theme: '', count: 0 }), '#app');",
+        "{ entry: 'src/settings/app.tsx', outfile: 'settings.js' },",
+        "'/settings': { js: ['settings'], css: ['app'] },",
+        "settings: 'src/settings/app.tsx',",
+        'pub struct SettingsProps {',
+        'settings: Option<PageHandle<SettingsProps>>,',
+        'let settings_page = match manifest.route("/settings")',
+        'settings: settings_page,',
         '// src/main.rs, in the Router, beside the other .route lines:',
         '        .route("/settings", get(settings))',
+        'async fn settings(State(state): State<Arc<AppState>>) -> Response {',
       ],
+      files: { absent: ['admin/src/settings'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    // A list of Rust's pages that forma finds no place in is no app of browser pages (CLI-012).
+    id: 'native-router/add/page/CLI-004',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'ssr-entries-on-one-line', cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      json: {
+        ...REFUSAL_JSON,
+        equal: { ok: false, code: 'CLI-004', 'sites.length': 1, 'sites.0.anchor': 'ssrEntryPoints: {', 'sites.0.found': 0 },
+        contains: { snippet: ['// admin/src/settings/app.tsx, a new file:', "settings: 'src/settings/app.tsx',", 'settings: PageHandle<SettingsProps>,', 'async fn settings('] },
+      },
       files: { absent: ['admin/src/settings'] },
     },
   },
@@ -1047,7 +1077,7 @@ main.push(
       json: {
         ...REFUSAL_JSON,
         equal: { ok: false, code: 'CLI-012', 'next.0': 'forma docs recipes/browser-page' },
-        contains: { message: ['this app renders its pages in the browser inside one router layout (no ssrEntryPoints)'] },
+        contains: { message: ['this app renders its pages in the browser (admin/build.ts turns no ssr on)'] },
       },
       files: { absent: ['admin/src/reports'] },
     },

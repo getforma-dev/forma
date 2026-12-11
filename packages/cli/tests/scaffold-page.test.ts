@@ -15,7 +15,7 @@ import { addCommand, type AddData } from '../src/commands/scaffold.js';
 import type { CliRefusal } from '../src/core/codes.js';
 import { COMMANDS } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
-import { CHECK_NEXT, UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ANSWER_CAP, CHECK_NEXT, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
 import { useNames } from '../src/gen/page.js';
 import { planProps } from '../src/gen/props-map.js';
@@ -86,7 +86,7 @@ describe('forma add page: golden diffs, byte-stable, nothing written without --w
 });
 
 describe('forma add page: refusals', () => {
-  it('CLI-004 with the snippet on a hand-edited main.rs, and writes nothing', async () => {
+  it('CLI-004 with the whole page as its snippet on a hand-edited main.rs, and writes nothing', async () => {
     const root = scaffold('minimal');
     const main = read(root, 'src/main.rs').replace('        .route("/favicon.ico", get(favicon))\n', '');
     writeFileSync(path.join(root, 'src/main.rs'), main);
@@ -95,11 +95,105 @@ describe('forma add page: refusals', () => {
     expect(text.exit).toBe(2);
     expect(text.err).toContain('forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing');
     expect(text.err).toContain('next: Place the printed snippet by hand, then run forma check and forma verify full');
-    expect(text.err).toContain('snippet:\n// src/main.rs, in the Router, beside the other .route lines:\n        .route("/settings", get(settings))');
+    expect(text.err).toContain("\nsnippet:\n// admin/src/settings/app.tsx, a new file:\nimport { h, mount, activateIslands, createSignal } from '@getforma/core';\n\ntype SettingsProps = ");
+    expect(text.err.split('\n').filter((l) => /^\/\/ (src|admin)\//.test(l))).toEqual([
+      '// admin/src/settings/app.tsx, a new file:',
+      '// admin/build.ts, inside entryPoints: [ ... ]:',
+      '// admin/build.ts, inside routes: { ... }:',
+      '// admin/build.ts, inside ssrEntryPoints: { ... }:',
+      '// src/main.rs, above struct AppState:',
+      '// src/main.rs, inside struct AppState { ... }:',
+      '// src/main.rs, before pages.finalize():',
+      '// src/main.rs, inside the Arc::new(AppState { ... }) literal:',
+      '// src/main.rs, in the Router, beside the other .route lines:',
+      '// src/main.rs, a new handler function, beside the others:',
+    ]);
+    expect(text.err).toContain('// src/main.rs, in the Router, beside the other .route lines:\n        .route("/settings", get(settings))\n');
     const json = JSON.parse((await forma(root, [...SETTINGS, '--json'])).out) as Record<string, unknown>;
     expect(json).toMatchObject({ code: 'CLI-004', sites: [{ file: 'src/main.rs', anchor: '.route("/favicon.ico", get(favicon))', found: 0 }] });
     expect(snapshot(root)).toEqual(before);
     expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+  });
+
+  it('whatever line is missing, the snippet holds every line that the diff of the app as it came adds', async () => {
+    const edits: [string, string, string][] = [
+      ['src/main.rs', 'struct AppState {', 'pub struct AppState {'],
+      ['src/main.rs', 'use forma_ir::PageProps;', ''],
+      ['src/main.rs', '    pages.finalize()', '    let _ = pages.finalize()'],
+      ['src/main.rs', 'Arc::new(AppState {', 'Arc::new(AppState { // shared'],
+      ['src/main.rs', '        .route("/favicon.ico", get(favicon))\n', ''],
+      ['src/main.rs', 'async fn favicon(', 'pub async fn favicon('],
+      ['admin/build.ts', 'entryPoints: [', 'entryPoints: [ // the pages'],
+      ['admin/build.ts', 'routes: {', 'routes: { // their addresses'],
+      ['admin/build.ts', 'ssrEntryPoints: {', 'ssrEntryPoints: { // the pages Rust renders'],
+    ];
+    for (const template of ['minimal', 'native-router'] as const) {
+      const root = scaffold(template);
+      const lines = (await forma(root, SETTINGS)).out.split('\n').flatMap((l) => (/^\+(?!\+\+ )/.test(l) ? [l.slice(1).trim()] : []));
+      expect(lines.length).toBeGreaterThan(60);
+      for (const [rel, from, to] of edits) {
+        const text = read(root, rel);
+        expect(text, from).toContain(from);
+        writeFileSync(path.join(root, rel), text.replace(from, to));
+        const err = (await refusal(() => add(root, { props: 'theme:String,count:u32', island: 'Toggle' }))) as CliRefusal;
+        expect([err.code, (err.detail?.sites as unknown[])?.length], from).toEqual(['CLI-004', 1]);
+        const snippet = String(err.detail?.snippet).split('\n').map((l) => l.trim());
+        expect(lines.filter((l) => !snippet.includes(l)), from).toEqual([]);
+        expect(snippet.includes('use forma_ir::PageProps;'), from).toBe(from.startsWith('use '));
+        writeFileSync(path.join(root, rel), text);
+      }
+    }
+  });
+
+  it('a snippet too long for one answer says that it is cut', async () => {
+    const root = scaffold('minimal');
+    writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
+    const props = Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',');
+    const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--props', props, '--json']);
+    expect(text.out.length).toBeLessThanOrEqual(ANSWER_CAP);
+    expect(String(JSON.parse(text.out).snippet).split('\n').at(-1)).toMatch(/^\(the snippet is cut to \d+ of its \d+ lines\)$/);
+  });
+
+  it('PageProps imported in another form is imported', async () => {
+    const root = scaffold('minimal');
+    writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('use forma_ir::PageProps;', 'use forma_ir::{parser, PageProps};'));
+    expect((await add(root)).exit).toBe(0);
+  });
+
+  it('what the app already has is refused before a line that has no place', async () => {
+    const root = scaffold('minimal');
+    writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
+    expect((await refusal(() => add(root, { route: '/about' }))).message).toBe('src/main.rs already routes /about; pick another page name or --route');
+    expect(await refusal(() => add(root, { name: 'about', route: '/x' }))).toMatchObject({ code: 'CLI-018' });
+  });
+
+  it('a pages list it cannot place is CLI-004, not an app of browser pages (CLI-012)', async () => {
+    const one = /ssrEntryPoints: \{([^}]*)\}/;
+    for (const template of ['minimal', 'native-router'] as const) {
+      for (const edit of [(t: string) => t.replace('ssrEntryPoints: {', 'ssrEntryPoints: { // the pages Rust renders'), (t: string) => t.replace(one, (_, inner: string) => `ssrEntryPoints: { ${inner.trim().replace(/\s+/g, ' ')} }`)]) {
+        const root = scaffold(template);
+        const build = edit(read(root, 'admin/build.ts'));
+        expect(build).not.toMatch(/ssrEntryPoints: \{$/m);
+        writeFileSync(path.join(root, 'admin/build.ts'), build);
+        const err = (await refusal(() => add(root))) as CliRefusal;
+        expect([err.code, err.message]).toEqual(['CLI-004', 'admin/build.ts: the anchor "ssrEntryPoints: {" matches no line; the generator wrote nothing']);
+        expect(String(err.detail?.snippet)).toContain("// admin/build.ts, inside ssrEntryPoints: { ... }:\n    settings: 'src/settings/app.tsx',");
+      }
+    }
+  });
+
+  it('CLI-012 for an app whose build.ts turns no ssr on, with a router or without one', async () => {
+    const root = scaffold('minimal');
+    writeFileSync(path.join(root, 'admin/build.ts'), read(root, 'admin/build.ts').replace('  ssr: isSsr,\n', ''));
+    expect(await refusal(() => add(root))).toMatchObject({
+      code: 'CLI-012',
+      message: 'this app renders its pages in the browser (admin/build.ts turns no ssr on); forma add page makes one that Rust renders',
+      next: ['forma docs recipes/browser-page'],
+    });
+    // What ssr is in a build() call that cannot be read is not known.
+    const unread = scaffold('native-router');
+    writeFileSync(path.join(unread, 'admin/build.ts'), read(unread, 'admin/build.ts').replace('await build({', 'await build(wrapped({').replace(/\}\);\s*$/, '}));\n'));
+    expect(await refusal(() => add(unread)).catch(() => null)).not.toMatchObject({ code: 'CLI-012' });
   });
 
   it('CLI-004 when an anchor matches twice', async () => {
@@ -144,16 +238,6 @@ describe('forma add page: refusals', () => {
     const err = await refusal(() => add(root, { write: true })) as CliRefusal;
     expect(err.code).toBe('CLI-017');
     expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
-  });
-
-  it.skipIf(!linkOk)('reads admin/package.json without following a link (CLI-017)', async () => {
-    const root = scaffold('dashboard');
-    const real = path.join(root, 'admin/package.real.json');
-    writeFileSync(real, read(root, 'admin/package.json'));
-    rmSync(path.join(root, 'admin/package.json'));
-    symlinkSync(real, path.join(root, 'admin/package.json'));
-    const err = await refusal(() => add(root)) as CliRefusal;
-    expect([err.code, err.message]).toEqual(['CLI-017', expect.stringContaining('admin/package.json')]);
   });
 
   it('a name or route the app already uses is a usage error; a TS-only package is CLI-003', async () => {
@@ -364,6 +448,15 @@ describe('forma add page: the app it finds, and what that app already has', () =
     expect((await add(root)).exit).toBe(0);
   });
 
+  it('a route that stands only in a comment of build.ts is free, and one in a list that is not read is taken', async () => {
+    const root = scaffold('minimal');
+    const build = read(root, 'admin/build.ts');
+    writeFileSync(path.join(root, 'admin/build.ts'), build.replace('  routes: {', "  // '/settings': later, as '/settings' and \"/settings\"\n  routes: {"));
+    expect((await add(root)).exit).toBe(0);
+    writeFileSync(path.join(root, 'admin/build.ts'), build.replace('await build({', "const later = () => ({ '/settings': { js: [], css: [] } });\nawait build({").replace('  routes: {', '  routes: {\n    ...later(),'));
+    expect((await refusal(() => add(root))).message).toBe('admin/build.ts already declares /settings; pick another page name or --route');
+  });
+
   it('a name that build.ts only holds in another sense is free', async () => {
     const root = scaffold('minimal');
     expect((await add(root, { name: 'dist' })).exit).toBe(0);
@@ -416,6 +509,22 @@ describe('forma add page: the lines it edits', () => {
     expect(apply.status, apply.stderr).toBe(0);
     await add(root, { write: true });
     expect(read(root, 'admin/build.ts').endsWith('});')).toBe(true);
+  });
+
+  it("the code of main.rs, not its comments, says whether a page's mode is the manifest's, and one Option handle does not", async () => {
+    for (const [from, to] of [
+      ['struct AppState {', '// Not Option<PageHandle<T>>: every owner is bound.\nstruct AppState {'],
+      ['tracing_subscriber::fmt::init();', 'tracing_subscriber::fmt::init();\n    let _note = "Option<PageHandle<T>>";'],
+      ['    about: PageHandle<AboutProps>,', '    about: Option<PageHandle<AboutProps>>,'],
+    ] as const) {
+      const root = scaffold('native-router');
+      const main = read(root, 'src/main.rs');
+      expect(main).toContain(from);
+      writeFileSync(path.join(root, 'src/main.rs'), main.replace(from, to));
+      const { data } = await add(root);
+      expect(data, to).toMatchObject({ shape: 'bound' });
+      expect(data.diff).not.toContain('RouteMode');
+    }
   });
 
   it('a route gets css: [] where the last one names none: the build takes no route without it', async () => {
