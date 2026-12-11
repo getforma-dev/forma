@@ -3,8 +3,9 @@
 ## [Unreleased]
 
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
-  `tsconfig.json` extends is a finding of `forma check`, at
-  `<outside-root>/<name>`. Before, it was dropped.
+  `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
+  `tsconfig.json` of a referenced project are findings of `forma check`. Before,
+  they were dropped.
 
 - Bug bash round 5 (BB-140): where TypeScript had no file of the app (a
   `tsconfig.json` with only project references), `forma check` says the types
