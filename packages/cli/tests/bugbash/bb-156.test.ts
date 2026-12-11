@@ -13,6 +13,8 @@ import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 import { buildTs, CLI, verify, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const CRATE = '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nforma-ir = "^3.2.0"\nforma-server = { version = "^3.2.0" }\n';
+const WORKSPACE = (members: string) => `[workspace]\nmembers = ["${members}"]\nresolver = "2"\n\n[workspace.dependencies]\nforma-server = "3.2"\n`;
+const MEMBER = '[package]\nname = "server"\nversion = "0.1.0"\n\n[dependencies]\nforma-server.workspace = true\n';
 const NEXT = 'Put the frontend in admin/ beside that Cargo.toml, then run forma verify full';
 const says = (file: string, crate = 'forma-server') =>
   `${file} uses ${crate}, but forma builds a server only where Cargo.toml stands beside admin/package.json, so that server was not built or requested`;
@@ -72,14 +74,44 @@ describe('BB-156: a Forma server that forma does not build', () => {
     expect(near(dir)).toEqual([says('../Cargo.toml', 'forma-ir')]);
   });
 
+  it('a workspace root with no [package] counts too', async () => {
+    const root = repo();
+    write(path.join(root, 'Cargo.toml'), WORKSPACE('crates/*'));
+    write(path.join(root, 'crates', 'server', 'Cargo.toml'), MEMBER);
+    const r = await verify(frontend(path.join(root, 'web')), 'full');
+    expect(r.exit).toBe(3);
+    expect(r.data.done).toBe(false);
+    expect(r.data.diagnostics.map((d) => [d.code, d.message])).toEqual([['CLI-003', says('../Cargo.toml')]]);
+    expect(r.data.diagnostics[0].fix).toContain('the next line');
+    expect(r.data.steps).toMatchObject({ cargo: 'skipped', bind: 'skipped', pages: 'skipped' });
+    expect(r.data.next).toEqual([NEXT]);
+  }, 60_000);
+
+  it('a workspace root that may mean its Forma Stack apps only is an info line, in verify full too', async () => {
+    // A Stack app among its members, and a members pattern that forma does not read.
+    for (const members of ['apps/shop', 'apps/*', 'apps/sh*']) {
+      const root = repo();
+      write(path.join(root, 'Cargo.toml'), WORKSPACE(members));
+      makeStack(path.join(root, 'apps', 'shop'));
+      write(path.join(root, 'apps', 'shop', 'Cargo.toml'), MEMBER);
+      const r = await verify(frontend(path.join(root, 'web')), 'full');
+      expect(r.data.diagnostics, members).toEqual([]);
+      expect(r.data.done, members).toBe(true);
+      expect(r.data.info.filter((l) => l === says('../Cargo.toml')), members).toHaveLength(1);
+      expect(r.data.info.join('\n'), members).not.toContain('not applicable');
+      // A server of its own beside it is the error still.
+      write(path.join(root, 'server', 'Cargo.toml'), MEMBER);
+      expect(near(path.join(root, 'web')), members).toEqual([says('../server/Cargo.toml')]);
+    }
+  }, 120_000);
+
   it('guard: a healthy TypeScript-only app is done, as before', async () => {
     const root = repo();
-    // Another Forma Stack app beside it, a crate that is not Forma's, a workspace's root, a file that is not TOML.
+    // Another Forma Stack app beside it, a crate that is not Forma's, a file that is not TOML.
     makeStack(path.join(root, 'shop'));
     write(path.join(root, 'shop', 'Cargo.toml'), CRATE);
     write(path.join(root, 'tool', 'Cargo.toml'), '# forma-server\n[package]\nname = "tool"\n\n[dependencies]\naxum = "0.8"\n');
     write(path.join(root, 'broken', 'Cargo.toml'), `${CRATE}[[[\n`);
-    write(path.join(root, 'Cargo.toml'), '[workspace]\nmembers = ["shop"]\n\n[workspace.dependencies]\nforma-server = "3.2.0"\n');
     const r = await verify(frontend(path.join(root, 'web')), 'full');
     expect(r.data.diagnostics).toEqual([]);
     expect(r.data.steps).toMatchObject({ cargo: 'n/a', bind: 'n/a', pages: 'n/a' });
