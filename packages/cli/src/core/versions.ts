@@ -229,11 +229,11 @@ function pinnedCrates(project: Project, minor: string): string[] {
     if (typeof table !== 'object' || table === null) continue;
     for (const [key, value] of Object.entries(table)) {
       tables.push(value);
-      const version = typeof value === 'object' && value !== null && !Array.isArray(value) ? value.version : value;
-      if (!(RELEASE_CRATES as readonly string[]).includes(key) || typeof version !== 'string') continue;
+      const { package: crate = key, version } = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : { version: value };
+      if (typeof crate !== 'string' || !(RELEASE_CRATES as readonly string[]).includes(crate) || typeof version !== 'string') continue;
       // cargo joins comparators with a comma, and reads a bare version as npm reads `^`.
       const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)/, '^')).join(' ');
-      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(key);
+      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(crate);
     }
   }
   return RELEASE_CRATES.filter((name) => found.has(name));
