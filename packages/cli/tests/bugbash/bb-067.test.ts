@@ -46,6 +46,14 @@ describe('BB-067: what a failed build left, by its real folder', () => {
     expect(about((await verify(ts, 'build')).data.info)).toEqual(['a failed build leaves the previous dist in place; nothing after the build ran']);
   }, 60_000);
 
+  it('a failed build that wrote the manifest, or removed the earlier one, is said to have', async () => {
+    const wrote = await verify(stackApp(`${WRITES_MANIFEST()}process.exit(1);\n`), 'build');
+    expect(about(wrote.data.info)).toEqual(['a failed build wrote admin/dist before it failed; nothing after the build ran']);
+    const root = stackApp("require('fs').rmSync('dist', { recursive: true });\nprocess.exit(1);\n");
+    write(path.join(root, 'admin', 'dist', 'manifest.json'), MANIFEST);
+    expect(about((await verify(root, 'build')).data.info)).toEqual(['a failed build removed the previous admin/dist; nothing after the build ran']);
+  }, 60_000);
+
   it('VERIFY-001 does not say which folder, or that there was an earlier build', async () => {
     expect(VERIFY_CATALOGUE['VERIFY-001'].why).not.toMatch(/admin\/dist|previous/);
     const r = await verify(tsOnlyApp(FAILS), 'build');

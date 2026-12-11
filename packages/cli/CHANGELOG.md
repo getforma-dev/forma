@@ -8,7 +8,8 @@
   in place`, also in a TypeScript-only app, which has no `admin/`, and in an
   app that was never built, beside `dist: absent` in the same answer. Now it
   is `a failed build wrote no dist; nothing after the build ran` when no
-  earlier manifest was there, and the folder is the configured `outputDir`
+  earlier manifest was there (and `wrote dist before it failed` or `removed
+  the previous dist` when the failed build did that), and the folder is the configured `outputDir`
   from the app root (`admin/dist` in the templates, where the line is
   unchanged after an earlier build). The other lines that held `admin/` or
   `admin/dist` as constants follow the app too: the next lines `npm run

@@ -327,9 +327,18 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   st.steps.build = failed ? 'failed' : 'ok';
   const manifestAfter = fileStamp(manifestPath);
   if (failed) {
-    // What the failed build left, by the folder it writes; "previous" only when an earlier build's manifest was there (BB-067).
+    // What the failed build left, by the folder it writes and by the manifest's
+    // stamp before and after: "previous" only when an earlier build's manifest
+    // was there and is as it was (BB-067).
     const folder = outputShown(project, config);
-    const left = manifestBefore ? `leaves the previous ${folder} in place` : manifestAfter ? `left a ${folder} that is not a whole build` : `wrote no ${folder}`;
+    const same = manifestBefore !== null && manifestAfter !== null && manifestAfter.mtimeMs === manifestBefore.mtimeMs && manifestAfter.size === manifestBefore.size && manifestAfter.hash === manifestBefore.hash;
+    const left = same
+      ? `leaves the previous ${folder} in place`
+      : manifestAfter
+        ? `wrote ${folder} before it failed`
+        : manifestBefore
+          ? `removed the previous ${folder}`
+          : `wrote no ${folder}`;
     st.info.push(`a failed build ${left}; nothing after the build ran`);
   }
   if (!failed) {
