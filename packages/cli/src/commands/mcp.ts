@@ -5,7 +5,7 @@
 // serves explain and docs only and loads no compiler, TypeScript or app code.
 
 import { z } from 'zod';
-import { EXIT } from '../core/codes.js';
+import { brokenInstall, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 
 const input = z
@@ -23,7 +23,10 @@ export const mcpCommand: CommandSpec<typeof input, null> = {
   caps: { writes: false, execs: false },
   ownsStdio: true,
   async run(args, ctx) {
-    const { serveStdio } = await import('../mcp.js');
+    const { serveStdio } = await import('../mcp.js').catch(() => {
+      // The launcher (bin/forma.js) does not load this part of the CLI itself.
+      throw brokenInstall();
+    });
     // A session that ended on a transport error, not the client's end of stdin, is a tool failure.
     const { error } = await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });
     return { exit: error === null ? EXIT.ok : EXIT.failure, data: null };

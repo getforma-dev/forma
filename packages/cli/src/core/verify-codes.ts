@@ -49,7 +49,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   'CLI-003': {
     title: CODES['CLI-003'].meaning,
     why: 'Something the command needs is not there: a Forma Stack app (Cargo.toml beside admin/package.json), its npm packages, a build script in its package.json, or cargo and the Rust toolchain the app asks for.',
-    fix: 'Install or add what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
+    fix: 'Do what the next line says, or install what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
   },
   'CLI-006': {
     title: CODES['CLI-006'].meaning,

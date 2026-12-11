@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
+  CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
+  name.
+
+- Bug bash round 6 (BB-174): CLI-001's line that says which crate to set in
+  `Cargo.toml` names one required with a wildcard (`3.1.*`) too.
+
+- Bug bash round 6 (BB-172): `forma agents` gives the line that installs the CLI
+  in an app whose `package.json` does not declare it (`npm ci` where it does and
+  it is not installed), with `--client` or without.
+
+- Bug bash round 6 (BB-166): an app with a `Cargo.toml` in a folder above it, as a
+  cargo workspace member, is not refused with CLI-001 for its own `Cargo.lock`,
+  which cargo may not read; one info line says so.
+
+- Bug bash round 6 (BB-158): when part of the CLI's own install is missing or
+  broken, every command answers CLI-003, exit 3, and `npm ci`. Before: a Node
+  stack, exit 1.
+
+- Bug bash round 6 (BB-156): where the app's Rust server is not beside an
+  `admin/`, `forma verify full` says so with CLI-003, exit 3, and `info` and
+  `check` in one line. Before: "TypeScript-only app", and done.
+
+- Bug bash round 6 (BB-157): the app is the nearest Forma app. A folder with a
+  `Cargo.toml` and an `admin/` that is not Forma's no longer hides the Forma
+  package below it, nor does a Stack app hide a second frontend in its folder.
+
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
   `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
   `tsconfig.json` of a referenced project are findings of `forma check`. Before,
