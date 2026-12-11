@@ -23,6 +23,16 @@ describe('BB-089: what an interrupted build left beside its output is no input',
     expect(r.exit).toBe(0);
   });
 
+  it('nor where build.ts does not say which folder it writes (BB-105)', async () => {
+    const left = LEFT.map((dir) => dir.replace('.dist.', '.out.'));
+    const root = stackApp(`const fs = require('fs');\nfor (const d of ${JSON.stringify(left)}) fs.rmSync(d, { recursive: true, force: true });\n`);
+    write(path.join(root, 'admin', 'build.ts'), "import { build } from '@getforma/build';\nawait build({ ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], routes: { '/': { js: ['home'], css: [] } }, outputDir: process.env.OUT });\n");
+    for (const dir of left) write(path.join(root, 'admin', dir, 'sw.js'), 'x');
+    const r = await verify(root, 'build');
+    expect(r.data.info.filter((l) => l.startsWith('inputs changed'))).toEqual([]);
+    expect(r.data.stale).toBe(false);
+  });
+
   it('any other name there, and the same names beside another folder, stay inputs', () => {
     const root = stackApp('');
     const admin = path.join(root, 'admin');
