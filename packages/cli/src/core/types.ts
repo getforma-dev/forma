@@ -21,6 +21,9 @@
 // re-read every call, so added files and changed options are seen; changed
 // options start a new session.
 //
+// At both doors this runs in a worker thread (BB-153, types-host.ts), and the
+// sessions live there.
+//
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
 //

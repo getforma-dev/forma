@@ -32,7 +32,7 @@ function tracingApp(): string {
       include: ['src/**/*.ts'],
     }),
   );
-  write(path.join(admin, 'src', 'rows.ts'), `import ${JSON.stringify(`./x\n${FORGED}\n`)};\nexport const rows: number[] = [1];\n`);
+  write(path.join(admin, 'src', 'rows.ts'), `import x from ${JSON.stringify(`./x\n${FORGED}\n`)};\nexport const rows: number[] = [x];\n`);
   return root;
 }
 

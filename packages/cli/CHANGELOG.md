@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-153): `forma check` runs the app's TypeScript in a worker
+  with a 30-second deadline. One that stalls, dies or fills its memory leaves the
+  types layer n/a with one info line; before, it took the whole answer with it.
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3
