@@ -74,7 +74,8 @@
   name the call's line. Where the routes were not read, info takes
   a page's route from the built manifest, else says `route unknown`, `built
   unknown`; where the output folder was not, verify looks in the folder the
-  server embeds. A run that did not write that folder is CLI-007; where that
+  server embeds, or in a TypeScript-only app the one the options name. A run
+  that did not write the folder the server embeds is CLI-007; where that
   folder is not known either, verify says `dist not checked`, and verify full
   exits 2.
 
@@ -101,14 +102,15 @@
   read as the default format is, and an ERROR line that holds a server code
   anywhere (`error=RENDER-301 /: ..`) is a finding with that code. Before,
   `check --log` answered "no findings" for such a log of a failed page. A
-  JSON message of several lines gives each line its own finding.
+  JSON message of several lines gives each line its own finding, and a props
+  error logged as a field (`error=RENDER-402 ..`) keeps its route and places.
 
 - Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
   `.unwrap()`, `.expect()` and the startup code in `forma docs server` print
   them, give the findings their Display form gives, in `check --log` and
   `verify full`. Before: "no findings", or a bare VERIFY-003. A quoted text
-  after `.expect()`'s own words is read too, and errors joined with `; ` are
-  one finding each.
+  after `.expect()`'s own words is read too, and errors joined with `; ` or
+  `, ` are one finding each.
 
 - Bug bash round 4 (BB-098): in an app that is a member of a cargo workspace
   above it, a Rust location (cargo's findings, BIND and RENDER lines) is the
@@ -122,7 +124,7 @@
 
 - Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
   first error line with the list under it, with the place of a tsc error, else
-  its last line, else npm's own error (`Missing script: "typecheck"`). Before,
+  npm's own error (`Missing script: "typecheck"`), else its last line. Before,
   `exited with an error and named no code` for most.
 
 - Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
