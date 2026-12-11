@@ -51,11 +51,21 @@ interface Live {
   pending: Map<number, (end: TypesReply | string) => void>;
 }
 
-/** Why a worker that died gave no answer: never the error's message, which may hold a path. */
-function deathReason(err: unknown): string {
+/** An error's code, in brackets, or nothing: never its message, which may hold a path. */
+function shownCode(err: unknown): string {
   const code = (err as NodeJS.ErrnoException | null)?.code;
-  if (code === 'ERR_WORKER_OUT_OF_MEMORY') return "the app's TypeScript ran out of memory";
-  return `the app's TypeScript stopped before it answered${typeof code === 'string' && /^E[A-Z0-9_]{1,40}$/.test(code) ? ` (${code})` : ''}`;
+  return typeof code === 'string' && /^E[A-Z0-9_]{1,40}$/.test(code) ? ` (${code})` : '';
+}
+
+/** Why a worker that died gave no answer. */
+function deathReason(err: unknown): string {
+  if ((err as NodeJS.ErrnoException | null)?.code === 'ERR_WORKER_OUT_OF_MEMORY') return "the app's TypeScript ran out of memory";
+  return `the app's TypeScript stopped before it answered${shownCode(err)}`;
+}
+
+/** Why there is no worker: start() threw, and no TypeScript ran. */
+function startReason(err: unknown): string {
+  return `forma could not start the thread it runs TypeScript in${shownCode(err)}`;
 }
 
 /** A types worker, started on first use. */
@@ -107,7 +117,7 @@ export function typesWorker(options: TypesWorkerOptions = {}): TypesWorker {
 
   return {
     async layer(project) {
-      const end = closed ? 'the session has ended' : await ask(project).catch(deathReason);
+      const end = closed ? 'the session has ended' : await ask(project).catch(startReason);
       if (typeof end === 'string') return { state: 'n/a', info: [`types layer n/a: ${end}`], diagnostics: [] };
       if ('layer' in end) return end.layer;
       const { code, message, next, detail } = end.refusal;
