@@ -30,9 +30,11 @@
   is VERIFY-002 at the `#[folder]`, naming both folders, and the binary is
   not run. No such path (rust-embed's `debug-embed` feature, a release-style
   build): nothing is said and nothing is cleaned. A crate of this build (a
-  package `cargo metadata` names, the app root) is never "another checkout":
-  two members of one workspace may hold the same `#[folder]` text, and the
-  binary of one holds its own path and does not link the other. Before, the check read only
+  package `cargo metadata` names, the app root, and every crate `cargo build`
+  names in this run, so also a path dependency outside the app root such as
+  `shared = { path = "../shared" }`) is never "another checkout": two crates
+  of one build may hold the same `#[folder]` text, and the binary of one
+  holds its own path and those of the crates it links. Before, the check read only
   cargo's dep-info file, so three ordinary setups gave done: yes while the
   server read another folder's `admin/dist`: a copy of a built app after a
   plain `cargo build` in it, a copy of an app with `build.dep-info-basedir`,

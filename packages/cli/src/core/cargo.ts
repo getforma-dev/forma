@@ -36,6 +36,9 @@ export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
 export const CARGO_ARGS: readonly string[] = Object.freeze(['build', '--locked', '--message-format=json']);
 
+/** The most packages of one build kept as its crates (a large workspace builds some hundreds). */
+const BUILT_MANIFESTS = 8192;
+
 export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
   executable: string | null;
@@ -48,6 +51,14 @@ export interface CargoOutcome {
   reused?: boolean;
   /** The Cargo.toml of each package with a unit cargo reused. */
   reusedManifests?: string[];
+  /**
+   * The Cargo.toml of each package cargo built a unit of in this run, reused
+   * or compiled, in cargo's order: the crates of this build (BB-060). A path
+   * dependency outside the app root is among them, and another checkout of a
+   * crate never is: cargo names the Cargo.toml it resolved for this build,
+   * also when the target directory was filled by another folder's build.
+   */
+  builtManifests?: string[];
   /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
   undecided?: string[];
 }
@@ -973,6 +984,7 @@ export function parseCargo(
   const bins: CargoMessage[] = [];
   const rustcOwn: string[] = [];
   const reusedManifests = new Set<string>();
+  const builtManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -984,6 +996,7 @@ export function parseCargo(
     if (msg.reason === 'compiler-artifact') {
       if (msg.fresh === false) out.rebuilt++;
       else if (msg.fresh === true && typeof msg.manifest_path === 'string') reusedManifests.add(msg.manifest_path);
+      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) builtManifests.add(msg.manifest_path);
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
@@ -1015,6 +1028,7 @@ export function parseCargo(
   out.executable = pick?.executable ?? null;
   if (out.executable !== null) out.reused = pick?.fresh === true;
   if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
+  if (builtManifests.size) out.builtManifests = [...builtManifests];
 
   if (exitCode === null) {
     // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.

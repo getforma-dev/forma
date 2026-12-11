@@ -530,9 +530,12 @@ async function cargoMeta(project: Project, session: ProcessSession, env: NodeJS.
  * Only a binary cargo reused is read: a unit compiled in this run was built
  * here. (A crate of the workspace that holds a `#[folder]` and was reused
  * counts too: its path is linked into a binary that was only linked again.)
- * The crates are the workspace's packages as cargo metadata names them, and
- * the crates inside the root with an embed struct that the root Cargo.toml
- * names by path (embedCrates), which --no-deps leaves out.
+ * The crates whose `#[folder]` is looked for are the workspace's packages as
+ * cargo metadata names them, and the crates inside the root with an embed
+ * struct that the root Cargo.toml names by path (embedCrates), which
+ * --no-deps leaves out. No crate of this build is another checkout: those,
+ * and every crate cargo names in a compiler-artifact of this run
+ * (builtManifests), which holds the path dependencies outside the root.
  */
 async function builtHere(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, outcome: CargoOutcome, meta: CargoMeta | null, rebuilt: boolean): Promise<string | null> {
   const executable = outcome.executable as string;
@@ -561,8 +564,14 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
     if (read.why === 'too-large') st.info.push(`cargo: the binary is larger than verify reads (${Math.round((read.size ?? 0) / 1_048_576)} MiB), so verify did not check which folder it embeds`);
     return executable;
   }
-  // Every crate of this build is this checkout's, with or without a #[folder] found in it.
-  const evidence = embedEvidence(read.bytes, folders, { own: [project.root, ...crates.values()].map(realDir) });
+  // Every crate of this build is this checkout's, with or without a #[folder] found in it: the
+  // workspace's packages, and each crate cargo built a unit of in this run. A path dependency
+  // outside the root (`shared = { path = "../shared" }`) is no package of cargo metadata --no-deps
+  // and is linked into the binary with its own #[folder] path. Another checkout is never among
+  // them: cargo names the Cargo.toml it resolved for this build, whoever filled the target directory.
+  const built = (outcome.builtManifests ?? []).map((manifest) => path.dirname(manifest));
+  const own = [...new Set([project.root, ...crates.values(), ...built])].map(realDir);
+  const evidence = embedEvidence(read.bytes, folders, { own });
   if (evidence.kind !== 'elsewhere') return executable;
   if (rebuilt) {
     const ctx = { root: project.root };

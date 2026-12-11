@@ -260,8 +260,10 @@ export interface EvidenceOptions {
   realpath?: (dir: string) => string;
   /**
    * The crate folders of this build beyond those of `folders`: every package
-   * cargo metadata names, and the app root. A path under one of them is this
-   * checkout's, whatever #[folder] was or was not found in its src/.
+   * cargo metadata names, the app root, and every crate cargo built a unit
+   * of in this run (a path dependency outside the root is linked into the
+   * binary too). A path under one of them is this checkout's, whatever
+   * #[folder] was or was not found in its src/.
    */
   own?: readonly string[];
 }
@@ -304,7 +306,8 @@ function plainWindows(p: string): string {
  * `elsewhere` when it does not, and holds the attribute's text at the end of
  * a path whose start is a folder with a Cargo.toml that is no crate of this
  * build: another checkout of the crate. A crate of this build (the crate of
- * any of `folders`, and `options.own`) is never another checkout, and a path
+ * any of `folders`, and `options.own`: what cargo built in this run, inside
+ * the app root or outside it) is never another checkout, and a path
  * that is one of this checkout's own forms is never another checkout's: two
  * members of one workspace may hold the same attribute text, and the binary
  * of one does not link the other. The start of a path in a binary is not
