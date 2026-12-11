@@ -439,6 +439,32 @@ class FileScope {
     return false;
   }
 
+  /** Whether a call stands in a branch that the build may drop: its test is of literals and of what the build sets (`if (false)`, `process.env.NODE_ENV`). */
+  mayBeDropped(node: Node): boolean {
+    for (let at = node, parent = this.parents.get(at); parent; at = parent, parent = this.parents.get(at)) {
+      const test = parent.type === 'LogicalExpression' ? parent.left : parent.type === 'IfStatement' || parent.type === 'ConditionalExpression' ? parent.test : null;
+      if (test && test !== at && this.setByBuild(test)) return true;
+    }
+    return false;
+  }
+
+  private setByBuild(test: Node): boolean {
+    let set = true;
+    walk(test, (node) => {
+      if (!set || node.type === 'MetaProperty') return false;
+      if (node.type === 'MemberExpression' && !node.computed) {
+        if (!this.setByBuild(node.object)) set = false;
+        return false;
+      }
+      if (node.type === 'Identifier' && node.name !== 'process' && !/^__\w+__$/.test(node.name)) {
+        const d = this.resolve(node.name, node);
+        if (d?.declKind !== 'const' || d.declarator.id !== d.id || !/Literal$/.test(d.declarator.init?.type)) set = false;
+      } else if (node.type === 'CallExpression' || node.type === 'ThisExpression') set = false;
+      return set;
+    });
+    return set;
+  }
+
   everyEnclosingFunctionRunsOnce(read: Node): boolean {
     for (let cur = this.parents.get(read); cur; cur = this.parents.get(cur)) {
       if (isFunction(cur) && !this.runsOnce(cur)) return false;
@@ -448,23 +474,29 @@ class FileScope {
 }
 
 const TYPE_KEYS = new Set(['typeAnnotation', 'typeParameters', 'typeArguments', 'superTypeParameters', 'superTypeArguments', 'returnType', 'implements']);
+/** What holds no use of an import, or may name something of its own as one: types, declarations with no code, and an enum's or a namespace's body. */
+const NO_VALUES = new Set(['ImportDeclaration', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSDeclareMethod', 'TSIndexSignature', 'TSEnumDeclaration', 'TSModuleDeclaration', 'TSImportEqualsDeclaration', 'PrivateName', 'JSXNamespacedName']);
 
-/** The names a file uses as values: not in a type, not as a property's name, not where they are imported. */
-function valueNames(program: Node): Set<string> {
-  const names = new Set<string>();
+/** The import specifiers whose names a file uses as values: not in a type, not as a property's name, not a name of an inner scope. */
+function usedImports(program: Node, scope: FileScope): Set<Node> {
+  const used = new Set<Node>();
   const stack: Node[] = [program];
   while (stack.length > 0) {
     const node = stack.pop();
     if (Array.isArray(node)) for (const n of node) stack.push(n);
-    if (typeof node?.type !== 'string' || node.type === 'ImportDeclaration' || node.type === 'TSInterfaceDeclaration') continue;
+    if (typeof node?.type !== 'string' || NO_VALUES.has(node.type) || node.declare) continue;
     if (node.exportKind === 'type' || (node.type === 'ExportNamedDeclaration' && node.source)) continue;
-    if (node.type === 'Identifier' || node.type === 'JSXIdentifier') names.add(node.name);
+    if ((node.type === 'Identifier' || node.type === 'JSXIdentifier') && scope.resolve(node.name, program)?.kind === 'import') {
+      const decl = scope.resolve(node.name, node);
+      if (decl?.kind === 'import') used.add(decl.specifier);
+    }
+    const element = node.type === 'JSXOpeningElement' || node.type === 'JSXClosingElement';
     for (const key of Object.keys(node)) {
-      const label = !node.computed && (key === 'property' || key === 'key' || (key === 'name' && node.type === 'JSXAttribute'));
+      const label = !node.computed && (['property', 'key', 'label', 'exported'].includes(key) || (key === 'name' && (node.type === 'JSXAttribute' || (element && isIntrinsicJsxName(node.name)))));
       if (!label && !SKIP_KEYS.has(key) && !TYPE_KEYS.has(key)) stack.push(node[key]);
     }
   }
-  return names;
+  return used;
 }
 
 function isIntrinsicJsxName(name: Node): boolean {
@@ -511,13 +543,20 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const relative = (value: unknown) => {
     if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/'))) imports.push(value);
   };
+  /** The module of an import() or a require(), which the build looks for unless it drops the call or the code handles its failure. */
+  const called = (call: Node, arg: Node) => {
+    const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
+    if (typeof value !== 'string') return;
+    relative(value);
+    must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call));
+  };
   const must = (source: Node, kept: () => boolean = () => true) => {
     if (/^\.\.?(?:\/|$)/.test(source.value) && source.loc && kept()) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1 });
   };
   // In TypeScript, esbuild drops an import none of whose names is used as a value.
   const script = /\.[cm]?jsx?$/i.test(filename);
-  let values: Set<string> | null = null;
-  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (values ??= valueNames(ast.program)).has(specifier.local.name);
+  let used: Set<Node> | null = null;
+  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
   walk(ast.program, (node) => {
     switch (node.type) {
       case 'ImportDeclaration':
@@ -532,16 +571,12 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
         must(node.source);
         break;
       case 'ImportExpression':
-        if (node.source?.type !== 'StringLiteral') break;
-        relative(node.source.value);
-        if (!scope.failureHandled(node)) must(node.source);
+        called(node, node.source);
         break;
       case 'CallExpression': {
         const { callee, arguments: args } = node;
-        if (callee?.type === 'Import') {
-          if (args[0]?.type !== 'StringLiteral') break;
-          relative(args[0].value);
-          if (!scope.failureHandled(node)) must(args[0]);
+        if (callee?.type === 'Import' || (callee?.type === 'Identifier' && callee.name === 'require' && args.length === 1 && !scope.resolve('require', node))) {
+          called(node, args[0]);
           break;
         }
         if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
