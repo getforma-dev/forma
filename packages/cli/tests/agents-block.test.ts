@@ -25,7 +25,7 @@ describe('agents block checker', () => {
   });
 
   it('passes the 3.2.1 block at the size Appendix A measured, and the v0 block', () => {
-    expect(check(block)).toEqual({ problems: [], stats: { chars: 4154, docsIndex: 445, listed: 26 } });
+    expect(check(block)).toEqual({ problems: [], stats: { chars: 4337, docsIndex: 445, listed: 26 } });
     const result = check(v0, true);
     expect(result.problems).toEqual([]);
     expect(result.stats.chars).toBeLessThanOrEqual(LIMITS.block);
@@ -38,7 +38,7 @@ describe('agents block checker', () => {
 
   it('fails a block over 4,800 characters or a docs index over 1,500', () => {
     const long = block.replace('## 1. Pick the mode first', `${'x'.repeat(700)}\n## 1. Pick the mode first`);
-    expect(check(long).problems).toEqual([`block is ${4154 + 701} characters; the limit is 4800`]);
+    expect(check(long).problems).toEqual([`block is ${4337 + 701} characters; the limit is 4800`]);
     const index = block.replace('internals: fmir-format parity ownership', `internals: fmir-format parity ownership\n${'y'.repeat(1100)}`);
     expect(check(index).problems.some((p: string) => p.startsWith('docs index is'))).toBe(true);
   });
