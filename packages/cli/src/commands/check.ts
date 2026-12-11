@@ -131,10 +131,6 @@ function deniedEntry(page: string, file: string): RawDiagnostic {
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
 export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
-  if (!compilerInstalled(project.npmDir)) {
-    layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}`);
-    return layer;
-  }
   const config = readBuildConfig(project);
   if (!config) {
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
@@ -149,6 +145,13 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   // Entries that are not there, or that a permission denies: findings, not skips.
   const failed: RawDiagnostic[] = [];
   const declared = ssrEntries(config);
+  if (!compilerInstalled(project.npmDir)) {
+    // BB-128: of pages it did not read, no absence is claimed (D71f).
+    const none = entriesUnknown(config) === null && !config.calls;
+    const pages = declared.length > 0 ? 'the server-rendered pages that build.ts declares were not checked' : none ? 'no page is server-rendered' : 'any server-rendered page that build.ts declares was not checked';
+    layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}, so ${pages}`);
+    return layer;
+  }
   const repeated = repeatedPages(config);
   for (const entry of declared) {
     // Two entries for one page: the lint layer's finding, on build.ts (BB-127).

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-128): without `@getforma/compiler`, `forma check` no
+  longer says that no page is server-rendered when `build.ts` declares one, or
+  could not be read. It says that those pages were not checked.
+
 - Bug bash round 5 (BB-127): two `entryPoints` with one `outfile` are one error,
   at the second `outfile` in `build.ts`. `forma check` gave a false BUILD-610 or
   BUILD-611 in a healthy page; `forma info` listed the page twice.

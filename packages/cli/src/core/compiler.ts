@@ -194,7 +194,7 @@ export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): Catalogu
   return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
 }
 
-export const NOT_INSTALLED = '@getforma/compiler is not installed, so no page is server-rendered';
+export const NOT_INSTALLED = '@getforma/compiler is not installed';
 
 /** An error's class name for a message: never its text, which holds absolute paths. */
 function errorClass(err: unknown): string {
