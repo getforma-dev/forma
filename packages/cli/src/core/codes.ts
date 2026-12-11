@@ -107,6 +107,8 @@ export class CliRefusal extends Error {
   readonly exit: 2 | 3;
   readonly next: string[];
   readonly detail: Record<string, unknown> | undefined;
+  /** The next line in place of `next` where an answer cuts the refusal's snippet. */
+  cutNext: string[] | undefined;
 
   constructor(code: CliCode, message: string, next?: string[], detail?: Record<string, unknown>) {
     super(message);

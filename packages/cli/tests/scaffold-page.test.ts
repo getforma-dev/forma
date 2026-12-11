@@ -752,7 +752,7 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
     writeFileSync(path.join(root, 'admin/build.ts'), read(root, 'admin/build.ts').replace('  ssr: isSsr,', '  ssr: true,'));
     edit(root, ['&state.manifest', '&state.files'], ['    manifest: forma_server::AssetManifest,', '    files: forma_server::AssetManifest,'], ['        manifest,\n', '        files: manifest,\n']);
     const { data } = await add(root);
-    expect(data.shape).toBe('bound');
+    expect(data).toMatchObject({ shape: 'bound' });
   });
 
   it('CLI-004 with the route-mode page where build.ts may build for the browser and src/main.rs has no mark of a route mode', async () => {

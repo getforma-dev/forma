@@ -16,7 +16,10 @@
 // with --layout, or the dashboard's browser router) is CLI-012. Every edit
 // site is a unique anchor (anchors.ts), and every name the code stands on is
 // imported (rust-names.ts); a miss is CLI-004 with the whole page as its
-// snippet, each part with its place: no part of it was written.
+// snippet, each part with its place: no part of it was written. Which shape
+// src/main.rs has is read from its code (mainShape): one that holds some of
+// minimal's marks and not all, or none of them in an app that may build a
+// page for the browser, is CLI-004 with minimal's shape as the snippet.
 
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
@@ -234,24 +237,31 @@ class Sites {
   }
 }
 
-/** One part of the page, to place by hand. */
+/** One part of the page, to place by hand, and what to know of it. */
 interface Part {
   file: string;
   where: string;
+  note?: string;
   lines: readonly string[];
 }
 
-/** CLI-004: the lines that were not found, and every part of the page, since none was written. */
-function anchorRefusal(misses: readonly AnchorMiss[], parts: readonly Part[], door: Door): CliRefusal {
+/**
+ * CLI-004: why (the first line that was not found, unless `why` says it), and
+ * every part of the page, since none was written. `command` prints all of it,
+ * for an answer that cuts it.
+ */
+function anchorRefusal(misses: readonly AnchorMiss[], parts: readonly Part[], door: Door, why: string | null, command: () => string): CliRefusal {
   const first = misses[0]!;
   const others = misses.length > 1 ? ` (and ${misses.length - 1} more site${misses.length > 2 ? 's' : ''})` : '';
   const how = first.found === 0 ? 'matches no line' : first.found === 1 ? 'has no closing line at its indentation' : `matches ${first.found} lines`;
   const imported = /^use (.*);$/.exec(first.anchor)?.[1];
-  const what = imported === undefined ? `${first.file}: the anchor "${first.anchor}" ${how}` : `${first.file} does not import ${imported}, which the code of the page stands on`;
-  return new CliRefusal('CLI-004', `${what}${others}; the generator wrote nothing`, [door.place], {
+  const what = why ?? `${imported === undefined ? `${first.file}: the anchor "${first.anchor}" ${how}` : `${first.file} does not import ${imported}, which the code of the page stands on`}${others}`;
+  const err = new CliRefusal('CLI-004', `${what}; the generator wrote nothing`, [door.place], {
     sites: misses,
-    snippet: parts.map((p) => [`// ${p.file}, ${p.where}:`, ...p.lines].join('\n')).join('\n\n'),
+    snippet: parts.map((p) => [`// ${p.file}, ${p.where}:`, ...(p.note ? [`// ${p.note}`] : []), ...p.lines].join('\n')).join('\n\n'),
   });
+  err.cutNext = [door.whole(command())];
+  return err;
 }
 
 /** Where each part of a page goes, for a person placing it by hand. */
@@ -268,17 +278,39 @@ const WHERE = {
 };
 
 /** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names. */
-const PLAIN_CSS = /\bcss: (\[(?:'[\w.-]{1,40}'(?:, )?){1,4}\])/;
+const PLAIN_LIST = "\\[(?:'[\\w.-]{1,40}'(?:, )?){0,4}\\]";
+const PLAIN_CSS = new RegExp(`\\bcss: (${PLAIN_LIST})`);
 
-/** What src/main.rs has when its pages take their mode from the manifest, as minimal's do: all that the code of such a page stands on. */
-const ROUTE_MODE_CODE = [
-  /\bOption<PageHandle</,
-  /(?<![:.\w])manifest\.route\(/,
-  /(?<!:)\bRouteMode::/,
-  /(?<!:)\bPageConfig \{/,
-  /(?<!:)\brender_browser_shell\(/,
-  /\bstate\.manifest\b/,
+/**
+ * The marks of a src/main.rs that reads each page's mode from the manifest, as
+ * minimal's does: all that the code of such a page stands on. A path counts
+ * too, where the name is not imported (rust-names.ts asks for the import).
+ */
+const ROUTE_MODE_MARKS: readonly { shown: string; where: string; test: RegExp }[] = [
+  { shown: 'Option<PageHandle<', where: WHERE.field, test: /\bOption<\s*(?:\w+::)*PageHandle</ },
+  { shown: 'manifest.route(', where: WHERE.bind, test: /(?<![:.\w])manifest\s*\.route\(/ },
+  { shown: 'RouteMode::', where: WHERE.bind, test: /\bRouteMode::/ },
+  { shown: 'PageConfig {', where: WHERE.handler, test: /\bPageConfig\s*\{/ },
+  { shown: 'render_browser_shell(', where: WHERE.handler, test: /\brender_browser_shell\(/ },
+  { shown: 'state.manifest', where: WHERE.handler, test: /\bstate\.manifest\b/ },
 ];
+
+/**
+ * The shape of src/main.rs, by its code: route-mode where it has every mark;
+ * bound where build.ts plainly turns ssr on, so that every page is Rust's.
+ * Otherwise a page may be the browser's, in a form forma does not know: the
+ * marks missing, and why the page is not written.
+ */
+function mainShape(code: string, config: BuildConfig): { shape: MainShape; missing: typeof ROUTE_MODE_MARKS; why: string | null } {
+  const missing = ROUTE_MODE_MARKS.filter((mark) => !mark.test.test(code));
+  if (missing.length === 0) return { shape: 'route-mode', missing, why: null };
+  if (config.ssrMode === 'on' && !config.unread.includes('build call')) return { shape: 'bound', missing: [], why: null };
+  const why =
+    missing.length < ROUTE_MODE_MARKS.length
+      ? `src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know (it has no ${missing[0]!.shown})`
+      : 'admin/build.ts may leave a page to the browser (it does not plainly turn ssr on), and src/main.rs does not say per route whether Rust or the browser renders it in a form forma knows';
+  return { shape: 'route-mode', missing, why };
+}
 
 /** What the code of a page stands on, by the path that src/main.rs imports it by; and what that of a page whose mode is the manifest's does too. */
 const PAGE_IMPORTS = [
@@ -353,7 +385,7 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
  * page folder exists, CLI-004 on an anchor miss, CLI-021 for a file it cannot
  * edit, a usage error on a name or route already in use.
  */
-export function planPage(root: string, config: BuildConfig | null, req: PageRequest, door: Door): PagePlan {
+export function planPage(root: string, config: BuildConfig | null, req: PageRequest, door: Door, command: () => string): PagePlan {
   validateRequest(req, door);
   const buildRel = 'admin/build.ts';
   const mainRel = 'src/main.rs';
@@ -373,7 +405,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     throw new CliRefusal('CLI-012', 'this app renders its pages in the browser (admin/build.ts turns no ssr on); forma add page makes one that Rust renders', [BROWSER_PAGE]);
   }
   const code = mainSource.code.join('\n');
-  const shape: MainShape = ROUTE_MODE_CODE.every((part) => part.test(code)) ? 'route-mode' : 'bound';
+  const { shape, missing, why } = mainShape(code, config);
 
   const component = pascal(req.name);
   const pageRel = `admin/src/${req.name}/app.tsx`;
@@ -384,6 +416,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
 
   // main.rs sites.
   const m = new Sites(mainSource);
+  m.misses.push(...missing.map((mark) => ({ file: mainRel, anchor: mark.shown, found: 0, where: mark.where })));
   const uses = notImported(code, [...PAGE_IMPORTS, ...(shape === 'route-mode' ? ROUTE_MODE_IMPORTS : [])]).map((name) => `use ${name};`);
   m.misses.push(...uses.map((use) => ({ file: mainRel, anchor: use, found: 0, where: WHERE.imports })));
   const state = m.block(ANCHORS.appState, WHERE.field);
@@ -412,12 +445,15 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
 
   const misses = [...m.misses, ...b.misses];
   if (misses.length) {
+    // The snippet holds no project text: the last route's css where it is plain names, else the first such list.
+    const plainCss = css !== null && new RegExp(`^${PLAIN_LIST}$`).test(css) ? css : (PLAIN_CSS.exec(buildSource.code.join('\n'))?.[1] ?? null);
+    const cssNote = plainCss === null ? `forma read no css in ${buildRel} that it can repeat, so ${req.route} has css: [], which is no stylesheet: put its css there` : undefined;
     throw anchorRefusal(
       misses,
       [
         { file: pageRel, where: 'a new file', lines: page.trimEnd().split('\n') },
         { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
-        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine(PLAIN_CSS.exec(buildSource.code.join('\n'))?.[1] ?? '[]')}`] },
+        { file: buildRel, where: WHERE.routes, ...(cssNote ? { note: cssNote } : {}), lines: [`    ${routeLine(plainCss ?? '[]')}`] },
         { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
         ...(uses.length === 0 ? [] : [{ file: mainRel, where: WHERE.imports, lines: uses }]),
         { file: mainRel, where: 'above struct AppState', lines: parts.struct },
@@ -428,6 +464,8 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
         { file: mainRel, where: WHERE.handler, lines: parts.handler },
       ],
       door,
+      why,
+      command,
     );
   }
 

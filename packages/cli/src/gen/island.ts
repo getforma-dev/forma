@@ -28,13 +28,13 @@ export interface IslandRequest {
 const NAMED_PAGES = 8;
 
 /** The page as build.ts gives it, or the refusal. */
-function pageOf(config: BuildConfig, page: string): BuildConfig['entryPoints'][number] {
+function pageOf(config: BuildConfig, page: string, door: Door): BuildConfig['entryPoints'][number] {
   const found = config.entryPoints.find((e) => e.page === page);
   if (found === undefined) {
     const pages = [...new Set(config.entryPoints.map((e) => e.page))];
     const list = pages.slice(0, NAMED_PAGES).map((p) => projectText(p, 40)).join(', ') + (pages.length > NAMED_PAGES ? ' ...' : '');
     const unread = pagesUnread(config).length > 0 ? ' that forma can read without running it' : '';
-    throw new UsageError(`admin/build.ts has no page named ${quoteArg(page)}${unread}${list ? `; its pages: ${list}` : ''}`, ['forma info']);
+    throw new UsageError(`admin/build.ts has no page named ${quoteArg(page)}${unread}${list ? `; its pages: ${list}` : ''}`, [door.info]);
   }
   if (repeatedPages(config).has(page)) {
     throw new CliRefusal('CLI-004', `two entries of admin/build.ts give the page ${projectText(page, 80)}; forma wrote nothing`, ['Give each entry an outfile of its own in admin/build.ts, then run the command again']);
@@ -138,7 +138,7 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
     throw new CliRefusal('CLI-003', `${door.subject('island')} needs admin/build.ts, as create-app makes it`, ['forma docs recipes/add-island']);
   }
   refuseUnparsed(config);
-  const entry = pageOf(config, page);
+  const entry = pageOf(config, page, door);
   const shown = projectText(page, 80);
   if (config.ssrMode === 'off' || !entry.ssr) {
     throw new CliRefusal('CLI-012', `the page ${shown} is rendered in the browser; an island is part of a page that Rust renders`, [BROWSER_PAGE]);

@@ -15,6 +15,8 @@ export interface Door {
   place: string;
   /** The next line where the page's folder is there already. */
   otherName(route: string): string;
+  /** The next line where a refusal's snippet is cut: the shell line that prints all of it. */
+  whole(command: string): string;
   /** What lists the app's pages. */
   info: string;
   /** What becomes of the characters that the diff shows by name. */
@@ -28,6 +30,7 @@ export const SHELL: Door = {
   help: ['forma add --help'],
   place: 'Place the printed snippet by hand, then run forma check and forma verify full',
   otherName: (route) => `Pick another page name: forma add page <name> --route ${route}`,
+  whole: (command) => `Run ${command} without --json: it prints the whole snippet, to place by hand`,
   info: 'forma info',
   trueBytes: '--write keeps the true bytes',
 };
@@ -39,6 +42,7 @@ export const TOOL: Door = {
   help: ['call scaffold with the arguments its inputSchema in tools/list names'],
   place: 'Place the snippet with your own edit tool, then call check',
   otherName: () => 'Pick another page name, then call scaffold again',
+  whole: (command) => `In a shell, run ${command}: it prints the whole snippet, to place by hand`,
   info: 'info',
   trueBytes: 'leave those as they are in the file',
 };

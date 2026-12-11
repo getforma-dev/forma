@@ -71,9 +71,10 @@ function addPage(project: Project, config: BuildConfig | null, req: AddRequest, 
   const { name, route, props, island, layout } = req;
   if (route === undefined) throw new UsageError(`${door.subject('page')} needs ${door.arg('route')}, the path of the page, such as ${door.example('route', '/settings')}`, door.help);
   if (req.page !== undefined) throw new UsageError(`${door.arg('page')} is for ${door.subject('island')}; a page names its island with ${door.arg('island')}`, door.help);
-  const { shape, changes, info } = planPage(project.root, config, { name, route, props, island, layout }, door);
-  const flags = [...(props ? ['--props', propsArgument(props)] : []), ...(island ? ['--island', island] : [])];
-  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '), door, info);
+  // Read once the props are known to be good.
+  const line = () => ['forma add page', name, '--route', route, ...(props ? ['--props', propsArgument(props)] : []), ...(island ? ['--island', island] : [])].join(' ');
+  const { shape, changes, info } = planPage(project.root, config, { name, route, props, island, layout }, door, line);
+  return finish(project, { kind: 'page', name, route, shape }, changes, `${line()} --write`, door, info);
 }
 
 /** A page's name that a shell line may hold as it is. */

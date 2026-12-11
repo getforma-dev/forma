@@ -14,7 +14,8 @@ interface UseLeaf {
   at: number;
 }
 
-const USE = /^[ \t]*(?:pub(?:\([^)\n]*\))?\s+)?use\s+[^;]*;/gm;
+/** A `use` declaration: where an item may start, at a line's start or after another item or an attribute. */
+const USE = /(?<=^|[;{}\]])[ \t]*(?:pub(?:\([^)\n]*\))?\s+)?use\s+[^;]*;/gm;
 
 /** The leaves of the `use` declarations: an `as` alias instead of its path's name, a `self` leaf as the module it names. */
 function useLeaves(source: string): UseLeaf[] {
@@ -106,7 +107,7 @@ export function usedAsValue(source: string, name: string): boolean {
   let attributes = 0;
   const next = /\s*(?:(:)(?!:)|(=)(?![=>]))/y;
   // One pass: the brackets as they open and close, and the name.
-  for (const m of code.matchAll(new RegExp(`#!?\\[|[([{}\\])]|(?<![\\w.:$'])${name}(?!\\w|::|!(?!=))`, 'g'))) {
+  for (const m of code.matchAll(new RegExp(`#!?\\[|[([{}\\])]|(?<![\\w.$']|::)${name}(?!\\w|::|!(?!=))`, 'g'))) {
     const token = m[0];
     if (token !== name) {
       if (token.startsWith('#')) attributes++;

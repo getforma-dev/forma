@@ -42,7 +42,9 @@ function snippetOf(err: CliRefusal | StoppedError | UsageError, whole = false): 
   if (whole) return { text: lines.join('\n'), cut: false };
   const total = lines.length;
   const size = (shown: readonly string[]) => JSON.stringify(shown.join('\n')).length;
-  while (lines.length > 1 && size(lines) > SNIPPET_CAP) lines.pop();
+  // The next line of a cut one takes its room.
+  const room = SNIPPET_CAP - JSON.stringify(cutNext(err)).length;
+  while (lines.length > 1 && size(lines) > room) lines.pop();
   const cut = lines.length < total;
   if (cut) lines.push(`(the snippet is cut to ${lines.length} of its ${total} lines)`);
   return { text: cap(lines.join('\n'), ANSWER_CAP), cut };
@@ -50,6 +52,10 @@ function snippetOf(err: CliRefusal | StoppedError | UsageError, whole = false): 
 
 /** The next line in place of a refusal's own, where its snippet is cut: part of a page is no page to place. */
 const SNIPPET_CUT = 'Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand';
+
+function cutNext(err: CliRefusal | StoppedError | UsageError): string[] {
+  return (err instanceof CliRefusal ? err.cutNext : undefined) ?? [SNIPPET_CUT];
+}
 
 export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
@@ -60,7 +66,7 @@ export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record
       code: err.code,
       meaning: CODES[err.code].meaning,
       message: refusalMessage(err),
-      next: snippet?.cut ? [SNIPPET_CUT] : err.next,
+      next: snippet?.cut ? cutNext(err) : err.next,
     };
     // A detail adds fields; it never replaces one of the refusal's own.
     for (const [key, value] of Object.entries(err.detail ?? {})) {
@@ -104,7 +110,7 @@ export function refusalText(err: CliRefusal | StoppedError | UsageError, whole =
   const head =
     err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
   const snippet = snippetOf(err, whole);
-  const next = snippet?.cut ? [SNIPPET_CUT] : err.next;
+  const next = snippet?.cut ? cutNext(err) : err.next;
   return [head, ...next.map((line) => `next: ${line}`), ...(snippet === null ? [] : ['snippet:', snippet.text])].join('\n');
 }
 
