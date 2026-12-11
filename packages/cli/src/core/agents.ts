@@ -15,8 +15,8 @@
 //   fixes the root, D53) and writes nothing for them.
 // - No approval, trust or autostart setting is ever written.
 // - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
-//   gets an MCP file or entry: claude gets the block, the import and the skill;
-//   every client is told that MCP arrives in 3.2.2.
+//   gets an MCP file or entry: claude and codex get the block, the import and,
+//   with --skill, the skill; every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
 //   CLI-021, which is also a file over the read cap: BB-032), and every
 //   changing file is staged as a temp file beside its target before the first
