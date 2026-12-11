@@ -104,7 +104,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { embedDirs, embedReport, readInPart, routeRegistered, scanRust } from '../core/rust-scan.js';
+import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
@@ -236,6 +236,13 @@ export interface RunState {
   printed?: NonNullable<VerifyInput['output']>;
   /** The folders cargo metadata says cargo writes (BB-150). */
   cargoWrites?: string[];
+  /** The app's Rust sources as scanned after the build: the dist step's scan, read again by the probe (rustScanOf). */
+  rustScan?: RustScan;
+}
+
+/** The scan of the app's Rust sources after the build, once a run. */
+function rustScanOf(project: Project, st: RunState): RustScan {
+  return (st.rustScan ??= scanRust(project.root));
 }
 
 /** The codes whose finding says little more than that a step's tool failed, when it has no place. */
@@ -555,7 +562,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
  * before.
  */
 export function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
-  const scan = scanRust(project.root);
+  const scan = rustScanOf(project, st);
   const link = distLink(project, config, scan);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
@@ -939,7 +946,7 @@ export function manifestShown(project: Project, config: BuildConfig | null): str
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
   const started = cargoConfigEnv(project.root, env);
   if (started.unread) st.info.push(started.unread);
-  const scan = scanRust(project.root);
+  const scan = rustScanOf(project, st);
   const r = await serveAndProbe(session, executable, project.root, started.env, manifest, (route) => routeRegistered(scan, route));
   serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
