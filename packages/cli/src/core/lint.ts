@@ -629,6 +629,12 @@ export interface LintOptions {
   compilerReportsReactiveReads?: string | null;
 }
 
+/** A name of build.ts in a message: in quotes, projectText's own when it has them. */
+function named(name: string): string {
+  const shown = projectText(name);
+  return shown.startsWith('"') ? shown : `'${shown}'`;
+}
+
 /** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
 function outfileLocation(source: string, outfile: string): { line: number; column: number } {
   const lines = source.split(/\r?\n/);
@@ -772,7 +778,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         file: config.file,
         line: at.line,
         column: at.column,
-        message: `page '${projectText(e.page)}' (${projectPath(entry, ctx)}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map((k) => `'${projectText(k)}'`).join(', ')}`,
+        message: `page ${named(e.page)} (${projectPath(entry, ctx)}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map(named).join(', ')}`,
       });
     }
   }

@@ -31,7 +31,7 @@ import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
 import { outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
-import { quoteArg } from './render.js';
+import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
@@ -153,8 +153,8 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
     const code = (err as NodeJS.ErrnoException).code;
     const gone = code === 'ENOENT' || code === 'ENOTDIR';
     const why = gone ? 'is missing from node_modules' : `could not be resolved in node_modules (${typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error'})`;
-    // The target is text from the installed package.json: quoted (BB-043).
-    throw new CliRefusal('CLI-003', `${name}'s entry ${quoteArg(target)} ${why}; run npm ci`, ['npm ci'], {
+    // The target is text from the installed package.json (BB-043, BB-120).
+    throw new CliRefusal('CLI-003', `${name}'s entry ${projectText(target, 80)} ${why}; run npm ci`, ['npm ci'], {
       untrusted_fields: ['message'],
     });
   }
