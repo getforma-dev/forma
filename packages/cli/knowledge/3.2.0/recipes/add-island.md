@@ -1,6 +1,6 @@
 # Recipe: add an island to a server-rendered page
 
-Template: minimal (the same steps work on any SSR page, including native-router pages). An island is the interactive part of a page that Rust has already rendered; the rest of the page sends no JavaScript.
+Template: minimal. An island is the interactive part of a page that Rust has already rendered; the rest of the page sends no JavaScript.
 
 Example: a `Toggle` island on the minimal app's About page (`admin/src/about/app.tsx`), which has no island yet.
 
@@ -45,6 +45,7 @@ mount(() => About(), '#app');
 ```
 
 - Register with an object literal, `activateIslands({ Toggle })`, in the page file before `mount`.
+- On a native-router page, register without `await`: `activateIslands({ Toggle });`, as that template's own pages do. With `await` there, `forma check` reports BUILD-611.
 - An island's inputs are literals or the page's own props (`<Counter count={props.count} />` in the home page). Give each island its own props type; reusing the page's type makes every page field a required island input (BUILD-610 "missing declared island input").
 - build.ts and `src/main.rs` do not change: the page is already in `entryPoints`, `routes` and `ssrEntryPoints`, and the page's Rust props are unchanged.
 

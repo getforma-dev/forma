@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, recipes (BB-084): `forma docs recipes/add-island` no
+  longer says its steps work as printed on native-router pages. It gives the
+  one difference: on a native-router page the registration is written without
+  `await` (`activateIslands({ Toggle });`), because `await` there is
+  BUILD-611. minimal keeps its `await` form. The slow suite now writes the
+  recipe's own code into the scaffolded minimal and native-router pages and
+  expects `forma check` to find nothing.
+
 - Bug bash round 3, next lines (BB-082): an npm next line is written for the
   folder the command ran in. In `admin/`, `forma info` prints `next: npm run
   build:ssr (the SSR build)` for a CLI-007 flag and `forma agents --client
