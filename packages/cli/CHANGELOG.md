@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-18): recipes/add-prop-field shows text with formatting
+  (Markdown) on an SSR page: parsed in Rust into typed rows, nested createList and createShow.
+
 - Bug bash round 7 (BB-191): recipes/deploy says where each template's address is
   set: dashboard's `FORMA_HOST`, and the bind line of minimal and native-router,
   with a sample that keeps loopback the default; a failed Rust advisory's fix.
