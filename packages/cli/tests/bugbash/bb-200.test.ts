@@ -6,6 +6,8 @@
 
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { syncAgents } from '../../src/core/agents.js';
+import { CliRefusal } from '../../src/core/codes.js';
 import { findProject } from '../../src/core/project.js';
 import { readVersions, UPGRADE_GUIDE_LINE } from '../../src/core/versions.js';
 import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
@@ -41,5 +43,37 @@ describe('BB-200: a stale install is not an old app', () => {
     const root = makeStack(tempDir(), OLD, null);
     lock(path.join(root, 'admin'), '3.1.0');
     expect(read(root).next[0]).toBe(UPGRADE_GUIDE_LINE);
+  });
+
+  it('two stale packages: the message says are, not is', () => {
+    const root = makeStack(tempDir(), OLD);
+    lock(path.join(root, 'admin'), '3.2.0');
+    expect(read(root).message).toContain(' are older');
+  });
+
+  it('forma agents on the same app agrees: npm ci in admin/, and no upgrade line', () => {
+    const root = makeStack(tempDir(), OLD);
+    lock(path.join(root, 'admin'), '3.2.0');
+    let refusal: unknown = null;
+    try {
+      syncAgents(root, { cliVersion: '3.2.1', check: true, skill: false });
+    } catch (err) {
+      refusal = err;
+    }
+    expect(refusal).toBeInstanceOf(CliRefusal);
+    expect((refusal as CliRefusal).code).toBe('CLI-001');
+    expect((refusal as CliRefusal).next).toEqual(['npm ci']);
+  });
+
+  it('guard: forma agents on an app whose package-lock.json gives 3.1 keeps the upgrade guide line', () => {
+    const root = makeStack(tempDir(), OLD);
+    lock(path.join(root, 'admin'), '3.1.0');
+    let refusal: unknown = null;
+    try {
+      syncAgents(root, { cliVersion: '3.2.1', check: true, skill: false });
+    } catch (err) {
+      refusal = err;
+    }
+    expect((refusal as CliRefusal).next[0]).toBe(UPGRADE_GUIDE_LINE);
   });
 });
