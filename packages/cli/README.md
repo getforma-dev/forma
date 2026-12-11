@@ -129,7 +129,7 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 | `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
 | `VERIFY-003` | The app's server exited before verify finished its requests |
 | `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
-| `VERIFY-005` | The server never printed a `FORMA_LISTENING` address (30 s) |
+| `VERIFY-005` | The server printed no `FORMA_LISTENING` line on stdout (30 s) |
 
 ## Development
 

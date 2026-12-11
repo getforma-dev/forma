@@ -238,7 +238,10 @@ export async function serveAndProbe(
         file: '',
         line: 0,
         column: 0,
-        message: `the server printed no FORMA_LISTENING line within ${LISTEN_TIMEOUT_MS / 1000} s`,
+        // The line in another form is named, and its address is not taken from it (BB-160).
+        message: /FORMA_LISTENING/.test(`${proc.stdout()}\n${proc.stderr()}`)
+          ? 'the server printed FORMA_LISTENING, but not alone on a line of stdout (FORMA_LISTENING http://<address>): print it with println!, not through a logger'
+          : `the server printed no FORMA_LISTENING line within ${LISTEN_TIMEOUT_MS / 1000} s`,
       });
       return result;
     }

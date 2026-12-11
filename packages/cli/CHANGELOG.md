@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-160): a server that prints FORMA_LISTENING on stderr or
+  inside a log line gets a VERIFY-005 that says so; before, it said that none
+  was printed. `forma explain VERIFY-005` states the form.
+
 - Bug bash round 6 (BB-159): a build that failed because node_modules holds
   another system's esbuild is CLI-003, exit 3, next `npm ci`, as in `forma
   check`; and VERIFY-001's message is never a bare `Error:`.

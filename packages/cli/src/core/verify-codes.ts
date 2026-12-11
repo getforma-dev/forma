@@ -42,9 +42,9 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     fix: "Check the route's handler in src/main.rs and the route in build.ts. For a not-found page: its own route answers 200, and the fallback that shows the same page answers 404. Then run forma verify full again.",
   },
   [VERIFY_NEVER_LISTENED]: {
-    title: 'The server never listened',
-    why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
-    fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
+    title: 'The server printed no ready line on stdout',
+    why: 'The app binary ran for 30 s and did not print its ready line, FORMA_LISTENING http://<address> alone on a line of stdout. On stderr or inside a log line it does not count.',
+    fix: 'Make main() print it with println! after it binds, as the templates do, not through a logger, and check nothing blocks before the listener.',
   },
   'CLI-003': {
     title: CODES['CLI-003'].meaning,
