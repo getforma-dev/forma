@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (DOC-25): the rules block's native-router row says its pages hold no `browserOnly`
+  island (BUILD-827); check's fix line for that BUILD-827 first says to keep widgets outside the group.
+
 - Bug bash round 9 (BB-204): check reports an island that is not native (a browserOnly one) in a
   navigation owner as BUILD-827 at its declaration, as the build refuses it, read from the plugin's product.
 

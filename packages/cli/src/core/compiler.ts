@@ -197,6 +197,11 @@ function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry
  */
 const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] = [
   {
+    code: 'BUILD-827',
+    message: 'requires native island declarations',
+    fix: 'Keep only native islands in a navigation owner; put a browserOnly widget on a page outside the group.',
+  },
+  {
     code: 'BUILD-610',
     message: 'unsupported pre-return expression or mutation',
     fix: "Code that runs in the browser on load (a timer, onMount, localStorage, a createEffect that sets something) goes in an element's `ref`, not before return (`forma docs recipes/add-island`).",
