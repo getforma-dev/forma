@@ -12,6 +12,7 @@ import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findProject } from '../../src/core/project.js';
 import { typesLayer } from '../../src/core/types.js';
@@ -64,6 +65,13 @@ const CASES: Array<[name: string, alone: Options, partner: Options]> = [
   ['outFile', { outFile: 'dist/all.d.ts' }, { declaration: true, emitDeclarationOnly: true }],
 ];
 
+type Declared = { name: string; type: string | Map<string, unknown>; category?: { message: string } };
+const DECLARED = (ts as unknown as { optionDeclarations: Declared[] }).optionDeclarations;
+const MORE: Array<[name: string, value: unknown]> = DECLARED.filter((o) => ['Emit', 'Projects'].includes(o.category?.message ?? '') && !CASES.some(([, alone]) => o.name in alone)).map((o) => [
+  o.name,
+  o.type === 'boolean' ? true : o.type === 'string' ? 'dist/out' : typeof o.type === 'string' ? [] : [...o.type.keys()][0],
+]);
+
 describe("BB-109: the types layer takes TypeScript's emit options away as one set", () => {
   it.each(CASES)('%s', (_name, alone, partner) => {
     const healthy = compare({ ...alone, ...partner });
@@ -71,6 +79,13 @@ describe("BB-109: the types layer takes TypeScript's emit options away as one se
     const single = compare(alone);
     expect(single.state).toBe('ran');
     expect(single.check.filter((code) => !single.tsc.includes(code))).toEqual([]);
+  }, 60_000);
+
+  // The rest of TypeScript's own list, so that an emit option of a later TypeScript is tried too.
+  it.each(MORE)("%s, from TypeScript's own list", (name, value) => {
+    const { tsc, check, state } = compare({ [name]: value });
+    expect(state).toBe('ran');
+    expect(check.filter((code) => !tsc.includes(code))).toEqual([]);
   }, 60_000);
 
   it('a type error beside them is still the finding', () => {
