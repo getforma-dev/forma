@@ -91,6 +91,16 @@ export type OwnExplainData = Omit<ExplainData, 'doc'> & { doc: OwnDocPointer };
 /** Any forma-explain/1 answer. */
 export type ExplainAnswer = ExplainData | OwnExplainData;
 
+/**
+ * A rustc error code: E and four digits (BB-086). forma verify puts it first
+ * in a VERIFY-002 message (core/cargo.ts), so a reader passes it to forma
+ * explain. Like a TypeScript code it is foreign: no entry here, and its
+ * refusal's next line is the compiler's own explain. Only this shape: npm's
+ * error words (EUSAGE, E404) and every other unknown word keep the
+ * nearest-code rule.
+ */
+export const RUSTC_CODE = /^E\d{4}$/;
+
 /** The next line of a TypeScript code's refusal (D50). */
 export const TS_CODE_NEXT = 'TypeScript codes come from TypeScript: fix the file:line that forma check reported';
 
@@ -101,6 +111,12 @@ const EXIT_WORDS: Record<2 | 3, string> = {
 
 /** What to change for the CLI codes whose refusal has no next line to run. */
 const CLI_FIX: Partial<Record<CliCode, string>> = {
+  // BB-080: what clears forma agents' CLI-004; the catalogue next line that follows is forma add's (3.2.3).
+  'CLI-004':
+    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line.',
+  // BB-081.
+  'CLI-017':
+    'Look at the path the refusal names (ls -ld). A link: replace it with a plain file or folder of the app\'s own. A directory where forma writes a file, or a file where it needs a folder: move or remove it. Then re-run the command.',
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
   'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
@@ -108,6 +124,12 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 
 /** Why, for the CLI codes whose meaning alone does not say what happened. */
 const CLI_WHY: Partial<Record<CliCode, string>> = {
+  // BB-080: in 3.2.1 forma agents is the one command that refuses with CLI-004.
+  'CLI-004':
+    'forma found no single place to write. forma agents replaces only the text between one BEGIN:forma-agent-rules marker line and the one END:forma-agent-rules marker line below it in AGENTS.md. It refuses when the file holds another number of either marker (two blocks after a merge, a marker line deleted) or has the END line above the BEGIN line. Nothing was written to any file.',
+  // BB-081: the code's meaning names the link faults; forma agents, forma new and forma verify use it for two more.
+  'CLI-017':
+    'forma writes a file of its own (AGENTS.md, CLAUDE.md, a client config, a skill copy, verify\'s files under target/forma-cli/) only as a plain file in plain folders. It refuses when the target or a folder on the way is a symlink, or the target has more than one hard link: a write there could change a file outside the app. The same code refuses a target that is a directory or another thing that is not a regular file, and a file where a folder is needed. Nothing was written; the refusal names the path and which of these it found.',
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
@@ -321,7 +343,7 @@ export function explainOwnCode(bundle: Bundle, wanted: string): OwnExplainData |
 
 /**
  * The answer for `wanted` from `bundle`; throws UsageError for an unknown code
- * and for a TypeScript code. The CLI's own codes are explainOwnCode's.
+ * and for a foreign one (a TypeScript code, a rustc code). The CLI's own codes are explainOwnCode's.
  */
 export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const code = wanted.trim().toUpperCase();
@@ -331,6 +353,10 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const codes = bundle.diagnostics.codes;
   const row = codes.find((c) => c.code === code);
   if (!row) {
+    // The code is the pattern's own match (E and four digits), so the next line holds nothing a caller chose.
+    if (RUSTC_CODE.test(code)) {
+      throw new UsageError(`${code} is a rustc code, not a Forma code: forma explain has no entry for it`, [`rustc --explain ${code}`]);
+    }
     // The code as it was looked up (trimmed), with what a reader cannot see
     // named (BB-049): JSON escapes C0 but keeps bidi, zero-width and tag
     // characters, and a stripped echo called BUILD-610 with a zero-width

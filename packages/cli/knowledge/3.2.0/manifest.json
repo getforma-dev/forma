@@ -569,7 +569,7 @@
     },
     {
       "path": "recipes/add-island.md",
-      "sha256": "ca7aca91d09e8b5d60c1328387184b161275128d91c50f12310d525812fa6c5d"
+      "sha256": "abaaeb7bef193d661db8aed157389bdfbabe52e8f5cf6780b3d80711a56b090a"
     },
     {
       "path": "recipes/add-layout.md",
@@ -597,11 +597,11 @@
     },
     {
       "path": "recipes/index.json",
-      "sha256": "5d6ee250301c509fb0d10fb09061a9988fa3db552bdac1c558bf846fac57c82f"
+      "sha256": "86c7c88f9c19f7de9478f4f2a70c48da465d59eb2cb5ca733a539788631d8273"
     },
     {
       "path": "recipes/testing.md",
-      "sha256": "8ad1cb9c8b8e2c8db98711db83466ee643225f136c84317a3c6af08af966279a"
+      "sha256": "bb966f334f5c344c31a97b103fdfdbe333045e1547566ae5457142c6697a8a40"
     }
   ]
 }

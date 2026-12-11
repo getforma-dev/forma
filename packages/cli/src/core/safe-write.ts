@@ -1,8 +1,10 @@
 // Writes inside an app root that never follow a link (plan §10, Controls):
 // every directory on the way to a target and the target itself are checked
 // with lstat, a symlink anywhere or a target with more than one hard link is
-// refused with CLI-017, and a write is a temp file in the same directory plus
-// a rename, which replaces the directory entry and never writes through it.
+// refused with CLI-017 (as is a target that is not a regular file, or a file
+// where a folder is needed, each in its own words: BB-081), and a write is a
+// temp file in the same directory plus a rename, which replaces the directory
+// entry and never writes through it.
 // Several files are staged first and renamed only when every one of them is
 // staged (writeAllSafe, BB-035), so a refusal leaves each as it was.
 
@@ -43,10 +45,41 @@ function cannotRead(rel: string, err?: unknown): CliRefusal {
   return new CliRefusal('CLI-019', `forma cannot read ${rel}${typeof code === 'string' && /^E[A-Z]+$/.test(code) ? ` (${code})` : ''}`);
 }
 
-function unsafe(rel: string, why: string): CliRefusal {
-  return new CliRefusal('CLI-017', `${rel} ${why}; forma writes no file through a link`, [
-    `Check ${rel}: replace the link with a plain file or directory, then re-run`,
-  ]);
+/**
+ * What safeTarget found in the way of a write (BB-081). Each fault has its
+ * own sentence and next line: only the first three are links.
+ */
+type Unsafe =
+  | { kind: 'symlink'; at: 'file' | 'folder' }
+  | { kind: 'hard-links'; count: number }
+  /** A directory where forma writes a file. */
+  | { kind: 'directory' }
+  /** Anything else that is not a regular file there (a FIFO, a socket, a device). */
+  | { kind: 'not-file' }
+  /** A file (or anything that is not a directory) where a folder is needed on the way. */
+  | { kind: 'not-folder' };
+
+function unsafe(rel: string, fault: Unsafe): CliRefusal {
+  switch (fault.kind) {
+    case 'symlink':
+      return new CliRefusal('CLI-017', `${rel} is a symlink; forma writes no file through a link`, [
+        `Check ${rel}: replace the link with a plain ${fault.at}, then re-run`,
+      ]);
+    case 'hard-links':
+      return new CliRefusal('CLI-017', `${rel} has ${fault.count} hard links; forma writes no file through a link`, [
+        `Check ${rel}: replace the link with a plain file, then re-run`,
+      ]);
+    case 'directory':
+      return new CliRefusal('CLI-017', `${rel} is a directory, not a regular file; forma writes only a plain file there`, [
+        `Move or remove the ${rel} directory, then re-run`,
+      ]);
+    case 'not-file':
+      return new CliRefusal('CLI-017', `${rel} is not a regular file; forma writes only a plain file there`, [`Move or remove what is at ${rel}, then re-run`]);
+    case 'not-folder':
+      return new CliRefusal('CLI-017', `${rel} is not a directory; forma needs a folder there`, [
+        `Move or remove the file at ${rel} (a folder is needed there), then re-run`,
+      ]);
+  }
 }
 
 /** Splits a root-relative path written with `/` into its segments. */
@@ -74,15 +107,15 @@ export function safeTarget(root: string, rel: string, opts: { allowHardLinks?: b
     const shown = parts.slice(0, i + 1).join('/');
     const st = lstatOrNull(dir, shown);
     if (st === null) break;
-    if (st.isSymbolicLink()) throw unsafe(shown, 'is a symlink');
-    if (!st.isDirectory()) throw unsafe(shown, 'is not a directory');
+    if (st.isSymbolicLink()) throw unsafe(shown, { kind: 'symlink', at: 'folder' });
+    if (!st.isDirectory()) throw unsafe(shown, { kind: 'not-folder' });
   }
   const abs = path.join(root, ...parts);
   const st = lstatOrNull(abs, rel);
   if (st !== null) {
-    if (st.isSymbolicLink()) throw unsafe(rel, 'is a symlink');
-    if (!st.isFile()) throw unsafe(rel, 'is not a regular file');
-    if (st.nlink > 1 && !opts.allowHardLinks) throw unsafe(rel, `has ${st.nlink} hard links`);
+    if (st.isSymbolicLink()) throw unsafe(rel, { kind: 'symlink', at: 'file' });
+    if (!st.isFile()) throw unsafe(rel, { kind: st.isDirectory() ? 'directory' : 'not-file' });
+    if (st.nlink > 1 && !opts.allowHardLinks) throw unsafe(rel, { kind: 'hard-links', count: st.nlink });
   }
   return abs;
 }
@@ -103,7 +136,7 @@ export function readSafeBytes(root: string, rel: string, cap: number = SAFE_READ
   if (read.ok) return read.bytes;
   if (read.why === 'missing') return null;
   if (read.why === 'too-large') return TOO_LARGE;
-  if (read.why === 'not-file') throw unsafe(rel, 'is not a regular file');
+  if (read.why === 'not-file') throw unsafe(rel, { kind: 'not-file' });
   throw cannotRead(rel);
 }
 

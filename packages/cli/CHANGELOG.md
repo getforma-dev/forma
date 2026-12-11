@@ -2,6 +2,69 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, the README (BB-087): the README opens for a user of
+  3.2.1: what the CLI is, the install line in `admin/`, the commands this
+  version ships (`info`, `check`, `verify build` and `verify full`, `explain`,
+  `docs`, `agents`, `new`; `mcp` from 3.2.2), the loop and the done command,
+  and the exit statuses and codes. Before, it said checks, verify and explain
+  came "in later steps" and listed only `forma info` under "What works now".
+  The maintainer notes (how each command is built, the release state) moved
+  under Development. `tests/readme.test.ts` holds the opening to the command
+  table and to `package.json`.
+
+- Bug bash round 3, wording (BB-086): `forma explain` on a rustc code (E and
+  four digits, the code `forma verify` puts first in a VERIFY-002 message)
+  answers `E0560 is a rustc code, not a Forma code: forma explain has no entry
+  for it`, next `rustc --explain E0560`, exit 2. Before, it suggested the
+  Forma code with the nearest number (`next: forma explain BUILD-601`). Any
+  other unknown word keeps the nearest-code suggestion.
+
+- Bug bash round 3, recipes (BB-085): `forma docs recipes/testing` states the
+  rule `forma verify` follows for the frontend build: `npm run build:ssr`
+  where the app has that script (minimal and native-router), `npm run build`
+  where it has none (dashboard). Before, it said `npm run build` for
+  native-router, where verify runs `npm run build:ssr`.
+
+- Bug bash round 3, recipes (BB-084): `forma docs recipes/add-island` no
+  longer says its steps work as printed on native-router pages. It gives the
+  one difference: on a native-router page the registration is written without
+  `await` (`activateIslands({ Toggle });`), because `await` there is
+  BUILD-611. minimal keeps its `await` form. The slow suite now writes the
+  recipe's own code into the scaffolded minimal and native-router pages and
+  expects `forma check` to find nothing.
+
+- Bug bash round 3, next lines (BB-082): an npm next line is written for the
+  folder the command ran in. In `admin/`, `forma info` prints `next: npm run
+  build:ssr (the SSR build)` for a CLI-007 flag and `forma agents --client
+  <client>` prints `next: npm i -D -E @getforma/cli@<version>` when the CLI is
+  not installed; at the app root they print `npm --prefix admin run build:ssr`
+  (as before) and `npm --prefix admin i -D -E @getforma/cli@<version>`. Before,
+  both lines assumed the app root: `npm --prefix admin ...` failed in `admin/`
+  (it looked for `admin/admin/package.json`), and `cd admin && npm i ...`
+  found no `admin` there. One helper (`npmLine` in `core/project.ts`) writes
+  both; CLI-001's and CLI-003's lines are unchanged.
+
+- Bug bash round 3, wording (BB-081): CLI-017 names the fault it found. A
+  directory at `AGENTS.md` or `CLAUDE.md` answers `AGENTS.md is a directory,
+  not a regular file; forma writes only a plain file there`, next `Move or
+  remove the AGENTS.md directory, then re-run`. A file where a folder is
+  needed (`.claude` for `--client claude --skill`, `target` for `forma
+  verify`) answers `.claude is not a directory; forma needs a folder there`.
+  Before, both said `forma writes no file through a link` and `replace the
+  link with a plain file or directory`, where there was no link. A symlink or
+  a second hard link keeps its sentence; its next line now says `plain file`
+  for a file and `plain folder` for a folder. `forma explain CLI-017` lists
+  every fault the code is used for.
+
+- Bug bash round 3, wording (BB-080): `forma agents` and `forma agents
+  --check` give an END marker above the BEGIN marker its own CLI-004 sentence
+  (`AGENTS.md has its END forma-agent-rules marker above its BEGIN marker`)
+  and next line (`Move the END line below the BEGIN line in AGENTS.md (or
+  remove both lines), then re-run`). Before, the refusal reported the counts,
+  1 and 1, and asked for the pair the file already held. A wrong marker count
+  keeps its words. `forma explain CLI-004` now says what the code means for
+  `forma agents`, its one emitter in 3.2.1, and how to clear it.
+
 - Bug bash round 3 (BB-073): `forma check` no longer says `no findings` for a
   browser page (`ssr: false`) that does not parse. For such an entry and the
   modules it imports that forma's own parser cannot read, the installed

@@ -5,7 +5,7 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
@@ -153,6 +153,43 @@ export function findProject(cwd: string): Project {
     'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core',
     [CREATE_APP_LINE],
   );
+}
+
+/** True when npm, started in the real folder `from`, takes `npmDir` as its package folder: the nearest folder upward with a package.json or a node_modules. */
+function npmFinds(from: string, npmDir: string): boolean {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    if (dir === npmDir) return true;
+    if (existsSync(path.join(dir, 'package.json')) || existsSync(path.join(dir, 'node_modules'))) return false;
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+/**
+ * The npm command line `npm <args>` for the app's npm folder, written for the
+ * folder the command ran in (BB-082): `npm <args>` when npm started in `cwd`
+ * finds that folder by itself (cwd is admin/ or a plain folder below it),
+ * else `npm --prefix <the folder, relative to cwd> <args>`. So the line runs
+ * as printed, where it was printed: `npm --prefix admin ...` at the app root
+ * of a stack app, `npm ...` in admin/. Every next line that runs npm in the
+ * app goes through here; no caller assumes a folder.
+ *
+ * A `cwd` that cannot be resolved, or lies outside the app, counts as the app
+ * root, so the relative folder is made of `..` and the npm folder's own name
+ * only and needs no quoting.
+ */
+export function npmLine(project: Project, cwd: string, args: string): string {
+  let from = project.root;
+  try {
+    const real = realpathSync.native(cwd);
+    // Inside the app (the root itself included), whatever the root is: `/` has no separator to add.
+    const within = path.relative(project.root, real);
+    if (within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within)) from = real;
+  } catch {
+    // The app root.
+  }
+  if (npmFinds(from, project.npmDir)) return `npm ${args}`;
+  const rel = path.relative(from, project.npmDir).split(path.sep).join('/');
+  return `npm --prefix ${rel === '' ? '.' : rel} ${args}`;
 }
 
 /**
