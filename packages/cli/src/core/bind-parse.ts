@@ -132,14 +132,14 @@ const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // level (BB-075).
 const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route `;
 const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
-/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101), or a field, `render failed error={error}` (BB-100; a String's value is quoted). */
-const PROPS_AFTER_TEXT = new RegExp(String.raw`: (?=${PROPS_START})|\w=(?="?${PROPS_START})`);
+/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101), or a field in either spelling, `render failed error={error}` (BB-100) and .pretty()'s `error: {error}` (BB-133). A String's value is quoted; at the start its `error: ` was read as a label of the head. */
+const PROPS_AFTER_TEXT = new RegExp(String.raw`(?:^|: |\w=)(?="?${PROPS_START})`);
 /**
  * An error's last place, with a tracing field after it in either spelling:
  * ` name=value`, or the `, name: value` of .pretty() (BB-133). Linear: a try
  * starts at a `; ` and reads no other.
  */
-const PLACE_THEN_FIELD = /(; (?:TypeScript|Rust) [^;]+?:\d{1,9}:\d{1,9})(?:\s+\w+=|, \w+: )/;
+const PLACE_THEN_FIELD = /(; (?:TypeScript|Rust) [^;]+?:\d{1,9}:\d{1,9})(?:\s+[\w.]+=|, [\w.]+: )/;
 /** .pretty()'s code field. */
 const PRETTY_CODE = /, code: "?[A-Z]{2,8}-\d{3}"?(?=,|$)/;
 /** Each of the fields of a tracing line. */
