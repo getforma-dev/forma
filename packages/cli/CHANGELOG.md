@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (BB-198): `forma mcp` serves the app its launch path names, even where admin/node_modules
+  is a link to another checkout's, and says once on stderr where its node_modules come from.
+
 - Bug bash round 8 (BB-197): the jsx.d.ts fix line of a TS2322 is for a standard HTML or SVG
   attribute only; any other name (key, defaultValue, a misspelling) is to be corrected or removed.
 
