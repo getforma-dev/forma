@@ -4,7 +4,7 @@
 // Exit statuses: 0 clean; 1 tool failure (an unexpected exception); 2
 // diagnostics or refusal (including an unknown command or flag); 3 environment.
 
-import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
+import { CliRefusal, CODES, EXIT, StoppedError, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
@@ -338,7 +338,7 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
     return result.exit;
   } catch (err) {
-    if (err instanceof CliRefusal || err instanceof UsageError) {
+    if (err instanceof CliRefusal || err instanceof StoppedError || err instanceof UsageError) {
       if (wantsJson) stdout.write(`${toJson(refusalJson(err))}\n`);
       else stderr.write(`${refusalText(err)}\n`);
       return err.exit;

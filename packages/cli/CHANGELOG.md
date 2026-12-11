@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-151): `forma new` stopped by SIGINT, SIGTERM or SIGHUP
+  says so and what it may have left, and dies of the signal. Before: an
+  internal error, exit 1.
+
 - Bug bash round 5 (BB-149): a forma handed over to the app's own CLI stops as
   one command: a signal reaches that CLI, its status or signal is the
   answer's, and nothing runs on when the forma that was typed is killed.

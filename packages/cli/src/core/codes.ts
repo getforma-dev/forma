@@ -118,6 +118,19 @@ export class CliRefusal extends Error {
   }
 }
 
+/** A command that a signal stopped (BB-151): the door prints it as a refusal, and the process dies of the signal. */
+export class StoppedError extends Error {
+  readonly exit: number;
+  readonly next: string[];
+
+  constructor(message: string, exit: number, next: string[]) {
+    super(message);
+    this.name = 'StoppedError';
+    this.exit = exit;
+    this.next = next;
+  }
+}
+
 /** A malformed command line: unknown command or flag, bad value. Exit 2. */
 export class UsageError extends Error {
   readonly exit = EXIT.refused;

@@ -786,6 +786,31 @@ export const WATCHDOG_SOURCE = [
   "for (const s of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(s, () => {});",
 ].join('\n');
 
+/** The exit status a shell gives a process that died of `sig`. */
+export function signalStatus(sig: NodeJS.Signals): number {
+  return 128 + (osConstants.signals[sig] ?? 1);
+}
+
+/** Dies of `sig`. Windows cannot send SIGHUP or SIGBREAK to itself (ENOSYS), so there the process exits with signalStatus. */
+function dieOf(sig: NodeJS.Signals, platform: NodeJS.Platform): void {
+  if (platform === 'win32') {
+    process.exit(signalStatus(sig));
+    return;
+  }
+  try {
+    process.kill(process.pid, sig);
+  } catch {
+    process.exit(signalStatus(sig));
+  }
+}
+
+/** Dies of `sig` when the process ends, with its answer written, or ANSWER_GRACE_MS from here if that is sooner. */
+export function dieOnceAnswered(sig: NodeJS.Signals, platform: NodeJS.Platform = process.platform): void {
+  // Node ends by itself only when a pipe has taken all that was written to it.
+  process.once('exit', () => dieOf(sig, platform));
+  setTimeout(() => dieOf(sig, platform), ANSWER_GRACE_MS).unref();
+}
+
 // ---------------------------------------------------------------------------
 // The session: every child of one command run
 // ---------------------------------------------------------------------------
@@ -1120,28 +1145,13 @@ export class ProcessSession {
     this.aborted = sig;
     await this.close();
     if (!die) return;
-    if (!this.answers) return this.die(sig);
-    // Node ends by itself only when a pipe has taken all that was written to it.
-    process.once('exit', () => this.die(sig));
+    if (!this.answers) return dieOf(sig, this.platform);
     this.answerBy = Date.now() + ANSWER_GRACE_MS;
-    setTimeout(() => this.die(sig), ANSWER_GRACE_MS).unref();
+    dieOnceAnswered(sig, this.platform);
   }
 
   /** For the answer's own work to call as it goes: no timer fires during it. Ends a stopped run that is out of time. */
   checkAnswerTime(): void {
-    if (this.aborted && Date.now() >= this.answerBy) this.die(this.aborted);
-  }
-
-  /** Dies of `sig`. Windows cannot send SIGHUP or SIGBREAK to itself (ENOSYS), so there the process exits with 128 + the signal number. */
-  private die(sig: NodeJS.Signals): void {
-    if (this.platform === 'win32') {
-      process.exit(128 + (osConstants.signals[sig] ?? 1));
-      return;
-    }
-    try {
-      process.kill(process.pid, sig);
-    } catch {
-      process.exit(128 + (osConstants.signals[sig] ?? 1));
-    }
+    if (this.aborted && Date.now() >= this.answerBy) dieOf(this.aborted, this.platform);
   }
 }
