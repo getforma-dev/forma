@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, build.ts (BB-106): of a conditional (`...(x ? {} : { ssr:
+  true })`) forma reads the branch that makes pages server-rendered, on either
+  side. Where both or neither do, the options that differ are named as not read.
+
 - Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
   after it declares it (a push in a loop, an assignment, Object.assign) is named
   as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.

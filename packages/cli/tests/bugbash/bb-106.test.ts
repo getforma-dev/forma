@@ -42,6 +42,7 @@ describe('BB-106: the branch that makes pages server-rendered is read', () => {
     for (const config of [
       read(`ssr: !on, ...(on ? {} : ${SSR_ENTRIES})`),
       read("ssr: !on, ssrEntryPoints: on ? {} : { home: 'src/home/server.tsx' }"),
+      read("ssr: !on, ssrEntryPoints: on ? undefined : { home: 'src/home/server.tsx' }"),
       read('ssr: !on, ssrEntryPoints', "const ssrEntryPoints = on ? {} : { home: 'src/home/server.tsx' };\n"),
       read('...options', `const options = on ? {} : { ssr: true, ...${SSR_ENTRIES} };\n`),
     ]) {

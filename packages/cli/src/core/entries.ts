@@ -6,9 +6,9 @@
 // @getforma/build), its `ssr`, `entryPoints`, `ssrEntryPoints`,
 // `navigationGroups` and `routes`, and a literal `outputDir` and
 // `diagnosticsJson`. Values may be literals, top-level `const` bindings to
-// literals, and spreads; a conditional spread (`...(isSsr ? { ssrEntryPoints:
-// {...} } : {})`, minimal's shape) is read as its first branch, the
-// server-rendered build. A list or object that the file changes after it is
+// literals, and spreads; a conditional (`...(isSsr ? { ssrEntryPoints: {...} }
+// : {})`, minimal's shape) is read as the branch that makes pages
+// server-rendered, the build `verify full` runs (BB-106). A list or object that the file changes after it is
 // declared is no literal (BB-105). What cannot be read statically is named in
 // `unread`.
 
@@ -127,8 +127,36 @@ function namesPrototype(prop: Node): boolean {
   return (prop.key?.type === 'Identifier' && prop.key.name === '__proto__') || (prop.key?.type === 'StringLiteral' && prop.key.value === '__proto__');
 }
 
-/** Evaluates a literal-shaped expression; anything else is UNKNOWN. */
-function evaluate(node: Node, scope: Scope): Value {
+/** Whether a value gives pages server rendering: build options that turn it on, or the entries themselves (`key` is ssrEntryPoints). */
+function rendersPages(v: Value, key: string | undefined): boolean {
+  if (!isObject(v)) return false;
+  if (key === 'ssrEntryPoints') return Object.keys(v).length > 0;
+  return ('ssr' in v && v.ssr !== false && v.ssr !== null) || (v.ssrEntryPoints !== undefined && rendersPages(v.ssrEntryPoints, 'ssrEntryPoints'));
+}
+
+/** Whether two values are the same, for certain. */
+function same(a: Value, b: Value): boolean {
+  if (a === UNKNOWN || b === UNKNOWN) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => same(v, b[i]));
+  if (!isObject(a) || !isObject(b)) return a === b;
+  const keys = Object.keys(a);
+  return !OPEN.has(a) && !OPEN.has(b) && keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+}
+
+/**
+ * What a conditional gives whichever branch build.ts takes, as far as that is
+ * known (BB-106): the one branch that makes pages server-rendered, the build
+ * `verify full` runs; else what the two have in common.
+ */
+function either(a: Value, b: Value, key: string | undefined): Value {
+  if (a === UNKNOWN || b === UNKNOWN) return UNKNOWN;
+  const pages = rendersPages(a, key);
+  if (pages !== rendersPages(b, key)) return pages ? a : b;
+  return same(a, b) ? a : UNKNOWN;
+}
+
+/** Evaluates a literal-shaped expression; anything else is UNKNOWN. `key` is the option it is the value of, when there is one. */
+function evaluate(node: Node, scope: Scope, key?: string): Value {
   if (!node) return UNKNOWN;
   switch (node.type) {
     case 'StringLiteral':
@@ -144,13 +172,17 @@ function evaluate(node: Node, scope: Scope): Value {
     case 'TSNonNullExpression':
     case 'TSTypeAssertion':
     case 'ParenthesizedExpression':
-      return evaluate(node.expression, scope);
+      return evaluate(node.expression, scope, key);
+    case 'ConditionalExpression':
+      return either(evaluate(node.consequent, scope, key), evaluate(node.alternate, scope, key), key);
     case 'Identifier': {
       const init = scope.consts.get(node.name);
+      // Nothing, as null is: nothing is spread, and no option is given.
+      if (!init && node.name === 'undefined') return null;
       if (!init || scope.resolving.has(node.name)) return UNKNOWN;
       scope.resolving.add(node.name);
       try {
-        const value = evaluate(init, scope);
+        const value = evaluate(init, scope, key);
         return typeof value === 'object' && value !== null && scope.changed.has(node.name) ? UNKNOWN : value;
       } finally {
         scope.resolving.delete(node.name);
@@ -174,9 +206,9 @@ function evaluate(node: Node, scope: Scope): Value {
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
       let sure: Set<string> | null = null;
       let inherits = false;
-      const set = (key: string, value: Value) => {
-        out[key] = value;
-        sure?.add(key);
+      const set = (name: string, value: Value) => {
+        out[name] = value;
+        sure?.add(name);
       };
       for (const prop of node.properties) {
         if (prop.type === 'SpreadElement') {
@@ -202,10 +234,10 @@ function evaluate(node: Node, scope: Scope): Value {
           if (evaluate(prop.value, scope) !== null) inherits = true;
           continue;
         }
-        const key = propertyKey(prop);
-        if (key === null) sure = new Set();
+        const name = propertyKey(prop);
+        if (name === null) sure = new Set();
         // A method or accessor has a value the reader cannot read; its key is known.
-        else set(key, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope) : UNKNOWN);
+        else set(name, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope, name) : UNKNOWN);
       }
       // An inherited member never stands in for a key the object has: every key read stays known.
       if (inherits && !sure) sure = new Set(Object.keys(out));
@@ -218,17 +250,31 @@ function evaluate(node: Node, scope: Scope): Value {
 }
 
 /**
- * A spread inside the build call's options. `cond ? {...} : {...}` reads the
- * first branch and `cond && {...}` the right side: the server-rendered build,
- * the one `verify full` runs. Any other form (`a || b`, `a ?? b`, a call, an
- * import) is UNKNOWN, and the object that spreads it is marked in OPEN.
+ * A spread inside the build call's options. `cond ? {...} : {...}`, and `cond
+ * && {...}`, which spreads the right side or nothing, are read as `either`
+ * reads a conditional; where both or neither branch makes pages
+ * server-rendered, each option that differs is UNKNOWN, and the rest is read.
+ * Any other form (`a || b`, `a ?? b`, a call, an import) is UNKNOWN, and the
+ * object that spreads it is marked in OPEN.
  */
 function evaluateSpread(node: Node, scope: Scope): Value {
   let n = node;
   while (n && (n.type === 'ParenthesizedExpression' || n.type === 'TSAsExpression')) n = n.expression;
-  if (n?.type === 'ConditionalExpression') return evaluate(n.consequent, scope);
-  if (n?.type === 'LogicalExpression' && n.operator === '&&') return evaluate(n.right, scope);
+  if (n?.type === 'ConditionalExpression') return spreadEither(evaluateSpread(n.consequent, scope), evaluateSpread(n.alternate, scope));
+  if (n?.type === 'LogicalExpression' && n.operator === '&&') return spreadEither(evaluateSpread(n.right, scope), null);
   return evaluate(n, scope);
+}
+
+/** The spread of one of two values: `either` of them, or an object of every option of both, with those that differ UNKNOWN. */
+function spreadEither(a: Value, b: Value): Value {
+  const x: Value = a ?? table<Value>();
+  const y: Value = b ?? table<Value>();
+  if (!isObject(x) || !isObject(y) || OPEN.has(x) || OPEN.has(y)) return UNKNOWN;
+  const one = either(x, y, undefined);
+  if (one !== UNKNOWN) return one;
+  const out: { [key: string]: Value } = table<Value>();
+  for (const name of Object.keys(x).concat(Object.keys(y))) out[name] = name in x && name in y && same(x[name], y[name]) ? x[name] : UNKNOWN;
+  return out;
 }
 
 /** Every node below `root`, depth first, without Babel's traverse. */
@@ -531,6 +577,7 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   // Not a literal: the commands fall back to dist, and say so (BB-033).
   else if (value.outputDir !== undefined) config.unread.push('outputDir');
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
+  else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
   const routes = value.routes;
   if (isObject(routes)) {
