@@ -80,7 +80,7 @@ import {
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
-import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
+import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
 const input = z
@@ -396,8 +396,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const bundle = bundleFor(report.versions.core);
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-      const catalogue: CatalogueLookup = (code) =>
-        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
+      const catalogue: CatalogueLookup = (code, message) =>
+        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message) : null) ?? (log ? (rows.get(code) ?? null) : null);
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },

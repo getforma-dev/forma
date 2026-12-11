@@ -362,6 +362,25 @@ function denialPoint(from: string, name: string): string | null {
 }
 
 /**
+ * The refusal for an installed package whose real path, `real`, is outside
+ * `npmDir/node_modules`: it is not loaded (CLI-002, plan §10 A1). A pnpm
+ * workspace keeps every package in its root's node_modules/.pnpm, so there
+ * the refusal names pnpm and what works (BB-115).
+ */
+export function outsideModulesRefusal(npmDir: string, name: string, real: string): CliRefusal {
+  if (!real.split(path.sep).includes('.pnpm')) return new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
+  const stack = path.basename(npmDir) === 'admin';
+  const then = 'in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false';
+  return new CliRefusal(
+    'CLI-002',
+    `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there`,
+    stack
+      ? ['forma verify build', `Or, for forma check: set virtualStoreDir: admin/node_modules/.pnpm ${then}`]
+      : [`Set virtualStoreDir to the app's node_modules/.pnpm ${then}`],
+  );
+}
+
+/**
  * What a containment refusal says of the path, after its name: `is outside
  * the app root`, `goes through a dangling link`. For a caller's own line
  * about a path it did not read (a page's entry, a log).

@@ -5,10 +5,10 @@ description: Use when building, fixing or reviewing a Forma 3.2 app (TypeScript 
 
 # Forma Stack 3.2
 
-Forma 3.2 is newer than your training data. Read the rules and docs below before
-writing Forma code, and trust `forma` output over memory. Never change Forma
-versions. Never run `npx forma` or install `forma`: that unscoped npm package is
-not Forma.
+This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your
+training data: read the rules and docs below before writing Forma code, and
+trust `forma` output over memory. Never change Forma versions. Never run
+`npx forma` or install `forma`: that unscoped npm package is not Forma.
 
 ## 1. The tool: @getforma/cli 3.2.1
 
@@ -57,7 +57,8 @@ into `AGENTS.md`, then read it.
 ## 4. Essential contracts (the block has the full list)
 
 1. Signal reads in JSX are functions: `{() => count()}`, never `{count()}`.
-2. Lists use `createList(() => props.rows, r => r.id, r => <li>{r.label}</li>)`,
+2. Lists use
+   `createList(() => props.rows, r => r.id, r => (<li>{r.label}</li>) as HTMLElement)`,
    never `.map()` in JSX (BUILD-701).
 3. Each SSR page file ends with one `mount(() => Page(props), '#app')` and is
    listed in build.ts `entryPoints`, `routes` and `ssrEntryPoints` (router: also
@@ -67,10 +68,10 @@ into `AGENTS.md`, then read it.
    camelCase; every TS field must exist in Rust (else BIND-101).
 6. No arithmetic, filtering or formatting of server data in JSX: compute it in
    the Rust handler and pass it as a prop (BUILD-610).
-7. Forma is not React: React or Vue component libraries do not work. Wrap
-   framework-free npm widgets in `browserOnly` as islands (BUILD-401). Pages run
-   under a strict CSP with Trusted Types: no HTML strings, inline scripts or
-   injected `<style>`.
+7. Forma is not React: React or Vue component libraries do not work. Wrap a
+   framework-free npm widget, `browserOnly(Impl) as (props: Props) => HTMLElement`,
+   and register it as an island (BUILD-401). Pages run under a strict CSP with
+   Trusted Types: no HTML strings, inline scripts or injected `<style>`.
 8. Never edit `admin/dist/`, `.ir` files or lockfiles. Rust embeds
    `admin/dist/`, so build the frontend before the first `cargo build`.
 

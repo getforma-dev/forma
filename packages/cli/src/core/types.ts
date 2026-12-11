@@ -45,18 +45,38 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, notReadReason, readJsonFile, readRegular, type Project } from './project.js';
+import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
 import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
-export const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
+const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
   title: 'TypeScript error',
   why: "The app's own TypeScript, over its tsconfig.json with noEmit, reports this error: what tsc --noEmit reports.",
   fix: "Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own.",
 });
+
+/** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
+const FORMA_TYPE_FIXES: readonly { code: string; message: string; fix: string }[] = [
+  {
+    code: 'TS2322',
+    message: "Type 'Element' is not assignable to type 'string | number | HTMLElement'",
+    fix: "In a createList row, cast the JSX: r => (<li>…</li>) as HTMLElement (Forma 3.2's types need it)",
+  },
+  {
+    code: 'TS2786',
+    message: "Its return type 'unknown' is not a valid JSX element",
+    fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
+  },
+];
+
+/** The catalogue entry of a TypeScript error. */
+export function typesCatalogue(code: string, message = ''): CatalogueEntry {
+  const known = FORMA_TYPE_FIXES.find((f) => f.code === code && message.includes(f.message));
+  return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
+}
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */
 export const TS_CODE = /^TS\d{1,5}$/;
@@ -197,7 +217,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
-    throw new CliRefusal('CLI-002', "typescript resolves outside the app's node_modules; it is not loaded", []);
+    throw outsideModulesRefusal(npmDir, 'typescript', file);
   }
   let ts: TypeScript;
   try {

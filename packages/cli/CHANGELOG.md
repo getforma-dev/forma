@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-119): the block and the skill say the lockfiles pin
+  Forma 3.2.0. They said npm and Cargo pin `=3.2.0`; new apps have `^3.2.0`.
+
+- Bug bash round 4 (BB-117, BB-118): the `AGENTS.md` block and the skill show
+  the list row and the `browserOnly` component in the form Forma 3.2's types
+  take, and `forma check`'s fix line for the TS2322 and the TS2786 they gave
+  names that form.
+
+- Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
+  minors, CLI-001 says which side is at which version, and the next lines bring
+  them together (`cargo update -p <crate> --precise <npm's version>`, or
+  `npm i` when npm is behind). Before: a CLI that refused the app again.
+
+- Bug bash round 4 (BB-115): a package that pnpm keeps outside
+  `admin/node_modules` is still not loaded (CLI-002), and the refusal says so
+  and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
+
+- Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
+  refused as that (CLI-003), with a next line that clears it, `npm install
+  --no-workspaces`. Before: "Forma is not installed", next `npm ci`, for ever.
+
 - Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
   esbuild failed to load, the next call loads it in a fresh worker, so
   `check` answers once `npm ci` has repaired the install, with no restart.

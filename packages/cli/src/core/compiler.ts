@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { readJsonFile, readRegular } from './project.js';
+import { outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
 import { quoteArg } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -160,7 +160,7 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
+    throw outsideModulesRefusal(npmDir, name, file);
   }
   // The version is text from the installed package.json: rendered here, once (BB-043).
   return { file, version: typeof pkg.version === 'string' ? shownVersion(pkg.version) : '' };
