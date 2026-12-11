@@ -8,7 +8,7 @@ Seconds; runs nothing. The compiler, lint and TypeScript layers report findings 
 
 ## 2. Real: `forma verify full`
 
-The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server, checks that every page's props bind, and sends one GET per route without a parameter in build.ts (open `/blog/:slug` yourself). An API or form route of main.rs is not requested: try it yourself with `curl`, or in a test. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
+The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server at the app root, as `cargo run` does (also when you run verify in `admin/`), checks that every page's props bind, and sends one GET per route without a parameter in build.ts (open `/blog/:slug` yourself). An API or form route of main.rs is not requested: try it yourself with `curl`, or in a test. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
 
 To see the app yourself: `cargo run` at the app root, in the background, then open the address on its `FORMA_LISTENING` line. `FORMA_PORT` sets the port (`0` picks a free one). Without it the port is 3000; where another app holds that, yours stops ("Address already in use") and the page you see is the other one's.
 

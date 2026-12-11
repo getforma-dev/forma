@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (DOC-24): recipes/testing says that verify full starts the server at
+  the app root, as `cargo run` does, also when verify runs in admin/.
+
 - Bug bash round 8 (DOC-23): check's fix line for BUILD-610 "unsupported pre-return expression
   or mutation" first says that code run in the browser on load goes in an element's `ref`.
 
