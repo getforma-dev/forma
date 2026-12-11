@@ -204,6 +204,40 @@ export function nextLinesFor(appMinor: string | null): string[] {
   return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>`];
 }
 
+/** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
+const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
+
+/** The packages of one side as a sentence names them, by version: `3.2.0 (@getforma/core, @getforma/build) and 3.1.0 (@getforma/router)`. */
+function sideInText(side: readonly Mismatch[]): string {
+  const names = new Map<string, string[]>();
+  for (const { name, version } of side) names.set(version, [...(names.get(version) ?? []), name]);
+  return [...names].map(([version, of]) => `${versionInText(version)} (${of.join(', ')})`).join(' and ');
+}
+
+/**
+ * The answer for an app whose own packages are at different Forma minors, as
+ * read; null when they agree (BB-116). No CLI can match such an app, so no
+ * line names one: an npm side that is apart, or behind the CLI, is brought to
+ * the CLI's minor; else Cargo.lock is brought to npm's version.
+ */
+function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
+  const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
+  if (minors.size < 2) return null;
+  const cliMinor = majorMinor(cliVersion) ?? '';
+  const npmMinor = projectMinor(npm[0].version);
+  const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
+  const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
+  const lines = npmIsOff
+    ? [`npm i ${off.map(({ name }) => `${name}@${cliMinor}`).join(' ')}`]
+    : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
+  const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
+  const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
+  return {
+    next: old ? [UPGRADE_GUIDE_LINE, ...lines] : lines,
+    message: `Forma versions differ: npm has ${sideInText(npm)}${crates.length > 0 ? ` and Cargo.lock has ${sideInText(crates)}` : ''}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
+  };
+}
+
 /** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
 function installedAbove(npmDir: string, name: string): boolean {
   for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
@@ -283,9 +317,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     named.push(`${name} ${versionInText(version)}`);
   };
   const cliMinor = majorMinor(cliVersion);
+  // Each side's packages as read; npm's first is @getforma/core.
+  const npm: Mismatch[] = [];
+  const locked: Mismatch[] = [];
   for (const name of [...REQUIRED, ...OPTIONAL]) {
     const v = raw[name];
-    if (v !== undefined && projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
+    if (v === undefined) continue;
+    npm.push({ name: `@getforma/${name}`, version: v });
+    if (projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
   }
   if (project.mode === 'stack') {
     // Contained, regular-file only and capped (BB-002): a link out of the root
@@ -295,6 +334,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
     if (lock !== null) {
       const crates = parseCargoLock(lock);
+      for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
         if (!found) continue;
@@ -312,6 +352,8 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
+  const apart = disagreement(npm, locked, cliVersion);
+  if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {
     versions: full,
     match: false,

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
+  minors, CLI-001 says which side is at which version, and the next lines bring
+  them together (`cargo update -p <crate> --precise <npm's version>`, or
+  `npm i` when npm is behind). Before: a CLI that refused the app again.
+
 - Bug bash round 4 (BB-115): a package that pnpm keeps outside
   `admin/node_modules` is still not loaded (CLI-002), and the refusal says so
   and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
