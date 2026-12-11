@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
+  CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
+  name.
+
 - Bug bash round 6 (BB-174): CLI-001's line that says which crate to set in
   `Cargo.toml` names one required with a wildcard (`3.1.*`) too.
 

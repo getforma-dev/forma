@@ -164,17 +164,20 @@ const PACKAGE_TABLE = /^\[\[\s*package\s*\]\]\s*(?:#.*)?$/;
  * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines
  * follow. Any other table (`[[patch.unused]]`, which cargo writes for an
  * unused [patch] entry, `[metadata]`) is not a package, and its name and
- * version keys are not read (BB-055).
+ * version keys are not read (BB-055). Nor is the app's own package, `own`: the
+ * one of that name with no `source` (BB-175).
  */
-export function parseCargoLock(text: string): Map<string, string[]> {
+export function parseCargoLock(text: string, own?: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let name: string | null = null;
   let version: string | null = null;
+  let source = false;
   let inPackage = false;
   const flush = () => {
-    if (name !== null && version !== null) out.set(name, [...(out.get(name) ?? []), version]);
+    if (name !== null && version !== null && (source || name !== own)) out.set(name, [...(out.get(name) ?? []), version]);
     name = null;
     version = null;
+    source = false;
   };
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -184,9 +187,10 @@ export function parseCargoLock(text: string): Map<string, string[]> {
       continue;
     }
     if (!inPackage) continue;
-    const m = /^(name|version)\s*=\s*"([^"]*)"\s*$/.exec(line);
+    const m = /^(name|version|source)\s*=\s*"([^"]*)"\s*$/.exec(line);
     if (m) {
       if (m[1] === 'name') name = m[2];
+      else if (m[1] === 'source') source = true;
       else version = m[2];
     }
   }
@@ -207,7 +211,7 @@ export function nextLinesFor(appMinor: string | null): string[] {
 }
 
 /** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
-const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
+export const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
 
 /** The packages of one side as a sentence names them, by version: `3.2.0 (@getforma/core, @getforma/build) and 3.1.0 (@getforma/router)`. */
 function sideInText(side: readonly Mismatch[]): string {
@@ -380,7 +384,8 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     if (lock !== null) {
       const cargo = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
       const doc = cargo.ok ? readToml(cargo.text) : null;
-      const crates = parseCargoLock(lock);
+      const own = doc?.package;
+      const crates = parseCargoLock(lock, typeof own === 'object' && own !== null && !Array.isArray(own) && typeof own.name === 'string' ? own.name : undefined);
       // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read this one.
       const compared = doc?.workspace !== undefined || !cargoTomlAbove(project.root);
       if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);

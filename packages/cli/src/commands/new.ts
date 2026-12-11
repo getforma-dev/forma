@@ -21,6 +21,7 @@ import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../cor
 import { readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
+import { RELEASE_CRATES } from '../core/versions.js';
 import { fileLine, outcomeTail } from './agents.js';
 
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
@@ -54,8 +55,8 @@ export const REFUSED_APP_NAMES = Object.freeze({
 });
 
 /**
- * Why create-app would refuse `name` as an app name, or null when it would
- * not: the rule, as the end of "the app name "<name>" ...". For a name NAME
+ * Why `name` is refused as an app name, by create-app or because a Forma crate
+ * the app depends on has it (BB-175), or null when it is not: the rule, as the end of "the app name "<name>" ...". For a name NAME
  * already accepts.
  */
 export function refusedAppName(name: string): string | null {
@@ -64,6 +65,7 @@ export function refusedAppName(name: string): string | null {
     return `is one of cargo's build directory names (${[...REFUSED_APP_NAMES.cargoBuildDirs].join(', ')}), which cargo refuses for a package with a binary`;
   }
   if (name === 'test') return 'is "test", which cargo refuses as a package name (it conflicts with Rust\'s built-in test library)';
+  if ((RELEASE_CRATES as readonly string[]).includes(name)) return `is one of Forma's own crates (${RELEASE_CRATES.join(', ')}), which the app depends on`;
   if (REFUSED_APP_NAMES.windowsReserved.has(name)) return 'is a Windows device name (con, prn, aux, nul, com1-com9, lpt1-lpt9), which cannot be a folder name there';
   return null;
 }
