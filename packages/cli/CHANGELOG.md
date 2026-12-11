@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-191): recipes/deploy says where each template's address is
+  set: dashboard's `FORMA_HOST`, and the bind line of minimal and native-router,
+  with a sample that keeps loopback the default; a failed Rust advisory's fix.
+
 - Bug bash round 7 (DOC-17): the README and recipes/testing say that check's types
   layer needs TypeScript 5 or 6: with TypeScript 7, which has no JavaScript API, it is n/a.
 

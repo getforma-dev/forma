@@ -27,14 +27,24 @@ FORMA_PORT=8080 ./target/release/<package name>
 ```
 
 - `FORMA_PORT` picks the port (default 3000; `0` picks a free one). It prints `FORMA_LISTENING http://127.0.0.1:<port>` once bound; a BIND or LOAD line before it means the build and the binary disagree, and it exits.
-- It listens on 127.0.0.1 only. Put a reverse proxy in front for the public address and TLS, and run the binary under a process supervisor.
+- Every template listens on 127.0.0.1 unless told otherwise. Put a reverse proxy in front for the public address and TLS, and run the binary under a process supervisor.
+- dashboard: `FORMA_HOST=0.0.0.0` sets the address. Its `/api/*` routes have no authentication: add it, or keep the server private, before real data goes there.
+- minimal and native-router bind `Ipv4Addr::LOCALHOST` in `src/main.rs`. In a container behind a proxy, make that line read the address from a variable, with loopback as its default (`forma verify full` asks on loopback only, CLI-008):
+
+```rust
+let host: std::net::IpAddr = match std::env::var("FORMA_HOST") {
+    Ok(h) => h.parse().expect("FORMA_HOST must be an IP address"),
+    Err(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+};
+let listener = tokio::net::TcpListener::bind((host, port)).await.unwrap();
+```
+
 - Every page response carries its own CSP with a per-response nonce and `Cache-Control: no-store`. Do not add or rewrite CSP in the proxy (native-router: its native navigation needs the page's policy to be the whole policy). See [content-security-policy](content-security-policy).
 - Logs go to stdout through `tracing`; render failures log their code and route.
 - The service worker is off; `/sw.js` serves a retiring worker.
-- dashboard: its `/api/*` routes have no authentication. Add it, or keep the server private, before real data goes there.
 
 ## 4. CI
 
-Each template ships `.github/workflows/build.yml`, which runs the same build in CI on every push: `npm ci`, the frontend build, then `cargo build --release --locked`, with npm and Rust advisory checks. Keep it.
+Each template ships `.github/workflows/build.yml`, which runs the same build in CI on every push: `npm ci`, the frontend build, then `cargo build --release --locked`, with npm and Rust advisory checks. Keep it. A failed Rust advisory: run the `cargo update -p` line it prints.
 
 More: [minimal-template](minimal-template#ci-and-release-builds), [server](server) and [stability](stability).
