@@ -546,8 +546,19 @@ function fromLoadGuard(m: EsbuildMessage): boolean {
 }
 
 /**
+ * Whether an esbuild error is esbuild's own: a module it could not resolve, read,
+ * parse or link. esbuild marks those with an empty pluginName, a plugin's with
+ * the plugin's name; a message with neither is not known to be esbuild's.
+ */
+function fromEsbuildItself(m: EsbuildMessage): boolean {
+  return m.pluginName === '';
+}
+
+/**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
- * Returns every finding, the earlier ones kept when the walk throws. A file
+ * Returns every finding, the earlier ones kept when the walk throws; but of a
+ * page that esbuild itself could not read whole, esbuild's alone (BB-138): what
+ * the compiler said of it may be false, and the build prints none of it. A file
  * esbuild resolves that is not a regular file, or is over the source cap, is
  * never loaded (source-guard.ts): `onUnread` is told, and the page's bundle
  * stops there. A bundle that does not finish by its deadline is abandoned
@@ -658,9 +669,13 @@ export async function checkEntry(
       return [];
     }
   }
-  for (const d of reported) add(fromCompiler(d, entry.page));
-  if (thrown !== null) {
-    for (const m of thrownMessages(thrown)) {
+  const messages = thrown === null ? [] : thrownMessages(thrown);
+  const own = messages.filter(fromEsbuildItself);
+  if (own.length > 0) {
+    for (const m of own) add(fromEsbuild(m, entry, npmDir));
+  } else {
+    for (const d of reported) add(fromCompiler(d, entry.page));
+    for (const m of messages) {
       if (fromLoadGuard(m)) continue;
       const d = fromEsbuild(m, entry, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's

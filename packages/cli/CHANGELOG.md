@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-138): an import that does not resolve, or a module that
+  does not parse, is its page's only finding. `forma check` added what the
+  compiler said of the half-read page, such as a false BUILD-610.
+
 - Bug bash round 5 (BB-136): `forma explain`'s fail excerpt keeps the faulty line
   when it must shrink (BUILD-612, 613 and 616 lost it). Two sides cut to one
   text print their file paths only (BUILD-622).
