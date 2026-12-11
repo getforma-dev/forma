@@ -91,6 +91,16 @@ export type OwnExplainData = Omit<ExplainData, 'doc'> & { doc: OwnDocPointer };
 /** Any forma-explain/1 answer. */
 export type ExplainAnswer = ExplainData | OwnExplainData;
 
+/**
+ * A rustc error code: E and four digits (BB-086). forma verify puts it first
+ * in a VERIFY-002 message (core/cargo.ts), so a reader passes it to forma
+ * explain. Like a TypeScript code it is foreign: no entry here, and its
+ * refusal's next line is the compiler's own explain. Only this shape: npm's
+ * error words (EUSAGE, E404) and every other unknown word keep the
+ * nearest-code rule.
+ */
+export const RUSTC_CODE = /^E\d{4}$/;
+
 /** The next line of a TypeScript code's refusal (D50). */
 export const TS_CODE_NEXT = 'TypeScript codes come from TypeScript: fix the file:line that forma check reported';
 
@@ -333,7 +343,7 @@ export function explainOwnCode(bundle: Bundle, wanted: string): OwnExplainData |
 
 /**
  * The answer for `wanted` from `bundle`; throws UsageError for an unknown code
- * and for a TypeScript code. The CLI's own codes are explainOwnCode's.
+ * and for a foreign one (a TypeScript code, a rustc code). The CLI's own codes are explainOwnCode's.
  */
 export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const code = wanted.trim().toUpperCase();
@@ -343,6 +353,10 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const codes = bundle.diagnostics.codes;
   const row = codes.find((c) => c.code === code);
   if (!row) {
+    // The code is the pattern's own match (E and four digits), so the next line holds nothing a caller chose.
+    if (RUSTC_CODE.test(code)) {
+      throw new UsageError(`${code} is a rustc code, not a Forma code: forma explain has no entry for it`, [`rustc --explain ${code}`]);
+    }
     // The code as it was looked up (trimmed), with what a reader cannot see
     // named (BB-049): JSON escapes C0 but keeps bidi, zero-width and tag
     // characters, and a stripped echo called BUILD-610 with a zero-width

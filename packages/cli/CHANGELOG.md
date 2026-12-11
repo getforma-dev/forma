@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, wording (BB-086): `forma explain` on a rustc code (E and
+  four digits, the code `forma verify` puts first in a VERIFY-002 message)
+  answers `E0560 is a rustc code, not a Forma code: forma explain has no entry
+  for it`, next `rustc --explain E0560`, exit 2. Before, it suggested the
+  Forma code with the nearest number (`next: forma explain BUILD-601`). Any
+  other unknown word keeps the nearest-code suggestion.
+
 - Bug bash round 3, recipes (BB-085): `forma docs recipes/testing` states the
   rule `forma verify` follows for the frontend build: `npm run build:ssr`
   where the app has that script (minimal and native-router), `npm run build`
