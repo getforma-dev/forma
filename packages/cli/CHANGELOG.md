@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
+  dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
+
 - Bug bash round 7 (DOC-21): recipes/add-layout says that NavigationBranch::new takes
   `uri.path()`, never the query (RENDER-601), and that Axum's `Query` reads it.
 
