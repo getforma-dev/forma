@@ -3,7 +3,8 @@
 // reach this module (tests/exec-guard.test.ts).
 //
 // - Argv arrays only, never `shell: true` (CVE-2024-27980). npm runs as
-//   `process.execPath <npm-cli.js>`, found through npm_execpath or beside node.
+//   `process.execPath <npm-cli.js>`, found through npm_execpath, beside node
+//   or on PATH.
 // - Every child gets its own process group (detached on POSIX, so the group id is
 //   the child's pid); a tree is killed with `kill(-pgid)` on POSIX and
 //   `taskkill /PID <pid> /T /F` on Windows.
@@ -38,7 +39,7 @@
 // type stripping as a fake parent process.
 
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
 
@@ -62,14 +63,16 @@ export function execDisabled(env: NodeJS.ProcessEnv): boolean {
 
 /**
  * npm's JavaScript entry: npm_execpath when it names a JS file (npx-cli.js is
- * swapped for its npm-cli.js sibling), else the npm that ships beside node.
- * Null when neither exists.
+ * swapped for its npm-cli.js sibling), else the npm that ships beside node,
+ * else the first one PATH has (BB-171): the npm-cli.js an `npm` there links
+ * to, on Windows the one beside npm.cmd. Null when none exists.
  */
 export function npmCliPath(
   env: NodeJS.ProcessEnv,
   execPath: string = process.execPath,
   platform: NodeJS.Platform = process.platform,
   exists: (p: string) => boolean = isFile,
+  real: (p: string) => string | null = realFile,
 ): string | null {
   const p = platform === 'win32' ? path.win32 : path.posix;
   const fromEnv = env.npm_execpath;
@@ -84,7 +87,22 @@ export function npmCliPath(
     platform === 'win32'
       ? p.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
       : p.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  return exists(beside) ? beside : null;
+  if (exists(beside)) return beside;
+  const onPath = Object.entries(env).find(([name]) => (platform === 'win32' ? name.toUpperCase() : name) === 'PATH')?.[1] ?? '';
+  for (const folder of onPath.split(p.delimiter)) {
+    if (!p.isAbsolute(folder)) continue;
+    const npm = platform === 'win32' ? exists(p.join(folder, 'npm.cmd')) && p.join(folder, 'node_modules', 'npm', 'bin', 'npm-cli.js') : real(p.join(folder, 'npm'));
+    if (npm && p.basename(npm) === 'npm-cli.js' && exists(npm)) return npm;
+  }
+  return null;
+}
+
+function realFile(p: string): string | null {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return null;
+  }
 }
 
 function isFile(p: string): boolean {

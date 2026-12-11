@@ -67,7 +67,7 @@ import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
-import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
+import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -365,7 +365,7 @@ function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir:
   return embeds.some((e) => e.own) ? embeds : null;
 }
 
-async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, cwd: string): Promise<boolean> {
   const packageJson = path.join(project.npmDir, 'package.json');
   const pkg = readJson(packageJson);
   const script = buildScript(pkg.value);
@@ -383,8 +383,9 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
   }
   const npm = npmCliPath(env);
   if (!npm) {
-    throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', [
-      'Install npm beside this node (it ships with Node.js), or run forma verify through npm (npx --offline --no-install @getforma/cli verify full)',
+    throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, none ships beside node, and PATH has none', [
+      npxLine(project, cwd, `verify ${level}`),
+      'If there is no npm here, install the one that ships with Node.js',
     ]);
   }
   // Taken before the script runs: what it leaves is compared with this.
@@ -1052,7 +1053,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(level, project, config, manifestPath, session, env, st);
+          const built = await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd);
           manifest = manifestOfRun();
           return built;
         },

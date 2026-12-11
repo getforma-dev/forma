@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-171): `forma verify` also finds the npm that PATH has
+  (a node linked into a prefix, as Homebrew does it). When there is none, its
+  next line runs in the folder it is printed in, with the level that was typed.
+
 - Bug bash round 6 (BB-168): `forma verify full` requests a page whose route
   holds a space, as a browser does (`%20`); before, the route was refused as
   no path on the server (VERIFY-004), and the app was never done.

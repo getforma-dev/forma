@@ -64,7 +64,7 @@ describe('BB-171: verify with a node that has no npm beside it', () => {
     mkdirSync(path.join(prefix, 'bin'));
     symlinkSync(npm!, path.join(prefix, 'bin', 'npm'));
     process.execPath = cellar;
-    const env = { ...verifyEnv(), PATH: [path.join(prefix, 'bin'), path.dirname(real), '/usr/bin', '/bin'].join(path.delimiter) };
+    const env: NodeJS.ProcessEnv = { ...verifyEnv(), PATH: [path.join(prefix, 'bin'), path.dirname(real), '/usr/bin', '/bin'].join(path.delimiter) };
     delete env.npm_execpath;
     const r = await run(stackApp(WRITES_MANIFEST()), 'build', env);
     expect(r.data.diagnostics).toEqual([]);

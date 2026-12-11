@@ -183,6 +183,18 @@ function npmFinds(from: string, npmDir: string): boolean {
  * only and needs no quoting.
  */
 export function npmLine(project: Project, cwd: string, args: string): string {
+  const folder = npmFolderFrom(project, cwd);
+  return folder === null ? `npm ${args}` : `npm --prefix ${folder} ${args}`;
+}
+
+/** The app's own CLI as a command line for the folder the command ran in (BB-171), as npmLine is: npx takes no --prefix, so it gets a `cd`. */
+export function npxLine(project: Project, cwd: string, args: string): string {
+  const folder = npmFolderFrom(project, cwd);
+  return `${folder === null ? '' : `cd ${folder} && `}npx --offline --no-install @getforma/cli ${args}`;
+}
+
+/** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */
+function npmFolderFrom(project: Project, cwd: string): string | null {
   let from = project.root;
   try {
     const real = realpathSync.native(cwd);
@@ -192,9 +204,9 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   } catch {
     // The app root.
   }
-  if (npmFinds(from, project.npmDir)) return `npm ${args}`;
+  if (npmFinds(from, project.npmDir)) return null;
   const rel = path.relative(from, project.npmDir).split(path.sep).join('/');
-  return `npm --prefix ${rel === '' ? '.' : rel} ${args}`;
+  return rel === '' ? '.' : rel;
 }
 
 /**
