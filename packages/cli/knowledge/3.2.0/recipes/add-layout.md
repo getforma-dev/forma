@@ -1,6 +1,6 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. Its `shell` page is the layout: it stays on screen, with its island state, while the router swaps the page in its `data-forma-outlet`. Each page is a separate owner in one navigation group. `CLI-012` points here.
+Template: native-router. Its `shell` page is the layout: it stays on screen, with its island state, while the router swaps the page in its `data-forma-outlet`. Each page is a separate owner in one navigation group.
 
 Example: `/settings` with props `theme: string`, under the existing shell.
 
@@ -71,4 +71,27 @@ mount(() => Settings({ theme: '' }), '#app');
 1. In `admin/`, `forma check` (`forma info` shows the navigation group and its owners).
 2. In `admin/`, `forma verify full` must exit 0 (both `build` and `build:ssr` compile native owners here).
 
-A direct GET of `/settings` returns the whole document; a request with `Accept: application/vnd.forma.navigation+json` returns the typed navigation response the router uses. More: [routing](routing) and [router-readme](router-readme#native-rust-pages).
+A GET of `/settings` returns the whole document; with `Accept: application/vnd.forma.navigation+json`, the navigation response the router uses. More: [routing](routing) and [router-readme](router-readme#native-rust-pages).
+
+## 5. A page with a parameter
+
+`/blog/:slug`: `:slug` in build.ts and navigation.ts (`path: 'blog/:slug'`), `{slug}` in Axum. `NavigationBranch::new` takes the requested path, so the leaf carries it:
+
+```rust
+enum Leaf<'a> { Home, About, Settings, Post(&'a str, Option<&'a PostProps>) }
+// in branch, one arm in each match, then its last lines:
+Leaf::Post(path, _) => ("Post", path),
+Leaf::Post(_, post) => state.post.render_owner(post.unwrap_or(&missing), &ctx, "post-v1")?,
+let status = if matches!(leaf, Leaf::Post(_, None)) { StatusCode::NOT_FOUND } else { StatusCode::OK };
+Ok(NavigationBranch::new(path, vec![shell, owner])?.with_status(status).expect("200 or 404"))
+
+// .route("/blog/{slug}", get(post)); use axum::extract::Path, axum::http::Uri
+async fn post(State(state): State<Arc<AppState>>, Path(slug): Path<String>, uri: Uri, headers: HeaderMap) -> Response {
+    let post = find_post(&slug); // Option<PostProps>
+    render(state, headers, Leaf::Post(uri.path(), post.as_ref())).await
+}
+```
+
+`missing` is a `PostProps` that says so. `forma verify full` does not request this route: open one yourself.
+
+A plain link to a page outside the group loads it as a whole document.

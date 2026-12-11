@@ -65,3 +65,36 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
 2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter.
 
 If startup prints BIND-101, a TS field has no Rust field: see [declared-props](declared-props). `missing declared route /settings` means `routes` in build.ts lacks the path.
+
+## 5. A page with a parameter
+
+`/blog/:slug`: follow the steps above, with that route in build.ts and in `manifest.route("/blog/:slug")`, but write `.route("/blog/{slug}", get(post))` for Axum, which refuses `:slug` at startup. The handler also takes `Path(slug): Path<String>` (`use axum::extract::Path`). For a missing row, render the page and answer `(StatusCode::NOT_FOUND, page).into_response()`. `forma verify full` does not request this route: open one yourself.
+
+## 6. A not-found page
+
+Add the page with the steps above, at `/_not-found`: `'/_not-found': { js: ['not-found'], css: ['app'] }` in `routes` (with `js: []` the server refuses to start). Its own handler answers 200, which `forma verify full` needs; the fallback shows the same page with 404 at every unknown address:
+
+```rust
+.route("/_not-found", get(not_found))
+.fallback(missing)
+
+async fn missing(state: State<Arc<AppState>>) -> Response {
+    (StatusCode::NOT_FOUND, not_found(state).await).into_response()
+}
+```
+
+In a native-router app too, with the page left out of `navigationGroups` and navigation.ts.
+
+## 7. A header or footer on every page
+
+No router is needed. Put the component in a file of its own, `admin/src/layout.tsx`, with no `mount` and no line in build.ts:
+
+```tsx
+import { h } from '@getforma/core';
+
+export function Header(props: { title: string }) {
+  return <header><p>{props.title}</p><nav><a href="/">Home</a></nav></header>;
+}
+```
+
+In each page file, `import { Header } from '../layout';` and `<Header title="Settings" />`. If it has handlers, register it in every page: `await activateIslands({ Header });`.

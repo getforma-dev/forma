@@ -76,3 +76,33 @@ Routes, beside the others: `.route("/reports", get(page_dashboard))` (a direct l
 3. The shell is the same for every route, so only a browser shows the page: add a Playwright test, see [testing](recipes/testing), and run `npm test` in `admin/`.
 
 More: [routing](routing#browser-routes) and [rendering-modes](rendering-modes).
+
+## 5. Save data, and refresh
+
+`createFetch` sends its request at once and returns `data()`, `error()`, `loading()`, `refetch()` and `abort()`. A status outside 200-299 sets `error()` and leaves `data()` as it was. After 30 seconds it gives up with no error (`loading()` turns false); `createFetch(url, { timeout: 5000 })` sets another limit.
+
+To save, post in the handler, then refetch:
+
+```tsx
+const save = async () => {
+  const response = await fetch('/api/reports', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: title() }),
+  });
+  if (response.ok) await reports.refetch();
+};
+```
+
+In Rust, `.route("/api/reports", get(api_reports).post(add_report))`, where `add_report` takes `Json(new): Json<NewReport>`, a struct that derives `serde::Deserialize`.
+
+A timer goes in `createEffect`, and is cleared by `onCleanup` there:
+
+```tsx
+createEffect(() => {
+  const timer = setInterval(() => void reports.refetch(), 5000);
+  onCleanup(() => clearInterval(timer));
+});
+```
+
+Anywhere else, in the component's body too, `onCleanup` does nothing and the timer outlives the page.
