@@ -41,11 +41,12 @@ const notices: Plugin = {
 // dynamic imports. zod stays an installed dependency (exact pin,
 // npm-shrinkwrap.json), not bundled. The MCP SDK is a devDependency that is
 // bundled (D38); splitting keeps it, and the zod subpaths it imports, in the
-// chunk that only `forma mcp` loads. dist/compiler-worker.js is the entry of
-// the worker thread check's compiler layer runs in (src/core/compiler-host.ts
-// names it beside the chunk it is bundled into).
+// chunk that only `forma mcp` loads. dist/compiler-worker.js and
+// dist/types-worker.js are the entries of the worker threads check's compiler
+// and types layers run in (src/core/compiler-host.ts and types-host.ts name
+// them beside the chunk they are bundled into).
 export default defineConfig({
-  entry: { cli: 'src/cli.ts', 'compiler-worker': 'src/core/compiler-worker.ts' },
+  entry: { cli: 'src/cli.ts', 'compiler-worker': 'src/core/compiler-worker.ts', 'types-worker': 'src/core/types-worker.ts' },
   format: ['esm'],
   target: 'node22',
   platform: 'node',

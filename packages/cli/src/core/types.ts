@@ -21,6 +21,9 @@
 // re-read every call, so added files and changed options are seen; changed
 // options start a new session.
 //
+// At both doors this runs in a worker thread (BB-153, types-host.ts), and the
+// sessions live there.
+//
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
 //
@@ -30,7 +33,8 @@
 // reported. A source file there (not a declaration file) gets one info line
 // naming it as `<outside-root>/<basename>`, as the compiler layer names a
 // skipped entry, unless it sits under a node_modules path segment (a hoisted
-// or linked package): that one is skipped without a line.
+// or linked package): that one is skipped without a line. An error in the
+// configuration is always reported, in a base above the root too (BB-154).
 //
 // Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
 // tsconfig.json, at a file it extends or at a source file would never return.
@@ -309,6 +313,10 @@ const EMIT_ONLY = [
   'outFile',
 ] as const;
 
+// Options that only make TypeScript print (BB-152: traceResolution writes to
+// the process's stdout).
+const PRINT_ONLY = ['traceResolution', 'explainFiles', 'listFiles', 'listEmittedFiles', 'diagnostics', 'extendedDiagnostics', 'generateCpuProfile', 'generateTrace'] as const;
+
 /** One TS diagnostic as a finding; one with no file (a global one such as TS2318) is located at the tsconfig. */
 function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnostic | null {
   if (d.category !== ts.DiagnosticCategory.Error && d.category !== ts.DiagnosticCategory.Warning) return null;
@@ -440,8 +448,12 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     return layer;
   }
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
-  for (const key of EMIT_ONLY) delete options[key];
+  for (const key of [...EMIT_ONLY, ...PRINT_ONLY]) delete options[key];
   const optionsKey = JSON.stringify(options);
+  // What parseJsonConfigFileContent leaves out: with it, as tsc has it, a
+  // program reports what it finds in the tsconfig.json of a referenced
+  // project too, and an option's error where the option is (BB-154).
+  options.configFile = ts.readJsonConfigFile(tsConfigPath, configSys.readFile);
   onSession(sessionKey);
   let session = sessions.get(sessionKey);
   const warm = session !== undefined && session.optionsKey === optionsKey && session.ts === ts;
@@ -495,9 +507,9 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     if (real === null) inside.push(sf);
     else if (!sf.isDeclarationFile && !b.getProgram().isSourceFileFromExternalLibrary(sf)) skip(sf.fileName, real);
   }
+  const config = [...b.getConfigFileParsingDiagnostics(), ...b.getOptionsDiagnostics()];
   const all = [
-    ...b.getConfigFileParsingDiagnostics(),
-    ...b.getOptionsDiagnostics(),
+    ...config,
     ...b.getGlobalDiagnostics(),
     ...inside.flatMap((sf) => b.getSyntacticDiagnostics(sf)),
     ...inside.flatMap((sf) => b.getSemanticDiagnostics(sf)),
@@ -506,7 +518,8 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   for (const d of all) {
     const raw = toRaw(ts, d, configPath);
     if (!raw) continue;
-    if (d.file && outside(d.file.fileName) !== null) continue;
+    // An error in the configuration is the app's wherever its file is (BB-154).
+    if (d.file && outside(d.file.fileName) !== null && !config.includes(d)) continue;
     const k = JSON.stringify([raw.code, raw.file, raw.line, raw.column, raw.message]);
     if (seen.has(k)) continue;
     seen.add(k);
@@ -517,7 +530,9 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     skipped.add(`types layer skipped ${projectPath(file, { root: project.root })}: it ${ODD_REASON[why]}`);
   }
   layer.info.push(...[...skipped].sort());
-  layer.state = 'ran';
+  // BB-140: a run that had none of the app's own files checked nothing.
+  if (inside.some((sf) => !inNodeModules(path.relative(project.root, sf.fileName)))) layer.state = 'ran';
+  else layer.info.unshift(`types layer n/a: ${parsed.fileNames.length > 0 ? '' : `tsconfig.json lists no file${parsed.projectReferences?.length ? ', only references' : ''}, so `}TypeScript had no file of the app to check`);
   layer.ms = Math.round((performance.now() - t0) * 10) / 10;
   layer.warm = warm;
   layer.version = shownVersion(String(ts.version));

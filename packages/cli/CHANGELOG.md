@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-154): an option error in a config above the app root that
+  `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
+  `tsconfig.json` of a referenced project are findings of `forma check`. Before,
+  they were dropped.
+
+- Bug bash round 5 (BB-153): `forma check` runs the app's TypeScript in a worker
+  with a 30-second deadline. One that stalls, dies or fills its memory leaves the
+  types layer n/a with one info line; before, it took the whole answer with it.
+
+- Bug bash round 5 (BB-152): nothing the app's TypeScript prints (its
+  `traceResolution` trace) reaches `forma check`'s stdout, and in `forma mcp`
+  nothing but the server's own answers does.
+
 - Bug bash round 5 (BB-151): `forma new` stopped by SIGINT, SIGTERM or SIGHUP
   says so and what it may have left, and dies of the signal. Before: an
   internal error, exit 1.
@@ -45,6 +58,10 @@
 - Bug bash round 5 (BB-141): for a bind of `models::AboutProps`, `forma info`
   no longer shows the fields and the place of another struct AboutProps: a path
   from a crate or module that was not read gives the name alone.
+
+- Bug bash round 5 (BB-140): where TypeScript had no file of the app (a
+  `tsconfig.json` with only project references), `forma check` says the types
+  layer is n/a and why. Before: "no findings (layers run: ... types)".
 
 - Bug bash round 5 (BB-139): `forma verify` reads a plugin error that esbuild
   prints with no place (`error: BUILD-606 ...`): the BUILD finding with its

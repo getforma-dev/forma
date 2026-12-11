@@ -391,12 +391,16 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
-    // A run that is the process builds in a worker of its own (BB-068), ended
-    // with the run; a caller that embeds the command builds on its thread.
+    // A run that is the process builds, and runs TypeScript, in workers of its
+    // own (BB-068, BB-153), ended with the run; a caller that embeds the
+    // command runs both on its thread.
     const own = ctx.toolchain === undefined && ctx.ownsProcess ? workerToolchain() : null;
     const toolchain = ctx.toolchain ?? own ?? freshToolchain;
     let data: CheckData;
     try {
+      // Asked before the compiler layer, so that the two run side by side (BB-153); a refusal is thrown where it is awaited.
+      const typesAsked = args.noTypes ? undefined : toolchain.types?.layer(project);
+      typesAsked?.catch(() => {});
       const compiler = await compilerLayer(project, pathCtx, toolchain);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
       const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
@@ -411,7 +415,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       });
       const types = args.noTypes
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-        : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+        : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
       await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
       const log = logText ? logLayer(project, config, logText) : null;
