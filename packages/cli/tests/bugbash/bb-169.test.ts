@@ -9,6 +9,8 @@ import { symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
+import { explainOwnCode } from '../../src/commands/explain.js';
+import { loadBundle } from '../../src/core/knowledge.js';
 import { checkText } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
@@ -145,18 +147,49 @@ describe("BB-169: a navigation group's client file that is not there", () => {
     ]);
   });
 
-  it.each([
-    ['by its name', "'src/navigation.ts'"],
-    ['without its extension', "'src/navigation'"],
-    ['by the name of its script', "'./src/navigation.js'"],
-    ['as a folder', "'src/nav'"],
-    ['not read: no literal', "process.env.NAV ?? 'src/gone.ts'"],
-    ['not read: outside the app root', "'../../gone.ts'"],
-  ])('control: %s', async (_what, client) => {
+  /** The app with a client file and a client folder, and what esbuild says of `client` as the entry the build makes it. */
+  async function withClient(client: string): Promise<{ root: string; build: string[] }> {
     const root = groupApp(`[{ id: 'main', owners: ['home'], client: ${client} }]`);
     write(path.join(root, 'admin', 'src', 'navigation.ts'), 'export default () => {};\n');
     write(path.join(root, 'admin', 'src', 'nav', 'index.ts'), 'export default () => {};\n');
+    const literal = /^'([^']*)'$/.exec(client);
+    if (literal === null) return { root, build: [] };
+    try {
+      await esbuild.build({ entryPoints: [literal[1]], absWorkingDir: path.join(root, 'admin'), bundle: true, write: false, outdir: path.join(root, 'out'), logLevel: 'silent' });
+      return { root, build: [] };
+    } catch (err) {
+      return { root, build: (err as { errors: Array<{ text: string }> }).errors.map((e) => e.text) };
+    }
+  }
+
+  it.each([
+    ['by its name', "'src/navigation.ts'"],
+    ['without its extension', "'./src/navigation'"],
+    ['by the name of its script', "'./src/navigation.js'"],
+    ['as a folder', "'./src/nav'"],
+    ['not read: no literal', "process.env.NAV ?? 'src/gone.ts'"],
+  ])('control: %s', async (_what, client) => {
+    const { root, build } = await withClient(client);
+    expect(build).toEqual([]);
     expect((await check(root)).found).toEqual([]);
+  });
+
+  it('control: not read, outside the app root', async () => {
+    expect((await check((await withClient("'../../gone.ts'")).root)).found).toEqual([]);
+  });
+
+  // An entry that does not start with ./ is a file as it is written, or a package.
+  it.each([
+    ['without its extension', "'src/navigation'"],
+    ['as a folder', "'src/nav'"],
+  ])('%s and without ./: not there for the build', async (_what, client) => {
+    const { root, build } = await withClient(client);
+    expect(build).toEqual([`Could not resolve "${client.slice(1, -1)}"`]);
+    expect((await check(root)).found.map((d) => [d[0], d[1], d[7]])).toEqual([['CHECK-001', 'note', build[0]]]);
+  });
+
+  it('forma explain says that this CHECK-001 is a note', () => {
+    expect(explainOwnCode(loadBundle('3.2.0'), 'CHECK-001')!.why).toContain("a navigation group's client file that is not there is a note (exit 0)");
   });
 
   it('control: a build that renders no page on the server opens none', async () => {

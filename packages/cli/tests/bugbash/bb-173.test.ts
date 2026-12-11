@@ -73,6 +73,7 @@ describe('BB-173: a Rust older than the app needs is the environment', () => {
   it("a fault in the app's own file, and the same words in a build script's output, are not it", () => {
     for (const stderr of [
       manifest('`resolver` setting `9` is not valid, valid options are "1", "2" or "3"'),
+      manifest('failed to parse the `edition` key', 'this version of Cargo is older than the `2042` edition, and only supports `2015`, `2018`, `2021`, and `2024` editions.'),
       "error: failed to run custom build command for `app v0.1.0`\n\nCaused by:\n  process didn't exit successfully: `/x/build-script-build` (exit status: 101)\n  --- stderr\n  error: rustc 1.85.0 is not supported by the following package:\n    x@0.1.0 requires rustc 1.95\n",
     ]) {
       const r = parseCargo('', stderr, 101, tempDir());

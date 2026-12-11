@@ -34,7 +34,7 @@ describe('BB-168: a route with a space', () => {
   });
 
   it('what could leave the server, or holds a character the parser drops, is refused as it was', () => {
-    for (const r of ['/\t/example.com', '/\n/example.com', '/\r/example.com', '/a\u0000b', '/a\u007fb', '// example.com', '/\\ example.com', ' /about', ' //example.com']) {
+    for (const r of ['/\t/example.com', '/\n/example.com', '/\r/example.com', '/a\u0000b', '/a\u007fb', '// example.com', '/\\ example.com', ' /about', ' //example.com', '/about ', '/unser team  ', '/ ']) {
       expect(isLocalRoute(r), JSON.stringify(r)).toBe(false);
       expect(probeUrl('http://127.0.0.1:1', r), JSON.stringify(r)).toBeNull();
     }

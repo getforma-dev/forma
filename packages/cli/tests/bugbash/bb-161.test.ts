@@ -4,8 +4,10 @@
 
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { write } from '../fixtures.js';
-import { stackApp, verify } from './r3-verify-app.js';
+import type { CliRefusal } from '../../src/core/codes.js';
+import { CREATE_APP_LINE, findProject } from '../../src/core/project.js';
+import { tempDir, write } from '../fixtures.js';
+import { stackApp, tsOnlyApp, verify } from './r3-verify-app.js';
 
 async function withPackage(text: string) {
   const root = stackApp('');
@@ -43,5 +45,44 @@ describe("BB-161: a package.json that does not parse is the app's own fault", ()
     const r = await withPackage(`{ "name": "${'x'.repeat(4 * 1024 * 1024)}" }`);
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['CLI-003']);
     expect(r.exit).toBe(3);
+  });
+});
+
+describe('BB-161: a TypeScript-only app whose package.json does not parse', () => {
+  const refused = (cwd: string): CliRefusal => {
+    try {
+      findProject(cwd);
+    } catch (err) {
+      return err as CliRefusal;
+    }
+    return expect.unreachable('an app was found');
+  };
+
+  it('is not only "no app": the file that may be it is named, and what is wrong with it', () => {
+    const root = tsOnlyApp('');
+    write(path.join(root, 'package.json'), '{\n  "name": "web",\n  "dependencies": { "@getforma/core": "3.2.0" },\n}\n');
+    write(path.join(root, 'src', 'deep', 'x.ts'), '');
+    for (const [cwd, shown] of [[root, 'package.json'], [path.join(root, 'src', 'deep'), '../../package.json']]) {
+      const err = refused(cwd);
+      expect(err.code).toBe('CLI-003');
+      expect(err.message.startsWith(`No Forma app found here: ${shown} does not parse: `)).toBe(true);
+      expect(err.message).toContain('JSON');
+      expect(err.next).toEqual([`Fix ${shown}, then run the command again`, CREATE_APP_LINE]);
+    }
+  });
+
+  it('the nearest one is named', () => {
+    const root = tempDir();
+    write(path.join(root, 'package.json'), '<<<<<<< HEAD\n{}\n');
+    write(path.join(root, 'web', 'package.json'), '');
+    write(path.join(root, 'web', 'src', 'x.ts'), '');
+    expect(refused(path.join(root, 'web', 'src')).next[0]).toBe('Fix ../package.json, then run the command again');
+  });
+
+  it('guard: where every package.json parses, the refusal is as it was', () => {
+    const root = tempDir();
+    write(path.join(root, 'package.json'), '{ "name": "web" }');
+    expect(refused(root).message).toBe('No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core');
+    expect(refused(root).next).toEqual([CREATE_APP_LINE]);
   });
 });

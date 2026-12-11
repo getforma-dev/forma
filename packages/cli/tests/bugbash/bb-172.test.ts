@@ -41,6 +41,14 @@ describe('BB-172: forma agents in an app without the CLI', () => {
     }
   });
 
+  it('not known, since admin/package.json does not parse: no line that says it is not declared', () => {
+    for (const [installed, line] of [[true, []], [false, ['npm --prefix admin ci']]] as const) {
+      const root = app(true, installed);
+      write(path.join(root, 'admin', 'package.json'), '{ "devDependencies": { },, }');
+      expect(next(root)).toEqual(line);
+    }
+  });
+
   it('guard: declared and installed: nothing', () => {
     const root = app(true, true);
     expect(next(root)).toEqual([]);

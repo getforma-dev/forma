@@ -63,6 +63,17 @@ describe('BB-156: a Forma server that forma does not build', () => {
     expect(check.data.info.filter((l) => l === line)).toHaveLength(1);
   }, 60_000);
 
+  it('verify full whose build fails: the build is the error, and the line stays an info line', async () => {
+    const root = repo();
+    write(path.join(root, 'server', 'Cargo.toml'), CRATE);
+    const app = frontend(path.join(root, 'web'));
+    write(path.join(app, 'build-fake.cjs'), 'process.exit(1);');
+    const r = await verify(app, 'full');
+    expect(r.exit).toBe(2);
+    expect(r.data.diagnostics.map((d) => d.code)).toEqual(['VERIFY-001']);
+    expect(r.data.info.filter((l) => l === says('../server/Cargo.toml'))).toHaveLength(1);
+  }, 60_000);
+
   it('where it looks: above, beside, below and in the folder itself', () => {
     for (const [at, shown] of [['..', '../Cargo.toml'], ['../../../..', '../../../../Cargo.toml'], ['../server', '../server/Cargo.toml'], ['server', 'server/Cargo.toml'], ['.', 'Cargo.toml']]) {
       const dir = frontend(path.join(repo(), 'a', 'b', 'c', 'web'));
