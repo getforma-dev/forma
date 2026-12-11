@@ -42,9 +42,11 @@ function snippetOf(err: CliRefusal | StoppedError | UsageError, whole = false): 
   if (whole) return { text: lines.join('\n'), cut: false };
   const total = lines.length;
   const size = (shown: readonly string[]) => JSON.stringify(shown.join('\n')).length;
-  // The next line of a cut one takes its room.
-  const room = SNIPPET_CAP - JSON.stringify(cutNext(err)).length;
-  while (lines.length > 1 && size(lines) > room) lines.pop();
+  if (size(lines) > SNIPPET_CAP) {
+    // A cut one's own next line takes its room.
+    const room = SNIPPET_CAP - JSON.stringify(cutNext(err)).length;
+    while (lines.length > 1 && size(lines) > room) lines.pop();
+  }
   const cut = lines.length < total;
   if (cut) lines.push(`(the snippet is cut to ${lines.length} of its ${total} lines)`);
   return { text: cap(lines.join('\n'), ANSWER_CAP), cut };

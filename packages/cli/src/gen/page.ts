@@ -28,7 +28,7 @@ import { CliRefusal, UsageError } from '../core/codes.js';
 import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
 import { projectPath, projectText } from '../core/render.js';
 import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
-import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
+import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type RustSource, type Source } from './anchors.js';
 import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
 import { activateLine, isIslandName, islandLines, islandUse, isTakenByJavaScript } from './island-source.js';
@@ -285,10 +285,13 @@ const PLAIN_CSS = new RegExp(`\\bcss: (${PLAIN_LIST})`);
  * The marks of a src/main.rs that reads each page's mode from the manifest, as
  * minimal's does: all that the code of such a page stands on. A path counts
  * too, where the name is not imported (rust-names.ts asks for the import).
+ * The bind reads the local `manifest`, so its mark counts only in the fn that
+ * holds pages.finalize(), where the bind goes (`inFinalize`); the other marks
+ * stand for items and imports, which the handler reads at the file's level.
  */
-const ROUTE_MODE_MARKS: readonly { shown: string; where: string; test: RegExp }[] = [
+const ROUTE_MODE_MARKS: readonly { shown: string; where: string; test: RegExp; inFinalize?: true }[] = [
   { shown: 'Option<PageHandle<', where: WHERE.field, test: /\bOption<\s*(?:\w+::)*PageHandle</ },
-  { shown: 'manifest.route(', where: WHERE.bind, test: /(?<![:.\w])manifest\s*\.route\(/ },
+  { shown: 'manifest.route(', where: WHERE.bind, test: /(?<![:.\w])manifest\s*\.route\(/, inFinalize: true },
   { shown: 'RouteMode::', where: WHERE.bind, test: /\bRouteMode::/ },
   { shown: 'PageConfig {', where: WHERE.handler, test: /\bPageConfig\s*\{/ },
   { shown: 'render_browser_shell(', where: WHERE.handler, test: /\brender_browser_shell\(/ },
@@ -301,15 +304,37 @@ const ROUTE_MODE_MARKS: readonly { shown: string; where: string; test: RegExp }[
  * Otherwise a page may be the browser's, in a form forma does not know: the
  * marks missing, and why the page is not written.
  */
-function mainShape(code: string, config: BuildConfig): { shape: MainShape; missing: typeof ROUTE_MODE_MARKS; why: string | null } {
-  const missing = ROUTE_MODE_MARKS.filter((mark) => !mark.test.test(code));
+function mainShape(source: RustSource, config: BuildConfig): { shape: MainShape; missing: typeof ROUTE_MODE_MARKS; why: string | null } {
+  const code = source.code.join('\n');
+  const body = finalizeFn(source);
+  const missing = ROUTE_MODE_MARKS.filter((mark) => !mark.test.test(mark.inFinalize ? body : code));
   if (missing.length === 0) return { shape: 'route-mode', missing, why: null };
   if (config.ssrMode === 'on' && !config.unread.includes('build call')) return { shape: 'bound', missing: [], why: null };
+  const where = missing[0]!.inFinalize ? `the fn that holds ${ANCHORS.finalize.shown}` : 'its code';
   const why =
     missing.length < ROUTE_MODE_MARKS.length
-      ? `src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know (its code has no "${missing[0]!.shown}")`
+      ? `src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know (${where} has no "${missing[0]!.shown}")`
       : 'admin/build.ts may leave a page to the browser (it does not plainly turn ssr on), and src/main.rs does not say per route whether Rust or the browser renders it in a form forma knows';
   return { shape: 'route-mode', missing, why };
+}
+
+/**
+ * The code of the fn that holds the one pages.finalize() line, which the bind
+ * goes before: the nearest fn line above it, less indented, whose block reaches
+ * it. The whole file where there is no one such line (that miss is CLI-004).
+ */
+function finalizeFn(source: RustSource): string {
+  const found = matches(source, ANCHORS.finalize);
+  if (found.length !== 1) return source.code.join('\n');
+  const at = found[0]!;
+  const indent = indentOf(source.code[at]!).length;
+  for (let i = at - 1; i >= 0; i--) {
+    const line = source.code[i]!;
+    if (indentOf(line).length >= indent || !/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s/.test(line)) continue;
+    const end = blockEnd(source, i);
+    if (end >= at) return source.code.slice(i, end + 1).join('\n');
+  }
+  return source.code.join('\n');
 }
 
 /** What the code of a page stands on, by the path that src/main.rs imports it by; and what that of a page whose mode is the manifest's does too. */
@@ -405,7 +430,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     throw new CliRefusal('CLI-012', 'this app renders its pages in the browser (admin/build.ts turns no ssr on); forma add page makes one that Rust renders', [BROWSER_PAGE]);
   }
   const code = mainSource.code.join('\n');
-  const { shape, missing, why } = mainShape(code, config);
+  const { shape, missing, why } = mainShape(mainSource, config);
 
   const component = pascal(req.name);
   const pageRel = `admin/src/${req.name}/app.tsx`;
@@ -445,9 +470,15 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
 
   const misses = [...m.misses, ...b.misses];
   if (misses.length) {
-    // The snippet holds no project text: the last route's css where it is plain names, else the first such list.
-    const plainCss = css !== null && new RegExp(`^${PLAIN_LIST}$`).test(css) ? css : (PLAIN_CSS.exec(buildSource.code.join('\n'))?.[1] ?? null);
-    const cssNote = plainCss === null ? `forma read no css in ${buildRel} that it can repeat, so ${req.route} has css: [], which is no stylesheet: put its css there` : undefined;
+    // The snippet holds no project text: the last route's css where it is plain names, else the first such list, and it says so.
+    const ownCss = css !== null && new RegExp(`^${PLAIN_LIST}$`).test(css) ? css : null;
+    const plainCss = ownCss ?? PLAIN_CSS.exec(buildSource.code.join('\n'))?.[1] ?? null;
+    const cssNote =
+      plainCss === null
+        ? `forma read no css in ${buildRel} that it can repeat, so ${req.route} has css: [], which is no stylesheet: put its css there`
+        : ownCss === null
+          ? `forma does not repeat the css of ${buildRel}'s last route here, so ${req.route} has css: ${plainCss}, the first list of plain names in ${buildRel}: change it if this page needs another`
+          : undefined;
     throw anchorRefusal(
       misses,
       [
