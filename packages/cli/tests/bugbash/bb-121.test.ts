@@ -139,8 +139,8 @@ function linkTo(npmDir: string, name: readonly string[], to: string): void {
   symlinkSync(to, at, 'junction');
 }
 
-/** Puts the compiler and its Babel where pnpm does: node_modules/.pnpm/<name>@<version>/node_modules, with links. */
-function pnpm(npmDir: string, version: string): void {
+/** Puts the compiler and its Babel where pnpm does: node_modules/.pnpm/<name>@<version>/node_modules, with links. Its lockfile is in `lockDir`. */
+function pnpm(npmDir: string, version: string, lockDir = npmDir): void {
   const store = path.join(npmDir, 'node_modules', '.pnpm');
   const beside = path.join(store, '@getforma+compiler@3.2.0', 'node_modules');
   linkTo(npmDir, ['@getforma', 'compiler'], path.join(beside, '@getforma', 'compiler'));
@@ -148,11 +148,12 @@ function pnpm(npmDir: string, version: string): void {
   write(path.join(at, 'package.json'), JSON.stringify({ name: '@babel/traverse', version }));
   mkdirSync(path.join(beside, '@babel'), { recursive: true });
   symlinkSync(at, path.join(beside, '@babel', 'traverse'), 'junction');
-  write(path.join(npmDir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+  write(path.join(lockDir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
 }
 
 describe('BB-121: an app installed with pnpm or yarn, which do not read package-lock.json', () => {
-  const PNPM_NEXT = "Add overrides: { '@babel/traverse': 7.29.15 } to pnpm-workspace.yaml (beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile";
+  const PNPM_NEXT =
+    "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile (pnpm 10.6 or later)";
   const YARN_NEXT = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
   const follow = (rest: string) => says('7.29.18', rest).replace('run the next line', 'follow the next line');
   const pnpmApp = (version: string) => {
@@ -175,6 +176,19 @@ describe('BB-121: an app installed with pnpm or yarn, which do not read package-
     expect(r.data.diagnostics.map((d) => d.message)).toEqual([follow('admin/, then forma verify build again')]);
     expect(r.data.next).toEqual([PNPM_NEXT]);
   }, 60_000);
+
+  // BB-115's own next line gives this install: virtualStoreDir: admin/node_modules/.pnpm. npm's line crashes in it.
+  it.each([
+    ['the app root', (root: string) => root],
+    ['a folder above the app', (root: string) => path.dirname(root)],
+  ])('a pnpm workspace, whose lockfile is in %s: the same line', async (_name, above) => {
+    const root = makeCheckApp(path.join(tempDir(), 'app'), { home: REFUSED });
+    write(path.join(above(root), 'pnpm-workspace.yaml'), 'packages: [admin]\nvirtualStoreDir: admin/node_modules/.pnpm\n');
+    pnpm(path.join(root, 'admin'), '7.29.18', above(root));
+    const err = (await check(root)) as CliRefusal;
+    expect(err.message).toBe(follow('admin/, then forma check again'));
+    expect(err.next).toEqual([PNPM_NEXT]);
+  });
 
   it("pnpm: the app's own @babel/traverse is not the compiler's", async () => {
     const bad = pnpmApp('7.29.18');

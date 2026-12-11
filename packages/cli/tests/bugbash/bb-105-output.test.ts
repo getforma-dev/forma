@@ -202,8 +202,14 @@ describe.skipIf(process.platform === 'win32')('BB-105: verify, on a build whose 
     }, 60_000);
 
     it('the line that says where verify looked says which call may change the literal', async () => {
-      const line = "build.ts: outputDir is a literal, but the call at line 4 is given the object it is in and may change it, so verify could not rely on it; it looked for the build in build";
-      for (const buildTs of HANDED) expect((await verify(tsOnly(buildTs, ''), 'build'))?.data.info, buildTs).toContain(line);
+      const line = 'build.ts: outputDir is a literal, but the call at line 4 is given a list or object that it may change, so verify could not rely on it; it looked for the build in build';
+      // The call may be given another object than the one outputDir is in: one that is spread after it, or the list of another key.
+      const given = [
+        ...HANDED,
+        `const extra = { strict: true };\nshared(extra);\n${OPTIONS}await build({ ...options, ...extra });\n`,
+        `${OPTIONS}const cssEntries = []; shared(cssEntries);\nshared(options);\nawait build({ ...options, cssEntries });\n`,
+      ];
+      for (const buildTs of given) expect((await verify(tsOnly(buildTs, ''), 'build'))?.data.info, buildTs).toContain(line);
       // The others keep the sentence.
       for (const buildTs of [UNKNOWN[0], UNKNOWN[3], UNKNOWN[4], `${OPTIONS.replace("outputDir: 'build' ", '')}shared(options);\n${CALL}`]) {
         expect((await verify(tsOnly(buildTs, ''), 'build'))?.data.info.join('\n'), buildTs).toContain('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
