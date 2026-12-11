@@ -1,0 +1,155 @@
+// BB-071 (bug bash stage 1 round 3, T2.3): `forma info` took time that grows
+// with the square of src/main.rs when the file holds many unclosed `.route(`,
+// `.bind::<A>(`, `#[derive(PageProps)] struct A {` or `#[folder = "`, or many
+// `mod a;` lines: minutes on a file under the scan's own 1 MiB cap. Each match
+// walked from its bracket to the end of the file (matchClose), and each `mod`
+// counted braces from the start of the file (braceDepth). info is read-only
+// and must answer on a hostile checkout (D64(b)); for an agent an answer that
+// takes minutes is a hang.
+//
+// One pass over the blanked text now gives every bracket's closer and the
+// brace depth at every offset; the scan looks them up. The bounds below are
+// loose on purpose (a linear scan of these inputs takes milliseconds; the
+// quadratic one took from 9 s to minutes), and each is the fastest of up to
+// three runs, so another suite on the machine does not fail them.
+//
+// The results must not change: the last describe pins the scan's answers on
+// 4,000 seeded token soups (brackets left open, closed in the wrong order,
+// nested, with `<`, `>`, `->` and `=>` among them) to the digest the scan gave
+// before this change.
+
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { embedFoldersIn, scanRustSource, RUST_FILE_CAP } from '../../src/core/rust-scan.js';
+
+const FILE = '/app/src/main.rs';
+const BOUND_MS = 2_000;
+
+/**
+ * The fastest of up to three runs, in ms. A run under the bound ends it; so
+ * does one far over it (four times), which no other suite on the machine
+ * explains and which would only be waited for twice more.
+ */
+function fastest(run: () => void): number {
+  let best = Infinity;
+  for (let k = 0; k < 3 && best >= BOUND_MS && (k === 0 || best < 4 * BOUND_MS); k++) {
+    const t = performance.now();
+    run();
+    best = Math.min(best, performance.now() - t);
+  }
+  return best;
+}
+
+const HEAD = 'fn main() {\n    let app = Router::new()\n';
+
+describe('BB-071: the Rust scan takes linear time on brackets left open', () => {
+  const unclosed: Array<[string, string, number]> = [
+    ['unclosed .route(', '.route(', 32_000],
+    ['unclosed .bind::<A>(', 'pages.bind::<A>(', 16_000],
+    ['unclosed #[derive(PageProps)] struct A {', '#[derive(PageProps)] struct A { ', 16_000],
+    ['unclosed #[derive(', '#[derive(', 32_000],
+    ['unclosed generics after a struct name', '#[derive(PageProps)] struct A<', 16_000],
+    ['unclosed attribute before a struct', '#[derive(PageProps)] #[', 16_000],
+    ['mod a; lines', 'mod a; ', 60_000],
+    ['mod a; lines inside braces', '{ mod a; ', 60_000],
+  ];
+  for (const [name, token, count] of unclosed) {
+    it(`${count} x ${name}: under ${BOUND_MS} ms`, { timeout: 600_000 }, () => {
+      const src = HEAD + token.repeat(count) + '\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      const ms = fastest(() => scanRustSource(src, FILE));
+      expect(ms).toBeLessThan(BOUND_MS);
+    });
+  }
+
+  it('32000 x unclosed #[folder = (embedFoldersIn): under 2000 ms', { timeout: 600_000 }, () => {
+    // Every second attribute stays code: the quote of one opens a string that the next one's quote closes.
+    for (const token of ['#[folder = "', '#[folder = ']) {
+      const src = token.repeat(32_000) + '\n';
+      expect(fastest(() => embedFoldersIn(src, FILE))).toBeLessThan(BOUND_MS);
+      expect(fastest(() => scanRustSource(src, FILE))).toBeLessThan(BOUND_MS);
+    }
+  });
+
+  it('brackets closed, one inside the other: 30000 x .route( then 30000 x ): under 2000 ms', { timeout: 600_000 }, () => {
+    const src = HEAD + '.route('.repeat(30_000) + ')'.repeat(30_000) + '\n';
+    expect(fastest(() => scanRustSource(src, FILE))).toBeLessThan(BOUND_MS);
+    const two = HEAD + '.route("/a", '.repeat(30_000) + 'h' + ')'.repeat(30_000) + '\n';
+    let routes = 0;
+    expect(
+      fastest(() => {
+        routes = scanRustSource(two, FILE).routes.length;
+      }),
+    ).toBeLessThan(BOUND_MS);
+    expect(routes).toBe(30_000);
+  });
+
+  it('the scan still reads what it read: closed forms beside the open ones', () => {
+    const src = `${HEAD}        .route("/a", get(a))\n        .route("/b", get(b));\n    pages.bind::<Home>("home");\n}\nmod pages;\n#[derive(PageProps)]\nstruct Home { title: String, tags: Vec<Option<String>> }\n${'.route('.repeat(2_000)}\n`;
+    const scan = scanRustSource(src, FILE);
+    expect(scan.routes.map((r) => r.path)).toEqual(['/a', '/b']);
+    expect(scan.binds).toEqual([{ page: 'home', type: 'Home', file: FILE, line: 5 }]);
+    expect(scan.mods).toEqual(['pages']);
+    expect(scan.structs).toEqual([{ name: 'Home', file: FILE, line: 9, fields: [{ name: 'title', type: 'String' }, { name: 'tags', type: 'Vec<Option<String>>' }] }]);
+  });
+});
+
+/** A seeded generator (mulberry32): the same soups on every run. */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TOKENS = [
+  '.route(', '.route("/a", ', '.route("/b", get(h))', '.bind::<', '.bind::<A>(', '.bind(', '.bind("home")', '"home"', '"/p"', 'A', 'a::B',
+  '#[derive(PageProps)]', '#[derive(Clone, forma::PageProps)]', '#[derive(', '#[', '#', 'struct A', 'struct B<T>', 'struct C;', 'where T: X',
+  '{', '}', '(', ')', '[', ']', '<', '>', '->', '=>', ',', ';', ':', ' ', ' ', '\n',
+  'mod a;', 'mod b ;', 'pub ', 'pub(crate) ', '#[cfg(test)]', '#[path = "x.rs"]', 'title: String', 'n: Vec<u8>', 'm: HashMap<String, Vec<u8>>',
+  '#[props(rename = "n")]', '#[folder = "dist"]', '#[folder = ', '#[folder = "', 'r#"x"#', '// c\n', '/* c */', "'a", "'x'", 'x < y', 'x > y',
+  'include!(', '.nest(', 'fn f() ', 'let x = ',
+  '#[derive(PageProps)] struct P { a: A<B, C>, #[props(rename = "x")] pub b: u8 }', '{ title: String, n: Vec<u8> }', '{ a: (u8, u8), ', '<T: X<Y>>',
+];
+
+function soup(next: () => number): string {
+  const count = 3 + Math.floor(next() * 60);
+  let out = '';
+  for (let k = 0; k < count; k++) out += TOKENS[Math.floor(next() * TOKENS.length)] + (next() < 0.3 ? ' ' : '');
+  return out;
+}
+
+describe('BB-071: the scan gives the answers it gave', () => {
+  it('4000 seeded token soups: scanRustSource and embedFoldersIn, digest pinned before the change', () => {
+    const next = prng(71);
+    const hash = createHash('sha256');
+    let structs = 0;
+    let binds = 0;
+    let routes = 0;
+    let folders = 0;
+    let fields = 0;
+    for (let k = 0; k < 4_000; k++) {
+      const src = soup(next);
+      const scan = scanRustSource(src, FILE);
+      const embeds = embedFoldersIn(src, FILE);
+      structs += scan.structs.length;
+      for (const st of scan.structs) if (st.fields !== 'unknown') fields += st.fields.length;
+      binds += scan.binds.length;
+      routes += scan.routes.length;
+      folders += embeds.length;
+      hash.update(JSON.stringify([scan, embeds]));
+    }
+    // The soups do reach every reader: they are not all refused early.
+    expect({ structs, fields, binds, routes, folders }).toEqual(PINNED.counts);
+    expect(hash.digest('hex')).toBe(PINNED.digest);
+  });
+});
+
+const PINNED = {
+  counts: { structs: 1896, fields: 3422, binds: 1694, routes: 1642, folders: 1639 },
+  digest: 'c66a6a59994e39a4c3d00701a7379a0d8841a7fc586f1498d8351c2490e055c8',
+};
