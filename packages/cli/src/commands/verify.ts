@@ -47,6 +47,7 @@ import {
   buildScript,
   distMode,
   distLink,
+  esbuildProgramFailure,
   isTscError,
   localRefusal,
   manifestFile,
@@ -409,6 +410,13 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file)) {
+    const program = esbuildProgramFailure(`${r.stderr}\n${r.stdout}`);
+    if (program) {
+      st.steps.build = 'failed';
+      st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
+      st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      return false;
+    }
     const npmFailed = npmEnvironmentFailure(r.stderr);
     const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
     if (npmFailed || refusal) {

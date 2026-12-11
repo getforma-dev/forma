@@ -92,15 +92,17 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
     const names = (l: string) => NAMES_ERROR.test(l);
-    const own = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
-    const at = own < 0 ? lines.findIndex(names) : own;
+    const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
+    const at = first < 0 ? lines.findIndex(names) : first;
     if (at < 0) continue;
     const line = lines[at].trim();
     const under = lines.slice(at + 1);
     const end = under.findIndex((l) => !GOES_ON.test(l));
     const tsc = TSC_ERROR.exec(line);
     const said = tsc?.[4] ?? ERROR_LINE.exec(line)?.[1] ?? line;
-    const message = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim() || line;
+    const own = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim();
+    // Nothing on the line or under it (esbuild's `Error: `, its text after a line break): the next line that says something (BB-159).
+    const message = own || (under.find((l) => l.trim() !== '')?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and said only "${line}"`);
     return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
   }
   const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
@@ -237,6 +239,15 @@ export function npmEnvironmentFailure(text: string): boolean {
 /** Node's refusal of a local pipe or port in a failed build's output (tsx opens one): a sandbox without network (BB-094). Null when there is none. */
 export function localRefusal(text: string): string | null {
   return /\b(?:listen|connect) (?:EPERM|EACCES)\b/.exec(text)?.[0] ?? null;
+}
+
+/** esbuild's own words when its program in node_modules is not this machine's, or is not there (BB-159): what npm ci mends. */
+const ESBUILD_PROGRAM =
+  /You installed esbuild for another platform than the one you're currently using\.|The package "@esbuild\/[^"\s]+" could not be found, and is needed by esbuild|Host version "[^"\s]*" does not match binary version "[^"\s]*"/;
+
+/** The line of a failed build that says esbuild cannot run from this node_modules, in esbuild's words; null when there is none. */
+export function esbuildProgramFailure(text: string): string | null {
+  return ESBUILD_PROGRAM.exec(stripUnsafe(text))?.[0] ?? null;
 }
 
 // ---------------------------------------------------------------------------

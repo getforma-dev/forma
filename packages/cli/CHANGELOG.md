@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-159): a build that failed because node_modules holds
+  another system's esbuild is CLI-003, exit 3, next `npm ci`, as in `forma
+  check`; and VERIFY-001's message is never a bare `Error:`.
+
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
   `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
   `tsconfig.json` of a referenced project are findings of `forma check`. Before,
