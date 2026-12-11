@@ -29,6 +29,22 @@ describe('BB-168: a route with a space', () => {
     }
   }, 60_000);
 
+  it('at its end, which the parser drops: no request, and the sentence shows it', async () => {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      res.end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const r = await probePages(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, manifest('/about', '/about '), { remainingMs: () => 60_000 });
+      expect(seen).toEqual(['/about']);
+      expect(r.findings.map((d) => d.message)).toEqual(['route "/about " ends in a space, which no address keeps; verify sent it no request']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 60_000);
+
   it('with a parameter is named among the routes not requested', () => {
     expect(parameterRoutes(manifest('/unser team/{id}'))).toEqual(['/unser team/{id}']);
   });

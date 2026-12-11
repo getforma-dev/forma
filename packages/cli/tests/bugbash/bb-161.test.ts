@@ -2,6 +2,7 @@
 // CLI-003 "No app, or no install", exit 3, fix npm ci, from verify, where
 // check names the file and the line. It is a fault in the app's own file.
 
+import { symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CliRefusal } from '../../src/core/codes.js';
@@ -58,17 +59,24 @@ describe('BB-161: a TypeScript-only app whose package.json does not parse', () =
     return expect.unreachable('an app was found');
   };
 
-  it('is not only "no app": the file that may be it is named, and what is wrong with it', () => {
+  it('is not only "no app": the file that may be it is named, and the place', () => {
     const root = tsOnlyApp('');
     write(path.join(root, 'package.json'), '{\n  "name": "web",\n  "dependencies": { "@getforma/core": "3.2.0" },\n}\n');
     write(path.join(root, 'src', 'deep', 'x.ts'), '');
     for (const [cwd, shown] of [[root, 'package.json'], [path.join(root, 'src', 'deep'), '../../package.json']]) {
       const err = refused(cwd);
-      expect(err.code).toBe('CLI-003');
-      expect(err.message.startsWith(`No Forma app found here: ${shown} does not parse: `)).toBe(true);
-      expect(err.message).toContain('JSON');
+      expect([err.code, err.message]).toEqual(['CLI-003', `No Forma app found here: ${shown} is not valid JSON (line 4 column 1)`]);
       expect(err.next).toEqual([`Fix ${shown}, then run the command again`, CREATE_APP_LINE]);
     }
+  });
+
+  // It may be a link to any file of the machine, and the parser quotes what it stopped at.
+  it.skipIf(process.platform === 'win32')("shows none of the file's text", () => {
+    const root = tempDir();
+    const elsewhere = path.join(tempDir(), 'token');
+    write(elsewhere, 'ghp_0123456789abcdef\n');
+    symlinkSync(elsewhere, path.join(root, 'package.json'));
+    expect(refused(root).message).toBe('No Forma app found here: package.json is not valid JSON');
   });
 
   it('the nearest one is named', () => {

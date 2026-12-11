@@ -45,7 +45,7 @@ describe('BB-172: forma agents in an app without the CLI', () => {
     for (const [installed, line] of [[true, []], [false, ['npm --prefix admin ci']]] as const) {
       const root = app(true, installed);
       write(path.join(root, 'admin', 'package.json'), '{ "devDependencies": { },, }');
-      expect(next(root)).toEqual(line);
+      for (const args of [{}, { client: 'claude' as const }, { check: true, client: 'claude' as const }]) expect(next(root, args)).toEqual(line);
     }
   });
 

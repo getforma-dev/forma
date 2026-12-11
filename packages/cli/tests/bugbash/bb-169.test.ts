@@ -148,8 +148,9 @@ describe("BB-169: a navigation group's client file that is not there", () => {
   });
 
   /** The app with a client file and a client folder, and what esbuild says of `client` as the entry the build makes it. */
-  async function withClient(client: string): Promise<{ root: string; build: string[] }> {
+  async function withClient(client: string, tsconfig?: string): Promise<{ root: string; build: string[] }> {
     const root = groupApp(`[{ id: 'main', owners: ['home'], client: ${client} }]`);
+    if (tsconfig !== undefined) write(path.join(root, 'admin', 'tsconfig.json'), tsconfig);
     write(path.join(root, 'admin', 'src', 'navigation.ts'), 'export default () => {};\n');
     write(path.join(root, 'admin', 'src', 'nav', 'index.ts'), 'export default () => {};\n');
     const literal = /^'([^']*)'$/.exec(client);
@@ -178,14 +179,15 @@ describe("BB-169: a navigation group's client file that is not there", () => {
     expect((await check((await withClient("'../../gone.ts'")).root)).found).toEqual([]);
   });
 
-  // An entry that does not start with ./ is a file as it is written, or a package.
+  // Without ./ it is a file as it is written, or a package, which tsconfig's baseUrl or paths
+  // may lead to the file: where a file stands under that name, check says nothing.
   it.each([
     ['without its extension', "'src/navigation'"],
     ['as a folder', "'src/nav'"],
-  ])('%s and without ./: not there for the build', async (_what, client) => {
-    const { root, build } = await withClient(client);
-    expect(build).toEqual([`Could not resolve "${client.slice(1, -1)}"`]);
-    expect((await check(root)).found.map((d) => [d[0], d[1], d[7]])).toEqual([['CHECK-001', 'note', build[0]]]);
+  ])("control: %s and without ./, in an app with tsconfig's baseUrl", async (_what, client) => {
+    const { root, build } = await withClient(client, '{ "compilerOptions": { "baseUrl": "." } }');
+    expect(build).toEqual([]);
+    expect((await check(root)).found).toEqual([]);
   });
 
   it('forma explain says that this CHECK-001 is a note', () => {
