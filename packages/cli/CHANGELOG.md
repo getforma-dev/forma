@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, the Rust scan (BB-103): it starts from `src/main.rs` and
+  `src/lib.rs`. Where it did not read every source or `#[folder]` (a `$` in one, a
+  module not found), verify gives no CLI-007 and no "no #[folder]" line.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

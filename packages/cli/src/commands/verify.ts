@@ -80,7 +80,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { readInPart } from '../core/rust-scan.js';
+import { embedReport, readInPart, scanRust } from '../core/rust-scan.js';
 import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
@@ -391,18 +391,23 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
  * The dist step's second half, for an app with a server (BB-033): the folder
  * this run's build wrote must be the folder the binary embeds, or the server
  * would be bound and probed against what an earlier build left elsewhere.
- * When the Rust sources name no folder the scan can tie to the build, one
- * info line says so and the run goes on as before.
+ * When the Rust sources name no folder the scan can tie to the build, or were
+ * not read whole (BB-103), one info line says which and the run goes on as
+ * before.
  */
 export function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
-  const link = distLink(project, config);
+  const scan = scanRust(project.root);
+  const link = distLink(project, config, scan);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
   if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(displayPath(file, ctx)));
   if (link.state === 'same') return true;
   if (link.state === 'unknown') {
+    const built = displayPath(outputFolder(project, config), ctx);
     st.info.push(
-      `dist: no #[folder = "..."] in the Rust sources names ${displayPath(outputFolder(project, config), ctx)}, so verify could not tie the build's output to the folder the server embeds`,
+      embedReport(scan).whole
+        ? `dist: no #[folder = "..."] in the Rust sources names ${built}, so verify could not tie the build's output to the folder the server embeds`
+        : `dist: verify could not read all of the Rust sources that may name the folder the server embeds, so it could not tie ${built} to it`,
     );
     return true;
   }

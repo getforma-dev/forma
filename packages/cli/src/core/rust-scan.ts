@@ -1,5 +1,5 @@
-// A read-only text scan of the app's Rust (plan §4, rust-scan.ts): src/main.rs
-// and the files it declares with `mod name;`. It finds `#[derive(PageProps)]`
+// A read-only text scan of the app's Rust (plan §4, rust-scan.ts): src/main.rs,
+// src/lib.rs and the files they declare with `mod name;`. It finds `#[derive(PageProps)]`
 // structs and their fields, `bind::<T>("page")` calls and `.route("/path", h)`
 // registrations (`minimal/src/main.rs:19-24,62-94,109-110`). It never runs
 // cargo or rustc and never guesses: what it cannot read (a non-literal page
@@ -11,7 +11,7 @@
 // spaces, so a `bind::<T>("x")` inside a comment or a string is never read.
 // Literal values and type text are then sliced from the original source.
 
-import { realpathSync, statSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { readRegular } from './project.js';
 import path from 'node:path';
 import { isInsideRel } from './render.js';
@@ -61,6 +61,8 @@ export interface RustScan {
   bindsComplete: boolean;
   /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`). */
   routesComplete: boolean;
+  /** False when some of the crate's source may not be in `files` (a module not found, an `include!`, no main.rs): what no file holds is then unknown (BB-103). */
+  whole: boolean;
   /** What could not be read, one short line each; paths are absolute (the renderer relativizes). */
   unknown: string[];
   /** Absolute paths of the files read only in part: the scan of each stopped at its work budget (D69(a)). */
@@ -783,12 +785,13 @@ export function scanRustSourceCounted(src: string, file: string): { scan: FileSc
   return { scan, work: run.spent, budget, kept: run.kept };
 }
 
-/** One file of a run: what its scan keeps and spends is counted in `run`. */
-function scanSource(src: string, file: string, run: Run): { scan: FileScan; budget: number } {
+/** One file of a run: what its scan keeps and spends is counted in `run`. `whole` is RustScan's, of this file. */
+function scanSource(src: string, file: string, run: Run): { scan: FileScan; budget: number; whole: boolean } {
   const work = new Work(scanBudget(src.length), run);
   const scan: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  let whole = false;
   try {
-    scanInto(scan, src, file, work);
+    whole = scanInto(scan, src, file, work);
   } catch (e) {
     if (e !== SPENT) throw e;
     // The lists hold what was found by then; the text the scan did not reach may hold more of each.
@@ -798,10 +801,12 @@ function scanSource(src: string, file: string, run: Run): { scan: FileScan; budg
   } finally {
     run.spend(work.used);
   }
-  return { scan, budget: work.budget };
+  return { scan, budget: work.budget, whole };
 }
 
-function scanInto(out: FileScan, src: string, file: string, work: Work): void {
+/** Fills `out`; false when the file pulls in source the scan does not follow. */
+function scanInto(out: FileScan, src: string, file: string, work: Work): boolean {
+  let whole = true;
   // Four passes over the whole text: the blanking, the brackets (there and back) and the line starts.
   work.spend(4 * src.length);
   const blank = blankRust(src);
@@ -985,6 +990,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
     work.spend(m[0].length);
     out.bindsComplete = false;
     out.routesComplete = false;
+    whole = false;
     note(`include! at ${where(m.index)} pulls in code the scan does not read`);
   }
 
@@ -1001,12 +1007,14 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
     if (/#\s*\[\s*path\b/.test(attrText) || braceDepth(ix, a) !== 0) {
       out.bindsComplete = false;
       out.routesComplete = false;
+      whole = false;
       note(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
       continue;
     }
     work.keep(m[1].length);
     out.mods.push(m[1]);
   }
+  return whole;
 }
 
 /** A Rust source through one descriptor (BB-032): no stat first and a read by path after, so a file swapped in between is not read past the cap, and a FIFO never blocks. */
@@ -1032,24 +1040,37 @@ function modFile(root: string, from: string, name: string): string | null {
   return null;
 }
 
-/** Scans `<root>/src/main.rs` and the modules it declares. `root` must be a real path. */
+/**
+ * Scans `<root>/src/main.rs` and `<root>/src/lib.rs`, each when it is there
+ * (a crate may be split into both, BB-103), and the modules they declare, as
+ * one run. `root` must be a real path.
+ */
 export function scanRust(root: string): RustScan {
   const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
-  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, unknown: [], partial: [] };
-  const main = path.join(root, 'src', 'main.rs');
-  let first: string;
-  try {
-    first = realpathSync.native(main);
-    if (!isInsideRel(path.relative(root, first))) throw new Error('outside');
-    readSmall(first);
-  } catch {
+  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, whole: true, unknown: [], partial: [] };
+  /** Some source was not read: no list is complete any more, and `line` says why. */
+  const missed = (line: string) => {
     scan.bindsComplete = false;
     scan.routesComplete = false;
-    scan.unknown.push(`${main} could not be read`);
-    return scan;
+    scan.whole = false;
+    scan.unknown.push(line);
+  };
+  const queue: string[] = [];
+  for (const name of ['main.rs', 'lib.rs']) {
+    const file = path.join(root, 'src', name);
+    try {
+      // Most crates have no lib.rs: one that is not there is nothing missed.
+      if (name === 'lib.rs' && !lstatSync(file, { throwIfNoEntry: false })) continue;
+      const real = realpathSync.native(file);
+      if (!isInsideRel(path.relative(root, real))) throw new Error('outside');
+      readSmall(real);
+      if (!queue.includes(real)) queue.push(real);
+    } catch {
+      missed(`${file} could not be read`);
+    }
   }
+  if (!queue.length) return scan;
   scan.read = true;
-  const queue = [first];
   const seen = new Set<string>(queue);
   while (queue.length) {
     const file = queue.shift() as string;
@@ -1057,19 +1078,17 @@ export function scanRust(root: string): RustScan {
     try {
       src = readSmall(file);
     } catch {
-      scan.bindsComplete = false;
-      scan.routesComplete = false;
-      scan.unknown.push(`${file} could not be read`);
+      missed(`${file} could not be read`);
       continue;
     }
     scan.files.push(file);
     let result: FileScan;
     try {
-      result = scanSource(src, file, run).scan;
+      const read = scanSource(src, file, run);
+      result = read.scan;
+      scan.whole &&= read.whole;
     } catch {
-      scan.bindsComplete = false;
-      scan.routesComplete = false;
-      scan.unknown.push(`${file} could not be scanned`);
+      missed(`${file} could not be scanned`);
       continue;
     }
     // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
@@ -1084,6 +1103,7 @@ export function scanRust(root: string): RustScan {
     if (run.full) {
       scan.bindsComplete = false;
       scan.routesComplete = false;
+      scan.whole = false;
       if (queue.length) scan.unknown.push(`the app takes more work to scan than forma allows; ${queue[0]} and later ones were not read`);
       break;
     }
@@ -1091,17 +1111,13 @@ export function scanRust(root: string): RustScan {
     for (const name of new Set(result.mods)) {
       const next = modFile(root, file, name);
       if (!next) {
-        scan.bindsComplete = false;
-        scan.routesComplete = false;
         // Not counted again: the name was, when the file's scan kept it.
-        scan.unknown.push(`module ${name} declared in ${file} was not found inside the app root`);
+        missed(`module ${name} declared in ${file} was not found inside the app root`);
         continue;
       }
       if (seen.has(next)) continue;
       if (seen.size >= RUST_FILES_CAP) {
-        scan.bindsComplete = false;
-        scan.routesComplete = false;
-        scan.unknown.push(`more than ${RUST_FILES_CAP} Rust files; ${next} and later ones were not read`);
+        missed(`more than ${RUST_FILES_CAP} Rust files; ${next} and later ones were not read`);
         break;
       }
       seen.add(next);
@@ -1159,9 +1175,12 @@ function readEmbedFolders(src: string, file: string, run: Run): { folders: RustE
  * Files are read again through the bounded read; one that changed is skipped.
  * `partial` lists the files read only in part, by this read or by the scan.
  * The read is a run of its own (SCAN_RUN_KEEP, SCAN_RUN_WORK): a file it did
- * not reach for that is listed in `partial` too.
+ * not reach for that is listed in `partial` too. `whole` is true when every
+ * folder the crate embeds is among them, read: every file was read whole, and
+ * each value is a literal with no `$`, which rust-embed expands (BB-103).
  */
-export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; partial: string[] } {
+export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; partial: string[]; whole: boolean } {
+  let whole = scan.whole;
   const folders: RustEmbedFolder[] = [];
   const partial = [...scan.partial];
   const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
@@ -1176,9 +1195,11 @@ export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; parti
       if (read.partial && !partial.includes(file)) partial.push(file);
     } catch {
       // Unreadable now: the caller treats what is missing as unknown.
+      whole = false;
     }
   }
-  return { folders, partial };
+  whole &&= partial.length === 0 && folders.every((e) => e.folder !== null && !e.folder.includes('$'));
+  return { folders, partial, whole };
 }
 
 /** The folders of embedReport. */
@@ -1203,7 +1224,7 @@ export function pageStruct(scan: RustScan, page: string): PageStruct {
   return { name: type, file: null, line: null, fields: 'unknown' };
 }
 
-/** Whether main.rs registers `route`: true, false, or 'unknown'. */
+/** Whether the Rust sources register `route`: true, false, or 'unknown'. */
 export function routeRegistered(scan: RustScan, route: string): boolean | 'unknown' {
   if (!scan.read) return 'unknown';
   if (scan.routes.some((r) => r.path === route)) return true;
