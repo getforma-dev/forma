@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-068): `forma check` answers when the installed
+  compiler or esbuild blocks the thread it runs on. With few file handles
+  left, the compiler's synchronous esbuild call waits for a service that
+  cannot start, and the per-page deadline, a timer on the same thread, never
+  fired: `check` gave no answer at all. The compiler layer's bundles now run
+  in a worker thread the CLI owns, and the deadline, on the main thread, ends
+  the worker: the page is skipped with the same line as before (`page home
+  skipped: its bundle did not finish in 6 s; ...`) and the pages after it are
+  checked on a new worker. `forma mcp` keeps one worker, and so one esbuild
+  service, for the session, and replaces it only after a stall or an error of
+  its own. Findings, info lines and exit codes are unchanged.
+
 - Bug bash round 3 (BB-072): `forma check` answers `CLI-003` with `npm ci`
   when the installed `@getforma/compiler` or `esbuild` cannot be loaded, the
   state an interrupted install leaves (a dependency missing, a file cut

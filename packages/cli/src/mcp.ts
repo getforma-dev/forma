@@ -374,7 +374,14 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   // process is in when it is loaded (BB-031). Only the real stdio process
   // moves; a test's own transport leaves its process alone.
   if (opts.transport === undefined) leaveLaunchFolder(path.join(root, ...BIN_UNDER_ROOT.slice(0, 1)));
-  const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
+  const server = createMcpServer({
+    root,
+    cliVersion: opts.cliVersion,
+    docsOnly: opts.docsOnly === true,
+    // The real stdio session builds in a worker thread it keeps (BB-068); a
+    // test's own transport keeps the calling thread.
+    ...(opts.transport === undefined && opts.docsOnly !== true ? { toolchain: sessionToolchain({ worker: true }) } : {}),
+  });
   const closed = new Promise<void>((resolve) => {
     const closeSession = server.onclose;
     server.onclose = () => {

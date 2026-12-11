@@ -393,7 +393,7 @@ function serviceFailure(err: unknown): boolean {
 }
 
 /** The refusal for a build service that failed; names an errno when the error has one, never a path. */
-function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
+export function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
   const text = err instanceof Error ? err.message : String(err);
   const errno = /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
   return new CliRefusal(
@@ -586,20 +586,16 @@ export async function checkEntry(
   return found;
 }
 
+/** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */
+export type RunEntry = (entry: SsrEntry, bounds: EntryBounds) => Promise<RawDiagnostic[]>;
+
 /**
- * Runs every entry and dedupes across pages (a shared component reports once).
- * The first bundle that passes its deadline shortens the deadline of the pages
- * after it, and after MAX_STALLED_ENTRIES of them the rest are not built, so
- * the run is bounded whatever the page count (BB-030).
+ * Runs every entry through `run` and dedupes across pages (a shared component
+ * reports once). The first bundle that passes its deadline shortens the
+ * deadline of the pages after it, and after MAX_STALLED_ENTRIES of them the
+ * rest are not built, so the run is bounded whatever the page count (BB-030).
  */
-export async function checkEntries(
-  compiler: LoadedCompiler,
-  esbuild: LoadedEsbuild,
-  entries: SsrEntry[],
-  npmDir: string,
-  onUnread?: OnUnread,
-  bounds: RunBounds = {},
-): Promise<RawDiagnostic[]> {
+export async function checkEntriesWith(run: RunEntry, entries: SsrEntry[], bounds: RunBounds = {}): Promise<RawDiagnostic[]> {
   const out: RawDiagnostic[] = [];
   const seen = new Set<string>();
   const maxStalled = bounds.maxStalled ?? MAX_STALLED_ENTRIES;
@@ -617,7 +613,7 @@ export async function checkEntries(
       },
       ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
     };
-    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds)) {
+    for (const d of await run(entry, entryBounds)) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -625,4 +621,16 @@ export async function checkEntries(
     }
   }
   return out;
+}
+
+/** checkEntriesWith on the calling thread: every entry through checkEntry with the loaded compiler and esbuild. */
+export function checkEntries(
+  compiler: LoadedCompiler,
+  esbuild: LoadedEsbuild,
+  entries: SsrEntry[],
+  npmDir: string,
+  onUnread?: OnUnread,
+  bounds: RunBounds = {},
+): Promise<RawDiagnostic[]> {
+  return checkEntriesWith((entry, entryBounds) => checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds), entries, bounds);
 }

@@ -24,7 +24,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { BUNDLE_FAILURE, checkEntries, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED } from '../core/compiler.js';
+import { BUNDLE_FAILURE, checkEntries, checkEntriesWith, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED, type OnUnread, type RunBounds } from '../core/compiler.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
@@ -64,7 +64,7 @@ import {
   type RawDiagnostic,
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
-import { freshToolchain, type Toolchain } from '../core/toolchain.js';
+import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
@@ -204,27 +204,29 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   // Pages whose bundle did not finish by its deadline (BB-030).
   let stalled = 0;
   if (entries.length > 0) {
-    const esbuild = await toolchain.esbuild(project.npmDir);
-    try {
-      checked = await checkEntries(
-        compiler,
-        esbuild,
-        entries,
-        project.npmDir,
-        (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
-        {
-          onStalled: (page, ms) => {
-            stalled++;
-            layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
-          },
-          onMachine: (page, errno) => {
-            stalled++;
-            layer.info.push(machinePageInfo(page, errno));
-          },
-        },
-      );
-    } finally {
-      await esbuild.stop?.();
+    const onUnread: OnUnread = (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
+    const bounds: RunBounds = {
+      onStalled: (page, ms) => {
+        stalled++;
+        layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
+      },
+      onMachine: (page, errno) => {
+        stalled++;
+        layer.info.push(machinePageInfo(page, errno));
+      },
+    };
+    const worker = toolchain.worker;
+    if (worker) {
+      // Off this thread (BB-068): the worker loads the compiler and esbuild
+      // itself and runs the same engine; its deadline is held here.
+      checked = await checkEntriesWith((entry, entryBounds) => worker.entry(project.npmDir, entry, onUnread, entryBounds), entries, bounds);
+    } else {
+      const esbuild = await toolchain.esbuild(project.npmDir);
+      try {
+        checked = await checkEntries(compiler, esbuild, entries, project.npmDir, onUnread, bounds);
+      } finally {
+        await esbuild.stop?.();
+      }
     }
   }
   if (stalled === entries.length && denied.length === 0) {
@@ -307,34 +309,42 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
-    const toolchain = ctx.toolchain ?? freshToolchain;
-    const compiler = await compilerLayer(project, pathCtx, toolchain);
-    const config = readBuildConfig(project);
-    const lint = lintLayer(project, config, pathCtx, {
-      compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
-    });
-    const types = args.noTypes
-      ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-      : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
-    const log = logText ? logLayer(project, config, logText) : null;
-    const bundle = bundleFor(report.versions.core);
-    // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
-    const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-    const catalogue: CatalogueLookup = (code) =>
-      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
-    const data = renderCheck({
-      versions: report.versions,
-      layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
-      // A page skipped for its path is named once, whichever layer met it first.
-      info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
-      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
-      cursor: args.cursor ?? 0,
-      ctx: pathCtx,
-      catalogue,
-      docs: docLookup(bundle),
-      // Every input but the cursor: the lines that name another page carry them (BB-039).
-      flags: { noTypes: args.noTypes === true, ...(args.log !== undefined ? { log: args.log } : {}) },
-    });
+    // A run that is the process builds in a worker of its own (BB-068), ended
+    // with the run; a caller that embeds the command builds on its thread.
+    const own = ctx.toolchain === undefined && ctx.ownsProcess ? workerToolchain() : null;
+    const toolchain = ctx.toolchain ?? own ?? freshToolchain;
+    let data: CheckData;
+    try {
+      const compiler = await compilerLayer(project, pathCtx, toolchain);
+      const config = readBuildConfig(project);
+      const lint = lintLayer(project, config, pathCtx, {
+        compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
+      });
+      const types = args.noTypes
+        ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
+        : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+      const log = logText ? logLayer(project, config, logText) : null;
+      const bundle = bundleFor(report.versions.core);
+      // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
+      const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
+      const catalogue: CatalogueLookup = (code) =>
+        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
+      data = renderCheck({
+        versions: report.versions,
+        layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
+        // A page skipped for its path is named once, whichever layer met it first.
+        info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
+        cursor: args.cursor ?? 0,
+        ctx: pathCtx,
+        catalogue,
+        docs: docLookup(bundle),
+        // Every input but the cursor: the lines that name another page carry them (BB-039).
+        flags: { noTypes: args.noTypes === true, ...(args.log !== undefined ? { log: args.log } : {}) },
+      });
+    } finally {
+      await own?.close();
+    }
     return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },
   text: checkText,
