@@ -27,6 +27,7 @@ import { logLevel } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
+import { fileInside, rustFile } from './project.js';
 import { projectText, stripUnsafe, type RawVerifyDiagnostic, type VerifyLayer } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
@@ -257,7 +258,7 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null);
+    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null, { root: cwd, printed: () => [proc.stderr(), proc.stdout()] });
     result.pages = probed.pages;
     result.elsewhere = probed.elsewhere;
     // Let a RENDER line logged for the last request reach the pipe.
@@ -279,13 +280,16 @@ export async function serveAndProbe(
  * URL the server printed). A route that would leave that origin is a finding,
  * never a request, and so is a status other than 200, but for the answers a
  * page gives a visitor who is not signed in (`elsewhere`). The requests stop
- * when the server `exited`; `last` is the route they came to.
+ * when the server `exited`; `last` is the route they came to. A page that got
+ * no answer is given the panic that `app`'s server printed while it was
+ * requested, and no other (BB-131).
  */
 export async function probePages(
   base: string,
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
   exited: () => boolean = () => false,
+  app: { root: string; printed: () => string[] } = { root: '', printed: () => [] },
 ): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null; elsewhere: Elsewhere[] }> {
   const findings: RawVerifyDiagnostic[] = [];
   const elsewhere: Elsewhere[] = [];
@@ -314,6 +318,7 @@ export async function probePages(
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
       if (exited()) return { findings, pages, last, elsewhere };
       pages++;
+      const before = app.printed().map((text) => text.length);
       const { status, refused, to = null } = await get(url, route, accept, session);
       if (refused !== undefined) {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
@@ -324,7 +329,9 @@ export async function probePages(
       if (status !== null && sentElsewhere(status, to, url)) {
         if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to });
       } else if (status !== 200) {
-        findings.push(finding(route, `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
+        const panic = status !== null ? undefined : app.printed().map((text, i) => lastPanic(readLines(text.slice(before[i])))).find((p) => p !== undefined);
+        const said = `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`;
+        findings.push({ ...finding(route, panic ? `${said}: ${panic}` : said), ...(panic && panicPlace(panic, app.root)) });
       }
     }
   }
@@ -402,6 +409,11 @@ const PANIC = /\bpanicked at (.*)$/;
 /** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace; after its first line also an Error line or a log line. */
 const PANIC_END = /^(?:$|note:|stack backtrace:)/;
 const ERROR_START = /^[Ee]rror\b/;
+/** The place in lastPanic's text. */
+const PANIC_PLACE = /^panicked at (.+?):(\d+):(\d+):(?: |$)/;
+
+/** The lines of what a server printed. */
+const readLines = (text: string): string[] => text.split(/\r?\n/).map(stripUnsafe);
 
 /** The last line that passes `test`, or undefined. */
 function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
@@ -416,6 +428,13 @@ function lastPanic(lines: readonly string[]): string | undefined {
   const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || logLevel(l) !== null)));
   const text = end < 0 ? rest : rest.slice(0, end);
   return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
+}
+
+/** Where a panic (lastPanic's text) happened, when that is a file of the app at `root` (BB-131). */
+function panicPlace(panic: string, root: string): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column'> | null {
+  const at = PANIC_PLACE.exec(panic);
+  const file = at && fileInside(root, [root], rustFile(root, at[1]));
+  return file ? { file, line: Number(at[2]), column: Number(at[3]) } : null;
 }
 
 /** What stopped the server, where one stream names it (BB-093), the surest first. */
@@ -436,7 +455,7 @@ function namedCause(lines: readonly string[]): string | undefined {
  * them. Null when the server printed nothing but its listen line.
  */
 export function exitCause(stderr: string, stdout: string): string | null {
-  const read = (text: string) => text.split(/\r?\n/).map(stripUnsafe).filter((l) => !LISTENING.test(l));
+  const read = (text: string) => readLines(text).filter((l) => !LISTENING.test(l));
   const err = read(stderr);
   const out = read(stdout);
   return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], Boolean) ?? null;

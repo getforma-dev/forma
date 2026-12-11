@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-131): VERIFY-004 for a page that got no answer gives
+  the panic the server printed while it was requested, at its place in the
+  app.
+
 - Bug bash round 5 (BB-130): CLI-007's next and fix lines name the app's own
   build script: an app without build:ssr is no longer told to run it.
 
