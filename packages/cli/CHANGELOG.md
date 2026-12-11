@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (BB-204): check reports an island that is not native (a browserOnly one) in a
+  navigation owner as BUILD-827 at its declaration, as the build refuses it, read from the plugin's product.
+
 - Bug bash round 9 (BB-203): verify full also locks the cargo target folder it builds into when that
   is not the app's target/ (CARGO_TARGET_DIR, build.target-dir); a second run there refuses CLI-013.
 

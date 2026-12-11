@@ -68,10 +68,12 @@ export interface LoadedCompiler {
   rows?: ReadonlyMap<string, CatalogueEntry>;
   /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
   reportsReactiveReads: boolean;
+  /** Its getSsrEntryProducts: what the plugin recorded of each entry's product on a build's result (BB-204). */
+  entryProducts?: (result: unknown) => unknown;
 }
 
 /** What a run needs of a compiler that is loaded on another thread. */
-export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows'>;
+export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows' | 'entryProducts'>;
 
 export interface LoadedEsbuild {
   version: string;
@@ -260,6 +262,7 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
       catalogue: catalogueOf(rows),
       rows,
       reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
+      ...(typeof mod.getSsrEntryProducts === 'function' ? { entryProducts: mod.getSsrEntryProducts as (result: unknown) => unknown } : {}),
     },
   };
 }
@@ -641,13 +644,14 @@ export async function checkEntry(
     found.push(d);
   };
   let thrown: unknown = null;
+  let result: unknown = null;
   let stalled = false;
   await quietly(async () => {
     // The build's own promise: it settles here whatever happens, so a late
     // rejection after the deadline is nobody's unhandled rejection.
     const built = (async () => {
       try {
-        await esbuild.build({
+        result = await esbuild.build({
           absWorkingDir: npmDir,
           entryPoints: [entry.entry],
           bundle: true,
@@ -729,8 +733,51 @@ export async function checkEntry(
       add(d);
     }
   }
+  if (thrown === null && entry.navigationOwner) for (const d of nonNativeIslands(compiler, result, entry)) add(d);
   for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
+}
+
+/**
+ * The islands of a navigation owner's product that are not native (BB-204):
+ * the build refuses each with BUILD-827 (@getforma/build's
+ * validateNavigationProduct), in these words. Read from what the plugin
+ * recorded on check's own result; at the island's declaration
+ * (`<file>\0[browser:]<offset>`), or the owner's entry where that is not read.
+ */
+function nonNativeIslands(compiler: LoadedCompiler, result: unknown, entry: SsrEntry): RawDiagnostic[] {
+  let products: unknown;
+  try {
+    products = compiler.entryProducts?.(result);
+  } catch {
+    return []; // No product to read: the build's own error speaks.
+  }
+  if (!Array.isArray(products)) return [];
+  const found: RawDiagnostic[] = [];
+  for (const product of products as Array<{ islands?: unknown }>) {
+    if (!Array.isArray(product?.islands)) continue;
+    for (const island of product.islands as Array<{ name?: unknown; mode?: unknown; declaration?: unknown }>) {
+      if (island?.mode === 'ssr') continue;
+      found.push({
+        layer: 'compiler',
+        code: 'BUILD-827',
+        strict: true,
+        page: entry.page,
+        ...declarationPlace(island.declaration, entry.entry),
+        message: `owner ${entry.page} requires native island declarations: ${String(island.name)} is ${String(island.mode)}`,
+      });
+    }
+  }
+  return found;
+}
+
+/** The place of an island's declaration, `<file>\0[browser:]<offset>`; the entry, page-level, where it is not read. */
+function declarationPlace(declaration: unknown, entryFile: string): { file: string; line: number; column: number } {
+  const m = typeof declaration === 'string' ? /^([^\0]+)\0(?:browser:)?(\d+)$/.exec(declaration) : null;
+  const read = m && path.isAbsolute(m[1]) ? readRegular(m[1], SOURCE_FILE_CAP) : null;
+  if (!m || !read?.ok || Number(m[2]) > read.text.length) return { file: entryFile, line: 0, column: 0 };
+  const before = read.text.slice(0, Number(m[2])).split(/\r\n|[\r\n\u2028\u2029]/);
+  return { file: m[1], line: before.length, column: before[before.length - 1].length + 1 };
 }
 
 /**
