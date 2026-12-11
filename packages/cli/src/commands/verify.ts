@@ -825,13 +825,15 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
 
 /**
  * The next lines for a server that stopped at start, one per kind of bind
- * error: a BIND or LOAD error shows one page a run; a MANIFEST code asks for
- * a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
+ * error: a BIND or LOAD error shows one page a run, unless the answer lists
+ * them all (BIND-110, or more than one route: BB-125); a MANIFEST code asks
+ * for a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
  */
 export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup, manifest: string = DEFAULT_MANIFEST): string[] {
   const next: string[] = [];
+  const listed = bindErrors.some((d) => d.code === 'BIND-110') || new Set(bindErrors.flatMap((d) => d.route ?? [])).size > 1;
   for (const d of bindErrors) {
-    let line: string = VERIFY_NEXT.onePage;
+    let line: string = listed ? VERIFY_NEXT.fixThenVerify('full') : VERIFY_NEXT.onePage;
     if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest(manifest);
     else if (d.code.startsWith('FRAME-')) {
       const fix = renderCatalogue(catalogue(d.code)?.fix);

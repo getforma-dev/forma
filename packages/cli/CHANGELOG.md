@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-125): where BIND or LOAD findings name more than one
+  page, as BIND-110's do, verify's next line no longer says that one run shows
+  one page.
+
 - Bug bash round 5 (BB-124): `forma verify full` names the routes it does not
   request, because they have a parameter, in an info line.
 
