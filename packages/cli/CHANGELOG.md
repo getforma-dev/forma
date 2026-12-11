@@ -4,7 +4,8 @@
 
 - Bug bash round 4, build.ts (BB-107): of several build() calls forma reads the one
   whose output folder the server embeds, else the first with server-rendered pages,
-  and one info line says which. Before, it read the first, in silence.
+  and one info line says which. A call it could not read whole is named, not
+  passed over. Before, it read the first, in silence.
 
 - Bug bash round 4, build.ts (BB-106): of a conditional (`...(x ? {} : { ssr:
   true })`) forma reads the branch that makes pages server-rendered, on either
@@ -13,6 +14,10 @@
 - Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
   after it declares it (a push in a loop, an assignment, Object.assign) is named
   as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.
+  A list that is only read stays read. Where the routes were not read, info takes
+  a page's route from the built manifest, else says `route unknown`, `built
+  unknown`; where the output folder was not, verify looks in the folder the
+  server embeds and makes no CLI-007 out of it.
 
 - Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
   route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.

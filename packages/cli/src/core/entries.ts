@@ -56,6 +56,8 @@ export interface BuildConfig {
   embeddedOutput?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
+  /** With diagnosticsJson unread, the files it may be: each literal string in its value. */
+  diagnosticsMaybe?: string[];
   /**
    * Set when build.ts exists but was not read (BB-002): its real path is
    * outside the root, it is not a regular file, or it is larger than
@@ -212,7 +214,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       };
       for (const prop of node.properties) {
         if (prop.type === 'SpreadElement') {
-          const spread = evaluateSpread(prop.argument, scope);
+          const spread = evaluateSpread(prop.argument, scope, out);
           if (spread === null) continue; // `...null` adds nothing
           if (!isObject(spread)) {
             sure = new Set();
@@ -254,25 +256,29 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
  * A spread inside the build call's options. `cond ? {...} : {...}`, and `cond
  * && {...}`, which spreads the right side or nothing, are read as `either`
  * reads a conditional; where both or neither branch makes pages
- * server-rendered, each option that differs is UNKNOWN, and the rest is read.
+ * server-rendered, by itself or over the options `before` it, each option
+ * that differs is UNKNOWN, and the rest is read.
  * Any other form (`a || b`, `a ?? b`, a call, an import) is UNKNOWN, and the
  * object that spreads it is marked in OPEN.
  */
-function evaluateSpread(node: Node, scope: Scope): Value {
+function evaluateSpread(node: Node, scope: Scope, before: { [key: string]: Value }): Value {
   let n = node;
   while (n && (n.type === 'ParenthesizedExpression' || n.type === 'TSAsExpression')) n = n.expression;
-  if (n?.type === 'ConditionalExpression') return spreadEither(evaluateSpread(n.consequent, scope), evaluateSpread(n.alternate, scope));
-  if (n?.type === 'LogicalExpression' && n.operator === '&&') return spreadEither(evaluateSpread(n.right, scope), null);
+  if (n?.type === 'ConditionalExpression') return spreadEither(evaluateSpread(n.consequent, scope, before), evaluateSpread(n.alternate, scope, before), before);
+  if (n?.type === 'LogicalExpression' && n.operator === '&&') return spreadEither(evaluateSpread(n.right, scope, before), null, before);
   return evaluate(n, scope);
 }
 
 /** The spread of one of two values: `either` of them, or an object of every option of both, with those that differ UNKNOWN. */
-function spreadEither(a: Value, b: Value): Value {
+function spreadEither(a: Value, b: Value, before: { [key: string]: Value }): Value {
   const x: Value = a ?? table<Value>();
   const y: Value = b ?? table<Value>();
   if (!isObject(x) || !isObject(y) || OPEN.has(x) || OPEN.has(y)) return UNKNOWN;
   const one = either(x, y, undefined);
   if (one !== UNKNOWN) return one;
+  // By themselves both do, or neither: over the options before the spread, one may (an empty branch after `ssr: true`).
+  const pages = (v: Value) => rendersPages({ ...before, ...(v as object) }, undefined);
+  if (pages(x) !== pages(y)) return pages(x) ? x : y;
   const out: { [key: string]: Value } = table<Value>();
   for (const name of Object.keys(x).concat(Object.keys(y))) out[name] = name in x && name in y && same(x[name], y[name]) ? x[name] : UNKNOWN;
   return out;
@@ -422,7 +428,11 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
     return (named || member) && Boolean(node.arguments[0]);
   };
   const calls: Node[] = [];
-  for (const node of walk(ast.program)) if (isBuild(node)) calls.push(node);
+  const reports: string[] = [];
+  for (const node of walk(ast.program)) {
+    if (isBuild(node)) calls.push(node);
+    if (node.type === 'ObjectProperty' && propertyKey(node) === 'diagnosticsJson') for (const v of walk(node.value)) if (v.type === 'StringLiteral') reports.push(v.value);
+  }
   if (calls.length === 0) {
     config.unread.push('build call');
     config.outputUnknown = true;
@@ -432,6 +442,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   calls.sort((a, b) => a.start - b.start);
   const changes = changesIn(ast.program, isBuild);
   const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set() }, file));
+  for (const c of read) if (c.unread.includes('diagnosticsJson')) c.diagnosticsMaybe = reports;
   if (read.length === 1) return read[0];
   const picked = pickCall(read, embedded());
   const others = read.filter((c) => c !== picked).flatMap((c) => writes(c) ?? []);

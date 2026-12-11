@@ -864,7 +864,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     // A build whose manifest verify did not find left none to read: one there is an earlier build's.
     const manifestOfRun = () => (st.steps.dist === 'skipped' ? null : readManifest(manifestPath));
     const catalogue = catalogueFor(report.versions.core);
-    const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
+    const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [config.diagnosticsJson] : (config?.diagnosticsMaybe ?? [])).map((file) => path.resolve(project.npmDir, file))];
     // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
     const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
     const before = snapshotInputs(project.root, skip, sources);
