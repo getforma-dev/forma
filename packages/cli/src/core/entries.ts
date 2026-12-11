@@ -44,6 +44,8 @@ export interface BuildConfig {
   /** Page name to SSR entry. Keyed by project text: no prototype (table.ts). */
   ssrEntryPoints: Record<string, string>;
   navigationGroups: NavigationGroup[];
+  /** The client files that the navigation groups give as literal strings, each with its place in build.ts (BB-169). */
+  navigationClients?: Array<{ client: string; line: number; column: number }>;
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
@@ -340,6 +342,13 @@ function startOf(node: Node): { line: number; column: number } | undefined {
   return start ? { line: start.line, column: start.column + 1 } : undefined;
 }
 
+/** Where build.ts gives an object's `key`, else where it writes the object. */
+function valueAt(object: object, key: string): { line: number; column: number } {
+  const literal = LITERAL.get(object);
+  const prop = literal?.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === key);
+  return startOf(prop?.value ?? literal) ?? { line: 0, column: 0 };
+}
+
 /** The `entryPoints` key of the build options, when they are an object literal (or a const bound to one). */
 function entryPointsKey(options: Node, scope: Scope): Node {
   let node = options;
@@ -532,9 +541,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
         ssr: e.ssr !== false,
       });
       if (config.entryPoints.slice(0, -1).some((before) => before.outfile === e.outfile)) {
-        const literal = LITERAL.get(e);
-        const key = literal.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === 'outfile');
-        (config.repeated ??= []).push({ outfile: e.outfile, ...(startOf(key?.value ?? literal) ?? { line: 0, column: 0 }) });
+        (config.repeated ??= []).push({ outfile: e.outfile, ...valueAt(e, 'outfile') });
       }
     }
   } else if (entries !== undefined) config.unread.push('entryPoints');
@@ -559,6 +566,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
       // An owner that is not a literal string is dropped, and said so.
       if (owners.length !== g.owners.length) config.unread.push('navigationGroups[]');
       config.navigationGroups.push({ id: typeof g.id === 'string' ? g.id : '', owners });
+      if (typeof g.client === 'string' && known(g, 'client')) (config.navigationClients ??= []).push({ client: g.client, ...valueAt(g, 'client') });
     }
   } else if (groups !== undefined) config.unread.push('navigationGroups');
   if (dropped('navigationGroups')) unreadOnce('navigationGroups');

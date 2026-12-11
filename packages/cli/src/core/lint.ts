@@ -33,7 +33,8 @@
 //
 // CHECK-001 on a browser page: its entry, or a file that a module of it imports
 // by a relative path, is not there (BB-126, BB-169). A server-rendered page's
-// is the compiler layer's to find.
+// is the compiler layer's to find. On build.ts: a navigation group's client file
+// that is not there (BB-169).
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
@@ -625,7 +626,7 @@ const TS_FOR_JS: ReadonlyArray<[RegExp, string[]]> = [
   [/\.cjs$/, ['.cts']],
 ];
 
-/** Whether the app's build finds a file for a relative import, as esbuild resolves one (BB-169). */
+/** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
 function buildResolves(fromDir: string, specifier: string): boolean {
   // A `?query` or `#hash` is tried as part of the name, and then without.
   return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
@@ -737,6 +738,12 @@ function named(name: string): string {
   return shown.startsWith('"') ? shown : `'${shown}'`;
 }
 
+/** esbuild's words for a file that is not there. */
+function notResolved(specifier: string): string {
+  const shown = projectText(specifier);
+  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
+}
+
 /** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
 function outfileLocation(source: string, outfile: string): { line: number; column: number } {
   const lines = source.split(/\r?\n/);
@@ -807,6 +814,13 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
   }
 
+  // BB-169: a navigation group's client file, which the build bundles with the
+  // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
+  for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
+    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
+  }
+
   // CHECK-103: pages the reader could not find are named once, on build.ts.
   const unreadKeys = pagesUnread(config);
   if (unreadKeys.length) {
@@ -843,8 +857,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
                 layer.unparsed.push({ page, file: unread, ...at });
               },
               onUnresolved: (importer, { specifier, line, column }) => {
-                const shown = projectText(specifier);
-                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}` });
+                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
               },
               onUnread: (unread, why) => {
                 if (why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
