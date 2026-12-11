@@ -11,7 +11,7 @@
 // end of the pipe closed before forma has started, so its write meets EPIPE.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, symlinkSync } from 'node:fs';
+import { closeSync, cpSync, mkdirSync, openSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -119,6 +119,50 @@ describe.runIf(POSIX)('BB-079: the reader of stderr has gone, or both', () => {
     const r = await withReaderGone(tempDir(), ['docs', 'core-api'], ['stdout', 'stderr']);
     expect(r.signal).toBeNull();
     expect(r.status).toBe(0);
+  });
+});
+
+/** Runs the bin with `stream` a file opened for reading only, so that forma's write to it fails with EBADF. */
+async function withUnwritable(cwd: string, argv: string[], stream: 'stdout' | 'stderr'): Promise<Ended> {
+  const file = path.join(tempDir(), 'read-only');
+  writeFileSync(file, '');
+  const fd = openSync(file, 'r');
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [BIN, ...argv], { cwd, env: env(), stdio: ['ignore', stream === 'stdout' ? fd : 'pipe', stream === 'stderr' ? fd : 'pipe'], timeout: 20_000 });
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.on('data', (chunk) => (stdout += chunk));
+      child.stderr?.on('data', (chunk) => (stderr += chunk));
+      child.on('error', reject);
+      child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// The integration review of round 3 (2026-12-11): a stream error that is no
+// gone reader (a descriptor that takes no writes, a full disk) was thrown
+// into BB-069's guard, which drops what arrives after the answer: forma
+// printed nothing and exited 0.
+describe.runIf(POSIX)('BB-079: an answer that cannot be written is never a success', () => {
+  for (const argv of [['docs', 'core-api'], ['--version'], ['--help'], ['--json', 'explain', 'BUILD-610']]) {
+    it(`forma ${argv.join(' ')}, stdout not writable: one line on stderr, exit 1`, async () => {
+      const r = await withUnwritable(tempDir(), argv, 'stdout');
+      expect(r.signal).toBeNull();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toBe('forma: the answer could not be written to stdout (EBADF)\n');
+    });
+  }
+
+  it('a refusal keeps its status, 2: stdout not writable under --json, stderr not writable in text', async () => {
+    const json = await withUnwritable(tempDir(), ['--json', 'explain', 'NOPE'], 'stdout');
+    expect(json.status).toBe(2);
+    expect(json.stderr).toBe('forma: the answer could not be written to stdout (EBADF)\n');
+    const text = await withUnwritable(tempDir(), ['explain', 'NOPE'], 'stderr');
+    expect(text.status).toBe(2);
+    expect(text.stdout).toBe('');
   });
 });
 

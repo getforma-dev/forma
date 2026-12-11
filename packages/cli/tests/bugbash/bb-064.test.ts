@@ -26,17 +26,20 @@ const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 const POSIX = process.platform !== 'win32';
 
 interface Answer {
+  ok: boolean;
   done: boolean;
+  stale: boolean;
   next: string[];
   steps: Record<string, string>;
   info: string[];
   diagnostics: Array<{ code: string }>;
 }
 
-/** forma verify full --json in `root`; `sig` is sent to it once the file `marker` exists (a step's child wrote it). */
-async function stopped(root: string, marker: string, sig: NodeJS.Signals, bin?: string) {
+/** forma verify full in `root`, as `form` says; `sig` is sent to it once the file `marker` exists (a step's child wrote it). */
+async function stoppedRun(root: string, marker: string, sig: NodeJS.Signals, form: 'json' | 'text', bin?: string) {
   const env = { ...verifyEnv(bin), FORMA_CLI_REEXEC: '1', MARKER: marker };
-  const child = spawn(process.execPath, [BIN, 'verify', 'full', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const argv = form === 'json' ? ['--json'] : [];
+  const child = spawn(process.execPath, [BIN, 'verify', 'full', ...argv], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (chunk) => (out += chunk));
   const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
@@ -45,7 +48,13 @@ async function stopped(root: string, marker: string, sig: NodeJS.Signals, bin?: 
   expect(existsSync(marker)).toBe(true);
   child.kill(sig);
   const end = await closed;
-  return { ...end, body: JSON.parse(out) as Answer };
+  return { ...end, out };
+}
+
+/** The same run with --json, its answer parsed. */
+async function stopped(root: string, marker: string, sig: NodeJS.Signals, bin?: string) {
+  const r = await stoppedRun(root, marker, sig, 'json', bin);
+  return { code: r.code, signal: r.signal, body: JSON.parse(r.out) as Answer };
 }
 
 /** How a process that died of `sig` is seen: by the signal, or as 128 + its number. */
@@ -60,12 +69,30 @@ describe.skipIf(!POSIX)('BB-064: a signal to verify is not the app failing', () 
       const r = await stopped(stackApp(SLEEPS), marker, sig);
       expect(diedOf(r, sig)).toBe(true);
       expect(r.body.diagnostics).toEqual([]);
+      expect(r.body.ok).toBe(false);
       expect(r.body.done).toBe(false);
       expect(r.body.steps).toEqual({ build: 'stopped' });
       expect(r.body.info).toEqual([`stopped by ${sig}; nothing after it ran`]);
       expect(r.body.next).toEqual(['Run forma verify full again']);
     }, 60_000);
   }
+
+  // The integration review of round 3 (2026-12-11): the answer of a stopped run read `forma verify full: passed` over `build stopped`.
+  it("the text's first line says stopped, never passed", async () => {
+    const r = await stoppedRun(stackApp(SLEEPS), path.join(tempDir(), 'started'), 'SIGINT', 'text');
+    expect(diedOf(r, 'SIGINT')).toBe(true);
+    expect(r.out).toContain('\nforma verify full: stopped\n');
+    expect(r.out).not.toContain('passed');
+    expect(r.out).toContain('\nsteps: build stopped\n');
+  }, 60_000);
+
+  it('a run that is stopped and stale says run it again once', async () => {
+    const edits = "require('fs').appendFileSync('src/home/app.tsx', '// an edit while verify runs\\n');\n";
+    const r = await stopped(stackApp(edits + SLEEPS), path.join(tempDir(), 'started'), 'SIGTERM');
+    expect(r.body.stale).toBe(true);
+    expect(r.body.info.some((l) => l.startsWith('inputs changed while verify ran: admin/src/home/app.tsx'))).toBe(true);
+    expect(r.body.next).toEqual(['Run forma verify full again']);
+  }, 60_000);
 
   it('SIGTERM while the server starts: no VERIFY-003, the bind step stopped', async () => {
     const root = stackApp(WRITES_MANIFEST());
