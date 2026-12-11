@@ -175,7 +175,10 @@ client launches it from the app root with
 else (an npx cache, a global install, this checkout) it refuses with `CLI-015`.
 It has no `--root` flag (D53): a client that needs an absolute line uses the
 absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
-and that path fixes the root.
+and that path fixes the root. In a worktree whose `admin/node_modules` links to
+another checkout's, it still serves the worktree the path names, and prints
+one line to stderr at startup that names where its `admin/node_modules` come
+from.
 
 The server speaks stdio only: it opens no socket and no listener, and never
 re-executes another CLI (if the bin's version is not the one installed in

@@ -29,7 +29,7 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { hoistedNext, installedAbove, majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
+import { hoistedNext, installedAbove, majorMinor, nextLinesFor, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { declaresPackage, npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
@@ -530,10 +530,12 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     // mismatch, shown through the one version helper (BB-043): quoted, capped.
     const minor = projectMinor(installed);
     if (minor !== cliMinor) {
+      // BB-200: a package-lock.json at this minor means the install is stale, as info and verify say.
+      const stale = cliMinor !== null && staleInstall({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, [{ name: '@getforma/core', version: installed }], cliMinor);
       throw new CliRefusal(
         'CLI-001',
         `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        nextLinesFor(minor),
+        stale ? ['npm ci'] : nextLinesFor(minor),
         { untrusted_fields: ['message'] },
       );
     }

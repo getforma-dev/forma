@@ -346,9 +346,10 @@ function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
 /**
  * BB-200: whether every mismatch is an npm package installed at a minor below
  * `cliMinor` that the npm folder's package-lock.json gives at `cliMinor`: the
- * app is already at this minor, and only its install is stale.
+ * app is already at this minor, and only its install is stale. forma agents
+ * asks it too, so the two doors give one next line for one app.
  */
-function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
+export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
   const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
   if (!read.ok || mismatched.length === 0) return false;
   let doc: unknown;
@@ -493,7 +494,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
   if (cliMinor !== null && staleInstall(project, mismatched, cliMinor)) {
-    const message = `Installed ${list} is older than what the package-lock.json in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
+    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what the package-lock.json in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
     return { versions: full, match: false, mismatched, next: ['npm ci'], message, ...extra };
   }
   const apart = disagreement(project, npm, locked, cliVersion);
