@@ -367,12 +367,35 @@ function foreignLocation(file: string, text: string): boolean {
  * place) when several do or none. A BOM is of the file, not of its first line.
  */
 function authoredLine(file: string, line: number, lineText: string): number {
-  const read = readRegular(file, SOURCE_FILE_CAP);
-  if (!read.ok) return line;
-  const lines = read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/);
+  const lines = sourceLines(file);
+  if (lines === null) return line;
   if (lines[line - 1] === lineText) return line;
   const at = lines.indexOf(lineText);
   return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
+}
+
+/** The lines of source file `file`, as esbuild splits them, its BOM not in the first; null when it cannot be read. */
+function sourceLines(file: string): string[] | null {
+  const read = readRegular(file, SOURCE_FILE_CAP);
+  return read.ok ? read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/) : null;
+}
+
+/** Line `line` (from 1) of source file `file`; null when it cannot be read. */
+export function sourceLine(file: string, line: number): string | null {
+  return line >= 1 ? (sourceLines(file)?.[line - 1] ?? null) : null;
+}
+
+/**
+ * The column a finding shows for esbuild's, which counts UTF-8 bytes from 0
+ * (BB-202): the 1-based character column of `lineText`, the line it is on
+ * (UTF-16 code units, as TypeScript and Babel count), and 0 (no column) when
+ * the line is shorter than that. A line not known keeps esbuild's column plus 1
+ * (BB-020, BB-065 pin it).
+ */
+export function esbuildColumn(byteColumn: number, lineText: string | null): number {
+  if (lineText === null) return byteColumn + 1;
+  const bytes = Buffer.from(lineText, 'utf8');
+  return byteColumn > bytes.length ? 0 : bytes.subarray(0, byteColumn).toString('utf8').length + 1;
 }
 
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
@@ -399,7 +422,8 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     page: entry.page,
     file,
     line: Number(loc?.line) || 0,
-    column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
+    // esbuild's own column counts bytes (BB-202); a plugin's is the plugin's, in characters.
+    column: loc?.column === undefined ? 0 : coded || m.pluginName ? (Number(loc.column) || 0) + 1 : esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)),
     message: coded ? text.replace(LEADING_CODE, '') : text,
     ...(quotes !== undefined ? { quotes } : {}),
   };
@@ -771,7 +795,7 @@ export async function transformVerdict(esbuild: LoadedEsbuild, file: string, dea
   if (thrown === null) return { verdict: 'accepted' };
   const first = thrownMessages(thrown)[0];
   const loc = first?.location ?? null;
-  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0, text: String(first?.text ?? '') };
+  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)) : 0, text: String(first?.text ?? '') };
 }
 
 /** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (BB-202): an esbuild finding's column, in check and verify, counts the
+  characters of its line from 1, as TypeScript and lint findings do, not esbuild's UTF-8 bytes.
+
 - Bug bash round 8 (DOC-24): recipes/testing says that verify full starts the server at
   the app root, as `cargo run` does, also when verify runs in admin/.
 

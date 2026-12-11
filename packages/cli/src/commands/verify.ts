@@ -39,7 +39,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { CLI_CATALOGUE } from '../core/compiler.js';
+import { CLI_CATALOGUE, esbuildColumn, sourceLine } from '../core/compiler.js';
 import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
@@ -346,8 +346,8 @@ const NAMESPACED = /^[^\\/:]{2,}:/;
  * other finding's (BB-065, D68(g)): a file the build named relative to where
  * its script ran (the npm folder) is resolved against that folder, so
  * displayPath shows it from the app root, and the column of an esbuild error
- * line, which esbuild counts from 0, gets 1 added, as forma check adds it
- * (compiler.ts); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
+ * line, which esbuild counts in bytes from 0, is the character column of the
+ * file's line, as forma check gives it (esbuildColumn, BB-202); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
  * parseBuildOutput: the parser returns the build's text as printed.
  * `from` is where the findings came from: only the build's output holds
  * esbuild's and tsc's text forms (VERIFY-001 with a file); the diagnostics JSON is the
@@ -361,7 +361,9 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
     const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
     const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
     const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED && !isTscError(d.message);
-    return { ...d, file, column: esbuild ? d.column + 1 : d.column };
+    if (!esbuild) return { ...d, file };
+    // esbuild counts bytes: the characters of the file's line (BB-202).
+    return { ...d, file, column: esbuildColumn(d.column, NAMESPACED.test(d.file) ? null : sourceLine(file, d.line)) };
   });
 }
 
