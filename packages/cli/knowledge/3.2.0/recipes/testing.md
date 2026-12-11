@@ -8,7 +8,7 @@ Seconds; runs nothing. The compiler, lint and TypeScript layers report findings 
 
 ## 2. Real: `forma verify full`
 
-The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server, checks that every page's props bind, and GETs each route. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
+The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server, checks that every page's props bind, and sends one GET per route without a parameter (open `/blog/:slug` yourself). Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
 
 ## 3. Rust unit tests: `cargo test --locked`
 

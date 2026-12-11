@@ -62,6 +62,6 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
 ## 4. Check, then done
 
 1. In `admin/`, `forma check`. Fix each finding at its file:line; `forma explain <CODE>` shows a failing and a passing example.
-2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and a GET of every route returns 200.
+2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter.
 
 If startup prints BIND-101, a TS field has no Rust field: see [declared-props](declared-props). `missing declared route /settings` means `routes` in build.ts lacks the path.

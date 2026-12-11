@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-135): the `AGENTS.md` block no longer says the compiler
+  refuses what breaks a contract; it says that a component with handlers left
+  out of `activateIslands` renders dead HTML, and that nothing reports it.
+
+- Bug bash round 5 (BB-124): the block, the skill, the README and the recipes
+  say `forma verify full` sends one GET per route without a parameter. They
+  said one per route.
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3
