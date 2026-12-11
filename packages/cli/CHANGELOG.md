@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-091): `forma verify full` starts the app with the `[env]`
+  of its own `.cargo/config.toml`, as `cargo run` does; one info line names what
+  it could not read there. Configs in parent folders and CARGO_HOME, and the
+  CARGO_* variables cargo itself sets, are not given.
+
 - Bug bash round 4 (BB-090): a server that dies while `forma verify full`
   requests its pages is one VERIFY-003 that names the route, and the requests
   stop. Before, each later page was VERIFY-004 and no line said it had exited.

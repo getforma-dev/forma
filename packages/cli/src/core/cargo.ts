@@ -912,6 +912,43 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
   return { dir: path.join(targetDir ?? path.resolve(root, 'target'), sub, 'debug') };
 }
 
+/** The most names of one info line; the rest are counted. */
+const ENV_SHOWN = 5;
+
+/**
+ * `env` with the variables `cargo run` gives the app's binary from `[env]` of
+ * the app's own cargo config (BB-091): `.cargo/config`, else
+ * `.cargo/config.toml`, in the app root. A value is a string, or a table of
+ * `value`, `force` and `relative`, as cargo's documentation says: a variable
+ * of the environment wins unless `force`, and a `relative` value is joined to
+ * the folder that holds `.cargo`. `unread` is there when something was
+ * skipped: the line that says what.
+ */
+export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; unread?: string } {
+  for (const file of ['config', 'config.toml']) {
+    const read = readRegular(path.join(root, '.cargo', file), CARGO_TOML_CAP);
+    if (!read.ok && (read.why === 'missing' || read.why === 'not-file')) continue;
+    const doc = read.ok ? readToml(read.text) : null;
+    const table = doc === null ? null : doc.env === undefined ? {} : tableOf(doc.env);
+    if (table === null) return { env, unread: `[env] of .cargo/${file} could not be read, so the app was started without the variables it sets` };
+    const out = { ...env };
+    const skipped: string[] = [];
+    for (const [name, v] of Object.entries(table)) {
+      const given = isTable(v) ? v : { value: v };
+      const { value, force = false, relative = false } = given;
+      if (typeof value !== 'string' || typeof force !== 'boolean' || typeof relative !== 'boolean' || !/^[^=\0]+$/.test(name) || value.includes('\0')) {
+        skipped.push(quoteArg(name));
+      } else if (force || env[name] === undefined) {
+        out[name] = relative ? path.resolve(root, value) : value;
+      }
+    }
+    if (skipped.length === 0) return { env: out };
+    const more = skipped.length > ENV_SHOWN ? ` and ${skipped.length - ENV_SHOWN} more` : '';
+    return { env: out, unread: `[env] of .cargo/${file}: ${skipped.slice(0, ENV_SHOWN).join(', ')}${more} could not be read, so the app was started without` };
+  }
+  return { env };
+}
+
 /**
  * What the stderr of a cargo command that failed without a compiler message
  * says: the environment's failure (CLI-011 for a Cargo.lock that is missing
