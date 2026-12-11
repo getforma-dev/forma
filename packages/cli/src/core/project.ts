@@ -410,6 +410,36 @@ export function containedPath(root: string, target: string): string {
 }
 
 /**
+ * The file `file` names from the first of `bases` where it is a file whose
+ * real path is inside `root`; null when there is none. For a relative path
+ * some other tool printed from a folder it does not name. Given as joined, or
+ * as its real path when only that is under the root (a link that leads in).
+ */
+export function fileInside(root: string, bases: readonly string[], file: string): string | null {
+  for (const base of bases) {
+    try {
+      const joined = path.resolve(base, file);
+      const realRoot = realpathSync.native(root);
+      const real = realpathSync.native(joined);
+      if (!outsideRoot(realRoot, real) && isFile(real)) return outsideRoot(root, joined) ? real : joined;
+    } catch {
+      // Not there, or not to be resolved: the next base.
+    }
+  }
+  return null;
+}
+
+/**
+ * A Rust path as rustc and file!() name it, from the cargo workspace root
+ * (BB-098): looked for from the app root, then from each folder above it.
+ * Found nowhere inside the app: from the app root.
+ */
+export function rustFile(root: string, file: string): string {
+  if (path.isAbsolute(file)) return file;
+  return fileInside(root, ancestors(root), file) ?? path.resolve(root, file);
+}
+
+/**
  * Why a bounded read returned no text (BB-002). 'dangling-link', 'link-loop'
  * and 'denied' are the containment check's (BB-029): readRegular never gives
  * them.

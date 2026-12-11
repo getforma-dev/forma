@@ -25,7 +25,7 @@
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { readRegular } from './project.js';
+import { readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
@@ -1009,7 +1009,7 @@ export function parseCargo(
         layer: 'rust',
         code: VERIFY_CARGO_FAILED,
         severity: 'error',
-        file: span?.file_name ? path.resolve(root, span.file_name) : '',
+        file: span?.file_name ? rustFile(root, span.file_name) : '',
         line: span?.line_start ?? 0,
         column: span?.column_start ?? 0,
         message: rustc ? `${rustc} ${text}` : text,

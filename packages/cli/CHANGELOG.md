@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-098): in an app that is a member of a cargo workspace
+  above it, a Rust location (cargo's findings, BIND and RENDER lines) is the
+  file inside the app root, `src/main.rs`. Before, it was shown as rustc names
+  it from the workspace root, `apps/minimal/src/main.rs`: no file of the app.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

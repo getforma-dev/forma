@@ -5,7 +5,8 @@
 // the binary exits 1 (spike 0.2):
 //   BIND-101 route / props label: TypeScript declares "label", but Rust has no such field (Rust fields: ["count"]); TypeScript app.tsx:4:39; Rust src/main.rs:20:8
 // The TypeScript file is a basename only; resolveTsFile finds the page's entry
-// through the route, the manifest and build.ts. Rust paths are crate-relative.
+// through the route, the manifest and build.ts. Rust paths are relative to the
+// cargo workspace root (rustFile).
 // BIND-201 (an extra Rust field) is a tracing WARN line on stdout, with ANSI
 // codes even when piped, and the server still starts: a warning. A RENDER code
 // at request time is a tracing ERROR line on stdout in the same Display form.
@@ -33,6 +34,7 @@ import path from 'node:path';
 import type { Manifest } from './build-report.js';
 import { routePages } from './build-report.js';
 import type { BuildConfig } from './entries.js';
+import { rustFile } from './project.js';
 import type { RawVerifyDiagnostic, SourceLocation } from './render.js';
 
 /** Spike 0.2's parser for one stderr line, verbatim. */
@@ -451,7 +453,7 @@ export function parseCodedLine(line: string, severity: 'error' | 'warning'): Raw
 export interface ResolveContext {
   manifest: Manifest | null;
   config: BuildConfig | null;
-  /** The app root, for crate-relative Rust paths. */
+  /** The app root, for Rust paths (rustFile). */
   root: string;
 }
 
@@ -480,7 +482,7 @@ export function resolveTsFile(basename: string, route: string, ctx: ResolveConte
 
 function located(f: BindFinding, ctx: ResolveContext): { ts: SourceLocation | null; rust: SourceLocation | null } {
   const ts = f.ts ? { ...f.ts, file: resolveTsFile(f.ts.file, f.route, ctx) ?? f.ts.file } : null;
-  const rust = f.rust ? { ...f.rust, file: path.isAbsolute(f.rust.file) ? f.rust.file : path.resolve(ctx.root, f.rust.file) } : null;
+  const rust = f.rust ? { ...f.rust, file: rustFile(ctx.root, f.rust.file) } : null;
   return { ts, rust };
 }
 
