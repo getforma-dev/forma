@@ -312,6 +312,10 @@ const EMIT_ONLY = [
   'outFile',
 ] as const;
 
+// Options that only make TypeScript print (BB-152: traceResolution writes to
+// the process's stdout).
+const PRINT_ONLY = ['traceResolution', 'explainFiles', 'listFiles', 'listEmittedFiles', 'diagnostics', 'extendedDiagnostics', 'generateCpuProfile', 'generateTrace'] as const;
+
 /** One TS diagnostic as a finding; one with no file (a global one such as TS2318) is located at the tsconfig. */
 function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnostic | null {
   if (d.category !== ts.DiagnosticCategory.Error && d.category !== ts.DiagnosticCategory.Warning) return null;
@@ -443,7 +447,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     return layer;
   }
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
-  for (const key of EMIT_ONLY) delete options[key];
+  for (const key of [...EMIT_ONLY, ...PRINT_ONLY]) delete options[key];
   const optionsKey = JSON.stringify(options);
   onSession(sessionKey);
   let session = sessions.get(sessionKey);

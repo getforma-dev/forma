@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-152): nothing the app's TypeScript prints (its
+  `traceResolution` trace) reaches `forma check`'s stdout, and in `forma mcp`
+  nothing but the server's own answers does.
+
 - Bug bash round 5 (BB-153): `forma check` runs the app's TypeScript in a worker
   with a 30-second deadline. One that stalls, dies or fills its memory leaves the
   types layer n/a with one info line; before, it took the whole answer with it.
