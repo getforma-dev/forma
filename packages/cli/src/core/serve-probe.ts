@@ -27,6 +27,7 @@ import { logLevel } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
+import { fileInside, rustFile } from './project.js';
 import { projectText, stripUnsafe, type RawVerifyDiagnostic, type VerifyLayer } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
@@ -138,12 +139,22 @@ export function probeUrl(base: string, route: string): URL | null {
   return url.origin === new URL(base).origin ? url : null;
 }
 
+/** A route with a parameter: no one address to request. */
+const PARAMETER = /[{}:*]/;
+
+/** A layout owner, native-router's /_layout: no address of the app. */
+const layoutOwner = (r: Manifest['routes'][string] | undefined): boolean => r?.navigation != null && r.navigation.outlet != null;
+
+/** The routes verify does not request, because they have a parameter (BB-124). */
+export function parameterRoutes(manifest: Manifest): string[] {
+  return Object.entries(manifest.routes).flatMap(([route, r]) => (isLocalRoute(route) && PARAMETER.test(route) && !layoutOwner(r) ? [route] : []));
+}
+
 /** The routes to GET: local, parameterless, not a layout owner; navigation entries flagged. */
 export function probeRoutes(manifest: Manifest): ProbeRoute[] {
   const out: ProbeRoute[] = [];
   for (const [route, r] of Object.entries(manifest.routes)) {
-    if (!isLocalRoute(route) || /[{}:*]/.test(route)) continue;
-    if (r?.navigation && r.navigation.outlet !== null && r.navigation.outlet !== undefined) continue;
+    if (!isLocalRoute(route) || PARAMETER.test(route) || layoutOwner(r)) continue;
     out.push({ route, navigation: !!r?.navigation });
   }
   return out;
@@ -164,6 +175,15 @@ export interface ServeResult {
   stderr: string;
   findings: RawVerifyDiagnostic[];
   pages: number;
+  /** The pages that sent the visitor elsewhere (BB-123). */
+  elsewhere?: Elsewhere[];
+}
+
+/** A page that did not answer 200 because the app chose so (BB-123): the status, and where a redirect leads. */
+export interface Elsewhere {
+  route: string;
+  status: number;
+  to: string | null;
 }
 
 /**
@@ -238,8 +258,9 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null);
+    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null, { root: cwd, printed: () => [proc.stderr(), proc.stdout()] });
     result.pages = probed.pages;
+    result.elsewhere = probed.elsewhere;
     // Let a RENDER line logged for the last request reach the pipe.
     await sleep(150);
     const end = proc.ended();
@@ -257,16 +278,21 @@ export async function serveAndProbe(
 /**
  * One GET per probe route of the manifest on the server at `base` (a loopback
  * URL the server printed). A route that would leave that origin is a finding,
- * never a request. The requests stop when the server `exited`; `last` is the
- * route they came to.
+ * never a request, and so is a status other than 200, but for the answers a
+ * page gives a visitor who is not signed in (`elsewhere`). The requests stop
+ * when the server `exited`; `last` is the route they came to. A page that got
+ * no answer is given the panic that `app`'s server printed while it was
+ * requested, and no other (BB-131).
  */
 export async function probePages(
   base: string,
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
   exited: () => boolean = () => false,
-): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null }> {
+  app: { root: string; printed: () => string[] } = { root: '', printed: () => [] },
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null; elsewhere: Elsewhere[] }> {
   const findings: RawVerifyDiagnostic[] = [];
+  const elsewhere: Elsewhere[] = [];
   let pages = 0;
   let last: string | null = null;
   const finding = (route: string, message: string): RawVerifyDiagnostic => ({
@@ -290,21 +316,32 @@ export async function probePages(
     }
     last = route;
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
-      if (exited()) return { findings, pages, last };
+      if (exited()) return { findings, pages, last, elsewhere };
       pages++;
-      const status = await get(url, route, accept, session);
-      if (typeof status === 'string') {
+      const before = app.printed().map((text) => text.length);
+      const { status, refused, slow, to = null } = await get(url, route, accept, session);
+      if (refused !== undefined) {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
-        return { findings: [localRefusalFinding('serve', status)], pages, last };
+        return { findings: [localRefusalFinding('serve', refused)], pages, last, elsewhere };
       }
       for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
-      if (status === null && exited()) return { findings, pages, last };
-      if (status !== 200) {
-        findings.push(finding(route, `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
+      if (status === null && exited()) return { findings, pages, last, elsewhere };
+      if (status !== null && sentElsewhere(status, to, url)) {
+        if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to });
+      } else if (status !== 200) {
+        const panic = status !== null ? undefined : app.printed().map((text, i) => lastPanic(readLines(text.slice(before[i])))).find((p) => p !== undefined);
+        const said = `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} ${status !== null ? `answered ${status}` : slow ? `gave no answer within ${GET_TIMEOUT_MS / 1000} s` : 'answered nothing (no response)'}`;
+        findings.push({ ...finding(route, panic ? `${said}: ${panic}` : said), ...(panic && panicPlace(panic, app.root)) });
       }
     }
   }
-  return { findings, pages, last };
+  return { findings, pages, last, elsewhere };
+}
+
+/** Whether the page at `url` sent the visitor elsewhere (BB-123): a redirect to another address, a 401 or a 403. */
+function sentElsewhere(status: number, to: string | null, url: URL): boolean {
+  if (status === 401 || status === 403) return true;
+  return to !== null && URL.canParse(to, url.href) && new URL(to, url).href !== url.href;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -321,23 +358,35 @@ export const localRefusalFinding = (layer: VerifyLayer, refusal: string): RawVer
   fix: 'Run forma verify outside the sandbox (with approval), or let it listen and connect on this machine (127.0.0.1); nothing in the app needs a change.',
 });
 
-/** The status of one GET; null when it got no answer, or the refusal (`connect EPERM`) of a sandbox that lets no connection out. */
-async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {
+/** What one GET was answered. */
+interface Answer {
+  /** Null when it got no answer: the connection closed, or verify gave up on it (`slow`, BB-132). */
+  status: number | null;
+  slow?: boolean;
+  /** Where a redirect leads, as the server wrote it. */
+  to?: string | null;
+  /** The refusal (`connect EPERM`) of a sandbox that lets no connection out. */
+  refused?: string;
+}
+
+async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<Answer> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
+  const bound = AbortSignal.timeout(ms);
   const restore = loopbackDirect();
   try {
     const res = await fetch(url, {
       redirect: 'manual',
       headers: accept ? { accept } : {},
-      signal: AbortSignal.timeout(ms),
+      signal: bound,
     });
     await res.arrayBuffer();
-    return res.status;
+    return { status: res.status, to: res.status >= 300 && res.status < 400 ? res.headers.get('location') : null };
   } catch (err) {
-    if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
+    // A bound under the GET's own is what was left of the run's.
+    if (session.remainingMs() <= 0 || (bound.aborted && ms < GET_TIMEOUT_MS)) throw new ExecTimeout(`GET ${projectText(route)}`);
     const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
-    return errno === 'EPERM' || errno === 'EACCES' ? `connect ${errno}` : null;
+    return errno === 'EPERM' || errno === 'EACCES' ? { status: null, refused: `connect ${errno}` } : { status: null, slow: bound.aborted };
   } finally {
     restore();
   }
@@ -363,6 +412,11 @@ const PANIC = /\bpanicked at (.*)$/;
 /** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace; after its first line also an Error line or a log line. */
 const PANIC_END = /^(?:$|note:|stack backtrace:)/;
 const ERROR_START = /^[Ee]rror\b/;
+/** The place in lastPanic's text. */
+const PANIC_PLACE = /^panicked at (.+?):(\d+):(\d+):(?: |$)/;
+
+/** The lines of what a server printed. */
+const readLines = (text: string): string[] => text.split(/\r?\n/).map(stripUnsafe);
 
 /** The last line that passes `test`, or undefined. */
 function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
@@ -377,6 +431,13 @@ function lastPanic(lines: readonly string[]): string | undefined {
   const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || logLevel(l) !== null)));
   const text = end < 0 ? rest : rest.slice(0, end);
   return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
+}
+
+/** Where a panic (lastPanic's text) happened, when that is a file of the app at `root` (BB-131). */
+function panicPlace(panic: string, root: string): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column'> | null {
+  const at = PANIC_PLACE.exec(panic);
+  const file = at && fileInside(root, [root], rustFile(root, at[1]));
+  return file ? { file, line: Number(at[2]), column: Number(at[3]) } : null;
 }
 
 /** What stopped the server, where one stream names it (BB-093), the surest first. */
@@ -397,7 +458,7 @@ function namedCause(lines: readonly string[]): string | undefined {
  * them. Null when the server printed nothing but its listen line.
  */
 export function exitCause(stderr: string, stdout: string): string | null {
-  const read = (text: string) => text.split(/\r?\n/).map(stripUnsafe).filter((l) => !LISTENING.test(l));
+  const read = (text: string) => readLines(text).filter((l) => !LISTENING.test(l));
   const err = read(stderr);
   const out = read(stdout);
   return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], Boolean) ?? null;

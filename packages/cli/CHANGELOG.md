@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-143): verify's headline counts the errors over all
+  findings, not over those a cut answer shows; its JSON has the count as
+  `errors`.
+
+- Bug bash round 5 (BB-132): a page that verify gave up on is 'gave no answer
+  within 10 s', no longer 'no response', and VERIFY-004 names the bound.
+
+- Bug bash round 5 (BB-131): VERIFY-004 for a page that got no answer gives
+  the panic the server printed while it was requested, at its place in the
+  app.
+
+- Bug bash round 5 (BB-130): CLI-007's next and fix lines name the app's own
+  build script: an app without build:ssr is no longer told to run it.
+
+- Bug bash round 5 (BB-125): where BIND or LOAD findings name more than one
+  page, as BIND-110's do, verify's next line no longer says that one run shows
+  one page.
+
+- Bug bash round 5 (BB-124): `forma verify full` names the routes it does not
+  request, because they have a parameter, in an info line.
+
+- Bug bash round 5 (BB-123): a page that answers `forma verify full` with a
+  redirect elsewhere, a 401 or a 403 is an info line, no longer a VERIFY-004:
+  an app with a page behind a sign-in can be done.
+
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
   machine, it could die first and print nothing or half of its JSON. It has 3
