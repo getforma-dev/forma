@@ -46,6 +46,10 @@ export interface CargoMeta {
   packages: CargoPackage[];
   /** The ids `cargo build` builds in the workspace root; null when cargo does not say (before 1.71). */
   defaultMembers: string[] | null;
+  /** The folder cargo names a source from (BB-148). */
+  workspaceRoot?: string;
+  /** The folders cargo writes: its target folder and its build folder (BB-150). */
+  writes?: string[];
 }
 
 /** The most packages and bins of one answer read. */
@@ -61,7 +65,7 @@ export function parseMetadata(stdout: string): CargoMeta | null {
     return null;
   }
   if (doc === null || typeof doc !== 'object') return null;
-  const raw = doc as { packages?: unknown; workspace_default_members?: unknown };
+  const raw = doc as { packages?: unknown; workspace_default_members?: unknown; workspace_root?: unknown; target_directory?: unknown; build_directory?: unknown };
   if (!Array.isArray(raw.packages)) return null;
   const packages: CargoPackage[] = [];
   for (const p of raw.packages.slice(0, META_PACKAGES)) {
@@ -82,7 +86,8 @@ export function parseMetadata(stdout: string): CargoMeta | null {
     });
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;
-  return { packages, defaultMembers: members };
+  const writes = [raw.target_directory, raw.build_directory].filter((dir): dir is string => typeof dir === 'string');
+  return { packages, defaultMembers: members, ...(typeof raw.workspace_root === 'string' ? { workspaceRoot: raw.workspace_root } : {}), writes };
 }
 
 function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {

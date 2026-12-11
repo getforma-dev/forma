@@ -47,7 +47,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-007': { meaning: 'Stale or browser-mode dist for an SSR page', exit: 2, next: 'Run the SSR build' },
   'CLI-008': { meaning: 'Server listened off loopback', exit: 2, next: 'Fix the bind in src/main.rs' },
   'CLI-009': { meaning: 'Differing forma-stack entry in a client config, or a differing skill copy', exit: 2, next: 'Merge the forma-stack entry by hand' },
-  'CLI-010': { meaning: 'cargo or npm network or permission failure', exit: 3, next: 'cargo fetch --locked (with network approval)' },
+  'CLI-010': { meaning: 'The network, a permission or a full disk stopped cargo or npm', exit: 3, next: 'cargo fetch --locked (with network approval)' },
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
   'CLI-013': {
@@ -115,6 +115,19 @@ export class CliRefusal extends Error {
     const fallback = CODES[code].next;
     this.next = next ?? (fallback === null ? [] : [fallback]);
     this.detail = detail;
+  }
+}
+
+/** A command that a signal stopped (BB-151): the door prints it as a refusal, and the process dies of the signal. */
+export class StoppedError extends Error {
+  readonly exit: number;
+  readonly next: string[];
+
+  constructor(message: string, exit: number, next: string[]) {
+    super(message);
+    this.name = 'StoppedError';
+    this.exit = exit;
+    this.next = next;
   }
 }
 

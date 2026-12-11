@@ -871,6 +871,8 @@ export interface VerifyData {
   errors: number;
   diagnostics: VerifyDiagnostic[];
   truncated: boolean;
+  /** The last lines a failed step's tool printed, there only when a finding of that step has no place (BB-129). */
+  output?: { step: VerifyStep; lines: string[] };
   untrusted_fields: string[];
 }
 
@@ -883,7 +885,21 @@ export const VERIFY_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'diagnostics[].ts.file',
   'diagnostics[].rust.file',
   'info[]',
+  'output.lines[]',
 ]);
+
+/** The most lines of `output`, and of each one's characters. */
+const OUTPUT_LINES = 8;
+const OUTPUT_LINE_CAP = 200;
+
+function lastLines(printed: readonly string[], ctx: PathContext): string[] {
+  const out: string[] = [];
+  for (let i = printed.length - 1; i >= 0 && out.length < OUTPUT_LINES; i--) {
+    const line = renderMessage(printed[i], ctx, OUTPUT_LINE_CAP);
+    if (line) out.unshift(line);
+  }
+  return out;
+}
 
 function renderLocation(loc: SourceLocation | null | undefined, ctx: PathContext): SourceLocation | null | undefined {
   if (loc === undefined) return undefined;
@@ -931,6 +947,8 @@ export interface VerifyInput {
   /** Info lines; quoted parts must already be rendered (displayPath, quote). */
   info: string[];
   diagnostics: RawVerifyDiagnostic[];
+  /** Every line the failed step's tool printed, progress left out; the answer takes the last. */
+  output?: { step: VerifyStep; lines: readonly string[] };
   ctx: PathContext;
   catalogue: CatalogueLookup;
 }
@@ -952,6 +970,7 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
     errors,
     diagnostics: page,
     truncated: page.length < all.length,
+    ...(input.output?.lines.length ? { output: { step: input.output.step, lines: [...input.output.lines] } } : {}),
     untrusted_fields: [...VERIFY_UNTRUSTED_FIELDS],
   };
 }
@@ -962,7 +981,8 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
  * A verify run is not cheap to repeat, so there is no cursor: fixing the first
  * findings and running it again shows the rest.
  */
-export function renderVerify(input: VerifyInput): VerifyData {
+export function renderVerify(given: VerifyInput): VerifyData {
+  const input = given.output ? { ...given, output: { step: given.output.step, lines: lastLines(given.output.lines, given.ctx) } } : given;
   const all = input.diagnostics
     .map((d) => renderVerifyDiagnostic(d, input.ctx, input.catalogue))
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1));
@@ -981,6 +1001,9 @@ const DIST_WORDS: Record<DistMode, string> = {
   absent: 'absent (no manifest)',
   unknown: 'not checked',
 };
+
+/** How the text form names the tool of a step whose output it shows. */
+const TOOL_WORDS: Partial<Record<VerifyStep, string>> = { build: 'the build', bind: 'the server', pages: 'the server' };
 
 const loc = (l: SourceLocation) => `${quote(l.file)}:${l.line}:${l.col}`;
 
@@ -1004,6 +1027,7 @@ export function verifyText(data: VerifyData): string {
     if (d.fix) lines.push(`  fix: ${d.fix}`);
   }
   if (data.truncated) lines.push(`(showing ${data.diagnostics.length} of ${n})`);
+  if (data.output) lines.push(`${TOOL_WORDS[data.output.step] ?? data.output.step} printed last:`, ...data.output.lines.map((line) => `  ${toJson(line)}`));
   const steps = Object.entries(data.steps).map(([k, v]) => `${k} ${v}`);
   if (steps.length) lines.push(`steps: ${steps.join(', ')}`);
   lines.push(`dist: ${DIST_WORDS[data.dist_mode]}`);

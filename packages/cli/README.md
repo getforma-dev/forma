@@ -107,7 +107,7 @@ general one.
 | `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
 | `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
 | `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
-| `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
+| `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
 | `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |

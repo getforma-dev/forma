@@ -17,7 +17,7 @@ function stopped(...stderr: string[]): { routes: Array<string | undefined>; next
 
 describe('BB-125: the next line of a server that stopped at start', () => {
   it('is the plain one when the answer lists every page', () => {
-    const plain = [VERIFY_NEXT.fixThenVerify('full')];
+    const plain = [VERIFY_NEXT.fixThenVerify('full', false)];
     expect(stopped(unbound('/blog'), unbound('/about'))).toEqual({ routes: ['/blog', '/about'], next: plain });
     expect(stopped(unbound('/blog')).next).toEqual(plain);
     expect(stopped(load('/'), load('/about'))).toEqual({ routes: ['/', '/about'], next: plain });

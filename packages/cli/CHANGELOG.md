@@ -2,9 +2,37 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-151): `forma new` stopped by SIGINT, SIGTERM or SIGHUP
+  says so and what it may have left, and dies of the signal. Before: an
+  internal error, exit 1.
+
+- Bug bash round 5 (BB-150): `forma verify full` is no longer stale because
+  cargo wrote .rs files in its own target or build folder, when that is inside
+  the app under another name.
+
+- Bug bash round 5 (BB-149): a forma handed over to the app's own CLI stops as
+  one command: a signal reaches that CLI, its status or signal is the
+  answer's, and nothing runs on when the forma that was typed is killed.
+
+- Bug bash round 5 (BB-148): in a cargo workspace, a Rust error outside the
+  app is shown as outside it. Before, it was shown in the app's file of the
+  same relative path, when there was one.
+
+- Bug bash round 5 (BB-147): where `Cargo.toml` pins a Forma crate to another
+  version (`=3.1.0`), CLI-001's first next line says which to set there. Its
+  `cargo update` lines fail until that is done.
+
+- Bug bash round 5 (BB-146): a full disk, a read-only file system or a
+  toolchain rustup cannot download is CLI-010, exit 3, with a next line that
+  fits it. Before: VERIFY-002 findings, "The Rust build failed", exit 2.
+
 - Bug bash round 5 (BB-143): verify's headline counts the errors over all
   findings, not over those a cut answer shows; its JSON has the count as
   `errors`.
+
+- Bug bash round 5 (BB-139): `forma verify` reads a plugin error that esbuild
+  prints with no place (`error: BUILD-606 ...`): the BUILD finding with its
+  page, or VERIFY-001 with its text, not "Build failed with 1 error:".
 
 - Bug bash round 5 (BB-132): a page that verify gave up on is 'gave no answer
   within 10 s', no longer 'no response', and VERIFY-004 names the bound.
@@ -15,6 +43,10 @@
 
 - Bug bash round 5 (BB-130): CLI-007's next and fix lines name the app's own
   build script: an app without build:ssr is no longer told to run it.
+
+- Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
+  gives when rustc gives none, and where a failed step has a finding with no
+  place, `forma verify` shows the last lines of its tool (`output` in --json).
 
 - Bug bash round 5 (BB-125): where BIND or LOAD findings name more than one
   page, as BIND-110's do, verify's next line no longer says that one run shows

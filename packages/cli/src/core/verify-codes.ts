@@ -29,7 +29,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   [VERIFY_CARGO_FAILED]: {
     title: 'The Rust build failed',
     why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
-    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
+    fix: 'Fix the error the message names, then run forma verify full again.',
   },
   [VERIFY_SERVER_EXITED]: {
     title: 'The server exited before verify finished its requests',
@@ -68,8 +68,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-010': {
     title: CODES['CLI-010'].meaning,
-    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, or a permission error.',
-    fix: 'Run cargo fetch --locked once with network approval, or leave the sandbox that refused it, then run forma verify full again.',
+    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, a permission error, or a full disk.',
+    fix: 'Run cargo fetch --locked once with network approval, leave the sandbox that refused it, or free disk space, as the message says; then run forma verify full again.',
   },
   'CLI-014': {
     title: CODES['CLI-014'].meaning,

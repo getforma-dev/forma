@@ -5,7 +5,7 @@
 // line break reaches a door, and none passes 300 characters), so only the
 // next lines below the head start with `next:`.
 
-import { CODES, CliRefusal, type UsageError } from './codes.js';
+import { CODES, CliRefusal, StoppedError, type UsageError } from './codes.js';
 import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.js';
 
 /**
@@ -25,7 +25,7 @@ function renderDetail(value: unknown): unknown {
   return value;
 }
 
-export function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
+export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
     const json: Record<string, unknown> = {
       schema: 'forma-refusal/1',
@@ -41,7 +41,7 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
     }
     return json;
   }
-  return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: usageMessage(err), next: err.next };
+  return { schema: 'forma-refusal/1', ok: false, code: null, kind: err instanceof StoppedError ? 'stopped' : 'usage', message: usageMessage(err), next: err.next };
 }
 
 /**
@@ -68,11 +68,11 @@ function oneLine(message: string): string {
  * argument): the parse sites quote it, and it is stripped and capped again
  * here, so no door prints it raw (plan §10 "Untrusted output").
  */
-function usageMessage(err: UsageError): string {
+function usageMessage(err: StoppedError | UsageError): string {
   return cap(oneLine(err.message), MESSAGE_CAP);
 }
 
-export function refusalText(err: CliRefusal | UsageError): string {
+export function refusalText(err: CliRefusal | StoppedError | UsageError): string {
   const head =
     err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
