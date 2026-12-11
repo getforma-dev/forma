@@ -50,6 +50,7 @@ import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
+import { standardAttribute, svgSpelling } from './html-attributes.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
 import { isInsideRel, projectPath, projectText, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
@@ -62,8 +63,18 @@ const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
   fix: "Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own.",
 });
 
+/** The property a TS2322 says one of jsx.d.ts's attribute types lacks, or null. */
+function lackingAttribute(message: string): string | null {
+  return /Property '([^']+)' does not exist on type '\w*(?:HTML|SVG)Attributes\b/.exec(message)?.[1] ?? null;
+}
+
+/** Whether that type is one of an SVG element's (SVGAttributes<SVGPathElement>), not an HTML element's. */
+function onSvgType(message: string): boolean {
+  return /does not exist on type '\w*SVG\w*Attributes\b/.test(message);
+}
+
 /** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
-const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | RegExp; fix: string }[] = [
+const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | ((message: string) => boolean); fix: string | ((message: string) => string) }[] = [
   {
     // TS2345 where the row is a function with a block body.
     codes: ['TS2322', 'TS2345'],
@@ -76,18 +87,32 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | R
     fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
   },
   {
+    // A camelCase SVG name (vectorEffect): in an <svg> the compiler refuses it (BUILD-610), so the line names SVG's spelling.
+    codes: ['TS2322'],
+    message: (message) => onSvgType(message) && svgSpelling(lackingAttribute(message) ?? '') !== null,
+    fix: (message) =>
+      `Write it ${svgSpelling(lackingAttribute(message) ?? '')}, as SVG does (in an <svg> the compiler reads only that spelling); if TypeScript still lacks it, declare that spelling in admin/src/jsx.d.ts as \`forma docs recipes/form-post\` shows`,
+  },
+  {
     // A standard attribute the page still renders (inputmode, datetime), on one of jsx.d.ts's attribute types.
     codes: ['TS2322'],
-    message: /Property '[^']+' does not exist on type '\w*(?:HTML|SVG)Attributes\b/,
+    message: (message) => standardAttribute(lackingAttribute(message) ?? '', onSvgType(message)),
     fix: "Forma 3.2's JSX types lack some standard attributes; use the spelling TypeScript suggests, or declare it in admin/src/jsx.d.ts as `forma docs recipes/form-post` shows",
+  },
+  {
+    // Any other name there (React's key and defaultValue, a misspelt name): the page would ship it dead (BB-197).
+    codes: ['TS2322'],
+    message: (message) => lackingAttribute(message) !== null,
+    fix: "This is no attribute of HTML that Forma renders: correct its spelling, or remove it; React's defaultValue is value= in Forma, and a row's key is createList's key function",
   },
 ];
 
 /** The catalogue entry of a TypeScript error; a TypeScript-only app has no admin/ folder, so its fix lines name src/ at the app root. */
 export function typesCatalogue(code: string, message = '', mode?: Project['mode']): CatalogueEntry {
-  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message.test(message)));
+  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
   if (!known) return TYPES_CATALOGUE_ENTRY;
-  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? known.fix.replaceAll('admin/src/', 'src/') : known.fix };
+  const fix = typeof known.fix === 'string' ? known.fix : known.fix(message);
+  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? fix.replaceAll('admin/src/', 'src/') : fix };
 }
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */

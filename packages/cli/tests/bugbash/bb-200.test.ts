@@ -1,0 +1,45 @@
+// BB-200 (bug bash round 8, D.1): a 3.2 app (package-lock.json at 3.2.0) with a
+// 3.1.0 install left in its node_modules was told to upgrade the app to Forma
+// 3.2 and given an npm i line that rewrites its committed ranges. The fault is
+// the install: the next line is npm ci in that folder. An app whose own
+// declarations are below 3.2 keeps the upgrade guide line.
+
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { findProject } from '../../src/core/project.js';
+import { readVersions, UPGRADE_GUIDE_LINE } from '../../src/core/versions.js';
+import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
+
+const OLD = { core: '3.1.0', build: '3.1.0', compiler: '3.1.0' };
+
+/** A package-lock.json (lockfile 3) that gives every Forma package at `version`. */
+function lock(npmDir: string, version: string): void {
+  const packages: Record<string, unknown> = { '': { name: 'admin', dependencies: { '@getforma/core': '^3.2.0' } } };
+  for (const name of ['core', 'build', 'compiler']) packages[`node_modules/@getforma/${name}`] = { version };
+  write(path.join(npmDir, 'package-lock.json'), JSON.stringify({ name: 'admin', lockfileVersion: 3, requires: true, packages }));
+}
+
+const read = (root: string) => readVersions(findProject(root), '3.2.1');
+
+describe('BB-200: a stale install is not an old app', () => {
+  it('a stack app whose package-lock.json gives 3.2: npm ci in admin/, and no upgrade line', () => {
+    const root = makeStack(tempDir(), OLD);
+    lock(path.join(root, 'admin'), '3.2.0');
+    const report = read(root);
+    expect(report.match).toBe(false);
+    expect(report.next).toEqual(['npm ci']);
+    expect(report.message).toContain('admin/');
+  });
+
+  it('a TypeScript-only app: npm ci in its own folder', () => {
+    const root = makeTsOnly(tempDir(), { core: '3.1.0', build: '3.1.0' });
+    lock(root, '3.2.0');
+    expect(read(root).next).toEqual(['npm ci']);
+  });
+
+  it('guard: an app whose package-lock.json gives 3.1 keeps the upgrade guide line', () => {
+    const root = makeStack(tempDir(), OLD, null);
+    lock(path.join(root, 'admin'), '3.1.0');
+    expect(read(root).next[0]).toBe(UPGRADE_GUIDE_LINE);
+  });
+});

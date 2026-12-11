@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (BB-199): a cargo workspace member with no Cargo.lock of its own, below a
+  workspace that has one, gets info's line that the crate versions were not compared.
+
+- Bug bash round 8 (BB-200): Forma packages installed below the minor that the npm folder's
+  package-lock.json gives are a stale install: CLI-001's next line is `npm ci`, with no upgrade line.
+
+- Bug bash round 8 (BB-198): `forma mcp` serves the app its launch path names, even where admin/node_modules
+  is a link to another checkout's, and says once on stderr where its node_modules come from.
+
+- Bug bash round 8 (BB-197): the jsx.d.ts fix line of a TS2322 is for a standard HTML or SVG
+  attribute only (capture included); any other name (key, defaultValue, a misspelling) is to be corrected
+  or removed. A camelCase SVG name (vectorEffect) gets the line with SVG's spelling (vector-effect).
+
 - Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
   dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
 

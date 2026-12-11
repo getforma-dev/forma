@@ -13,6 +13,7 @@ import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToml, type TomlValue } from './cargo.js';
+import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
@@ -330,12 +331,40 @@ export function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
-/** Whether a Cargo.toml is in a folder above the app's `root`: cargo may take the app for a member of its workspace. Existence only: nothing there is read. */
-function cargoTomlAbove(root: string): boolean {
+/**
+ * Whether `file` is in a folder above the app's `root`: with a Cargo.toml there,
+ * cargo may take the app for a member of its workspace, and use a Cargo.lock
+ * there. Existence only: nothing there is read.
+ */
+function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
   for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, 'Cargo.toml'))) return true;
+    if (existsSync(path.join(dir, file))) return true;
   }
   return false;
+}
+
+/**
+ * BB-200: whether every mismatch is an npm package installed at a minor below
+ * `cliMinor` that the npm folder's package-lock.json gives at `cliMinor`: the
+ * app is already at this minor, and only its install is stale.
+ */
+function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
+  const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
+  if (!read.ok || mismatched.length === 0) return false;
+  let doc: unknown;
+  try {
+    doc = parseJson(read.text);
+  } catch {
+    return false;
+  }
+  const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
+  return mismatched.every(({ name, version }) => {
+    const installed = projectMinor(version);
+    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+    // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
+    const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
+    return typeof locked === 'string' && projectMinor(locked) === cliMinor;
+  });
 }
 
 /** The info line for crate versions that were not compared (BB-166). */
@@ -434,13 +463,15 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const read = readContained(project.root, path.join(project.root, 'Cargo.lock'), CARGO_LOCK_CAP);
     const lock = read.ok ? read.text : null;
     if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
+    const cargo = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+    const doc = cargo.ok ? readToml(cargo.text) : null;
+    // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read the app's own.
+    const compared = doc?.workspace !== undefined || !fileAbove(project.root, 'Cargo.toml');
+    // BB-199: a member with no Cargo.lock of its own builds with the one above it, which is not read.
+    if (!compared && !read.ok && read.why === 'missing' && fileAbove(project.root, 'Cargo.lock')) info.push(LOCK_NOT_COMPARED);
     if (lock !== null) {
-      const cargo = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
-      const doc = cargo.ok ? readToml(cargo.text) : null;
       const own = doc?.package;
       const crates = parseCargoLock(lock, typeof own === 'object' && own !== null && !Array.isArray(own) && typeof own.name === 'string' ? own.name : undefined);
-      // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read this one.
-      const compared = doc?.workspace !== undefined || !cargoTomlAbove(project.root);
       if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);
       if (compared) for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
@@ -461,6 +492,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
+  if (cliMinor !== null && staleInstall(project, mismatched, cliMinor)) {
+    const message = `Installed ${list} is older than what the package-lock.json in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
+    return { versions: full, match: false, mismatched, next: ['npm ci'], message, ...extra };
+  }
   const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {
