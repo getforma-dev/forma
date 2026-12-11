@@ -102,6 +102,13 @@ describe('a crate inside the app that Cargo.toml names by path is read (BB-144)'
     expect(scan.whole).toBe(false);
   });
 
+  it('a crate that the workspace excludes from its members is not read', () => {
+    const excluded = (more: string) => app({ ...WEB, 'Cargo.toml': `${PACKAGE('app')}${more}[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/web"]\n`, 'src/main.rs': embed('admin/static/') + MAIN });
+    expect(dist(excluded(''))).toMatchObject({ link: { state: 'differs' }, codes: ['CLI-007'] });
+    // A dependency is the app's all the same.
+    expect(dist(excluded('[dependencies]\nweb = { path = "crates/web" }\n'))).toEqual({ link: { state: 'same' }, codes: [], info: '' });
+  });
+
   it('a folder that a target or a crate outside the app names is no crate of the app', () => {
     const root = app({ 'Cargo.toml': `${PACKAGE('app')}[[bin]]\nname = "app"\npath = "src/main.rs"\n[dependencies]\nother = { path = "../other" }\n` });
     expect(scanRust(root)).toMatchObject({ whole: true, unknown: [] });
@@ -132,6 +139,19 @@ describe('a crate inside the app that could not be read: nothing is claimed (BB-
     expect(r.info).not.toContain(NO_FOLDER);
     expect(pageStruct(scan, 'home')).toBe('unknown');
     expect(routeRegistered(scan, '/')).toBe('unknown');
+  });
+
+  it.skipIf(process.platform === 'win32')('a crate folder in the app that leads outside it is not read', () => {
+    const outside = tempDir();
+    write(path.join(outside, 'Cargo.toml'), PACKAGE('web'));
+    write(path.join(outside, 'src', 'lib.rs'), PAGE);
+    const root = app({ ...main, 'crates/x': '' });
+    symlinkSync(outside, path.join(root, 'crates', 'web'));
+    const scan = scanRust(root);
+    expect(scan).toMatchObject({ whole: false, unknown: ['crates/web could not be read'] });
+    expect(scan.files.filter((f) => !f.startsWith(root))).toEqual([]);
+    expect(dist(root)).toMatchObject({ link: { state: 'unknown' }, codes: [] });
+    expect(pageStruct(scan, 'home')).toBe('unknown');
   });
 
   it.skipIf(process.platform === 'win32')('a Cargo.toml or a source that leads outside the app is not read', () => {
