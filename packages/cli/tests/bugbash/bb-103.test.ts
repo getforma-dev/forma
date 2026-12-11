@@ -38,12 +38,12 @@ function app(files: Record<string, string>, outputDir = 'dist'): string {
 }
 
 /** What verify full's dist step makes of the app: the link, its findings and its info lines. */
-function dist(root: string): { link: DistLink; codes: string[]; info: string[] } {
+function dist(root: string): { link: DistLink; codes: string[]; info: string[]; next: string[] } {
   const project = findProject(root);
   const config = readBuildConfig(project);
   const st: verify.RunState = { diagnostics: [], info: [], steps: {}, next: [] };
   verify.embedLevel(project, config, st);
-  return { link: distLink(project, config), codes: st.diagnostics.map((d) => d.code), info: st.info };
+  return { link: distLink(project, config), codes: st.diagnostics.map((d) => d.code), info: st.info, next: st.next };
 }
 
 const NO_FOLDER = 'no #[folder';
@@ -99,8 +99,8 @@ describe('BB-103: the scan starts from src/main.rs and src/lib.rs', () => {
 
 describe('BB-103: the dist link claims no more than was read', () => {
   it('the build folder embedded in lib.rs is the same, also with another embed in main.rs', () => {
-    expect(dist(app({ 'src/main.rs': MAIN, 'src/lib.rs': embed('"admin/dist/"') }))).toEqual({ link: { state: 'same' }, codes: [], info: [] });
-    expect(dist(app({ 'src/main.rs': embed('"admin/public/"') + MAIN, 'src/lib.rs': embed('"admin/dist/"') }))).toEqual({ link: { state: 'same' }, codes: [], info: [] });
+    expect(dist(app({ 'src/main.rs': MAIN, 'src/lib.rs': embed('"admin/dist/"') }))).toEqual({ link: { state: 'same' }, codes: [], info: [], next: [] });
+    expect(dist(app({ 'src/main.rs': embed('"admin/public/"') + MAIN, 'src/lib.rs': embed('"admin/dist/"') }))).toEqual({ link: { state: 'same' }, codes: [], info: [], next: [] });
   });
 
   it('lib.rs embeds an earlier output folder: CLI-007 at lib.rs', () => {
@@ -108,6 +108,8 @@ describe('BB-103: the dist link claims no more than was read', () => {
     const r = dist(root);
     expect(r.link).toMatchObject({ state: 'differs', file: path.join(root, 'src', 'lib.rs'), line: 2 });
     expect(r.codes).toEqual(['CLI-007']);
+    // The line to act on names the finding's file, not src/main.rs.
+    expect(r.next.join('\n')).not.toContain('src/main.rs');
   });
 
   // Each has an embed of another folder of the frontend, and something the scan did not read.

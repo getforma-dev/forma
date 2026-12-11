@@ -118,7 +118,7 @@ export const VERIFY_NEXT = Object.freeze({
   ssrBuild: ssrBuildIn('in admin/'),
   ssrBuildIn,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
-  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
   /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
   stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
