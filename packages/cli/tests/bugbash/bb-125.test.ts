@@ -24,6 +24,12 @@ describe('BB-125: the next line of a server that stopped at start', () => {
     expect(stopped(bind('/', 'a'), load('/about')).next).toEqual(plain);
   });
 
+  it('sends to a file:line only where a finding has one (BB-129)', () => {
+    const placed = 'BIND-101 route / props count: TypeScript declares it, but Rust has no such field; TypeScript src/home/app.tsx:3:26; Rust src/main.rs:17:10';
+    expect(stopped(placed, load('/about')).next).toEqual([VERIFY_NEXT.fixThenVerify('full', true)]);
+    expect(VERIFY_NEXT.fixThenVerify('full', false)).not.toContain('file:line');
+  });
+
   it('says that one run shows one page when the answer names one', () => {
     expect(stopped(bind('/', 'a'), bind('/', 'b'))).toEqual({ routes: ['/', '/'], next: [VERIFY_NEXT.onePage] });
     expect(stopped(load('/')).next).toEqual([VERIFY_NEXT.onePage]);

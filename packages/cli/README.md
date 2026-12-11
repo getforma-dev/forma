@@ -253,7 +253,8 @@ Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
 compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
 a types layer that fails (a `typescript` without the JS API, an exception
-inside TypeScript), and the compiler and lint findings are kept.
+inside TypeScript, or its worker out of time or memory), and the compiler and
+lint findings are kept.
 
 `forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
 server startup log the agent captured (the app binary's stderr, or both streams
@@ -281,11 +282,12 @@ in one info line.
 and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
 are listed, but the check exits 0 with `ok: true` (`done` stays false).
 
-`forma info` lists each page `admin/build.ts` declares: its route, the mode
+`forma info` lists each page `admin/build.ts` declares: its routes, the mode
 build.ts declares (`ssr` or `browser`), the mode the last build left in
 `admin/dist/manifest.json` (`ssr`, `browser` or `missing`), its entry and the
-`#[derive(PageProps)]` struct it binds in `src/main.rs` or `src/lib.rs` (a read-only
-text scan, `src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
+`#[derive(PageProps)]` struct it binds in the app's crate or in one inside the app
+that `Cargo.toml` names by path (a read-only text scan, `src/core/rust-scan.ts`;
+never cargo). Navigation groups show their owners and,
 from the manifest, their outlets. A page declared `ssr` that the last build left
 in browser mode is flagged `CLI-007` with the SSR build as the next line,
 written for the folder the command ran in (`npm run build:ssr` in `admin/`,
@@ -301,8 +303,8 @@ changes the exit status.
 
 The whole answer stays within the renderer's 12,000-character cap, text and
 JSON alike, as `forma check` does: at most 200 pages from `--cursor`, at most
-32 navigation groups, 64 owners and 64 outlets per group and 64 fields per
-struct, then fewer until it fits. Any cut sets `truncated: true` and says what
+32 navigation groups, 64 owners and 64 outlets per group, 64 routes per page
+and 64 fields per struct, then fewer until it fits. Any cut sets `truncated: true` and says what
 was left out in an `info` line; `pages_total` counts every page, and when more
 pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 
