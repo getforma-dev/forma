@@ -28,30 +28,32 @@
   `server.log/../server.log`, which still read the root's `server.log` where
   the system finds no such file.
 
-- Bug bash round 3 (BB-076): `forma check --log` reads a log written in more
-  than one text encoding, each line in its own: UTF-8 with UTF-16 lines
-  appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8 file), or
-  UTF-16 with UTF-8 lines appended (cmd's `2>>`). Its coded lines are
-  findings, and an info line names what was read (`log: it mixes text
-  encodings (UTF-8, UTF-16 LE); each line was read in its own`). When a coded
-  line still cannot be read, the check refuses (`the log server.log mixes
-  text encodings; save it as UTF-8 and run it again`). Before, one encoding
-  was picked for the whole log from its first bytes: a log that held a
-  BIND-101 line answered `no findings`, exit 0, and whether it did depended
-  on whether the part before the line had an odd or an even number of bytes.
-  A UTF-16 log in one encoding is read as before: after a byte order mark, or
-  a line whose own NUL bytes showed UTF-16, a 0x0A byte that is half of a
-  character (U+4E0A, U+010A, all of Gurmukhi) is no line break, and a line is
-  read in another encoding only where its bytes spell a server code in it. So
-  bytes appended to a UTF-16 log that hold no NUL byte and spell no code are
-  read as UTF-16, as they were (no finding is in them). A UTF-8 log with a
-  stray NUL byte, inside a code or before its last line break, is no mix (it
-  keeps its findings and the info line about NUL bytes). One case is still
-  read as a mix: in a UTF-16 log with no byte order mark, a line that stands
-  before any line whose NUL bytes showed UTF-16, and has no NUL byte before a
-  0x0A byte that is half of a character (a first line that starts with
-  Gurmukhi), is taken for UTF-8 up to that byte. The file, `--log -` and the
-  MCP check tool share the decoder.
+- Bug bash round 3 (BB-076): `forma check --log` no longer answers `no
+  findings` for a log written in more than one text encoding: UTF-8 with
+  UTF-16 lines appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8
+  file), or UTF-16 with UTF-8 lines appended (cmd's `2>>`). The log is read
+  in one encoding, picked for the whole file from its first bytes, and every
+  finding that reading gives is given, as before. When it gives none, and the
+  log has a byte order mark or NUL bytes, its bytes are searched for a server
+  code in five readings: UTF-8, and UTF-16 LE and BE, each from an even and
+  from an odd byte. A code the text does not show where a finding is read (a
+  line's start, after a space or a colon, inside a tracing line) is a line
+  that was not read, and the check refuses: `the log server.log mixes text
+  encodings; save it as UTF-8 and run it again` (usage, exit 2). Before, a
+  log that held a BIND-101 line answered `no findings`, exit 0, and whether
+  it did depended on whether the part before the line had an odd or an even
+  number of bytes. A plain UTF-8 log, with no NUL byte, is never searched and
+  is answered as before; a UTF-16 log in one encoding is decoded as before;
+  a log that was refused as no text keeps that refusal. The search asks for
+  a code's letters only, so a UTF-16 log (or a log with a NUL byte) that
+  gives no finding and names a code only inside other text (`(BIND-101)`,
+  `"code":"BIND-101"`) is refused the same way; saved as UTF-8 it is answered
+  as before. Of a log longer than 1 MiB only the bytes that were read are
+  searched. Two mixes are still answered `no findings`: a log with no byte
+  order mark and no NUL byte (UTF-16 text with no character below U+0100 and
+  no line break, then UTF-8), and a coded line that follows a tracing line of
+  a quiet level with only another encoding's bytes, and no line break,
+  between the two. The file, `--log -` and the MCP check tool share the rule.
 
 - Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
   a tracing line whatever settings tracing-subscriber wrote its head with: no

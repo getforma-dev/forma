@@ -51,6 +51,10 @@ const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
 const CODED_LINE = /(?:^|[\s:])((?:BIND|LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3})(?![\w-])([^]*)$/;
 /** A code of any family the server prints, anywhere in a text: what makes a log worth reading (log-input.ts, BB-040). */
 export const SERVER_CODE = /(?<![\w-])(?:BIND|LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3}(?![\w-])/;
+/** A server code's letters, whatever stands beside them: what the bytes of a log spell, before any line is read. */
+const CODE_LETTERS = /(?:BIND|LOAD|RENDER|MANIFEST|HEAD|FRAME)-\d{3}/g;
+/** A code where the coded fallback (CODED_LINE) reads one: at a line's start, or after a space or a colon. */
+const CODED_PLACES = new RegExp(`(?<=^|[\\s:])${SERVER_CODE.source}`, 'g');
 const CODED_SEPARATOR = /^[\s:]+/;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -579,4 +583,38 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
  */
 export function parseServerLog(text: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
   return parseServerOutput(text, text, ctx);
+}
+
+/** `text` with each ANSI sequence as spaces of its length: every other character stays where it was. */
+const blankAnsi = (text: string) => text.replace(ANSI, (sequence) => ' '.repeat(sequence.length));
+
+/**
+ * Where `text` spells a server code: the index of each code's first letter
+ * (BB-076). What stands beside the letters is not asked: in a log that mixes
+ * encodings it may be another encoding's bytes (`k` before `MANIFEST-101`,
+ * the last byte of UTF-16 BE text with no line break after it). An ANSI
+ * sequence is read as spaces. Linear: one pass, a fixed number of characters
+ * at each position.
+ */
+export function codePlaces(text: string): number[] {
+  return Array.from(blankAnsi(text).matchAll(CODE_LETTERS), (m) => m.index);
+}
+
+/**
+ * How many of the codes `text` spells (codePlaces) stand in a place the
+ * parser reads (BB-076, D69(b)): anywhere in a tracing line, whatever its
+ * level (tracingHead: its message is read, and a quiet level gives no
+ * finding by choice), and in any other line at its start, or after a space
+ * or a colon (the coded fallback's places, which hold every fixed form's
+ * code too). A code anywhere else (after a character that another
+ * encoding's bytes decoded to, or a NUL) is one the parser cannot give.
+ * Linear: each line is read once by tracingHead and once by one pattern.
+ */
+export function codesShown(text: string): number {
+  let shown = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const places = tracingHead(raw.replace(ANSI, '').trim()) ? CODE_LETTERS : CODED_PLACES;
+    shown += blankAnsi(raw).match(places)?.length ?? 0;
+  }
+  return shown;
 }
