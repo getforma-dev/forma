@@ -79,9 +79,97 @@
   true`), forma writes nothing more and exits with the status the command
   reached: 0 for an answer, 2 for a refusal. Before, it died with Node's
   `Unhandled 'error' event ... write EPIPE` stack and exit 1. For `forma mcp`
-  a client that stops reading stdout ends the session as one that closes
-  stdin does (exit 0, nothing on stderr); before, the server died with the
+  a client that stops reading stdout ends the session at once, since no reply
+  can reach it (exit 0, nothing on stderr); before, the server died with the
   same stack and a `MaxListenersExceededWarning`.
+
+- Bug bash round 3 (BB-078): `forma mcp` writes nothing but JSON-RPC frames to
+  stdout, and answers every call it accepted, when the client closes stdin
+  while a call is still running. The calls in flight finish, each within the
+  bounds it has anyway, their replies are written, and then the session
+  closes, so a client that pipes its requests in gets its `check` answer as
+  it gets its `docs` answer. The console stays routed to stderr until the
+  process exits. Before, the session closed at once and the console was given
+  back to stdout while the build still ran: the compiler's next line
+  (`   IR emitted (real): home.ir (758 bytes, 1 islands)`) was written to
+  stdout, raw, and the call got no reply. The same line could reach stdout
+  when the session ended on a transport error during a build.
+
+- Bug bash round 3 (BB-077): `forma check --log link/../file` resolves the
+  link before the `..`, as the system does, and reads that file or refuses
+  it. With `logs` a link to a
+  folder outside the app root, `logs/../server.log` names a file outside the
+  root, and the check now says so (CLI-002, `the log file logs/../server.log
+  is outside the app root`); with a link that stays inside the root, the file
+  the path names is read. Before, `..` was folded as text before any link was
+  resolved, so the check read the root's own `server.log` for a path that
+  names another file, or said `no log file` for a file that exists. The MCP
+  check tool's `log` takes the same path. A path with no link reads the file
+  it read before; that includes `missing/../server.log` and
+  `server.log/../server.log`, which still read the root's `server.log` where
+  the system finds no such file.
+
+- Bug bash round 3 (BB-076): `forma check --log` no longer answers `no
+  findings` for a log written in more than one text encoding: UTF-8 with
+  UTF-16 lines appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8
+  file), or UTF-16 with UTF-8 lines appended (cmd's `2>>`). The log is read
+  in one encoding, picked for the whole file from its first bytes, and every
+  finding that reading gives is given, as before. When it gives none, and the
+  log has a byte order mark or NUL bytes, its bytes are searched for a server
+  code in five readings: UTF-8, and UTF-16 LE and BE, each from an even and
+  from an odd byte. A code the text does not show where a finding is read (a
+  line's start, after a space or a colon, inside a tracing line) is a line
+  that was not read, and the check refuses: `the log server.log mixes text
+  encodings; save it as UTF-8 and run it again` (usage, exit 2). Before, a
+  log that held a BIND-101 line answered `no findings`, exit 0, and whether
+  it did depended on whether the part before the line had an odd or an even
+  number of bytes. A plain UTF-8 log, with no NUL byte, is never searched and
+  is answered as before; a UTF-16 log in one encoding is decoded as before;
+  a log that was refused as no text keeps that refusal. A UTF-16 log whose
+  every character is U+0001 to U+00FF (plain ASCII or Latin-1 text, with a
+  NUL byte in every second place from its first byte to its last) is one
+  encoding for certain, so a code its own text spells where no finding is
+  read (`code=BIND-101`, `(BIND-101)`, the letters LOAD-202 in
+  `DOWNLOAD-2025.zip`) is no mix: the log is answered `no findings`, as the
+  same text in UTF-8 is. In any other searched log (a UTF-16 text with a
+  character past U+00FF or a replaced one, or a log with a NUL byte) the
+  search asks for a code's letters only, and one that gives no finding and
+  names a code only inside other text is refused the same way; saved as
+  UTF-8 it is answered as before. Of a log longer than 1 MiB only the bytes
+  that were read are searched. Three mixes are still answered `no findings`:
+  a log with no byte order mark and no NUL byte (UTF-16 text with no
+  character below U+0100 and no line break, then UTF-8); a coded line that
+  follows a tracing line of a quiet level with only another encoding's
+  bytes, and no line break, between the two; and bytes of two encodings
+  that are, byte for byte, one UTF-16 text of characters up to U+00FF
+  (U+4E00 in one byte order is the letter `N` in the other). The file,
+  `--log -` and the MCP check tool share the rule.
+
+- Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
+  a tracing line whatever settings tracing-subscriber wrote its head with: no
+  timer (`without_time()`), a time that holds a space, a thread name or
+  `ThreadId(01)`, no target (`with_target(false)`), a file and line after the
+  target, or the spans an `#[instrument]` handler adds
+  (`request{method=GET uri=/}:`). The finding has its file, both locations,
+  its route and prop, and a message without tracing's fields; a WARN line is
+  a warning, and an INFO, DEBUG or TRACE line is no finding. Before, only
+  `<one word> LEVEL <target>:` was known: any other shape gave the code with
+  no location and `; Rust src/main.rs:22:5 code="BIND-201" route=/` left in
+  the message, and an INFO line in those shapes that quoted a refusal was an
+  error finding, exit 2. One recognizer reads the head in one pass, so the
+  same line gives the same finding behind a capture prefix too. A level word
+  is the head's only where a head can stand: as the line's first word, after
+  a timer, or after a capture prefix that ends in `|`, `:` or `]`. A timer's
+  words are digits with a time's punctuation and the names a time holds (the
+  months, the days, AM, PM, UTC, GMT). A line that holds a level word
+  anywhere else (`Error: failed with INFO while reading: MANIFEST-101 ...`,
+  `Got INFO from server: MANIFEST-101 ...`, env_logger's `[<time> ERROR app]
+  BIND-101 ...`) is no tracing line and gives the finding it gave before. A
+  thread name may hold spaces. A load line inside a tracing head (`ERROR
+  forma_server::ir: route /about: IR file about.ir: LOAD-102 ...`) keeps its
+  route under every head, the default one included. On stderr, `forma verify full` still leaves a line that starts
+  as the default head does to the stdout pass; a WARN or ERROR line in any
+  other shape is read there by its level, never dropped.
 
 - Bug bash round 3 (BB-073): when the esbuild service gives no answer about a
   browser page file that forma's parser could not read (it did not answer by
