@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-109): `forma check`'s types layer takes every option
+  that only concerns emit away as one set, so a healthy tsconfig.json with
+  `declarationDir`, `isolatedDeclarations`, `mapRoot` or `outFile` no longer
+  gets a TS5069 or TS6082.
+
 - Bug bash round 4 (BB-108): on a page with an island, `forma check` puts a
   CHECK-001 from esbuild at the line of the file, not of the text the compiler
   made of it; a line the file does not have, or has twice, gives the file

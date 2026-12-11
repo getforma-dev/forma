@@ -229,8 +229,25 @@ function cachingHost(ts: TypeScript, options: TS.CompilerOptions, unread: Unread
   return host;
 }
 
-// Options that make no sense without emit, or that ask for emit bookkeeping.
-const EMIT_ONLY = ['composite', 'incremental', 'tsBuildInfoFile', 'emitDeclarationOnly', 'declaration', 'declarationMap'] as const;
+// Options that only concern emit (or its bookkeeping) and that TypeScript
+// ties to one another: one set, so that none is left without the option it
+// needs (BB-109: declarationDir without declaration is TS5069).
+const EMIT_ONLY = [
+  'composite',
+  'incremental',
+  'tsBuildInfoFile',
+  'declaration',
+  'declarationDir',
+  'declarationMap',
+  'emitDeclarationOnly',
+  'isolatedDeclarations',
+  'sourceMap',
+  'inlineSourceMap',
+  'inlineSources',
+  'sourceRoot',
+  'mapRoot',
+  'outFile',
+] as const;
 
 /** One TS diagnostic as a finding; one with no file (a global one such as TS2318) is located at the tsconfig. */
 function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnostic | null {
