@@ -28,7 +28,7 @@ import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
 import { fileInside, rustFile } from './project.js';
-import { projectText, stripUnsafe, type RawVerifyDiagnostic, type VerifyLayer } from './render.js';
+import { projectText, quoteExact, stripUnsafe, type RawVerifyDiagnostic, type VerifyLayer } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
@@ -311,7 +311,9 @@ export async function probePages(
     message,
   });
   for (const route of Object.keys(manifest?.routes ?? {})) {
-    if (unsafeRoute(route)) findings.push(finding(route, `route ${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash, no space at the end); verify sent it no request`));
+    if (!unsafeRoute(route)) continue;
+    const why = route.endsWith(' ') ? `${quoteExact(route)} ends in a space, which no address keeps` : `${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash)`;
+    findings.push(finding(route, `route ${why}; verify sent it no request`));
   }
   for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
     const url = probeUrl(base, route);

@@ -18,8 +18,9 @@
   it is not installed), with `--client` or without.
 
 - Bug bash round 6 (BB-171): `forma verify` also finds the npm that PATH has
-  (a node linked into a prefix, as Homebrew does it). When there is none, its
-  next line runs in the folder it is printed in, with the level that was typed.
+  (a node linked into a prefix, as Homebrew does it). When there is none, it says
+  to install npm, then gives a line that runs in the folder it is printed in,
+  with the level that was typed.
 
 - Bug bash round 6 (BB-170): `forma info` calls a navigation layout one whatever
   `main.rs` says. Before, with a `.fallback` or `.merge` there, the native-router
@@ -32,7 +33,8 @@
 
 - Bug bash round 6 (BB-168): `forma verify full` requests a page whose route
   holds a space, as a browser does (`%20`); before, the route was refused as
-  no path on the server (VERIFY-004), and the app was never done.
+  no path on the server (VERIFY-004), and the app was never done. A route that
+  ends in a space stays refused: no address keeps it.
 
 - Bug bash round 6 (BB-167): `forma check` names a module outside the app root
   that a page imports and its lint layer does not read. Before, a fault there

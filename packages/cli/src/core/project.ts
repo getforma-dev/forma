@@ -261,12 +261,13 @@ export function findProject(cwd: string): Project {
   }
   const bare = chain.find(isStackRoot);
   if (bare !== undefined) return stack(bare);
-  // BB-161: a package.json that does not parse may be the app's.
+  // BB-161: a package.json that does not parse may be the app's. It may be a link to any file, so none of its text is shown.
   for (const dir of chain) {
     const read = readJsonFile(path.join(dir, 'package.json'));
     if (read.ok || read.why !== 'not-json') continue;
-    const file = projectText(path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/'), PATH_ECHO_CAP);
-    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} does not parse: ${projectText(read.error ?? 'it is not JSON')}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
+    const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');
+    const place = / \(line \d+ column \d+\)$/.exec(read.error ?? '')?.[0] ?? '';
+    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
   }
   throw new CliRefusal(
     'CLI-003',
