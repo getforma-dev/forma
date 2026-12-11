@@ -23,7 +23,7 @@ mount(() => Settings({ theme: '' }), '#app');
 
 ## 2. Six edits in three frontend files
 
-- `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners (`['shell', 'home', 'about', 'settings']`); `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
+- `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners; `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
 - `admin/src/navigation.ts`: add `{ id: 'settings', path: 'settings' }` to the shell's `children`.
 - `admin/src/shell/app.tsx`: `<a href="/settings">Settings</a>` in the `<nav>`.
 
@@ -37,7 +37,7 @@ mount(() => Settings({ theme: '' }), '#app');
    }
    ```
    `AppState` gets `settings: PageHandle<SettingsProps>,`. Before `pages.finalize()`, bind it like `about_page`: `let settings_page = pages.bind::<SettingsProps>("settings").unwrap_or_else(...)` with the same error loop, and add `settings: settings_page,` to the `AppState` literal.
-2. Replace the `about: bool` switch with an enum, and `fn branch` with:
+2. Replace the `about: bool` switch with an enum and `fn branch` with:
    ```rust
    #[derive(Clone, Copy)]
    enum Leaf { Home, About, Settings }
@@ -86,4 +86,4 @@ async fn post(State(state): State<Arc<AppState>>, Path(slug): Path<String>, uri:
 }
 ```
 
-`missing` is a `PostProps` that says so. `forma verify full` does not request this route: open one yourself.
+`missing` is a `PostProps` that says so. `forma verify full` does not request this route: open one yourself, both requests of [testing](recipes/testing).

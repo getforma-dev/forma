@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (DOC-26): recipes/testing says verify full sends a navigation route a plain GET and one
+  with `Accept: application/vnd.forma.navigation+json` (both 200), with the two curl lines; add-layout points there.
+
 - Bug bash round 9 (DOC-25): the rules block's native-router row says its pages hold no `browserOnly`
   island (BUILD-827); check's fix line for that BUILD-827 first says to keep widgets outside the group.
 
