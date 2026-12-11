@@ -32,7 +32,7 @@ describe('BB-114: Forma hoisted to a node_modules above the app', () => {
     const err = refusal(root);
     expect([err.code, err.exit]).toEqual(['CLI-003', 3]);
     expect(err.message).toBe(
-      'Forma is installed in node_modules above admin/ (a workspace that hoists packages); forma reads admin/node_modules only; run the next line in admin/',
+      'Forma is installed in node_modules above admin/ (a workspace that hoists packages); forma reads admin/node_modules only; run the next line in admin/, and again after each install at the workspace\'s root',
     );
     expect(err.next).toEqual(['npm install --no-workspaces']);
   });
@@ -50,7 +50,7 @@ describe('BB-114: Forma hoisted to a node_modules above the app', () => {
     install(base, ALL);
     const err = refusal(root);
     expect(err.message).toBe(
-      "Forma is installed in node_modules above the app root (a workspace that hoists packages); forma reads the app root's node_modules only; run the next line in the app root",
+      "Forma is installed in node_modules above the app root (a workspace that hoists packages); forma reads the app root's node_modules only; run the next line in the app root, and again after each install at the workspace's root",
     );
     expect(err.next).toEqual(['npm install --no-workspaces']);
   });

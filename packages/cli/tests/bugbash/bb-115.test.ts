@@ -59,16 +59,18 @@ describe('BB-115: a package pnpm keeps outside admin/node_modules', () => {
     expect(err.next).toEqual(['forma verify build', SETTING]);
   });
 
-  it('a TypeScript-only app has no build to verify: its own folder, and the setting only', async () => {
+  // admin/ is a stack app's npm folder by the Cargo.toml beside it, not by its name.
+  it.each(['web', 'admin'])('a TypeScript-only app in packages/%s: its own folder', async (folder) => {
     const base = tempDir();
-    const web = makeTsOnly(path.join(base, 'packages', 'web'));
+    const web = makeTsOnly(path.join(base, 'packages', folder));
     write(path.join(web, 'node_modules', 'typescript', 'package.json'), JSON.stringify({ name: 'typescript', version: '5.9.3', main: './ts.js' }));
     write(path.join(web, 'node_modules', 'typescript', 'ts.js'), '');
     linkOut(web, 'typescript', pnpmStore(base, 'typescript'));
     const err = await refusal(() => loadTypeScript(web));
     expect(err.message).toBe("pnpm keeps typescript outside the app's node_modules; forma does not load it from there");
     expect(err.next).toEqual([
-      "Set virtualStoreDir to the app's node_modules/.pnpm in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false",
+      'forma verify build',
+      "Or, for forma check: set virtualStoreDir to the app's node_modules/.pnpm in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false",
     ]);
   });
 

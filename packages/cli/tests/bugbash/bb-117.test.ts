@@ -24,7 +24,7 @@ const TEXTS = [
 const LIST_FORM = 'createList(() => props.rows, r => r.id, r => (<li>{r.label}</li>) as HTMLElement)';
 const BROWSER_FORM = 'browserOnly(Impl) as (props: Props) => HTMLElement';
 
-const LIST_FIX = "In a createList row, cast the JSX: r => (<li>…</li>) as HTMLElement (Forma 3.2's types need it)";
+const LIST_FIX = "In a createList row, cast the JSX it returns: (<li>…</li>) as HTMLElement (Forma 3.2's types need it)";
 const BROWSER_FIX = "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)";
 
 // Forma 3.2.0's own declarations of the three names (its jsx.d.ts and index.d.ts).
@@ -72,6 +72,16 @@ describe('BB-117, BB-118: the forms Forma 3.2\'s types take', () => {
     expect(found[0][1]).toBe(LIST_FIX);
     expect(found[1][1]).toBe(BROWSER_FIX);
     expect(found[2][1]).toBe("Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own.");
+  }, 60_000);
+
+  it('a row with a block body is TS2345, and gets the list line too', async () => {
+    const found = await check(page('createList(() => props.rows, r => r.id, r => { return <li>{r.label}</li>; })', BROWSER_FORM));
+    expect(found).toEqual([
+      ['TS2345', LIST_FIX],
+      ['TS2322', "Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own."],
+    ]);
+    const cast = await check(page('createList(() => props.rows, r => r.id, r => { return (<li>{r.label}</li>) as HTMLElement; })', BROWSER_FORM));
+    expect(cast.map(([code]) => code)).toEqual(['TS2322']);
   }, 60_000);
 
   it('the forms themselves are clean', async () => {
