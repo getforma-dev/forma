@@ -709,7 +709,8 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
       edit(root, ...pairs);
       const before = snapshot(root);
       const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
-      expect([err.code, err.message], mark).toEqual(['CLI-004', `${WHY} (its code has no "${mark}"); the generator wrote nothing`]);
+      const where = mark === 'manifest.route(' ? 'the fn that holds pages.finalize()' : 'its code';
+      expect([err.code, err.message], mark).toEqual(['CLI-004', `${WHY} (${where} has no "${mark}"); the generator wrote nothing`]);
       expect(err.detail?.sites, mark).toContainEqual(expect.objectContaining({ file: 'src/main.rs', anchor: mark, found: 0 }));
       const snippet = String(err.detail?.snippet);
       for (const part of ['settings: Option<PageHandle<SettingsProps>>,', 'let settings_page = match manifest.route("/settings").map(|route| route.mode) {', 'Some(RouteMode::Browser) => None,', 'None => render_browser_shell(', 'manifest: &state.manifest,']) {
@@ -718,6 +719,24 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
       expect(snapshot(root)).toEqual(before);
       expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
     }
+  });
+
+  it('manifest.route( counts only in the fn that holds pages.finalize(), where the bind goes: a helper\'s own manifest is CLI-004', async () => {
+    const root = scaffold('minimal');
+    edit(
+      root,
+      ['let manifest =', 'let asset_manifest ='],
+      ['(&manifest)', '(&asset_manifest)'],
+      ['manifest.route(', 'asset_manifest.route('],
+      ['        manifest,\n', '        manifest: asset_manifest,\n'],
+      ['    pages.finalize()', '    if !declared(&asset_manifest, "/") {\n        std::process::exit(1);\n    }\n    pages.finalize()'],
+      ['async fn favicon(', 'fn declared(manifest: &forma_server::AssetManifest, route: &str) -> bool {\n    manifest.route(route).is_some()\n}\n\nasync fn favicon('],
+    );
+    const before = snapshot(root);
+    const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-004', `${WHY} (the fn that holds pages.finalize() has no "manifest.route("); the generator wrote nothing`]);
+    expect(err.detail?.sites).toContainEqual(expect.objectContaining({ file: 'src/main.rs', anchor: 'manifest.route(', found: 0 }));
+    expect(snapshot(root)).toEqual(before);
   });
 
   it('a mark by its qualified path counts: CLI-004 for the import, as bugbash found it', async () => {
@@ -789,6 +808,15 @@ describe('forma add page: which shape src/main.rs has (B-1)', () => {
     const routes = (err: CliRefusal) => String(err.detail?.snippet).split('\n\n').find((p) => p.startsWith('// admin/build.ts, inside routes'))!;
     writeFileSync(path.join(root, 'admin/build.ts'), build.replace("'/': { js: ['home'], css: ['app'] }", "'/': { js: ['home'], css: ['base'] }"));
     expect(routes((await refusal(() => add(root))) as CliRefusal)).toBe("// admin/build.ts, inside routes: { ... }:\n    '/settings': { js: ['settings'], css: ['app'] },");
+    // The last route's css is not plain names: the snippet takes the first plain list, and says so.
+    const first = "// forma does not repeat the css of admin/build.ts's last route here, so /settings has css: ['base'], the first list of plain names in admin/build.ts: change it if this page needs another";
+    for (const [to, note] of [
+      ["'/about': { js: ['about'], css: [STYLES] }", first],
+      ["'/about': aboutRoute", first],
+    ]) {
+      writeFileSync(path.join(root, 'admin/build.ts'), build.replace("'/': { js: ['home'], css: ['app'] }", "'/': { js: ['home'], css: ['base'] }").replace("'/about': { js: ['about'], css: ['app'] }", to));
+      expect(routes((await refusal(() => add(root))) as CliRefusal), to).toBe(`// admin/build.ts, inside routes: { ... }:\n${note}\n    '/settings': { js: ['settings'], css: ['base'] },`);
+    }
     writeFileSync(path.join(root, 'admin/build.ts'), build.replaceAll("css: ['app']", 'css: STYLES'));
     expect(routes((await refusal(() => add(root))) as CliRefusal)).toBe(
       "// admin/build.ts, inside routes: { ... }:\n// forma read no css in admin/build.ts that it can repeat, so /settings has css: [], which is no stylesheet: put its css there\n    '/settings': { js: ['settings'], css: [] },",
