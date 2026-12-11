@@ -12,6 +12,11 @@
 // and from an odd byte). A code the decoded text does not show where the
 // parser reads one (a line's start, after a space or a colon, inside a
 // tracing line) makes the log a mix, and it is refused by name.
+// One kind of log is known to be one encoding's: UTF-16 whose every
+// character is U+0001 to U+00FF (a NUL byte in every second place, first
+// byte to last). In it a code the text itself spells beside its own
+// characters (`code=BIND-101`, `DOWNLOAD-2025`) is no mix, and the log is
+// answered as its UTF-8 is: no findings.
 
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -19,6 +24,7 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { UsageError } from '../../src/core/codes.js';
+import { parseServerLog } from '../../src/core/bind-parse.js';
 import { LOG_TEXT_NEXT, readLog } from '../../src/core/log-input.js';
 import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir } from '../fixtures.js';
@@ -82,6 +88,18 @@ const U8_ODD_THEN_U16 = Buffer.concat([U8('starting up the server now\n'), LE(`$
 const U8_EVEN_THEN_U16 = Buffer.concat([U8('starting up the server now!\n'), LE(`${BIND}\r\n`)]);
 /** PowerShell 5.1's `2>` (a mark, UTF-16 LE, CRLF), then cmd's `2>>` (UTF-8). */
 const U16_THEN_U8 = Buffer.concat([BOM_LE, LE('server starting\r\nlistening soon\r\n'), U8(`${BIND}\n`)]);
+
+/** A seeded generator (mulberry32). */
+function random(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 describe('check --log: a log in two text encodings (BB-076)', () => {
   it('UTF-8 (an even number of bytes), then UTF-16 LE: the BIND-101 line is the finding a UTF-8 log gives', async () => {
@@ -183,6 +201,57 @@ describe('check --log: the mixes the reviews found (BB-076)', () => {
     const r = await check(bytes);
     expect(said(r)).not.toMatch(/^no findings/);
     expect(said(r)).toBe(want);
+  });
+});
+
+// Seeded mixes: two or three parts, each in another encoding than the part
+// before it, one of them with a line that gives a finding when it is read.
+// Every part has an ASCII character, so the log has a NUL byte or a mark.
+describe('check --log: seeded mixes of encodings (BB-076)', () => {
+  it('10,000 logs with a coded line in one of their parts give a finding or are refused, never a clean answer', async () => {
+    const next = random(0xc0de);
+    const pick = <T>(from: T[]): T => from[Math.floor(next() * from.length)];
+    const encodings = [U8, LE, BE];
+    const plain = ['server starting', 'listening soon!', 'ok', 'a', 'done.', 'x=1;', 'café', 'GET /x 200'];
+    const coded = [BIND, MAN, 'BIND-102: count is not a number', 'Error: HEAD-102 title', 'route /about: IR file about.ir: LOAD-102 bad signature', 'FRAME-201'];
+    const ctx = { manifest: null, config: null, root: '/' };
+    const clean: string[] = [];
+    let found = 0;
+    let refused = 0;
+    for (let i = 0; i < 10_000; i++) {
+      const parts: Buffer[] = [];
+      const shape: string[] = [];
+      if (next() < 0.3) parts.push(next() < 0.5 ? BOM_LE : BOM_BE);
+      const count = 2 + Math.floor(next() * 2);
+      const withCode = Math.floor(next() * count);
+      let before = -1;
+      for (let part = 0; part < count; part++) {
+        let encoding = Math.floor(next() * 3);
+        if (encoding === before) encoding = (encoding + 1) % 3;
+        before = encoding;
+        let text = '';
+        if (part === withCode) {
+          if (next() < 0.5) text += `${pick(plain)}${next() < 0.5 ? '\n' : '\r\n'}`;
+          text += `${pick(coded)}${next() < 0.8 ? (next() < 0.5 ? '\n' : '\r\n') : ''}`;
+        } else {
+          for (let lines = 1 + Math.floor(next() * 3); lines > 0; lines--) text += `${pick(plain)}${next() < 0.5 ? '\n' : '\r\n'}`;
+          if (next() < 0.3) text = text.replace(/\r?\n$/, '');
+        }
+        parts.push(encodings[encoding](text));
+        shape.push(`${['UTF-8', 'LE', 'BE'][encoding]} ${JSON.stringify(text)}`);
+      }
+      const r = await read(Buffer.concat(parts)).catch((e: unknown) => e as Error);
+      if (r instanceof Error) {
+        expect([mixed('on stdin'), NOT_TEXT], shape.join(' + ')).toContain(r.message);
+        refused++;
+      } else if (parseServerLog(r.text, ctx).length > 0) found++;
+      else clean.push(`${parts.length > count ? 'a mark + ' : ''}${shape.join(' + ')}`);
+    }
+    expect(clean.slice(0, 3)).toEqual([]);
+    expect(clean.length).toBe(0);
+    // Both answers are given: the rule refuses no log it can read.
+    expect(found).toBeGreaterThan(2000);
+    expect(refused).toBeGreaterThan(2000);
   });
 });
 
@@ -348,17 +417,113 @@ describe('check --log: a UTF-16 log in one encoding is never read as a mix (BB-0
     ]);
   });
 
-  // A seeded generator (mulberry32): the text is the oracle, as the decoder of a whole file in one encoding reads it.
-  function random(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
+  // The fourth review (pull request 269). A log that is UTF-16 from its first
+  // byte to its last and gives no finding is no mix, whatever its text holds
+  // where the parser reads no code: a code's letters inside a longer word
+  // (LOAD-202 in DOWNLOAD-2025 is no server code), or a code beside a
+  // character of its own text (`code=BIND-101`). The only reading that spells
+  // it is the one the log was decoded in, and every character of that text is
+  // U+0001 to U+00FF, so no byte of the log is another encoding's.
+  // The same text as UTF-8 is answered "no findings"; so is it as UTF-16.
+  const FORMS: Array<[string, string, (text: string) => Buffer]> = [
+    ['UTF-16 LE with a mark', 'LE', (text) => Buffer.concat([BOM_LE, LE(text)])],
+    ['UTF-16 LE without a mark', 'LE', LE],
+    ['UTF-16 BE with a mark', 'BE', (text) => Buffer.concat([BOM_BE, BE(text)])],
+    ['UTF-16 BE without a mark', 'BE', BE],
+  ];
+  const GLUED: Array<[string, string]> = [
+    ['a download path that holds LOAD-202', 'server started\r\nGET /files/DOWNLOAD-2025.zip 200\r\n'],
+    ['a request id that holds LOAD-123', 'request PAYLOAD-123456 done'],
+    ['a frame number that starts with FRAME-102', 'video: FRAME-1024 dropped\r\n'],
+    ['a code after an equals sign', 'status ok code=BIND-101\r\n'],
+    ['a code in brackets', 'plain line one\nplease see (BIND-101) in the docs\n'],
+    ['a code in a file name', 'open docs/LOAD-001.md\n'],
+    ['a code in quotes of U+00AB and U+00BB, and one after a letter of U+00E9', 'the café menu «BIND-101»\r\ncaféHEAD-102 x\r\n'],
+    ['codes beside their own text on many lines, and a quiet tracing line', `a=MANIFEST-101\nb/RENDER-101/c\n${QUIET}\nUPLOAD-777 [HEAD-102]\n`],
+  ];
+  it.each(GLUED)('%s: no finding as UTF-8, and the same answer as UTF-16 of either order, with a mark or without', async (_name, text) => {
+    const utf8 = await check(U8(text));
+    expect(said(utf8)).toBe(CLEAN);
+    for (const [form, order, encode] of FORMS) {
+      const r = await check(encode(text));
+      expect(said(r), form).toBe(CLEAN);
+      expect(r.body.ok, form).toBe(true);
+      expect(r.body.info.filter((line) => line.startsWith('log:')), form).toEqual([`log: read as UTF-16 ${order} text`]);
+    }
+  });
+
+  it('the download path of the review, through a file, stdin and the MCP check tool: no findings, exit 0', async () => {
+    const bytes = Buffer.concat([BOM_LE, LE('server started\r\nGET /files/DOWNLOAD-2025.zip 200\r\n')]);
+    for (const stdin of [false, true]) {
+      const r = await check(bytes, stdin);
+      expect([r.exit, r.body.ok, r.body.total, r.body.info.filter((line) => line.startsWith('log:'))]).toEqual([0, true, 0, ['log: read as UTF-16 LE text']]);
+    }
+    const root = makeCheckApp(tempDir());
+    writeFileSync(path.join(root, 'server.log'), bytes);
+    const result = await call(await connect(root), 'check', { log: 'server.log', noTypes: true });
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ ok: true, total: 0 });
+  });
+
+  // What is still a mix. The text of x4 decodes whole and clean: its 26 UTF-8
+  // bytes are 13 characters past U+00FF, and the code of the appended line
+  // stands after the last. A UTF-16 character past U+00FF has no NUL byte to
+  // say whose it is, so a text that holds one is not known to be one
+  // encoding's, and a code where the parser reads none refuses it. The same
+  // bytes are one UTF-16 text with U+4E2D before the code: both are refused.
+  it('a UTF-16 text with a character past U+00FF is not known to be one encoding: a code where the parser reads none refuses it, as x4 is', async () => {
+    const appended = Buffer.concat([BOM_LE, U8('-N'), LE('BIND-102: count is not a number\r\n')]);
+    const whole = Buffer.concat([BOM_LE, LE('中BIND-102: count is not a number\r\n')]);
+    expect(whole.equals(appended)).toBe(true);
+    expect(said(await check(whole))).toBe(REFUSED);
+    for (const [order, mark, encode] of MARKS) {
+      const other = order === 'LE' ? BE : LE;
+      // An odd number of UTF-8 bytes with no line break, a coded line of the other byte order, then one more byte: no NUL, no U+FFFD, and the code stands after `!`.
+      expect(said(await check(Buffer.concat([mark, U8('starting up the server now!'), other(`${MAN}\r\n`), U8('x')]))), order).toBe(REFUSED);
+      // UTF-8 of an odd length, lines of the other byte order that end in a code with no line break, then UTF-8: the code stands at a line's start, with `c` after it.
+      expect(said(await check(Buffer.concat([mark, U8('ok\n'), other('GET /x 200\r\nFRAME-201'), U8('café\r\n')]))), order).toBe(REFUSED);
+      // One encoding, and the same answer for it: the bytes cannot say so.
+      expect(said(await check(Buffer.concat([mark, encode('中文 code=BIND-101\r\n')]))), order).toBe(REFUSED);
+      expect(said(await check(Buffer.concat([mark, encode('✓ ready\r\nGET /files/DOWNLOAD-2025.zip 200\r\n')]))), order).toBe(REFUSED);
+      // A code where the parser reads one is a finding, and a text with none outside those places is answered clean.
+      expect(said(await check(Buffer.concat([mark, encode('中 BIND-102: count is not a number\r\n')]))), order).toBe('BIND-102, exit 2');
+      expect(said(await check(Buffer.concat([mark, encode(`✓ 中文\r\n${QUIET}\r\nGET /files/download.zip 200\r\n`)]))), order).toBe(CLEAN);
+    }
+  });
+
+  // A text with a NUL or a replaced byte is not whole: a code beside anything in it may be a line that was not read.
+  it('a text that is not whole keeps the refusal: a NUL or U+FFFD in it, and a code where the parser reads none', async () => {
+    for (const bytes of [
+      // An odd last byte: U+FFFD.
+      Buffer.concat([BOM_LE, LE('status ok code=BIND-101\r\n'), U8('x')]),
+      // A lone surrogate: U+FFFD.
+      Buffer.concat([BOM_LE, LE('ok\r\n'), Buffer.from([0x00, 0xd8]), LE('(BIND-101)\r\n')]),
+      // UTF-16 BE with no mark and no line break, then UTF-8: the text is UTF-8 with NUL bytes.
+      Buffer.concat([BE('ok.'), U8(`${MAN}\n${QUIET}\n`)]),
+    ]) {
+      expect(said(await check(bytes)), bytes.toString('latin1')).toBe(REFUSED);
+    }
+  });
+
+  const TOKENS = ['DOWNLOAD-2025.zip', 'PAYLOAD-123456', 'FRAME-1024', 'code=BIND-101', '(BIND-101)', 'docs/LOAD-001.md', '"MANIFEST-101"', 'x-HEAD-102', 'RENDER-1011', '[RENDER-101]', 'ok', 'GET', '/files', '200', 'café', 'a=b'];
+  it.each(FORMS)('%s: 2,000 seeded texts of words and of codes beside their own text answer as their UTF-8 does, and none is refused', async (_form, order, encode) => {
+    const next = random(0x269);
+    const wrong: string[] = [];
+    const ctx = { manifest: null, config: null, root: '/' };
+    for (let i = 0; i < 2000; i++) {
+      let text = '';
+      for (let lines = 1 + Math.floor(next() * 4); lines > 0; lines--) {
+        const words = Array.from({ length: 1 + Math.floor(next() * 4) }, () => TOKENS[Math.floor(next() * TOKENS.length)]);
+        text += `${words.join(next() < 0.8 ? ' ' : '\t')}${next() < 0.5 ? '\n' : '\r\n'}`;
+      }
+      expect(parseServerLog(text, ctx)).toEqual([]);
+      const r = await read(encode(text)).catch((e: unknown) => ({ text: `refused: ${(e as Error).message}`, info: [] as string[] }));
+      if (r.text !== text || r.info.join('|') !== `log: read as UTF-16 ${order} text`) wrong.push(`${JSON.stringify(text)} -> ${JSON.stringify(r.text)} ${JSON.stringify(r.info)}`);
+    }
+    expect(wrong.slice(0, 3)).toEqual([]);
+    expect(wrong.length).toBe(0);
+  });
+
   const ASCII = 'abcXYZ 019:/-.[]';
   // The last two give no finding (a quiet level), so the search of the bytes runs on them.
   const CODED = ['BIND-101 route / props a: b', 'MANIFEST-101 bad manifest', 'route /about: IR file about.ir: LOAD-102 bad signature', 'ERROR app: HEAD-102 title', 'INFO app: HEAD-102 title', 'DEBUG BIND-101 route / props a: b'];
