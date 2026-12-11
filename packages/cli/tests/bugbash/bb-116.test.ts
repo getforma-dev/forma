@@ -65,7 +65,7 @@ describe('BB-116: npm and Cargo.lock at different Forma minors', () => {
 
   it('control: both sides at one other minor, the CLI that serves it', () => {
     const r = report(NPM_32, { 'forma-ir': '3.2.0', 'forma-server': '3.2.0' }, '3.3.0');
-    expect(r.next).toEqual(['npm i -D -E @getforma/cli@3.2.1']);
+    expect(r.next).toEqual(['npm i -D -E @getforma/cli@3.2.2']);
     expect(r.message).toContain('does not match this CLI');
   });
 });
