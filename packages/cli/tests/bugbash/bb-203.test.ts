@@ -7,7 +7,7 @@
 // second run refuses CLI-013 (exit 3), naming the folder and the other pid.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
@@ -95,5 +95,25 @@ describe.skipIf(!POSIX)('BB-203: one verify per cargo target folder', () => {
     } finally {
       chmodSync(shared, 0o755);
     }
+  }, 60_000);
+
+  // The review of round 9's fix: a target folder that cannot be made for a reason
+  // other than permissions (a file, a folder under a file, a missing root) is
+  // the app's lock alone; cargo meets the folder and says what it says.
+  it('a target folder that is a file, or under one, is the app\'s lock alone: cargo runs, no internal error', async () => {
+    const file = path.join(tempDir(), 'afile');
+    writeFileSync(file, 'not a folder\n');
+    for (const shared of [file, path.join(file, 'sub')]) {
+      const marker = path.join(tempDir(), 'cargo-ran');
+      const r = await verifyFull(stackApp(WRITES_MANIFEST()), stubCargo(`touch '${marker}'\nexit 101`), shared);
+      expect(r).not.toBeInstanceOf(CliRefusal);
+      expect(existsSync(marker)).toBe(true);
+    }
+  }, 120_000);
+
+  it.skipIf(ROOT)('a target folder under a missing root gives no internal error', async () => {
+    const shared = path.join(path.parse(tempDir()).root, `forma-bb203-missing-${process.pid}`, 't');
+    // A refusal (CLI-019 where the root refuses) or cargo's own answer; never a thrown internal error.
+    await expect(verifyFull(stackApp(WRITES_MANIFEST()), stubCargo('exit 101'), shared)).resolves.toBeDefined();
   }, 60_000);
 });
