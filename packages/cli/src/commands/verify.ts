@@ -123,8 +123,8 @@ export const VERIFY_NEXT = Object.freeze({
   /** The line for the templates' layout (the npm folder is admin/); ssrBuildIn is the same line for any app (BB-067). */
   ssrBuild: ssrBuildIn('in admin/'),
   ssrBuildIn,
-  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
-  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the app's build line. */
+  oneDist: (build: string) => `Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then ${build}`,
   /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
   literalOutput: (file: string) => `Write outputDir as a literal string in the build() call of ${file}, then run forma verify full`,
   /** The same, where the literal is there and a call may change it. */
@@ -316,6 +316,11 @@ export function inNpmFolder(project: Project): string {
   return shown === '.' ? 'in the app root' : `in ${shown}/`;
 }
 
+/** The app's build as a next line gives it: the script verify ran, where it ran; an app without build:ssr has no other to name (BB-130). */
+function ownBuild(project: Project): string {
+  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build');
+}
+
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
 export function outputShown(project: Project, config: BuildConfig | null): string {
   return projectPath(outputFolder(project, config), { root: project.root });
@@ -422,7 +427,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       st.diagnostics.push(
         cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${projectPath(e.manifest, ctx)} in this run, and the server embeds ${projectPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
       );
-      st.next.push(VERIFY_NEXT.oneDist);
+      st.next.push(VERIFY_NEXT.oneDist(ownBuild(project)));
       return false;
     }
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
@@ -444,8 +449,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
-      // The script verify ran, where it ran: an app without build:ssr has no other to name.
-      st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), script));
+      st.next.push(ownBuild(project));
       return false;
     }
   }
@@ -463,7 +467,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
-  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
+  if (browser.length) st.next.push(ownBuild(project));
   return browser.length === 0;
 }
 
@@ -502,7 +506,7 @@ export function embedLevel(project: Project, config: BuildConfig | null, st: Run
       { file: link.file, line: link.line },
     ),
   );
-  st.next.push(VERIFY_NEXT.oneDist);
+  st.next.push(VERIFY_NEXT.oneDist(ownBuild(project)));
   return false;
 }
 

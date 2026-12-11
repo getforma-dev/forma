@@ -59,7 +59,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   'CLI-007': {
     title: CODES['CLI-007'].meaning,
     why: 'build.ts declares this page server-rendered, but the build\'s output folder serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing manifest.json in its output folder in this run, so the dist is an earlier build\'s and the binary would embed it.',
-    fix: 'Build with the SSR script (npm run build:ssr where the app\'s package.json is, which passes --ssr to build.ts and writes the output folder), then run forma verify full again.',
+    fix: 'Run the app\'s own build script (build:ssr where its package.json has one, else build): it must server-render the pages build.ts declares (--ssr) and write the folder the server embeds. Then run forma verify full again.',
   },
   'CLI-008': {
     title: CODES['CLI-008'].meaning,

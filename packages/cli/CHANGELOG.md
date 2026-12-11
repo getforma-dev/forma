@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-130): CLI-007's next and fix lines name the app's own
+  build script: an app without build:ssr is no longer told to run it.
+
 - Bug bash round 5 (BB-125): where BIND or LOAD findings name more than one
   page, as BIND-110's do, verify's next line no longer says that one run shows
   one page.
