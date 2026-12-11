@@ -1,5 +1,6 @@
 // A read-only text scan of the app's Rust (plan §4, rust-scan.ts): src/main.rs,
-// src/lib.rs and the files they declare with `mod name;`. It finds `#[derive(PageProps)]`
+// src/lib.rs and the files they declare with `mod name;`, of the app's crate
+// and of each crate inside the app (crates.ts, BB-144). It finds `#[derive(PageProps)]`
 // structs and their fields, `bind::<T>("page")` calls and `.route("/path", h)`
 // registrations (`minimal/src/main.rs:19-24,62-94,109-110`). It never runs
 // cargo or rustc and never guesses: what it cannot read (a non-literal page
@@ -12,6 +13,7 @@
 // Literal values and type text are then sliced from the original source.
 
 import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { appCrates } from './crates.js';
 import { readRegular } from './project.js';
 import path from 'node:path';
 import { isInsideRel, projectPath } from './render.js';
@@ -50,10 +52,12 @@ export interface RustRoute {
 }
 
 export interface RustScan {
-  /** False when src/main.rs could not be read: every answer is then 'unknown'. */
+  /** False when no src/main.rs or src/lib.rs could be read: every answer is then 'unknown'. */
   read: boolean;
   /** Absolute paths of the files read. */
   files: string[];
+  /** For each of them that is of a crate other than the root's: that crate's folder (BB-144). */
+  crateOf: Map<string, string>;
   structs: RustStruct[];
   binds: RustBind[];
   routes: RustRoute[];
@@ -61,7 +65,7 @@ export interface RustScan {
   bindsComplete: boolean;
   /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`). */
   routesComplete: boolean;
-  /** False when some of the crate's source may not be in `files` (a module not found, an `include!`, no main.rs): what no file holds is then unknown (BB-103). */
+  /** False when some of the app's source may not be in `files` (a module not found, an `include!`, no main.rs, a crate that could not be read): what no file holds is then unknown (BB-103). */
   whole: boolean;
   /** What could not be read, one short line each, with each path as it is shown (projectPath). */
   unknown: string[];
@@ -1024,6 +1028,15 @@ function readSmall(file: string): string {
   return read.text;
 }
 
+/** Whether something stands at `file`; also when that cannot be told, and the read of it then says why. */
+function isThere(file: string): boolean {
+  try {
+    return lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 /** The file a `mod name;` in `from` names, inside the root, or null. */
 function modFile(root: string, from: string, name: string): string | null {
   const base = path.basename(from);
@@ -1041,13 +1054,14 @@ function modFile(root: string, from: string, name: string): string | null {
 }
 
 /**
- * Scans `<root>/src/main.rs` and `<root>/src/lib.rs`, each when it is there
- * (a crate may be split into both, BB-103), and the modules they declare, as
- * one run. `root` must be a real path.
+ * Scans the `src/main.rs` and `src/lib.rs` of each crate of the app
+ * (crates.ts, BB-144), each when it is there (a crate may be split into both,
+ * BB-103), and the modules they declare, as one run. `root` must be a real
+ * path.
  */
 export function scanRust(root: string): RustScan {
   const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
-  const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, whole: true, unknown: [], partial: [] };
+  const scan: RustScan = { read: false, files: [], crateOf: new Map(), structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, whole: true, unknown: [], partial: [] };
   /** Some source was not read: no list is complete any more, and `line` says why. */
   const missed = (line: string) => {
     scan.bindsComplete = false;
@@ -1056,76 +1070,89 @@ export function scanRust(root: string): RustScan {
     scan.unknown.push(line);
   };
   const shown = (file: string) => projectPath(file, { root });
-  const queue: string[] = [];
-  for (const name of ['main.rs', 'lib.rs']) {
-    const file = path.join(root, 'src', name);
-    try {
-      // Most crates have no lib.rs: one that is not there is nothing missed.
-      if (name === 'lib.rs' && !lstatSync(file, { throwIfNoEntry: false })) continue;
-      const real = realpathSync.native(file);
-      if (!isInsideRel(path.relative(root, real))) throw new Error('outside');
-      readSmall(real);
-      if (!queue.includes(real)) queue.push(real);
-    } catch {
-      missed(`${shown(file)} could not be read`);
+  const seen = new Set<string>();
+  /** Adds a file to the crate's queue, once; false when the run may read no more. */
+  const enqueue = (queue: string[], file: string): boolean => {
+    if (seen.has(file)) return true;
+    if (seen.size >= RUST_FILES_CAP) {
+      missed(`more than ${RUST_FILES_CAP} Rust files; ${shown(file)} and later ones were not read`);
+      return false;
     }
+    seen.add(file);
+    queue.push(file);
+    return true;
+  };
+  const crates = appCrates(root);
+  for (const crate of crates.dirs) {
+    const queue: string[] = [];
+    const there = ['main.rs', 'lib.rs'].filter((name) => isThere(path.join(crate, 'src', name)));
+    let room = true;
+    // A crate of either one alone is whole; but the app's own has a main.rs.
+    for (const name of crate === root || !there.length ? new Set(['main.rs', ...there]) : there) {
+      const file = path.join(crate, 'src', name);
+      try {
+        const real = realpathSync.native(file);
+        if (!isInsideRel(path.relative(root, real))) throw new Error('outside');
+        readSmall(real);
+        room &&= enqueue(queue, real);
+      } catch {
+        missed(`${shown(file)} could not be read`);
+      }
+    }
+    scanCrate(crate, queue);
+    if (run.full || !room) break;
   }
-  if (!queue.length) return scan;
-  scan.read = true;
-  const seen = new Set<string>(queue);
-  while (queue.length) {
-    const file = queue.shift() as string;
-    let src: string;
-    try {
-      src = readSmall(file);
-    } catch {
-      missed(`${shown(file)} could not be read`);
-      continue;
-    }
-    scan.files.push(file);
-    let result: FileScan;
-    try {
-      const read = scanSource(src, file, run, shown(file));
-      result = read.scan;
-      scan.whole &&= read.whole;
-    } catch {
-      missed(`${shown(file)} could not be scanned`);
-      continue;
-    }
-    // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
-    for (const struct of result.structs) scan.structs.push(struct);
-    for (const bind of result.binds) scan.binds.push(bind);
-    for (const route of result.routes) scan.routes.push(route);
-    for (const line of result.unknown) scan.unknown.push(line);
-    if (result.partial) scan.partial.push(file);
-    scan.bindsComplete &&= result.bindsComplete;
-    scan.routesComplete &&= result.routesComplete;
-    // The run has kept or spent all it may (SCAN_RUN_KEEP, SCAN_RUN_WORK): the file's own line says it was read only in part, and the files after it are not read.
-    if (run.full) {
-      scan.bindsComplete = false;
-      scan.routesComplete = false;
-      scan.whole = false;
-      if (queue.length) scan.unknown.push(`the app takes more work to scan than forma allows; ${shown(queue[0])} and later ones were not read`);
-      break;
-    }
-    // A name declared again in the same file names the same module: it is looked for once.
-    for (const name of new Set(result.mods)) {
-      const next = modFile(root, file, name);
-      if (!next) {
-        // Not counted again: the name was, when the file's scan kept it.
-        missed(`module ${name} declared in ${shown(file)} was not found inside the app root`);
+  scan.read = seen.size > 0;
+  for (const line of crates.unread) missed(line);
+  return scan;
+
+  function scanCrate(crate: string, queue: string[]): void {
+    while (queue.length) {
+      const file = queue.shift() as string;
+      let src: string;
+      try {
+        src = readSmall(file);
+      } catch {
+        missed(`${shown(file)} could not be read`);
         continue;
       }
-      if (seen.has(next)) continue;
-      if (seen.size >= RUST_FILES_CAP) {
-        missed(`more than ${RUST_FILES_CAP} Rust files; ${shown(next)} and later ones were not read`);
-        break;
+      scan.files.push(file);
+      if (crate !== root) scan.crateOf.set(file, crate);
+      let result: FileScan;
+      try {
+        const read = scanSource(src, file, run, shown(file));
+        result = read.scan;
+        scan.whole &&= read.whole;
+      } catch {
+        missed(`${shown(file)} could not be scanned`);
+        continue;
       }
-      seen.add(next);
-      queue.push(next);
+      // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
+      for (const struct of result.structs) scan.structs.push(struct);
+      for (const bind of result.binds) scan.binds.push(bind);
+      for (const route of result.routes) scan.routes.push(route);
+      for (const line of result.unknown) scan.unknown.push(line);
+      if (result.partial) scan.partial.push(file);
+      scan.bindsComplete &&= result.bindsComplete;
+      scan.routesComplete &&= result.routesComplete;
+      // The run has kept or spent all it may (SCAN_RUN_KEEP, SCAN_RUN_WORK): the file's own line says it was read only in part, and the files after it are not read.
+      if (run.full) {
+        scan.bindsComplete = false;
+        scan.routesComplete = false;
+        scan.whole = false;
+        const next = queue[0] ?? crates.dirs[crates.dirs.indexOf(crate) + 1];
+        if (next !== undefined) scan.unknown.push(`the app takes more work to scan than forma allows; ${shown(next)} and later ones were not read`);
+        return;
+      }
+      // A name declared again in the same file names the same module: it is looked for once.
+      for (const name of new Set(result.mods)) {
+        const next = modFile(root, file, name);
+        // Not counted again: the name was, when the file's scan kept it.
+        if (!next) missed(`module ${name} declared in ${shown(file)} was not found inside the app root`);
+        else if (!enqueue(queue, next)) break;
+      }
     }
   }
-  return scan;
 }
 
 export interface RustEmbedFolder {
@@ -1133,6 +1160,8 @@ export interface RustEmbedFolder {
   folder: string | null;
   file: string;
   line: number;
+  /** The folder of the crate it is in, when that is not the root's. */
+  crate?: string;
 }
 
 /** Every `#[folder = ...]` attribute in one Rust source (rust-embed's: the folder a struct embeds). */
@@ -1172,7 +1201,7 @@ function readEmbedFolders(src: string, file: string, run: Run): { folders: RustE
 
 /**
  * The `#[folder = ...]` attributes of every file the scan read (BB-033): the
- * folders the binary embeds, as written (relative to Cargo.toml's folder).
+ * folders the binary embeds, as written (relative to their Cargo.toml's folder).
  * Files are read again through the bounded read; one that changed is skipped.
  * `partial` lists the files read only in part, by this read or by the scan.
  * The read is a run of its own (SCAN_RUN_KEEP, SCAN_RUN_WORK): a file it did
@@ -1192,7 +1221,8 @@ export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; parti
     }
     try {
       const read = readEmbedFolders(readSmall(file), file, run);
-      for (const folder of read.folders) folders.push(folder);
+      const crate = scan.crateOf.get(file);
+      for (const folder of read.folders) folders.push(crate === undefined ? folder : { ...folder, crate });
       if (read.partial && !partial.includes(file)) partial.push(file);
     } catch {
       // Unreadable now: the caller treats what is missing as unknown.
@@ -1205,11 +1235,11 @@ export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; parti
 
 /**
  * The embedded folders whose path is read, with that path: rust-embed resolves
- * a relative folder against Cargo.toml's folder, and expands a `$VAR` in it at
+ * a relative folder against its crate's folder (BB-144), and expands a `$VAR` in it at
  * build time.
  */
 export function embedDirs(root: string, folders: readonly RustEmbedFolder[]): Array<RustEmbedFolder & { dir: string }> {
-  return folders.flatMap((e) => (e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(root, e.folder) }] : []));
+  return folders.flatMap((e) => (e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(e.crate ?? root, e.folder) }] : []));
 }
 
 /** The folders of embedReport. */

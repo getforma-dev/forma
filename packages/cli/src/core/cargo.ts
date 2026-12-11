@@ -174,8 +174,8 @@ function sameFile(a: string | undefined, b: string): boolean {
 /** The most of one dep-info file read. */
 const DEP_INFO_CAP = 16 * 1024 * 1024;
 /** The most of one Cargo.toml read, of the crate folders looked at, and of the folders walked under one crate's src/. */
-const CARGO_TOML_CAP = 1_048_576;
-const PATH_CRATES = 64;
+export const CARGO_TOML_CAP = 1_048_576;
+export const PATH_CRATES = 64;
 const SRC_DIRS = 256;
 
 /**
@@ -675,7 +675,7 @@ const TOML_NODES = 100_000;
  * dependency; a target's source file is no folder with a Cargo.toml and
  * falls out later).
  */
-function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
+export function crateFolders(realRoot: string, doc: TomlTable, notes: string[]): string[] {
   const named: string[] = [];
   const members = tableOf(doc.workspace)?.members;
   for (const member of Array.isArray(members) ? members : []) {

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-144): `info` and `verify` read the crates inside the app
+  that Cargo.toml names by path too. Before: a false CLI-007, `rust none` and
+  `no #[folder]` for what such a crate holds. One not read leaves it unknown.
+
 - Bug bash round 5 (BB-142): `forma info` takes `/people/{id}` in build.ts and
   `/people/{person_id}` in main.rs for the one route they are, and no longer
   says "route not in main.rs".
