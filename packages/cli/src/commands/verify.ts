@@ -932,7 +932,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     if (config?.outputUnknown) {
       const why =
         config.handed?.outputDir !== undefined && config.givenAt
-          ? `outputDir is a literal, but the call at line ${config.givenAt} is given the object it is in and may change it, so verify could not rely on it`
+          ? `outputDir is a literal, but the call at line ${config.givenAt} is given a list or object that it may change, so verify could not rely on it`
           : 'outputDir is not a literal verify can read without running build.ts';
       st.info.push(`build.ts: ${why}; it looked for the build in ${outputShown(project, config)}`);
     }
