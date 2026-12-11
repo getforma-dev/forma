@@ -104,6 +104,9 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
   // BB-080: what clears forma agents' CLI-004; the catalogue next line that follows is forma add's (3.2.3).
   'CLI-004':
     'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line.',
+  // BB-081.
+  'CLI-017':
+    'Look at the path the refusal names (ls -ld). A link: replace it with a plain file or folder of the app\'s own. A directory where forma writes a file, or a file where it needs a folder: move or remove it. Then re-run the command.',
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
   'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
@@ -114,6 +117,9 @@ const CLI_WHY: Partial<Record<CliCode, string>> = {
   // BB-080: in 3.2.1 forma agents is the one command that refuses with CLI-004.
   'CLI-004':
     'forma found no single place to write. forma agents replaces only the text between one BEGIN:forma-agent-rules marker line and the one END:forma-agent-rules marker line below it in AGENTS.md. It refuses when the file holds another number of either marker (two blocks after a merge, a marker line deleted) or has the END line above the BEGIN line. Nothing was written to any file.',
+  // BB-081: the code's meaning names the link faults; forma agents, forma new and forma verify use it for two more.
+  'CLI-017':
+    'forma writes a file of its own (AGENTS.md, CLAUDE.md, a client config, a skill copy, verify\'s files under target/forma-cli/) only as a plain file in plain folders. It refuses when the target or a folder on the way is a symlink, or the target has more than one hard link: a write there could change a file outside the app. The same code refuses a target that is a directory or another thing that is not a regular file, and a file where a folder is needed. Nothing was written; the refusal names the path and which of these it found.',
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
     'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',

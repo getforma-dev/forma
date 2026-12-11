@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, wording (BB-081): CLI-017 names the fault it found. A
+  directory at `AGENTS.md` or `CLAUDE.md` answers `AGENTS.md is a directory,
+  not a regular file; forma writes only a plain file there`, next `Move or
+  remove the AGENTS.md directory, then re-run`. A file where a folder is
+  needed (`.claude` for `--client claude --skill`, `target` for `forma
+  verify`) answers `.claude is not a directory; forma needs a folder there`.
+  Before, both said `forma writes no file through a link` and `replace the
+  link with a plain file or directory`, where there was no link. A symlink or
+  a second hard link keeps its sentence; its next line now says `plain file`
+  for a file and `plain folder` for a folder. `forma explain CLI-017` lists
+  every fault the code is used for.
+
 - Bug bash round 3, wording (BB-080): `forma agents` and `forma agents
   --check` give an END marker above the BEGIN marker its own CLI-004 sentence
   (`AGENTS.md has its END forma-agent-rules marker above its BEGIN marker`)
