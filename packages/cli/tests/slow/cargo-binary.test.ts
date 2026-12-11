@@ -99,7 +99,7 @@ const elsewhere = (data: VerifyData) => data.info.filter((l) => l.includes('buil
 beforeAll(async () => {
   if (!POSIX) return;
   mkdirSync(work, { recursive: true });
-  for (const name of ['app', 'copy', 'copy3', 'embed', 'b', 'bins', 'ws']) rmSync(path.join(work, name), { recursive: true, force: true });
+  for (const name of ['app', 'copy', 'copy3', 'embed', 'b', 'bins', 'ws', 'shared']) rmSync(path.join(work, name), { recursive: true, force: true });
   npm(['exec', '--yes', '--', '@getforma/create-app@3.2.0', 'app', '--template', 'minimal'], work);
   npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], path.join(work, 'app', 'admin'));
   app = realpathSync.native(path.join(work, 'app'));
@@ -218,6 +218,42 @@ describe.skipIf(!POSIX)('a crate of this build is never another checkout (BB-060
       expect(codes(r.data), `run ${n}`).toEqual([]);
       expect(r.data.done, `run ${n}`).toBe(true);
       expect(r.exit, `run ${n}`).toBe(0);
+    }
+  }, 1_800_000);
+
+  // The second review of PR 270: the same workspace, and the app links a crate OUTSIDE its root
+  // that holds the same #[folder] text. cargo metadata --no-deps does not name that crate; the
+  // binary holds its path beside the app's, the unlinked member's folder was looked for, and the
+  // linked crate's path was read as another checkout's: a clean, a rebuild and VERIFY-002 on every
+  // run that reused the binary.
+  it('a linked crate outside the app root with the same #[folder] text: done on every run, and nothing is cleaned', async () => {
+    const ws = realpathSync.native(path.join(work, 'ws'));
+    const shared = path.join(work, 'shared');
+    mkdirSync(path.join(shared, 'src'), { recursive: true });
+    mkdirSync(path.join(shared, 'admin', 'dist'), { recursive: true });
+    writeFileSync(path.join(shared, 'admin', 'dist', 'hello.txt'), 'hello\n');
+    writeFileSync(path.join(shared, 'Cargo.toml'), '[package]\nname = "shared"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nrust-embed = "8"\n');
+    writeFileSync(path.join(shared, 'src', 'lib.rs'), 'use rust_embed::Embed;\n\n#[derive(Embed)]\n#[folder = "admin/dist/"]\nstruct Shared;\n\npub fn files() -> usize {\n    Shared::iter().count()\n}\n');
+    const toml = path.join(ws, 'Cargo.toml');
+    const linked = readFileSync(toml, 'utf8').replace(/^\[dependencies\]$/m, '[dependencies]\nshared = { path = "../shared" }');
+    expect(linked).toContain('shared = { path = "../shared" }');
+    writeFileSync(toml, linked);
+    const main = path.join(ws, 'src', 'main.rs');
+    const called = readFileSync(main, 'utf8').replace(/^(async fn main\(\) \{)$/m, '$1\n    std::hint::black_box(shared::files());');
+    expect(called).toContain('shared::files()');
+    writeFileSync(main, called);
+    lockNewCrates(ws);
+
+    // Run 0 compiles the app again (it was edited); the later runs reuse the binary, and read it.
+    for (let n = 0; n < 3; n++) {
+      const r = await verifyFull(ws);
+      expect(elsewhere(r.data), `run ${n}`).toEqual([]);
+      expect(codes(r.data), `run ${n}`).toEqual([]);
+      expect(r.data.done, `run ${n}`).toBe(true);
+      expect(r.exit, `run ${n}`).toBe(0);
+      // The binary holds both folders: the app's and the linked crate's.
+      expect(reads(binaryOf(ws), ws), `run ${n}`).toBe(true);
+      expect(reads(binaryOf(ws), shared), `run ${n}`).toBe(true);
     }
   }, 1_800_000);
 });

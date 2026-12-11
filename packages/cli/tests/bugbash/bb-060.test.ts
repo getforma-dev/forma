@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
+import { parseCargo } from '../../src/core/cargo.js';
 import { CODES } from '../../src/core/codes.js';
 import type { VerifyData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
@@ -60,6 +61,9 @@ struct Assets;
 
 /** Bytes as a debug binary holds its string constants: end to end, with no mark between them. */
 const binary = (...strings: string[]) => Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 1, 0]), Buffer.from(`src/main.rs${strings.join('called `Option::unwrap()` on a `None` value')}`), Buffer.from([0, 0, 0])]);
+
+/** The crate folder of each Cargo.toml cargo named in a compiler-artifact. */
+const builtDirs = (manifests: readonly string[]) => manifests.map((m) => path.posix.dirname(m));
 
 describe('the bytes of the binary say where it was built (BB-060)', () => {
   // The paths here are literals of the platform each case names, so `file` is not joined with the host's separator.
@@ -125,6 +129,46 @@ describe('the bytes of the binary say where it was built (BB-060)', () => {
     const mixed = binary('/ws/apps/a/admin/dist/', '/orig/crates/ui/static');
     const ui = at('/ws/crates/ui', 'static');
     expect(embedEvidence(mixed, [a, ui], { ...posix, isCrate: (d) => d === '/orig/crates/ui' || crates.includes(d) }).kind).toBe('elsewhere');
+  });
+
+  // The second review of PR 270: the app links `shared = { path = "../shared" }`, a crate outside
+  // the app root that cargo metadata --no-deps does not name, and an unlinked member holds the same
+  // #[folder] text. The binary holds the app's path and shared's; the member's folder was looked
+  // for, shared's path ends in the same text and shared was no crate verify knew of, so the binary
+  // was "another checkout's": a clean, a rebuild and VERIFY-002 on every run.
+  it("a crate cargo built in this run is a crate of this build, wherever it is: its folder is never another checkout's", async () => {
+    const { embedEvidence } = await load();
+    const app = at('/ws/app');
+    const demo = at('/ws/app/demo');
+    const options: Options = { ...posix, isCrate: (d) => ['/ws/app', '/ws/app/demo', '/shared', '/orig/shared'].includes(d) };
+    // The crates of this build: the workspace's packages, and the folder of every compiler-artifact's Cargo.toml.
+    const own = ['/ws/app', '/ws/app/demo', ...builtDirs(['/shared/Cargo.toml', '/ws/app/Cargo.toml'])];
+    expect(own).toContain('/shared');
+    const both = binary('/ws/app/admin/dist/', '/shared/admin/dist/');
+    expect(embedEvidence(both, [app, demo], { ...options, own })).toEqual({ kind: 'here' });
+    expect(embedEvidence(both, [demo, app], { ...options, own })).toEqual({ kind: 'here' });
+    // Guard: a folder cargo built nothing from in this run is another checkout's, beside the same crates.
+    const theirs = binary('/ws/app/admin/dist/', '/orig/shared/admin/dist/');
+    expect(embedEvidence(theirs, [app, demo], { ...options, own })).toMatchObject({ kind: 'elsewhere', other: '/orig/shared/admin/dist', otherCrate: '/orig/shared' });
+  });
+
+  it('cargo build names the Cargo.toml of every crate it built, reused or compiled in this run', () => {
+    const artifact = (manifest: string, fresh: boolean, kind = 'lib') => JSON.stringify({ reason: 'compiler-artifact', package_id: `path+file://${path.posix.dirname(manifest)}#0.1.0`, manifest_path: manifest, target: { kind: [kind], name: 'x' }, fresh });
+    const stdout = [
+      artifact('/home/me/.cargo/registry/src/index.crates.io-1/rust-embed-8.7.2/Cargo.toml', true),
+      artifact('/shared/Cargo.toml', true),
+      artifact('/ws/app/vendor/ui/Cargo.toml', false),
+      artifact('/ws/app/Cargo.toml', false, 'custom-build'),
+      artifact('/ws/app/Cargo.toml', false, 'bin'),
+      JSON.stringify({ reason: 'build-finished', success: true }),
+    ].join('\n');
+    const outcome = parseCargo(stdout, '', 0, '/ws/app') as { builtManifests?: string[] };
+    expect(outcome.builtManifests).toEqual([
+      '/home/me/.cargo/registry/src/index.crates.io-1/rust-embed-8.7.2/Cargo.toml',
+      '/shared/Cargo.toml',
+      '/ws/app/vendor/ui/Cargo.toml',
+      '/ws/app/Cargo.toml',
+    ]);
   });
 
   it('holds no such path, or only one that looks alike: none, never elsewhere', async () => {
@@ -214,6 +258,10 @@ interface Stub {
   /** What `cargo metadata` does (a shell line); default: prints the app's packages. */
   onMetadata?: string;
   member?: boolean;
+  /** More folders whose admin/dist every binary holds beside its own: those of the crates linked into it. */
+  also?: string[];
+  /** The Cargo.toml of more crates cargo names in a compiler-artifact of every build: libs it reused. */
+  built?: string[];
 }
 
 interface Ran {
@@ -225,8 +273,8 @@ interface Ran {
 }
 
 /** The "binary": a script that holds the embed path as text and, when verify starts it, says so and exits. */
-const script = (root: string, holds: string | null) =>
-  `#!/bin/sh\n# src/main.rs${holds === null ? '' : `${holds}/admin/dist/`}called \`Option::unwrap()\` on a \`None\` value\necho started > '${path.join(root, 'started.txt')}'\nexit 3\n`;
+const script = (root: string, holds: string | null, also: readonly string[] = []) =>
+  `#!/bin/sh\n# src/main.rs${[...(holds === null ? [] : [holds]), ...also].map((dir) => `${dir}/admin/dist/called \`Option::unwrap()\` on a \`None\` value`).join('') || 'called `Option::unwrap()` on a `None` value'}\necho started > '${path.join(root, 'started.txt')}'\nexit 3\n`;
 
 async function run(root: string, stub: Stub): Promise<Ran> {
   const bin = tempDir();
@@ -237,10 +285,11 @@ async function run(root: string, stub: Stub): Promise<Ran> {
   const packages = [pkg('app', manifest, ['app']), ...(stub.member ? [pkg('site-assets', path.join(root, 'crates', 'assets', 'Cargo.toml'), [])] : [])];
   write(path.join(bin, 'metadata.json'), JSON.stringify({ packages, workspace_default_members: [packages[0].id], target_directory: path.join(root, 'target') }));
   const artifact = (fresh: boolean) => JSON.stringify({ reason: 'compiler-artifact', package_id: packages[0].id, manifest_path: manifest, target: { kind: ['bin'], name: 'app' }, executable: exe, fresh });
-  write(path.join(bin, 'first.sh'), script(root, stub.first));
-  write(path.join(bin, 'rebuilt.sh'), script(root, stub.rebuilt === undefined ? root : stub.rebuilt));
-  write(path.join(bin, 'first.json'), `${artifact(stub.fresh ?? true)}\n`);
-  write(path.join(bin, 'rebuilt.json'), `${artifact(false)}\n`);
+  const libs = (stub.built ?? []).map((file) => `${JSON.stringify({ reason: 'compiler-artifact', package_id: `path+file://${path.dirname(file)}#0.1.0`, manifest_path: file, target: { kind: ['lib'], name: path.basename(path.dirname(file)) }, fresh: true })}\n`).join('');
+  write(path.join(bin, 'first.sh'), script(root, stub.first, stub.also));
+  write(path.join(bin, 'rebuilt.sh'), script(root, stub.rebuilt === undefined ? root : stub.rebuilt, stub.also));
+  write(path.join(bin, 'first.json'), `${libs}${artifact(stub.fresh ?? true)}\n`);
+  write(path.join(bin, 'rebuilt.json'), `${libs}${artifact(false)}\n`);
   mkdirSync(path.dirname(exe), { recursive: true });
   write(
     path.join(bin, 'cargo'),
@@ -300,6 +349,28 @@ describe.skipIf(process.platform === 'win32')('verify full reads the binary carg
       expect(r.data.steps.cargo, `run ${n}`).toBe('ok');
       expect(r.started, `run ${n}`).toBe(true);
     }
+  }, 60_000);
+
+  it("a linked crate outside the app root with the #[folder] text of an unlinked member: cargo built it in this run, so no clean, no VERIFY-002, it runs", async () => {
+    const { root, other } = apps(true);
+    write(path.join(root, 'crates', 'assets', 'src', 'lib.rs'), EMBED);
+    // `shared = { path = "../shared" }`: no package of cargo metadata --no-deps, and not inside the root.
+    const shared = path.join(realpathSync.native(tempDir()), 'shared');
+    write(path.join(shared, 'Cargo.toml'), '[package]\nname = "shared"\nversion = "0.1.0"\n');
+    write(path.join(shared, 'src', 'lib.rs'), EMBED);
+    const linked = { first: root, member: true, also: [shared], built: [path.join(shared, 'Cargo.toml')] };
+    for (let n = 0; n < 2; n++) {
+      const r = await run(root, linked);
+      expect(r.calls, `run ${n}`).toEqual([BUILD, METADATA]);
+      expect(elsewhere(r), `run ${n}`).toEqual([]);
+      expect(codes(r), `run ${n}`).not.toContain('VERIFY-002');
+      expect(r.data.steps.cargo, `run ${n}`).toBe('ok');
+      expect(r.started, `run ${n}`).toBe(true);
+    }
+    // Guard: a crate folder cargo named in no artifact of this run is another checkout's, beside the linked crate.
+    const r = await run(root, { ...linked, also: [shared, other] });
+    expect(r.calls.slice(0, 3)).toEqual([BUILD, METADATA, 'clean --locked -p app -p site-assets']);
+    expect(elsewhere(r)).toHaveLength(1);
   }, 60_000);
 
   it('still the other folder after the rebuild: VERIFY-002 names both folders, and the binary is not run', async () => {
