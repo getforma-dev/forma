@@ -27,7 +27,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { cap, quote, quoteArg, stripUnsafe, toJson } from './render.js';
+import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
@@ -114,7 +114,7 @@ const STAMP = /^(\S+) (?:cli=(\S+)|v0)$/;
 function shownStamp(stamp: string): string {
   const m = STAMP.exec(stamp);
   if (m && STRICT_SEMVER.test(m[1]) && (m[2] === undefined || STRICT_SEMVER.test(m[2]))) return stamp;
-  return quote(cap(stripUnsafe(stamp), 60));
+  return projectText(stripUnsafe(stamp), 60);
 }
 
 /** `3.2.0 cli=3.2.1` from a BEGIN line. */

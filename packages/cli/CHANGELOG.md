@@ -2,6 +2,174 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
+  SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
+  machine, it could die first and print nothing or half of its JSON. It has 3
+  seconds once its children are gone; a second signal ends it at once.
+
+- Bug bash round 4 (BB-121): `@babel/traverse` 7.29.16 and later make the 3.2.0
+  compiler refuse every page (BUILD-611). `forma check` and `forma verify` now
+  say that (CLI-001, exit 3), with what clears it, in place of the false
+  findings, and `forma info` says it too. It is the copy the compiler loads that
+  counts, in a pnpm install too, and the next line is one for npm, pnpm or yarn.
+
+- Bug bash round 4 (BB-120): a path, name or value of the project in an info
+  line, a next line or a message of forma's own is plain when it is made of
+  letters, digits, `. _ / - @ + #` and spaces, and quoted and escaped
+  otherwise. Before, a file name or an `outputDir` that holds `$(id)`, a
+  backtick or a `;` stood in `forma verify`'s next lines, and in `info`'s and
+  `check`'s info lines, as it was written.
+
+- Bug bash round 4 (BB-119): the block and the skill say the lockfiles pin
+  Forma 3.2.0. They said npm and Cargo pin `=3.2.0`; new apps have `^3.2.0`.
+
+- Bug bash round 4 (BB-117, BB-118): the `AGENTS.md` block and the skill show
+  the list row and the `browserOnly` component in the form Forma 3.2's types
+  take, and `forma check`'s fix line for the TS2322, TS2345 and TS2786 they
+  gave names that form.
+
+- Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
+  minors, CLI-001 says which side is at which version, and the next lines bring
+  them together (`cargo update -p <crate> --precise <npm's version>`, or
+  `npm i` when npm is behind). Before: a CLI that refused the app again.
+
+- Bug bash round 4 (BB-115): a package that pnpm keeps outside
+  `admin/node_modules` is still not loaded (CLI-002), and the refusal says so
+  and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
+
+- Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
+  refused as that (CLI-003), with a next line that clears it until the next
+  install at the workspace's root, `npm install --no-workspaces`. Before:
+  "Forma is not installed", next `npm ci`, for ever.
+
+- Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
+  esbuild failed to load, the next call loads it in a fresh worker, so
+  `check` answers once `npm ci` has repaired the install, with no restart.
+
+- Bug bash round 4 (BB-112): `forma check` prints at most 16 info lines, as
+  `forma info` does; past that, the last one counts the rest, so an app that
+  imports a shared folder no longer has its findings cut to one a page.
+
+- Bug bash round 4 (BB-111): in a `forma mcp` session, `check` resolves every
+  import again on each call, so a module that was missing and now exists (an
+  `npm i`, a JSON file written) is seen without an edit of the file that
+  imports it, and so is one that is gone.
+
+- Bug bash round 4 (BB-110): a file outside the app root that tsconfig.json's
+  `files` or `include` names (a monorepo's `globals.d.ts`) stays in
+  `forma check`'s TypeScript program, so what it declares is known. It still
+  gets no findings of its own.
+
+- Bug bash round 4 (BB-109): `forma check`'s types layer takes every option
+  that only concerns emit away as one set, so a healthy tsconfig.json with
+  `declarationDir`, `isolatedDeclarations`, `mapRoot` or `outFile` no longer
+  gets a TS5069 or TS6082.
+
+- Bug bash round 4 (BB-108): on a page with an island, `forma check` puts a
+  CHECK-001 from esbuild at the line of the file, not of the text the compiler
+  made of it; a line the file does not have, or has twice, gives the file
+  alone.
+
+- Bug bash round 4, build.ts (BB-107): of several build() calls forma reads the one
+  whose output folder the server embeds, else the first with server-rendered pages,
+  and one info line says which. A call it could not read whole is named, not
+  passed over. Before, it read the first, in silence.
+
+- Bug bash round 4, build.ts (BB-106): of a conditional (`...(x ? {} : { ssr:
+  true })`) forma reads the branch that makes pages server-rendered, on either
+  side. Where both or neither do, the options that differ are named as not read.
+
+- Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
+  after it declares it (a push in a loop, an assignment, Object.assign) is named
+  as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.
+  A list that is only read stays read; where a call may change it, info and check
+  name the call's line. Where the routes were not read, info takes
+  a page's route from the built manifest, else says `route unknown`, `built
+  unknown`; where the output folder was not, verify looks in the folder the
+  server embeds, or in a TypeScript-only app the one the options name. A run
+  that did not write the folder the server embeds is CLI-007; where that
+  folder is not known either, verify says `dist not checked`, and verify full
+  exits 2.
+
+- Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
+  route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.
+  Before, info said `rust none`.
+
+- Bug bash round 4, the Rust scan (BB-103): it starts from `src/main.rs` and
+  `src/lib.rs`. Where it did not read every source or `#[folder]` (a `$` in one, a
+  module not found), verify gives no CLI-007 and no "no #[folder]" line.
+
+- Bug bash round 4 (BB-102): a BIND or RENDER finding whose props type is
+  declared in another file (`types.ts`, `../shared/types.ts`) names that file,
+  found from the page's entry: `admin/src/shared/types.ts`. Before, it named
+  a file that does not exist, or `<outside-root>/types.ts`.
+
+- Bug bash round 4 (BB-101): a props failure at request time, as forma-server
+  prints it (`RENDER-402 /: RENDER-402 route / props ..`; `RENDER-405 /; ..`),
+  has its route, its prop path and both locations, in `verify full` and
+  `check --log`, also after text a handler writes before the error
+  (`render failed: ..`). Before, only its code and its text.
+
+- Bug bash round 4 (BB-100): a server log in JSON (tracing's `.json()`) is
+  read as the default format is, and an ERROR line that holds a server code
+  anywhere (`error=RENDER-301 /: ..`) is a finding with that code. Before,
+  `check --log` answered "no findings" for such a log of a failed page. A
+  JSON message of several lines gives each line its own finding, and a props
+  error logged as a field (`error=RENDER-402 ..`) keeps its route and places,
+  also after a field that holds its code.
+
+- Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
+  `.unwrap()`, `.expect()` and the startup code in `forma docs server` print
+  them, give the findings their Display form gives, in `check --log` and
+  `verify full`. Before: "no findings", or a bare VERIFY-003. A quoted text
+  after `.expect()`'s own words is read too, and errors joined with `; ` or
+  `, ` are one finding each.
+
+- Bug bash round 4 (BB-098): in an app that is a member of a cargo workspace
+  above it, a Rust location (cargo's findings, BIND and RENDER lines) is the
+  file inside the app root, `src/main.rs`. Before, it was shown as rustc names
+  it from the workspace root, `apps/minimal/src/main.rs`: no file of the app.
+
+- Bug bash round 4 (BB-097): the requests `forma verify full` makes to the app
+  it started do not go through the proxy that `NODE_USE_ENV_PROXY=1` turns on.
+  Before, the proxy refused them: VERIFY-004 on every page of a healthy app.
+  They still go through a global dispatcher that a `--require` preload sets.
+
+- Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
+  first error line with the list under it, with the place of a tsc error, else
+  npm's own error (`Missing script: "typecheck"`), else its last line. Before,
+  `exited with an error and named no code` for most.
+
+- Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
+  rustup cannot choose, is CLI-003, exit 3, with the `rustup` line that installs
+  or links one. Before, VERIFY-002, exit 2: `Fix the Rust error at its
+  file:line`.
+
+- Bug bash round 4 (BB-094): in a sandbox that refuses local connections (tsx's
+  `listen EPERM`, or verify's own requests) `forma verify` answers CLI-010,
+  exit 3, and asks for a run outside it. Before, it blamed the build or pages.
+
+- Bug bash round 4 (BB-093): VERIFY-003 gives what stopped the server: the last
+  panic with its text, else the last `Error` line, the last ERROR log line or
+  the last line that is no log line. Before, the first line of stderr.
+
+- Bug bash round 4 (BB-092): a program `forma verify` cannot start is no
+  internal error: CLI-010, exit 3, with the errno for npm and cargo, VERIFY-003
+  for the app's binary. The steps that passed stay in the answer.
+
+- Bug bash round 4 (BB-091): `forma verify full` starts the app with the `[env]`
+  of its own `.cargo/config.toml`, as `cargo run` does; one info line names what
+  it could not read there. Configs in parent folders and CARGO_HOME, and the
+  CARGO_* variables cargo itself sets, are not given.
+
+- Bug bash round 4 (BB-090): a server that dies while `forma verify full`
+  requests its pages is one VERIFY-003 that names the route, and the requests
+  stop. Before, each later page was VERIFY-004 and no line said it had exited.
+
+- Bug bash round 4 (BB-089): the folders an interrupted frontend build leaves
+  beside its output (`admin/.dist.forma-staging-*`, `.dist.forma-previous-*`)
+  are no input of `forma verify`: the next run on an unedited app is not stale.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

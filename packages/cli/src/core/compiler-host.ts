@@ -17,9 +17,10 @@
 // session's calls and is kept across them. It is replaced only after a stall
 // (terminated here) or an error of its own: at once when the call that met it
 // is the only holder, else when the last holder lets go, and the next call
-// starts a new one. Nothing but plain data crosses: requests name an entry, and
-// answers carry findings, the files left unread and the reason a page was
-// skipped. The worker's stdout and stderr are not forwarded (plan section 10;
+// starts a new one. One whose compiler or esbuild failed to load serves no
+// later call at all: Node would give them the same failure (BB-113). Nothing
+// but plain data crosses: requests name an entry, and answers carry findings,
+// the files left unread and the reason a page was skipped. The worker's stdout and stderr are not forwarded (plan section 10;
 // in an MCP session stdout is the JSON-RPC channel).
 //
 // Errors (BB-069): an uncaught exception in the worker never reaches this
@@ -31,9 +32,9 @@
 import { closeSync, openSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { CliRefusal, type CliCode } from './codes.js';
-import { ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
+import { catalogueOf, ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type CompilerFacts, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
 import type { SsrEntry } from './entries.js';
-import type { RawDiagnostic } from './render.js';
+import type { CatalogueEntry, RawDiagnostic } from './render.js';
 import type { OddWhy } from './source-guard.js';
 
 /** How long past an entry's own deadline the worker may take to say so, before it is terminated. */
@@ -42,11 +43,13 @@ export const WORKER_GRACE_MS = 1_000;
 const CLOSE_MS = 2_000;
 
 export type WorkerRequest =
+  | { id: number; kind: 'compiler'; npmDir: string }
   | { id: number; kind: 'entry'; npmDir: string; entry: SsrEntry; deadlineMs: number }
   | { id: number; kind: 'transform'; npmDir: string; file: string; deadlineMs: number }
   | { id: number; kind: 'close' };
 
 export type WorkerReply =
+  | { id: number; kind: 'compiler'; compiler: (Omit<CompilerFacts, 'catalogue'> & { rows: Array<[string, CatalogueEntry]> }) | null; reason?: string }
   | {
       id: number;
       kind: 'entry';
@@ -58,7 +61,7 @@ export type WorkerReply =
       machine?: string;
     }
   | { id: number; kind: 'transform'; answer: TransformVerdict }
-  | { id: number; kind: 'refusal'; code: CliCode; message: string; next: string[]; detail?: Record<string, unknown> }
+  | { id: number; kind: 'refusal'; code: CliCode; message: string; next: string[]; detail?: Record<string, unknown>; /** The compiler or esbuild did not load (BB-113). */ load?: true }
   | { id: number; kind: 'failed'; message: string }
   | { id: number; kind: 'closed' }
   /** Not an answer (id 0): the worker's thread caught an uncaught exception (BB-069). */
@@ -74,6 +77,14 @@ export interface CompilerWorker {
   transform(npmDir: string, file: string): Promise<TransformVerdict>;
   /** Ends the session: the worker stops its esbuild service and goes, once no call holds it. */
   close(): Promise<void>;
+}
+
+/** A worker that also says what it loaded: the session's (toolchain.ts). */
+export interface LoadingWorker extends CompilerWorker {
+  /** The app's compiler as loadCompiler gives it, loaded by the worker. `lost`: the worker did not say, and what an entry is told next says why. */
+  compiler(npmDir: string): Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>;
+  /** Lets go of the worker, and what it loaded: the next call starts another. */
+  drop(): void;
 }
 
 /** How many file handles a stalled run tries to open, to tell a machine out of handles from any other stall. */
@@ -126,7 +137,7 @@ interface Live {
 }
 
 /** A compiler worker, started on first use. */
-export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWorker {
+export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWorker {
   const file = options.file ?? WORKER_FILE;
   const probe = options.probe ?? handleProbe;
   let current: Live | null = null;
@@ -166,6 +177,12 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
     void live.worker.terminate();
   }
 
+  /** After a load that failed, or drop(): the calls that hold the worker end on it, and the next one starts another (BB-113). */
+  function retire(live: Live): void {
+    live.abandoned = true;
+    if (current === live) current = null;
+  }
+
   /** Sends one request; the answer, or how it was lost: no answer in `ms` (the thread is blocked), or the worker died. */
   function request(live: Live, message: WorkerRequest, ms: number): Promise<WorkerReply | Lost> {
     return new Promise((resolve) => {
@@ -200,6 +217,42 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
   }
 
   return {
+    async compiler(npmDir) {
+      const lost = { compiler: { version: '', file: '', catalogue: catalogueOf(new Map()), reportsReactiveReads: false }, lost: true as const };
+      let live: Live;
+      try {
+        live = current ??= start();
+      } catch {
+        return lost;
+      }
+      live.held++;
+      try {
+        const answer = await request(live, { id: nextId++, kind: 'compiler', npmDir }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
+        switch (answer.kind) {
+          case 'compiler': {
+            if (answer.compiler === null) {
+              retire(live);
+              return { compiler: null, ...(answer.reason !== undefined ? { reason: answer.reason } : {}) };
+            }
+            const { rows, ...facts } = answer.compiler;
+            return { compiler: { ...facts, catalogue: catalogueOf(new Map(rows)) } };
+          }
+          case 'stalled':
+          case 'died':
+            live.abandoned = true;
+            return lost;
+          case 'refusal':
+            if (answer.load) retire(live);
+            throw new CliRefusal(answer.code, answer.message, answer.next, answer.detail);
+          case 'failed':
+            throw new Error(answer.message);
+          default:
+            throw new Error('the compiler worker gave an answer forma does not know');
+        }
+      } finally {
+        await release(live);
+      }
+    },
     async entry(npmDir, entry, onUnread, bounds = {}) {
       const deadlineMs = bounds.deadlineMs ?? ENTRY_DEADLINE_MS;
       /** A worker that could not start, or died: the machine's state by its errno, else the environment's refusal. */
@@ -239,6 +292,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
             live.abandoned = true;
             return lost(answer.error);
           case 'refusal':
+            if (answer.load) retire(live);
             throw new CliRefusal(answer.code, answer.message, answer.next, answer.detail);
           case 'failed':
             throw new Error(answer.message);
@@ -266,10 +320,17 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
           return { verdict: 'unknown', lost: true };
         }
         // No esbuild to ask (a refusal): the file's line says it was not checked.
+        if (answer.kind === 'refusal' && answer.load) retire(live);
         return { verdict: 'unknown' };
       } finally {
         await release(live);
       }
+    },
+    drop() {
+      const live = current;
+      if (!live) return;
+      retire(live);
+      if (live.held === 0) stop(live);
     },
     async close() {
       closing = true;

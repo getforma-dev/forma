@@ -3,7 +3,8 @@
 // An input is a file a step of the run reads, and it changed when its content
 // did (its size and a hash of its bytes, as fileStamp compares the manifest):
 // - the frontend build reads the files under the npm folder, outside
-//   node_modules and the build's own output;
+//   node_modules, the build's own output and the working folders an
+//   interrupted build leaves beside it;
 // - the cargo step reads Cargo.toml, Cargo.lock, build.rs, the cargo config
 //   and the sources cargo's own record names: the dep-info of the root crate's
 //   targets (target/debug/<name>.d lists every source and include file rustc
@@ -53,6 +54,14 @@ const HASH_CAP = 64 * 1024 * 1024;
 const DEP_INFO_CAP = 16 * 1024 * 1024;
 /** The files cargo reads in the app root besides the sources. */
 const CARGO_FILES = ['Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml', '.cargo/config'];
+
+/** A folder @getforma/build works in beside its output folder (packages/build/src/output.ts): an interrupted build leaves it, the next removes it. */
+const BUILD_WORKING = /^\.(.+)\.forma-(?:staging|previous)-\d+-[0-9a-f]{8}$/;
+
+/** Whether a path from the npm folder is in a working folder of the build, whatever its output folder is. */
+export function inBuildWorking(rel: string): boolean {
+  return rel.split(path.sep).some((part) => BUILD_WORKING.test(part));
+}
 
 const under = (dir: string, file: string): boolean => {
   const rel = path.relative(dir, file);
@@ -128,19 +137,27 @@ function realish(p: string): string {
  * as well as by the path as spelled, and a folder is walked once: a link
  * that leads back to an ancestor (admin/up -> the app root) ends at its
  * first turn and never reaches the output or target/ under another spelling.
- * A file is stamped once, under its own name before a link's.
+ * A file is stamped once, under its own name before a link's. `each` is called
+ * at each name on the way: it may end the process (BB-122).
  */
-export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}): InputSnapshot {
+export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}, each: () => void = () => {}): InputSnapshot {
   const out: InputSnapshot = new Map();
   const base = path.resolve(root);
   const record = sources.rust === false ? { files: null, debugDir: null } : cargoRecord(base, sources.env);
   // Written by the run, never read as a source: the output, cargo's target and verify's own files under target/.
   const written = [...skip.map((s) => path.resolve(s)), path.join(base, 'target'), ...(record.debugDir ? [record.debugDir] : [])];
   const writtenReal = written.map(realish);
-  const isWritten = (file: string, real: string) => written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real));
+  /** Whether `file` is the build's working folder beside one of `outputs` (BB-089). */
+  const working = (outputs: readonly string[], file: string) => {
+    const m = BUILD_WORKING.exec(path.basename(file));
+    return m !== null && outputs.includes(path.join(path.dirname(file), m[1]));
+  };
+  const isWritten = (file: string, real: string) =>
+    written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real)) || working(written, file) || working(writtenReal, real);
   /** The real path of every file stamped: one reached again through a link is the same input. */
   const stamped = new Set<string>();
   const add = (file: string, real: string, listed: boolean) => {
+    each();
     if (out.size >= SNAPSHOT_CAP || out.has(file) || stamped.has(real) || isWritten(file, real)) return;
     // The bounded read: a regular file only, so a FIFO at an input's name is never opened to block (BB-026).
     const read = readRegularBytes(file, HASH_CAP);
@@ -172,6 +189,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
       for (const name of names) {
         if (out.size >= SNAPSHOT_CAP) return;
         if (NEVER.has(name)) continue;
+        each();
         const p = path.join(dir, name);
         let real = path.join(realDir, name);
         let linked = false;

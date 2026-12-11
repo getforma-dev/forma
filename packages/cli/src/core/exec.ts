@@ -31,7 +31,8 @@
 //   registered group when that pipe reaches EOF, which happens even when this
 //   process is killed with SIGKILL (spike 0.2: 0 survivors).
 // - SIGINT, SIGTERM and SIGHUP are forwarded: children in their own group no
-//   longer get the terminal's signals.
+//   longer get the terminal's signals. A run with an answer to write then has
+//   ANSWER_GRACE_MS for it, and dies of the signal (BB-122).
 //
 // The module uses only erasable TypeScript, so a test can run it under node's
 // type stripping as a fake parent process.
@@ -46,6 +47,8 @@ export const NO_EXEC_ENV = 'FORMA_CLI_NO_EXEC';
 export const DEFAULT_TIMEOUT_MS = 540_000;
 /** Between SIGTERM and SIGKILL. */
 export const KILL_GRACE_MS = 1_500;
+/** What a run a signal stopped has for its answer, once its children are gone (BB-122). */
+export const ANSWER_GRACE_MS = 3_000;
 /** How cargo's line starts while it waits for a lock another process holds; ` on <which lock>` follows (verify.ts lockWait). */
 export const LOCK_WAIT_LINE = 'Blocking waiting for file lock';
 /** Cap on the output kept from one stream of one child. */
@@ -807,7 +810,7 @@ export interface SpawnOptions {
 export interface ExitInfo {
   code: number | null;
   signal: NodeJS.Signals | null;
-  /** Set when the process could not be started (ENOENT, EACCES). */
+  /** Set when the process could not be started (ENOENT, EACCES, ENOEXEC). */
   error?: NodeJS.ErrnoException;
 }
 
@@ -819,8 +822,9 @@ export interface RunResult extends ExitInfo {
 
 export interface Spawned {
   pid: number;
-  child: ChildProcess;
   exited: Promise<ExitInfo>;
+  /** How the process ended, as soon as it did (`exited` waits for its output too); null while it lives. */
+  ended(): Pick<ExitInfo, 'code' | 'signal'> | null;
   stdout(): string;
   stderr(): string;
 }
@@ -833,6 +837,8 @@ export interface SessionOptions {
   platform?: NodeJS.Platform;
   /** Forward SIGINT, SIGTERM and SIGHUP (off in tests that run in-process). */
   forwardSignals?: boolean;
+  /** The run writes an answer when a signal stops it: it dies of the signal once that is out (BB-122), not at once. */
+  answers?: boolean;
   /** Start the stdin-EOF watchdog. */
   watchdog?: boolean;
   /** Reads a pid's identity (command and start time); tests inject a failing one. */
@@ -847,17 +853,21 @@ export class ProcessSession {
   private readonly platform: NodeJS.Platform;
   private readonly useWatchdog: boolean;
   private readonly forwardSignals: boolean;
+  private readonly answers: boolean;
   private readonly read: IdentityReader;
   private readonly live = new Map<number, PidRecord>();
   private watchdogProc: ChildProcess | null = null;
   private readonly handlers = new Map<NodeJS.Signals, () => void>();
   private closed = false;
+  private closing: Promise<void> | null = null;
   /** Set once this session holds the start lock and the pidfile; only then does close() remove them. */
   private claimed = false;
   /** This run as the owner of the lock and the pidfile. */
   private me: Owner = { owner: process.pid, ownerCommand: process.execPath };
   private releaseLock: (() => void) | null = null;
   private aborted: NodeJS.Signals | null = null;
+  /** When (ms) a run that a signal stopped is out of time for its answer. */
+  private answerBy = Infinity;
   /** What the start-up reap found. */
   startReap: ReapResult = { reaped: [] };
   private previous: PidFile | null = null;
@@ -868,6 +878,7 @@ export class ProcessSession {
     this.platform = opts.platform ?? process.platform;
     this.useWatchdog = opts.watchdog ?? true;
     this.forwardSignals = opts.forwardSignals ?? true;
+    this.answers = opts.answers ?? false;
     const platform = this.platform;
     this.read = opts.identity ?? ((pid) => readIdentity(pid, platform));
   }
@@ -960,20 +971,32 @@ export class ProcessSession {
     }
   }
 
-  /** Starts a child in its own group, registered with the pidfile and the watchdog. */
+  /**
+   * Starts a child in its own group, registered with the pidfile and the
+   * watchdog. One that cannot be started, or whose watchdog cannot, has pid 0
+   * and the error in `exited`: Node reports some of these errors as an event
+   * (ENOENT, EACCES) and throws the others (ENOEXEC, EPERM; BB-092).
+   */
   spawn(command: string, args: string[], opts: SpawnOptions): Spawned {
     // Refused from the moment a signal arrives, not only once close() is done: a
     // spawn during close()'s stops would miss its snapshot of the live groups.
     if (this.aborted) throw new Error(`process session was stopped by ${this.aborted}`);
     if (this.closed) throw new Error('process session is closed');
-    this.ensureWatchdog();
-    const child = spawn(command, args, {
-      cwd: opts.cwd,
-      env: opts.env,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      this.ensureWatchdog();
+      child = spawn(command, args, {
+        cwd: opts.cwd,
+        env: opts.env,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    } catch (err) {
+      const error = err as NodeJS.ErrnoException;
+      if (!error.syscall?.startsWith('spawn')) throw err;
+      return { pid: 0, exited: Promise.resolve({ code: null, signal: null, error }), ended: () => null, stdout: () => '', stderr: () => '' };
+    }
     let out = '';
     let err = '';
     const lines = (onLine: ((line: string) => void) | undefined) => {
@@ -1022,7 +1045,8 @@ export class ProcessSession {
       child.on('error', (e: NodeJS.ErrnoException) => done({ code: null, signal: null, error: e }));
       child.on('close', (code, signal) => done({ code, signal }));
     });
-    return { pid, child, exited, stdout: () => out, stderr: () => err };
+    const ended = () => (child.exitCode === null && child.signalCode === null ? null : { code: child.exitCode, signal: child.signalCode });
+    return { pid, exited, ended, stdout: () => out, stderr: () => err };
   }
 
   /** Runs a child to its end within the session deadline; throws ExecTimeout past it. */
@@ -1051,12 +1075,23 @@ export class ProcessSession {
   /** Stops one child's group and waits for it. */
   async stop(s: Spawned): Promise<void> {
     if (s.pid > 0) await stopTree(s.pid, this.platform);
-    await Promise.race([s.exited, sleep(KILL_GRACE_MS * 2)]);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([s.exited, new Promise<void>((resolve) => (timer = setTimeout(resolve, KILL_GRACE_MS * 2)))]);
+    // Left running, it would keep a run that has its answer out from ending.
+    clearTimeout(timer);
   }
 
-  /** Stops every live group, ends the watchdog, unlinks the pidfile, then the lock, and drops the signal handlers. */
-  async close(): Promise<void> {
-    if (this.closed) return;
+  /**
+   * Stops every live group, ends the watchdog, unlinks the pidfile, then the
+   * lock, and drops the signal handlers. Once: a run that closes while a signal
+   * is stopping its children waits until they are gone too.
+   */
+  close(): Promise<void> {
+    this.closing ??= this.closeNow();
+    return this.closing;
+  }
+
+  private async closeNow(): Promise<void> {
     for (const pgid of [...this.live.keys()]) await stopTree(pgid, this.platform);
     this.closed = true;
     this.live.clear();
@@ -1075,8 +1110,9 @@ export class ProcessSession {
 
   /**
    * A forwarded signal: stop everything (no later spawn runs), then die of the
-   * same signal. Windows cannot send SIGHUP or SIGBREAK to itself (ENOSYS), so
-   * there the process exits with 128 + the signal number. `die: false` is for
+   * same signal. A run that `answers` dies when it ends, with its answer
+   * written, or ANSWER_GRACE_MS from here if that is sooner; the handlers are
+   * gone by then, so a second signal ends it at once. `die: false` is for
    * tests that run in-process.
    */
   async abort(sig: NodeJS.Signals, die = true): Promise<void> {
@@ -1084,6 +1120,20 @@ export class ProcessSession {
     this.aborted = sig;
     await this.close();
     if (!die) return;
+    if (!this.answers) return this.die(sig);
+    // Node ends by itself only when a pipe has taken all that was written to it.
+    process.once('exit', () => this.die(sig));
+    this.answerBy = Date.now() + ANSWER_GRACE_MS;
+    setTimeout(() => this.die(sig), ANSWER_GRACE_MS).unref();
+  }
+
+  /** For the answer's own work to call as it goes: no timer fires during it. Ends a stopped run that is out of time. */
+  checkAnswerTime(): void {
+    if (this.aborted && Date.now() >= this.answerBy) this.die(this.aborted);
+  }
+
+  /** Dies of `sig`. Windows cannot send SIGHUP or SIGBREAK to itself (ENOSYS), so there the process exits with 128 + the signal number. */
+  private die(sig: NodeJS.Signals): void {
     if (this.platform === 'win32') {
       process.exit(128 + (osConstants.signals[sig] ?? 1));
       return;

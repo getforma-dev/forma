@@ -25,9 +25,9 @@
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { readRegular } from './project.js';
+import { readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
+import { isInsideRel, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 import { chooseBin, type CargoMeta } from './cargo-binary.js';
@@ -43,8 +43,8 @@ export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
   executable: string | null;
   findings: RawVerifyDiagnostic[];
-  /** CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's. */
-  environment: { code: 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string } | null;
+  /** CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one. */
+  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
   /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
@@ -86,6 +86,8 @@ const LOCK_MISSING = /cannot create the lock file .* because --locked was passed
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
 const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
+/** rustup's own error when there is no toolchain to run cargo with (BB-095); whether it is a custom one, and its name, when it names one. */
+const NO_TOOLCHAIN = /^error: (?:(custom )?(?:override )?toolchain '([^']*)'(?: specified in override file '.*')? is not installed|rustup could not choose a version of cargo to run)/;
 /** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
 const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
 
@@ -545,7 +547,8 @@ const BIN_TARGETS = 1024;
  * What the built-elsewhere check could not read, as the end of an info line
  * (BB-034's class, never in silence): the crate, pattern or target, the
  * reason in brackets, and what verify therefore did not check. A name or a
- * path from Cargo.toml is shown as every echo shows one (quoteArg).
+ * path from Cargo.toml is shown as projectText shows it (BB-120), but for a
+ * members pattern and the name in nameWhy, whose form tests pin (quoteArg).
  */
 function unreadNote(what: string, why: string, subject: 'it was' | 'they were' | 'the crates it names were' = 'it was'): string {
   return `${what} ${subject === 'they were' ? 'were' : 'was'} not read (${why}), so verify did not check whether ${subject} built in another folder`;
@@ -743,7 +746,7 @@ function pathCrates(root: string, doc: TomlTable, notes: string[] = []): EmbedCr
     const inRoot = path.relative(realRoot, dir);
     if (inRoot === '' || !isInsideRel(inRoot) || seen.has(dir)) continue;
     seen.add(dir);
-    const crate = `the crate in ${quoteArg(rel)}`;
+    const crate = `the crate in ${projectText(rel, 80)}`;
     const toml = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
     if (!toml.ok) {
       // No Cargo.toml there: no crate (a target's source file, a folder that is gone). Any other reason is said.
@@ -812,7 +815,7 @@ export function cleanPlan(root: string, cargoToml: string | null, debugDir: stri
   if (doc.package !== undefined && rootName === null) {
     // The name itself, when it is one cargo's rule rejects (cargo refuses it too).
     const declared = tableOf(doc.package)?.name;
-    return { kind: 'unread', why: typeof declared === 'string' ? `the package name ${quoteArg(declared)} in Cargo.toml is not a name cargo takes` : 'the package name in Cargo.toml could not be read' };
+    return { kind: 'unread', why: typeof declared === 'string' ? `the package name ${projectText(declared, 80)} in Cargo.toml is not a name cargo takes` : 'the package name in Cargo.toml could not be read' };
   }
   if (rootName === null && tableOf(doc.workspace) === null) return { kind: 'unread', why: 'Cargo.toml names no package and no workspace' };
   const notes: string[] = [];
@@ -912,10 +915,48 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
   return { dir: path.join(targetDir ?? path.resolve(root, 'target'), sub, 'debug') };
 }
 
+/** The most names of one info line; the rest are counted. */
+const ENV_SHOWN = 5;
+
+/**
+ * `env` with the variables `cargo run` gives the app's binary from `[env]` of
+ * the app's own cargo config (BB-091): `.cargo/config`, else
+ * `.cargo/config.toml`, in the app root. A value is a string, or a table of
+ * `value`, `force` and `relative`, as cargo's documentation says: a variable
+ * of the environment wins unless `force`, and a `relative` value is joined to
+ * the folder that holds `.cargo`. `unread` is there when something was
+ * skipped: the line that says what.
+ */
+export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; unread?: string } {
+  for (const file of ['config', 'config.toml']) {
+    const read = readRegular(path.join(root, '.cargo', file), CARGO_TOML_CAP);
+    if (!read.ok && (read.why === 'missing' || read.why === 'not-file')) continue;
+    const doc = read.ok ? readToml(read.text) : null;
+    const table = doc === null ? null : doc.env === undefined ? {} : tableOf(doc.env);
+    if (table === null) return { env, unread: `[env] of .cargo/${file} could not be read, so the app was started without the variables it sets` };
+    const out = { ...env };
+    const skipped: string[] = [];
+    for (const [name, v] of Object.entries(table)) {
+      const given = isTable(v) ? v : { value: v };
+      const { value, force = false, relative = false } = given;
+      if (typeof value !== 'string' || typeof force !== 'boolean' || typeof relative !== 'boolean' || !/^[^=\0]+$/.test(name) || value.includes('\0')) {
+        skipped.push(projectText(name, 80));
+      } else if (force || env[name] === undefined) {
+        out[name] = relative ? path.resolve(root, value) : value;
+      }
+    }
+    if (skipped.length === 0) return { env: out };
+    const more = skipped.length > ENV_SHOWN ? ` and ${skipped.length - ENV_SHOWN} more` : '';
+    return { env: out, unread: `[env] of .cargo/${file}: ${skipped.slice(0, ENV_SHOWN).join(', ')}${more} could not be read, so the app was started without` };
+  }
+  return { env };
+}
+
 /**
  * What the stderr of a cargo command that failed without a compiler message
- * says: the environment's failure (CLI-011 for a Cargo.lock that is missing
- * or out of date, CLI-010 for the network or a permission), or none, and the
+ * says: the environment's failure (CLI-003 for a Rust toolchain that is not
+ * there, CLI-011 for a Cargo.lock that is missing or out of date, CLI-010 for
+ * the network or a permission), or none, and the
  * line to show. One set of rules for `cargo build` and `cargo clean`.
  */
 function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
@@ -923,6 +964,14 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   const plain = cargoOwnLines(stderr).map((l) => stripUnsafe(l)).filter(Boolean);
   const all = plain.join(' ');
   const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
+  const noToolchain = NO_TOOLCHAIN.exec(firstError);
+  if (noToolchain) {
+    const [, custom, name = ''] = noToolchain;
+    // A custom toolchain is one the user built: rustup links it and has none to install.
+    const install = custom ? `rustup toolchain link ${projectText(name)} <path>` : `rustup toolchain install ${projectText(name)}`;
+    const next = /^[A-Za-z0-9._-]+$/.test(name) ? install : 'rustup default stable';
+    return { environment: { code: 'CLI-003', message: firstError, next }, firstError, all };
+  }
   const lockMissing = LOCK_MISSING.test(all);
   if (lockMissing || LOCK_STALE.test(all)) {
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
@@ -938,8 +987,8 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
 const UNKNOWN_PACKAGE = /\bdid not match any packages\b|\bmatched no packages\b/i;
 
 export interface CleanFailure {
-  /** CLI-011 or CLI-010 when the clean failed for the lock file, the network or a permission. */
-  environment: { code: 'CLI-010' | 'CLI-011'; message: string } | null;
+  /** CLI-003, CLI-011 or CLI-010 when the clean failed for the toolchain, the lock file, the network or a permission. */
+  environment: CargoOutcome['environment'];
   /** cargo knows no package by a name the clean gave: the one failure a clean of the whole target answers. */
   unknownPackage: boolean;
   /** cargo's own first error line (its last line when none starts with "error"); null when the clean said nothing. */
@@ -953,7 +1002,7 @@ export interface CleanFailure {
  */
 export function parseCleanFailure(stderr: string): CleanFailure {
   const failure = stderrFailure(stderr, 'cargo clean failed');
-  const environment = failure.environment as CleanFailure['environment'];
+  const environment = failure.environment;
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 
@@ -1009,7 +1058,7 @@ export function parseCargo(
         layer: 'rust',
         code: VERIFY_CARGO_FAILED,
         severity: 'error',
-        file: span?.file_name ? path.resolve(root, span.file_name) : '',
+        file: span?.file_name ? rustFile(root, span.file_name) : '',
         line: span?.line_start ?? 0,
         column: span?.column_start ?? 0,
         message: rustc ? `${rustc} ${text}` : text,
@@ -1061,7 +1110,7 @@ export function parseCargo(
   }
   if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
     // Several bins and no default: any one of them may be a tool, so none is run (BB-061).
-    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => quoteArg(b, 80)).join(', ');
+    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => projectText(b, 80)).join(', ');
     const more = choice.bins.length > BINS_SHOWN ? ` and ${choice.bins.length - BINS_SHOWN} more` : '';
     out.undecided = [...choice.bins];
     out.findings.push({

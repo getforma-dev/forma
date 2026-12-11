@@ -9,11 +9,11 @@
 // that off.
 
 import { spawnSync } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -204,6 +204,52 @@ export function nextLinesFor(appMinor: string | null): string[] {
   return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>`];
 }
 
+/** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
+const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
+
+/** The packages of one side as a sentence names them, by version: `3.2.0 (@getforma/core, @getforma/build) and 3.1.0 (@getforma/router)`. */
+function sideInText(side: readonly Mismatch[]): string {
+  const names = new Map<string, string[]>();
+  for (const { name, version } of side) names.set(version, [...(names.get(version) ?? []), name]);
+  return [...names].map(([version, of]) => `${versionInText(version)} (${of.join(', ')})`).join(' and ');
+}
+
+/**
+ * The answer for an app whose own packages are at different Forma minors, as
+ * read; null when they agree, or no crate was read (BB-116). No CLI can match
+ * such an app, so no line names another one: an npm side that is apart, or
+ * behind the CLI, is brought to the CLI's minor; else Cargo.lock is brought to
+ * npm's version.
+ */
+function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
+  if (crates.length === 0) return null;
+  const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
+  if (minors.size < 2) return null;
+  const cliMinor = majorMinor(cliVersion) ?? '';
+  const npmMinor = projectMinor(npm[0].version);
+  const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
+  const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
+  const lines = npmIsOff
+    ? [`npm i ${off.map(({ name }) => `${name}@${cliMinor}`).join(' ')}`]
+    : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
+  const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
+  const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
+  // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
+  if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  return {
+    next: old ? [UPGRADE_GUIDE_LINE, ...lines] : lines,
+    message: `Forma versions differ: npm has ${sideInText(npm)} and Cargo.lock has ${sideInText(crates)}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
+  };
+}
+
+/** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
+function installedAbove(npmDir: string, name: string): boolean {
+  for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'node_modules', '@getforma', name))) return true;
+  }
+  return false;
+}
+
 /**
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed.
@@ -239,6 +285,18 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (appPackage !== null) info.push(appPackage);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
+    // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
+    // `npm ci` would change nothing. --no-workspaces installs the folder by
+    // itself; --install-strategy=nested keeps the places the lock names.
+    if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
+      const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
+      throw new CliRefusal(
+        'CLI-003',
+        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`,
+        ['npm install --no-workspaces'],
+        { dir: project.npmDir, untrusted_fields: ['dir'] },
+      );
+    }
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
@@ -263,9 +321,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     named.push(`${name} ${versionInText(version)}`);
   };
   const cliMinor = majorMinor(cliVersion);
+  // Each side's packages as read; npm's first is @getforma/core.
+  const npm: Mismatch[] = [];
+  const locked: Mismatch[] = [];
   for (const name of [...REQUIRED, ...OPTIONAL]) {
     const v = raw[name];
-    if (v !== undefined && projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
+    if (v === undefined) continue;
+    npm.push({ name: `@getforma/${name}`, version: v });
+    if (projectMinor(v) !== cliMinor) mismatch(`@getforma/${name}`, v);
   }
   if (project.mode === 'stack') {
     // Contained, regular-file only and capped (BB-002): a link out of the root
@@ -275,6 +338,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
     if (lock !== null) {
       const crates = parseCargoLock(lock);
+      for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
         if (!found) continue;
@@ -292,6 +356,8 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
+  const apart = disagreement(npm, locked, cliVersion);
+  if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {
     versions: full,
     match: false,
@@ -307,6 +373,61 @@ export function assertVersionsMatch(report: VersionReport): void {
   if (!report.match) {
     throw new CliRefusal('CLI-001', report.message, report.next, { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
   }
+}
+
+/** Clears the bad pair below: the last @babel/traverse that @getforma/compiler 3.2.0 reads right. */
+const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
+/** The same where pnpm or yarn installed: a dependency of the app's own may leave the compiler's as it is, so these pin it there. pnpm's is a sentence: no one command does it in both pnpm 10 and pnpm 12. Before 10.6, pnpm does not read overrides there. */
+const BABEL_NEXT_PNPM =
+  "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile (pnpm 10.6 or later)";
+const BABEL_NEXT_YARN = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
+
+/**
+ * The version of the @babel/traverse that @getforma/compiler 3.2.0 loads,
+ * found as Node finds it: from the compiler's real path (pnpm keeps it in
+ * node_modules/.pnpm), in the node_modules of each folder above, up to the
+ * npm folder's own (its real path, where that is a link). Nothing outside that
+ * one is read. `pnpm`: the compiler is in pnpm's store, whose lockfile a
+ * workspace keeps in a folder above. Null when there is no such compiler, or
+ * no such version can be read.
+ */
+function compilerBabel(project: Project): { version: string; pnpm: boolean } | null {
+  try {
+    const top = realpathSync.native(path.join(project.npmDir, 'node_modules'));
+    let dir = containedPath(top, path.join(top, '@getforma', 'compiler'));
+    if (readJson(containedPath(top, path.join(dir, 'package.json')))?.version !== '3.2.0') return null;
+    const pnpm = path.relative(top, dir).split(path.sep).includes('.pnpm');
+    for (; ; dir = path.dirname(dir)) {
+      const modules = dir === top ? top : path.join(dir, 'node_modules');
+      const babel = readJsonFile(containedPath(top, path.join(modules, '@babel', 'traverse', 'package.json')));
+      if (!babel.ok && babel.why === 'missing' && dir !== top) continue;
+      const version = babel.ok ? (babel.value as { version?: unknown } | null)?.version : null;
+      return typeof version === 'string' ? { version, pnpm } : null;
+    }
+  } catch {
+    // Not there, or it leads out of the npm folder's node_modules.
+    return null;
+  }
+}
+
+/**
+ * What to say of a @babel/traverse that @getforma/compiler 3.2.0 misreads, and
+ * the next line, or null for any other pair (BB-121): from 7.29.16 on, Babel 7
+ * calls every import reassigned, so the compiler no longer knows its own
+ * `mount` and refuses every page with BUILD-611. `again` ends the sentence for
+ * a command that is to be run again.
+ */
+export function babelMisread(project: Project, again?: string): { message: string; next: string } | null {
+  const babel = compilerBabel(project);
+  const release = babel && /^7\.(\d{1,9})\.(\d{1,9})$/.exec(babel.version);
+  if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
+  const pnpm = babel.pnpm || isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
+  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : BABEL_NEXT;
+  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  return {
+    message: `@babel/traverse ${babel.version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,
+    next,
+  };
 }
 
 export interface ReexecPlan {

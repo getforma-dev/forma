@@ -248,10 +248,12 @@ function outsideRootText(text: string): string {
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
   // both leads a path and may sit in a segment, so a path that ends in no file
   // name was tried again from each `=/` in it, to its end (quadratic on a log
-  // line, D60); bounded, each try reads at most 65 segments.
+  // line, D60); bounded, each try reads at most 65 segments. A `\` that starts
+  // toJson's `\u0024` or `\u0060` leads no path: it is a `$` or a backtick of
+  // a name in quotes (BB-120).
   const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?!\\u00(?:24|60))(?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
@@ -263,7 +265,7 @@ function outsideRootText(text: string): string {
  * own (BB-029): a link that leads nowhere is not "outside the app root".
  */
 export function skippedEntryInfo(page: string, entry: string, ctx: PathContext, reason: string = 'is outside the app root'): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its entry ${projectPath(entry, ctx)} ${reason}`;
 }
 
 /**
@@ -272,7 +274,7 @@ export function skippedEntryInfo(page: string, entry: string, ctx: PathContext, 
  * the source cap (BB-022). `reason` is source-guard.ts's ODD_REASON.
  */
 export function skippedPageInfo(page: string, file: string, reason: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: ${quote(displayPath(file, ctx))}, which its build reads, ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: ${projectPath(file, ctx)}, which its build reads, ${reason}`;
 }
 
 /**
@@ -280,7 +282,7 @@ export function skippedPageInfo(page: string, file: string, reason: string, ctx:
  * at before the compiler runs (source-guard.ts's GUARD_MAX_FILES).
  */
 export function guardBoundInfo(page: string, max: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
+  return `page ${projectText(stripUnsafe(page), 80)}: its build reads more than ${max} files; the files past the first ${max} were not looked at for one that is not a regular file or is larger than the CLI reads`;
 }
 
 /**
@@ -290,7 +292,7 @@ export function guardBoundInfo(page: string, max: number): string {
  */
 export function stalledPageInfo(page: string, ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its bundle did not finish in ${seconds} s; a file its build reads may not be a regular file`;
 }
 
 /**
@@ -299,34 +301,34 @@ export function stalledPageInfo(page: string, ms: number): string {
  * its bundle reads is longer than the machine allows (ENAMETOOLONG).
  */
 export function machinePageInfo(page: string, errno: string): string {
-  const shown = quote(cap(stripUnsafe(page), 80));
+  const shown = projectText(stripUnsafe(page), 80);
   if (errno === 'ENAMETOOLONG') return `page ${shown} skipped: a path its bundle reads is longer than this machine allows (ENAMETOOLONG); shorten the path, then run forma check again`;
   return `page ${shown} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
 }
 
 /** The info line for a page whose lint walk stopped at its bound with modules left unvisited (BB-073). */
 export function lintBoundInfo(page: string, max: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
+  return `page ${projectText(stripUnsafe(page), 80)}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
 }
 
 /** The info line for a file of a browser page that forma's parser could not read and esbuild did not reject (BB-073, D68c). */
 export function uncheckedFileInfo(file: string, line: number, column: number, ctx: PathContext): string {
-  return `${displayPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
+  return `${projectPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
 }
 
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
 export function unbuiltPageInfo(page: string, stalled: number): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
 }
 
 /** The info line for one file of a page that esbuild was kept from loading (BB-022). */
 export function unreadFileInfo(page: string, file: string, reason: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))}: ${quote(displayPath(file, ctx))} was not read: it ${reason}`;
+  return `page ${projectText(stripUnsafe(page), 80)}: ${projectPath(file, ctx)} was not read: it ${reason}`;
 }
 
 /** The info line for a page whose entry exists but is not a regular file (a FIFO, a device): never read (BB-002). */
 export function notRegularEntryInfo(page: string, entry: string, ctx: PathContext): string {
-  return `page ${quote(cap(stripUnsafe(page), 80))} skipped: its entry ${quote(displayPath(entry, ctx))} is not a regular file`;
+  return `page ${projectText(stripUnsafe(page), 80)} skipped: its entry ${projectPath(entry, ctx)} is not a regular file`;
 }
 
 /**
@@ -391,6 +393,27 @@ export function toJson(value: unknown): string {
 /** A quoted value for the text form: bare when plainly safe, else a JSON string. */
 export function quote(text: string): string {
   return SAFE_BARE.test(text) ? text : toJson(text);
+}
+
+/** What projectText shows as it is. */
+const PLAIN = /^[A-Za-z0-9._/@+# -]+$/;
+
+/**
+ * A path, a name or a value of the project inside a line of forma's own: an
+ * info line, a next line, a message (BB-120). Plain when it is made of
+ * letters, digits, `. _ / - @ + #` and spaces; quoted and escaped otherwise,
+ * so no name reads as forma's words or starts a command where a line is
+ * pasted into a shell. Every such line takes its project text from here; a
+ * value the caller gave is echoed by quoteExact instead.
+ */
+export function projectText(text: string, max = MESSAGE_CAP): string {
+  const shown = cap(stripKeepSpaces(text), max);
+  return PLAIN.test(shown) ? shown : quote(shown);
+}
+
+/** A path of the project inside a line of forma's own: displayPath's, as projectText shows it. */
+export function projectPath(file: string, ctx: PathContext): string {
+  return projectText(displayPath(file, ctx));
 }
 
 /** Cap on one argv token or tool argument a usage refusal echoes. */
@@ -489,7 +512,8 @@ export interface CatalogueEntry {
   fix: string;
 }
 
-export type CatalogueLookup = (code: string) => CatalogueEntry | null;
+/** A code's catalogue entry; `message` is the finding's, as read, for a code whose fix depends on it (BB-117). */
+export type CatalogueLookup = (code: string, message?: string) => CatalogueEntry | null;
 
 /** A code's doc pointer from the version-matched knowledge bundle. */
 export type DocLookup = (code: string) => DocLines | null;
@@ -630,7 +654,7 @@ function int(n: unknown): number {
 /** Renders one engine finding: every quoted field through the strip, catalogue fields by code. */
 export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue: CatalogueLookup, docs?: DocLookup): CheckDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
-  const entry = code === 'UNKNOWN' ? null : catalogue(code);
+  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
   const out: CheckDiagnostic = {
     layer: raw.layer,
     code,
@@ -714,17 +738,26 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
   return data;
 }
 
+/** Most info lines a check answer carries, as an info answer's (BB-112). */
+const INFO_CAP = 16;
+
+/** At most `max` info lines: past that, the last one counts the rest. */
+export function capInfo(lines: string[], max: number = INFO_CAP): string[] {
+  return lines.length <= max ? lines : [...lines.slice(0, max - 1), `${lines.length - max + 1} more info lines were left out`];
+}
+
 /**
  * The forma-check/1 answer: done and next first (D40), every finding rendered,
  * at most PAGE_SIZE findings from `cursor`, and fewer when the JSON or the text
- * form would pass ANSWER_CAP; `truncated` and `cursor` say where to go on.
+ * form would pass ANSWER_CAP; `truncated` and `cursor` say where to go on. At
+ * most INFO_CAP info lines, so they cannot crowd the findings out.
  */
 export function renderCheck(input: CheckInput): CheckData {
   const all = input.diagnostics.map((d) => renderDiagnostic(d, input.ctx, input.catalogue, input.docs));
   const start = Math.min(int(input.cursor), all.length);
   // BB-021: a cursor past the end is an empty page that says so.
   const past = pastTheEnd(int(input.cursor), all.length, 'finding', 'check', checkFirstPage(input.flags));
-  if (past) input = { ...input, info: [past, ...input.info] };
+  input = { ...input, info: capInfo(past ? [past, ...input.info] : input.info) };
   let page = all.slice(start, start + PAGE_SIZE);
   for (;;) {
     const data = assemble(input, all, start, page);
@@ -775,8 +808,8 @@ export type VerifyLayer = 'build' | 'rust' | 'bind' | 'serve';
 export type VerifyStep = 'build' | 'dist' | 'cargo' | 'bind' | 'pages';
 /** stopped: a signal verify forwarded ended the run in this step (BB-064); nothing is known of the app from it. */
 export type StepState = 'ok' | 'failed' | 'skipped' | 'stopped' | 'n/a';
-/** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, or no manifest. */
-export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent';
+/** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, no manifest, or unknown when verify did not check it (the dist step is 'skipped': BB-105). */
+export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent' | 'unknown';
 
 export interface SourceLocation {
   file: string;
@@ -794,6 +827,8 @@ export interface RawVerifyDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** A constant of this CLI, where the code's own fix is not the one. */
+  fix?: string;
   page?: string;
   route?: string;
   prop_path?: string;
@@ -868,7 +903,7 @@ export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContex
     title: renderCatalogue(entry?.title),
     message: renderMessage(raw.message, ctx),
     why: renderCatalogue(entry?.why),
-    fix: renderCatalogue(entry?.fix),
+    fix: renderCatalogue(raw.fix ?? entry?.fix),
     doc: null,
   };
   if (raw.page !== undefined) out.page = cap(stripUnsafe(raw.page), 80);
@@ -940,6 +975,7 @@ const DIST_WORDS: Record<DistMode, string> = {
   browser: 'browser (every route a browser shell)',
   mixed: 'mixed (some routes server-rendered, some browser shells)',
   absent: 'absent (no manifest)',
+  unknown: 'not checked',
 };
 
 const loc = (l: SourceLocation) => `${quote(l.file)}:${l.line}:${l.col}`;
@@ -952,7 +988,7 @@ export function verifyText(data: VerifyData): string {
   const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
   const warned = n ? ` (${plural(n, 'warning')})` : '';
   // Not ok, and no error: a signal stopped the run (BB-064). Errors sort first, so a page with none has none after it.
-  const head = data.done ? 'done' : data.ok ? `passed${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
+  const head = data.done ? 'done' : data.ok ? `${data.steps.dist === 'skipped' ? 'dist not checked' : 'passed'}${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
   lines.push(`forma verify ${data.level}: ${head}`);
   for (const d of data.diagnostics) {
     const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : d.route !== undefined ? `route ${quote(d.route)}` : `(${d.layer})`;

@@ -16,8 +16,8 @@
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
 // (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
-// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
-// install (CLI-003).
+// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
+// makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -33,6 +33,7 @@ import {
   MAX_STALLED_ENTRIES,
   NOT_INSTALLED,
   transformVerdict,
+  type LoadedCompiler,
   type OnUnread,
   type RunBounds,
   type TransformVerdict,
@@ -41,7 +42,7 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
-import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
@@ -79,8 +80,8 @@ import {
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
-import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
-import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
+import { assertVersionsMatch, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
 const input = z
   .object({
@@ -204,7 +205,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
         ? 'compiler layer n/a: every server-rendered entry was skipped'
         : unknown
           ? `compiler layer n/a: it could not run, because ${unknown}; forma verify build runs the real build`
-          : 'compiler layer n/a: build.ts declares no server-rendered entry',
+          : `compiler layer n/a: ${config.calls ? 'the build() call that was read' : 'build.ts'} declares no server-rendered entry`,
     );
     return layer;
   }
@@ -238,7 +239,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     } else {
       const esbuild = await toolchain.esbuild(project.npmDir);
       try {
-        checked = await checkEntries(compiler, esbuild, entries, project.npmDir, onUnread, bounds);
+        // With no worker, the toolchain loaded the compiler itself.
+        checked = await checkEntries(compiler as LoadedCompiler, esbuild, entries, project.npmDir, onUnread, bounds);
       } finally {
         await esbuild.stop?.();
       }
@@ -381,6 +383,13 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     let data: CheckData;
     try {
       const compiler = await compilerLayer(project, pathCtx, toolchain);
+      // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
+      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
+      if (misread !== null) {
+        // A session holds the Babel it loaded; the check after the next line must load the one installed then.
+        toolchain.reload?.(project.npmDir);
+        throw new CliRefusal('CLI-001', misread.message, [misread.next], { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
+      }
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {
         compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
@@ -394,13 +403,15 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const bundle = bundleFor(report.versions.core);
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-      const catalogue: CatalogueLookup = (code) =>
-        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
+      const catalogue: CatalogueLookup = (code, message) =>
+        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message) : null) ?? (log ? (rows.get(code) ?? null) : null);
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
-        // A page skipped for its path is named once, whichever layer met it first.
-        info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        // A page skipped for its path is named once, whichever layer met it first. The
+        // types layer's lines, one for each file it skipped, come last: they
+        // may be past the lines an answer carries (BB-112).
+        info: [...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...(log?.info ?? []), ...compiler.info, ...lint.info, ...types.info])],
         diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
         cursor: args.cursor ?? 0,
         ctx: pathCtx,

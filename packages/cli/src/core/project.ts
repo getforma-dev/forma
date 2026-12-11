@@ -128,6 +128,11 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   }
 }
 
+/** Whether `dir` is the root of a Forma Stack app: a Cargo.toml beside admin/package.json. */
+function isStackRoot(dir: string): boolean {
+  return isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'));
+}
+
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
   if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
@@ -140,7 +145,7 @@ export function findProject(cwd: string): Project {
   }
   const chain = ancestors(start);
   for (const dir of chain) {
-    if (isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'))) {
+    if (isStackRoot(dir)) {
       return { root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') };
     }
   }
@@ -362,6 +367,23 @@ function denialPoint(from: string, name: string): string | null {
 }
 
 /**
+ * The refusal for an installed package whose real path, `real`, is outside
+ * `npmDir/node_modules`: it is not loaded (CLI-002, plan §10 A1). A pnpm
+ * workspace keeps every package in its root's node_modules/.pnpm, so there
+ * the refusal names pnpm and what works (BB-115).
+ */
+export function outsideModulesRefusal(npmDir: string, name: string, real: string): CliRefusal {
+  if (!real.split(path.sep).includes('.pnpm')) return new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
+  const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
+  const then = 'in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false';
+  return new CliRefusal(
+    'CLI-002',
+    `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there`,
+    ['forma verify build', `Or, for forma check: set virtualStoreDir${stack ? ': admin/node_modules/.pnpm' : " to the app's node_modules/.pnpm"} ${then}`],
+  );
+}
+
+/**
  * What a containment refusal says of the path, after its name: `is outside
  * the app root`, `goes through a dangling link`. For a caller's own line
  * about a path it did not read (a page's entry, a log).
@@ -407,6 +429,36 @@ export function containedPath(root: string, target: string): string {
   const real = realpathAllowMissing(realRoot, target);
   if (outsideRoot(realRoot, real)) throw outsideRefusal(target);
   return real;
+}
+
+/**
+ * The file `file` names from the first of `bases` where it is a file whose
+ * real path is inside `root`; null when there is none. For a relative path
+ * some other tool printed from a folder it does not name. Given as joined, or
+ * as its real path when only that is under the root (a link that leads in).
+ */
+export function fileInside(root: string, bases: readonly string[], file: string): string | null {
+  for (const base of bases) {
+    try {
+      const joined = path.resolve(base, file);
+      const realRoot = realpathSync.native(root);
+      const real = realpathSync.native(joined);
+      if (!outsideRoot(realRoot, real) && isFile(real)) return outsideRoot(root, joined) ? real : joined;
+    } catch {
+      // Not there, or not to be resolved: the next base.
+    }
+  }
+  return null;
+}
+
+/**
+ * A Rust path as rustc and file!() name it, from the cargo workspace root
+ * (BB-098): looked for from the app root, then from each folder above it.
+ * Found nowhere inside the app: from the app root.
+ */
+export function rustFile(root: string, file: string): string {
+  if (path.isAbsolute(file)) return file;
+  return fileInside(root, ancestors(root), file) ?? path.resolve(root, file);
 }
 
 /**

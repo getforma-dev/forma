@@ -29,7 +29,7 @@
 // (stoppable(), BB-064), and the exit is the signal's.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
-// CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
+// on a verify full that did not check the dist, CLI-005, CLI-007 and CLI-008; 3 on CLI-001, CLI-006, CLI-010, CLI-011, CLI-013,
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
@@ -39,13 +39,15 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
-import { readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   browserRoutesForSsrPages,
   buildScript,
   distMode,
   distLink,
+  isTscError,
+  localRefusal,
   manifestFile,
   outputFolder,
   mergeFindings,
@@ -57,17 +59,19 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
-import { changedInputs, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
+import { changedInputs, inBuildWorking, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
   displayPath,
-  quote,
+  isInsideRel,
+  projectPath,
+  projectText,
   renderCatalogue,
   stripUnsafe,
   renderVerify,
@@ -80,10 +84,10 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { readInPart } from '../core/rust-scan.js';
-import { serveAndProbe, type ServeResult } from '../core/serve-probe.js';
-import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
-import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
+import { exitCause, localRefusalFinding, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
+import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 
@@ -118,13 +122,22 @@ export const VERIFY_NEXT = Object.freeze({
   ssrBuild: ssrBuildIn('in admin/'),
   ssrBuildIn,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
-  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
+  literalOutput: (file: string) => `Write outputDir as a literal string in the build() call of ${file}, then run forma verify full`,
+  /** The same, where the literal is there and a call may change it. */
+  givenCopy: (line: number, file: string) => `Give the call at line ${line} of ${file} a copy of its list or object (structuredClone), then run forma verify full`,
   /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
   stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: npmCiIn('in admin/'),
   npmCiIn,
+  /** npm or cargo is there and could not be started (BB-092). */
+  notStarted: (program: 'npm' | 'cargo') => `Run forma verify again where ${program} can be run: check its permissions, or ask for approval outside the sandbox`,
+  /** A sandbox refused the network on this machine (BB-094). */
+  sandbox: (level: 'build' | 'full') =>
+    `Run forma verify ${level} again outside the sandbox (with approval): it builds the app, compiles it and requests its pages on 127.0.0.1`,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
@@ -150,7 +163,7 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   } catch {
     // No bundle for this version: codes keep their message, without why and fix.
   }
-  return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
+  return (code) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? rows.get(code) ?? null;
 }
 
 /**
@@ -176,7 +189,7 @@ const STALE_SHOWN = 3;
 
 /** The changed inputs as the info line and the next line name them: the first few, root-relative, then a count. */
 export function shownInputs(changed: readonly string[], ctx: { root: string }): string {
-  const names = changed.slice(0, STALE_SHOWN).map((file) => displayPath(file, ctx));
+  const names = changed.slice(0, STALE_SHOWN).map((file) => projectPath(file, ctx));
   const more = changed.length - names.length;
   return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ');
 }
@@ -199,6 +212,24 @@ export function stoppedFromOutside(r: { signal: NodeJS.Signals | null }, session
 
 function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: Partial<RawVerifyDiagnostic> = {}): RawVerifyDiagnostic {
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
+}
+
+/** The next line for a cargo command the environment refused. */
+function cargoNext({ code, next }: NonNullable<CargoOutcome['environment']>): string {
+  return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+}
+
+/** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
+function cargoMissing(): CliRefusal {
+  return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+}
+
+/** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
+function notStarted(program: 'npm' | 'cargo', error: NodeJS.ErrnoException, st: RunState): false {
+  st.steps[program === 'npm' ? 'build' : 'cargo'] = 'failed';
+  st.diagnostics.push(cliFinding('CLI-010', program === 'npm' ? 'build' : 'rust', `${program} could not be started (${projectText(error.code ?? error.message)})`));
+  st.next.push(VERIFY_NEXT.notStarted(program));
+  return false;
 }
 
 /** What tells one write of a file from another: its mtime, its size and a hash of its bytes. */
@@ -256,10 +287,10 @@ const NAMESPACED = /^[^\\/:]{2,}:/;
  * its script ran (the npm folder) is resolved against that folder, so
  * displayPath shows it from the app root, and the column of an esbuild error
  * line, which esbuild counts from 0, gets 1 added, as forma check adds it
- * (compiler.ts). Done here, where verify takes the findings, and not in
+ * (compiler.ts); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
  * parseBuildOutput: the parser returns the build's text as printed.
  * `from` is where the findings came from: only the build's output holds
- * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
+ * esbuild's and tsc's text forms (VERIFY-001 with a file); the diagnostics JSON is the
  * build's own record and its columns are 1-based.
  * A name with a namespace (`forma-virtual:entry`, esbuild's name for a
  * module no file holds) is not a path: it stays as printed.
@@ -269,7 +300,7 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
     if (!d.file) return d;
     const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
     const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
-    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
+    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED && !isTscError(d.message);
     return { ...d, file, column: esbuild ? d.column + 1 : d.column };
   });
 }
@@ -285,16 +316,30 @@ export function inNpmFolder(project: Project): string {
 
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
 export function outputShown(project: Project, config: BuildConfig | null): string {
-  return displayPath(outputFolder(project, config), { root: project.root });
+  return projectPath(outputFolder(project, config), { root: project.root });
 }
 
-async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
+/**
+ * The folders the server embeds, when build.ts does not say which one it
+ * writes (BB-105) and the Rust sources say all of them, one the frontend's
+ * own: when the run writes into none, what the server serves is an earlier
+ * build's, wherever this one went. Else null.
+ */
+function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir: string; file: string; line: number; own: boolean }> | null {
+  if (!config?.outputUnknown || project.mode !== 'stack') return null;
+  const read = embedReport(scanRust(project.root));
+  if (!read.whole) return null;
+  const embeds = embedDirs(project.root, read.folders).map((e) => ({ ...e, own: e.dir !== project.npmDir && isInsideRel(path.relative(project.npmDir, e.dir)) }));
+  return embeds.some((e) => e.own) ? embeds : null;
+}
+
+async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
   if (!script) {
     st.steps.build = 'failed';
     // A package.json that does not parse is not one without a script (BB-017).
-    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${pkg.error}` : 'package.json has no build:ssr or build script'));
+    st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${projectText(pkg.error)}` : 'package.json has no build:ssr or build script'));
     return false;
   }
   const npm = npmCliPath(env);
@@ -305,11 +350,12 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   }
   // Taken before the script runs: what it leaves is compared with this.
   const manifestBefore = fileStamp(manifestPath);
+  const embeds = embedsKnown(project, config)?.map((e) => ({ ...e, manifest: path.join(e.dir, 'manifest.json'), before: fileStamp(path.join(e.dir, 'manifest.json')) }));
   const reportPath = config?.diagnosticsJson ? path.resolve(project.npmDir, config.diagnosticsJson) : null;
   const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
-  if (r.error) throw r.error;
+  if (r.error) return notStarted('npm', r.error, st);
   if (stoppedFromOutside(r, session)) {
     st.steps.build = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'build', `npm run ${script} was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
@@ -317,7 +363,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
     return false;
   }
   const failed = r.code !== 0;
-  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
+  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir, r), project.npmDir, 'output');
   // The diagnostics JSON is this build's only when this run wrote it, told as
   // the manifest is (by its stamp, not by its time alone: BB-063's class). One
   // an earlier build left is not read.
@@ -330,11 +376,21 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
       findings.splice(0, findings.length, ...merged.filter((d) => !(d.code === VERIFY_BUILD_FAILED && !d.file && merged.length > 1)));
     }
   }
-  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
-    st.steps.build = 'failed';
-    st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-    st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
-    return false;
+  if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file)) {
+    const npmFailed = npmEnvironmentFailure(r.stderr);
+    const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
+    if (npmFailed || refusal) {
+      st.steps.build = 'failed';
+      st.diagnostics.push(refusal ? localRefusalFinding('build', refusal) : cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
+      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      return false;
+    }
+  }
+  // BB-121: a Babel the compiler misreads makes its refusals false, so one finding of ours stands in their place.
+  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`) : null;
+  if (misread !== null) {
+    findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread.message));
+    st.next.push(misread.next);
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
@@ -353,14 +409,36 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
         : manifestBefore
           ? `removed the previous ${folder}`
           : `wrote no ${folder}`;
-    st.info.push(`a failed build ${left}; nothing after the build ran`);
+    st.info.push(config?.outputUnknown ? 'the build failed; nothing after it ran' : `a failed build ${left}; nothing after the build ran`);
   }
   if (!failed) {
+    if (embeds && !embeds.some((e) => writtenInRun(e.before, fileStamp(e.manifest), started))) {
+      const e = embeds.find((own) => own.own)!;
+      const ctx = { root: project.root };
+      const left = fileStamp(e.manifest) ? 'the dist there is from an earlier build' : `there is no ${projectPath(e.manifest, ctx)}`;
+      st.steps.dist = 'failed';
+      st.diagnostics.push(
+        cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${projectPath(e.manifest, ctx)} in this run, and the server embeds ${projectPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
+      );
+      st.next.push(VERIFY_NEXT.oneDist);
+      return false;
+    }
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
       // The script passed but wrote no manifest in this run (BB-015): what
       // the output folder holds, if anything, is an earlier build's, and the
       // binary would embed it.
-      const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
+      const rel = manifestShown(project, config);
+      if (config?.outputUnknown) {
+        // The folder is a guess (BB-105): no finding rests on it, and no manifest found there is this run's.
+        st.steps.dist = 'skipped';
+        st.info.push(`dist: verify could not read which folder build.ts writes, and this run wrote no ${rel}, so it did not check what the build wrote`);
+        const file = projectPath(config.file, { root: project.root });
+        if (config.handed && config.givenAt) {
+          st.info.push(...givenInfo(config));
+          st.next.push(VERIFY_NEXT.givenCopy(config.givenAt, file));
+        } else st.next.push(VERIFY_NEXT.literalOutput(file));
+        return true;
+      }
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
@@ -380,7 +458,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
   }
   const browser = config ? browserRoutesForSsrPages(manifest, config) : [];
   for (const { route, page } of browser) {
-    st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${route} is a browser shell, but build.ts declares its page ${page} server-rendered`, { route, page }));
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
   if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
@@ -391,18 +469,25 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
  * The dist step's second half, for an app with a server (BB-033): the folder
  * this run's build wrote must be the folder the binary embeds, or the server
  * would be bound and probed against what an earlier build left elsewhere.
- * When the Rust sources name no folder the scan can tie to the build, one
- * info line says so and the run goes on as before.
+ * When the Rust sources name no folder the scan can tie to the build, or were
+ * not read whole (BB-103), one info line says which and the run goes on as
+ * before.
  */
-function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
-  const link = distLink(project, config);
+export function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
+  const scan = scanRust(project.root);
+  const link = distLink(project, config, scan);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
-  if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(displayPath(file, ctx)));
+  if (link.state !== 'differs') for (const file of link.partial ?? []) st.info.push(readInPart(projectPath(file, ctx)));
   if (link.state === 'same') return true;
   if (link.state === 'unknown') {
+    const built = outputShown(project, config);
     st.info.push(
-      `dist: no #[folder = "..."] in the Rust sources names ${displayPath(outputFolder(project, config), ctx)}, so verify could not tie the build's output to the folder the server embeds`,
+      config?.outputUnknown
+        ? "dist: verify could not read which folder build.ts writes, so it could not tie the build's output to the folder the server embeds"
+        : embedReport(scan).whole
+        ? `dist: no #[folder = "..."] in the Rust sources names ${built}, so verify could not tie the build's output to the folder the server embeds`
+        : `dist: verify could not read all of the Rust sources that may name the folder the server embeds, so it could not tie ${built} to it`,
     );
     return true;
   }
@@ -411,7 +496,7 @@ function embedLevel(project: Project, config: BuildConfig | null, st: RunState):
     cliFinding(
       'CLI-007',
       'build',
-      `build.ts writes ${displayPath(link.built, ctx)}, but ${displayPath(link.file, ctx)} embeds ${displayPath(link.embedded, ctx)}; the server would serve an earlier build`,
+      `build.ts writes ${projectPath(link.built, ctx)}, but ${projectPath(link.file, ctx)} embeds ${projectPath(link.embedded, ctx)}; the server would serve an earlier build`,
       { file: link.file, line: link.line },
     ),
   );
@@ -468,20 +553,19 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   const from = plan.from;
   const clean = async (args: string[]) => {
     const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
-    if (r.error) {
-      if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-      throw r.error;
-    }
+    if (r.error?.code === 'ENOENT') throw cargoMissing();
     return r;
   };
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
+  if (r.error) return notStarted('cargo', r.error, st);
   let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
+    if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
@@ -495,11 +579,11 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(failure.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    st.next.push(cargoNext(failure.environment));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
-  const origin = quote(cap(stripUnsafe(path.basename(binary ? from : path.dirname(path.dirname(from)))), 80));
+  const origin = projectText(stripUnsafe(path.basename(binary ? from : path.dirname(path.dirname(from)))), 80);
   if (r.code !== 0) {
     st.steps.cargo = 'failed';
     st.diagnostics.push({
@@ -631,7 +715,7 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
       file: evidence.file,
       line: evidence.line,
       column: 0,
-      message: `the binary still embeds another folder after cargo clean and a rebuild: it holds ${quote(cap(stripUnsafe(evidence.other), 240))}, not this app's ${displayPath(evidence.here, ctx)}, so the server would serve that folder's files`,
+      message: `the binary still embeds another folder after cargo clean and a rebuild: it holds ${projectText(stripUnsafe(evidence.other), 240)}, not this app's ${projectPath(evidence.here, ctx)}, so the server would serve that folder's files`,
     });
     st.next.push(VERIFY_NEXT.otherFolder);
     return null;
@@ -686,7 +770,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
       noted.add(key);
       if (!wait.target) {
         // Another cargo's lock (the package cache while it downloads, say): no group of an earlier verify holds it.
-        st.info.push(`cargo waited for its ${wait.what} lock, which another cargo process holds`);
+        st.info.push(`cargo waited for its ${projectText(wait.what)} lock, which another cargo process holds`);
         return;
       }
       reaping = session.reapPrevious().then((n) => {
@@ -699,9 +783,10 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     },
   });
   await reaping;
+  if (r.error?.code === 'ENOENT') throw cargoMissing();
   if (r.error) {
-    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-    throw r.error;
+    notStarted('cargo', r.error, st);
+    return null;
   }
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
@@ -716,8 +801,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
-    const code = outcome.environment.code;
-    st.next.push(code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+    st.next.push(cargoNext(outcome.environment));
     return null;
   }
   st.diagnostics.push(...outcome.findings);
@@ -761,11 +845,13 @@ export const DEFAULT_MANIFEST = 'admin/dist/manifest.json';
 
 /** The build's manifest as a next line names it: root-relative, under the configured outputDir. */
 export function manifestShown(project: Project, config: BuildConfig | null): string {
-  return displayPath(manifestFile(project, config), { root: project.root });
+  return projectPath(manifestFile(project, config), { root: project.root });
 }
 
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
-  const r = await serveAndProbe(session, executable, project.root, env, manifest);
+  const started = cargoConfigEnv(project.root, env);
+  if (started.unread) st.info.push(started.unread);
+  const r = await serveAndProbe(session, executable, project.root, started.env, manifest);
   serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
@@ -778,6 +864,12 @@ async function serveLevel(project: Project, config: BuildConfig | null, manifest
  */
 const NO_FRONTEND = /\bFrontend not built\b/;
 
+/** The VERIFY-003 of a server that exited: how and when, then what stopped it (BB-093). */
+function serverExited(r: ServeResult, how: string): RawVerifyDiagnostic {
+  const cause = exitCause(r.stderr, r.stdout);
+  return { layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message: `the server exited with ${how}${cause ? `: ${cause}` : ''}` };
+}
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
@@ -787,17 +879,11 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
-    else {
-      const firstLine = r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-      st.diagnostics.push({
-        layer: 'serve',
-        code: VERIFY_SERVER_EXITED,
-        severity: 'error',
-        file: '',
-        line: 0,
-        column: 0,
-        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${firstLine ? `: ${firstLine}` : ''}`,
-      });
+    else if (r.startError) {
+      const message = `the app's binary could not be started (${projectText(r.startError)}): it was built for another platform, or this folder does not allow running programs`;
+      st.diagnostics.push({ layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message });
+    } else {
+      st.diagnostics.push(serverExited(r, `${r.exitCode ?? 'a signal'} before it listened`));
       if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
         st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);
         st.next.push(VERIFY_NEXT.noFrontend);
@@ -815,8 +901,10 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     return;
   }
+  if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${projectText(r.died.route)}`}`));
+  if (r.findings.some((d) => d.code === 'CLI-010')) st.next.push(VERIFY_NEXT.sandbox('full'));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
-  st.steps.pages = pageErrors.length ? 'failed' : 'ok';
+  st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
 }
 
@@ -839,13 +927,19 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : [])], steps: {}, next: [] };
-    // An outputDir verify cannot read without running build.ts: it looks in dist, and says so (BB-033).
-    if (config?.unread.includes('outputDir')) {
-      st.info.push('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
+    // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
+    if (config?.outputUnknown) {
+      const why =
+        config.handed?.outputDir !== undefined && config.givenAt
+          ? `outputDir is a literal, but the call at line ${config.givenAt} is given a list or object that it may change, so verify could not rely on it`
+          : 'outputDir is not a literal verify can read without running build.ts';
+      st.info.push(`build.ts: ${why}; it looked for the build in ${outputShown(project, config)}`);
     }
+    // A build whose manifest verify did not find left none to read: one there is an earlier build's.
+    const manifestOfRun = () => (st.steps.dist === 'skipped' ? null : readManifest(manifestPath));
     const catalogue = catalogueFor(report.versions.core);
-    const skip = [path.dirname(manifestPath), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
+    const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [config.diagnosticsJson] : (config?.diagnosticsMaybe ?? [])).map((file) => path.resolve(project.npmDir, file))];
     // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
     const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
     const before = snapshotInputs(project.root, skip, sources);
@@ -858,7 +952,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     // (BB-025, D62d): the run that holds them answers CLI-013 below.
     safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
-    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
+    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true });
     let manifest: Manifest | null = null;
     let complete = false;
     // A forwarded signal stopped the session: run no further level.
@@ -882,11 +976,11 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(project, config, manifestPath, session, env, st);
-          manifest = readManifest(manifestPath);
+          const built = await buildLevel(level, project, config, manifestPath, session, env, st);
+          manifest = manifestOfRun();
           return built;
         },
-        dist: () => distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
+        dist: () => st.steps.dist === 'skipped' || (distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st))),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
@@ -911,15 +1005,21 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
       st.next.push(VERIFY_NEXT.again(level));
     }
-    manifest = readManifest(manifestPath);
-    const changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    manifest = manifestOfRun();
+    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime()));
+    if (config?.outputUnknown) {
+      // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
+      const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);
+      // Nor are the folders an interrupted build left, beside whichever folder that was (BB-089).
+      changed = changed.filter((f) => !wrote.some((dir) => f.startsWith(dir)) && !inBuildWorking(path.relative(project.npmDir, f)));
+    }
     const stale = changed.length > 0;
-    const dist = distMode(manifest);
+    const dist = st.steps.dist === 'skipped' ? 'unknown' : distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
       st.info.push(`${outputShown(project, config)} holds browser-mode routes for server-rendered pages (as npm run build leaves them)`);
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
-    const done = level === 'full' && complete && errors.length === 0 && !stale;
+    const done = level === 'full' && complete && errors.length === 0 && !stale && st.steps.dist !== 'skipped';
     if (stale) {
       const files = shownInputs(changed, { root: project.root });
       st.info.push(`inputs changed while verify ran: ${files}`);
@@ -1009,11 +1109,11 @@ export async function runLevels(level: 'build' | 'full', tsOnly: boolean, live: 
   return levels.serve(exe);
 }
 
-/** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0. */
+/** 3 when an environment code was found (CLI-006, 010, 011), 2 on any other error, else 0; a verify full that did not check the dist (BB-105) is not done, and so no 0. */
 export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode {
   const env = raw.some((d) => d.severity === 'error' && /^CLI-\d{3}$/.test(d.code) && CODES[d.code as CliCode]?.exit === 3);
   if (env) return EXIT.environment;
-  if (!data.ok || data.stale) return EXIT.refused;
+  if (!data.ok || data.stale || (data.level === 'full' && data.steps.dist === 'skipped')) return EXIT.refused;
   return EXIT.ok;
 }
 

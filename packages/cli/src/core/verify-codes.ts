@@ -12,11 +12,18 @@ export const VERIFY_SERVER_EXITED = 'VERIFY-003';
 export const VERIFY_PAGE_STATUS = 'VERIFY-004';
 export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
 
+/** CLI-001 as a finding of verify (BB-121). Not in the catalogue below, which forma explain reads: to explain, the code is the refusal. */
+export const VERSIONS_FINDING: CatalogueEntry = Object.freeze({
+  title: CODES['CLI-001'].meaning,
+  why: 'Two of the installed npm packages do not work together at the versions the message names, so what the build said of the pages may be false.',
+  fix: 'Run the next line where the message says, then run forma verify again.',
+});
+
 /** Codes verify reports that no Forma catalogue has: its own failures, and CLI codes reported as findings. */
 export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [VERIFY_BUILD_FAILED]: {
     title: 'The build failed without a Forma code',
-    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. Whatever an earlier build left in the output folder stays in place.',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, another command of the script that failed (tsc, a missing program), or a crash. Whatever an earlier build left in the output folder stays in place.',
     fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
   },
   [VERIFY_CARGO_FAILED]: {
@@ -25,8 +32,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
   },
   [VERIFY_SERVER_EXITED]: {
-    title: 'The server exited before it listened',
-    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT).',
+    title: 'The server exited before verify finished its requests',
+    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT), or it died while verify requested a page (a stack overflow, an abort).',
     fix: 'Run the binary yourself (cargo run) to read its whole output, fix the cause, then run forma verify full again.',
   },
   [VERIFY_PAGE_STATUS]: {
@@ -38,6 +45,11 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     title: 'The server never listened',
     why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
     fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
+  },
+  'CLI-003': {
+    title: CODES['CLI-003'].meaning,
+    why: 'Something the command needs is not there: a Forma Stack app (Cargo.toml beside admin/package.json), its npm packages, a build script in its package.json, or cargo and the Rust toolchain the app asks for.',
+    fix: 'Install or add what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
   },
   'CLI-006': {
     title: CODES['CLI-006'].meaning,
@@ -56,8 +68,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-010': {
     title: CODES['CLI-010'].meaning,
-    why: 'cargo or npm could not reach the registry or write a file: a sandbox without network (E403), no DNS, or a permission error.',
-    fix: 'Run cargo fetch --locked once with network approval, then run forma verify full again.',
+    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, or a permission error.',
+    fix: 'Run cargo fetch --locked once with network approval, or leave the sandbox that refused it, then run forma verify full again.',
   },
   'CLI-014': {
     title: CODES['CLI-014'].meaning,

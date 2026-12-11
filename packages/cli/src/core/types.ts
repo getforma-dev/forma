@@ -15,21 +15,22 @@
 // cache survives between calls (keyed by path and a hash of the file's
 // content, so an edit that keeps the size and the mtime is still seen) and a
 // createSemanticDiagnosticsBuilderProgram, so a later check in the same
-// process (the MCP door keeps it) re-checks only what changed: 2.4-3.7 ms
-// unchanged, against 0.7-1.2 s cold. The tsconfig is re-read every call, so
-// added files and changed options are seen; changed options start a new
-// session.
+// process (the MCP door keeps it) re-checks only what changed: 13-19 ms
+// unchanged on the three templates, against 0.6-0.7 s cold. Each call makes a
+// new program, so every import is resolved again (BB-111). The tsconfig is
+// re-read every call, so added files and changed options are seen; changed
+// options start a new session.
 //
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
 //
-// Containment (plan §10 A1, D58.2): TypeScript may read through a link out of
-// the root (an import, a declaration), but a file whose real path is outside
-// the app root is never type-checked and never reported. A source file there
-// (not a declaration file) gets one info line naming it as
-// `<outside-root>/<basename>`, as the compiler layer names a skipped entry,
-// unless it sits under a node_modules path segment (a hoisted or linked
-// package): that one is skipped without a line.
+// Containment (plan §10 A1, D58.2): TypeScript may read out of the root (a
+// link, an import, a declaration file that tsconfig names: BB-110), but a file
+// whose real path is outside the app root is never type-checked and never
+// reported. A source file there (not a declaration file) gets one info line
+// naming it as `<outside-root>/<basename>`, as the compiler layer names a
+// skipped entry, unless it sits under a node_modules path segment (a hoisted
+// or linked package): that one is skipped without a line.
 //
 // Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
 // tsconfig.json, at a file it extends or at a source file would never return.
@@ -44,18 +45,39 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, notReadReason, readJsonFile, readRegular, type Project } from './project.js';
+import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
-import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
+import { isInsideRel, projectPath, projectText, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
 
 type TypeScript = typeof TS;
 
-export const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
+const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
   title: 'TypeScript error',
   why: "The app's own TypeScript, over its tsconfig.json with noEmit, reports this error: what tsc --noEmit reports.",
   fix: "Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own.",
 });
+
+/** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
+const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fix: string }[] = [
+  {
+    // TS2345 where the row is a function with a block body.
+    codes: ['TS2322', 'TS2345'],
+    message: "Type 'Element' is not assignable to type 'string | number | HTMLElement'",
+    fix: "In a createList row, cast the JSX it returns: (<li>…</li>) as HTMLElement (Forma 3.2's types need it)",
+  },
+  {
+    codes: ['TS2786'],
+    message: "Its return type 'unknown' is not a valid JSX element",
+    fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
+  },
+];
+
+/** The catalogue entry of a TypeScript error. */
+export function typesCatalogue(code: string, message = ''): CatalogueEntry {
+  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && message.includes(f.message));
+  return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
+}
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */
 export const TS_CODE = /^TS\d{1,5}$/;
@@ -94,6 +116,44 @@ interface Session {
   host: TS.CompilerHost;
   unread: Unread;
   builder?: TS.SemanticDiagnosticsBuilderProgram;
+  /** Where the imports of the builder's program resolved to. */
+  resolved?: Resolutions | null;
+  /** The files of the builder's program that declare for other files: see declaring(). */
+  declaring?: string;
+}
+
+/** Where each import of a program resolved to ('' for nowhere), by file, name and mode. */
+type Resolutions = Map<string, string>;
+
+/**
+ * The resolutions of a program, or null when TypeScript does not show them:
+ * Program.resolvedModules is its own field (5.3 and later), read and never
+ * written, and without it every check of a session is a full one.
+ */
+function resolutions(program: TS.Program): Resolutions | null {
+  type Names = { forEach(each: (found: { resolvedModule?: { resolvedFileName: string } }, name: string, mode: unknown) => void): void };
+  const files = (program as TS.Program & { resolvedModules?: Map<string, Names> }).resolvedModules;
+  if (!(files instanceof Map)) return null;
+  const out: Resolutions = new Map();
+  files.forEach((names, file) => names.forEach((found, name, mode) => out.set(JSON.stringify([file, name, mode]), found.resolvedModule?.resolvedFileName ?? '')));
+  return out;
+}
+
+/** Whether every import that is in both programs resolved to the same file: a new import is in a file that changed. */
+function sameResolutions(before: Resolutions, now: Resolutions): boolean {
+  for (const [key, file] of now) if ((before.get(key) ?? file) !== file) return false;
+  return true;
+}
+
+/**
+ * The files of a program that declare names for files that do not import them
+ * (a script, `declare global`, `declare module '...'`), each with its version.
+ * TypeScript's builder does not see every file that a change to one reaches.
+ */
+function declaring(ts: TypeScript, program: TS.Program): string {
+  const widely = (st: TS.Statement): boolean => ts.isModuleDeclaration(st) && (ts.isStringLiteral(st.name) || (st.flags & ts.NodeFlags.GlobalAugmentation) !== 0);
+  const files = program.getSourceFiles().filter((sf) => !ts.isExternalModule(sf) || sf.statements.some(widely));
+  return JSON.stringify(files.map((sf) => [sf.fileName, (sf as TS.SourceFile & { version?: string }).version]));
 }
 
 const sessions = new Map<string, Session>();
@@ -142,7 +202,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
   if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
-  const shownMain = cap(stripUnsafe(main), 80);
+  const shownMain = projectText(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;
   try {
@@ -158,7 +218,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
-    throw new CliRefusal('CLI-002', "typescript resolves outside the app's node_modules; it is not loaded", []);
+    throw outsideModulesRefusal(npmDir, 'typescript', file);
   }
   let ts: TypeScript;
   try {
@@ -229,8 +289,25 @@ function cachingHost(ts: TypeScript, options: TS.CompilerOptions, unread: Unread
   return host;
 }
 
-// Options that make no sense without emit, or that ask for emit bookkeeping.
-const EMIT_ONLY = ['composite', 'incremental', 'tsBuildInfoFile', 'emitDeclarationOnly', 'declaration', 'declarationMap'] as const;
+// Options that only concern emit (or its bookkeeping) and that TypeScript
+// ties to one another: one set, so that none is left without the option it
+// needs (BB-109: declarationDir without declaration is TS5069).
+const EMIT_ONLY = [
+  'composite',
+  'incremental',
+  'tsBuildInfoFile',
+  'declaration',
+  'declarationDir',
+  'declarationMap',
+  'emitDeclarationOnly',
+  'isolatedDeclarations',
+  'sourceMap',
+  'inlineSourceMap',
+  'inlineSources',
+  'sourceRoot',
+  'mapRoot',
+  'outFile',
+] as const;
 
 /** One TS diagnostic as a finding; one with no file (a global one such as TS2318) is located at the tsconfig. */
 function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnostic | null {
@@ -358,7 +435,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   if (configUnread.size > 0) {
     layer.info.push("types layer n/a: tsconfig.json extends a config that was not read, so the options are not the app's");
     for (const [file, why] of [...configUnread].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-      layer.info.push(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+      layer.info.push(`types layer skipped ${projectPath(file, { root: project.root })}: it ${ODD_REASON[why]}`);
     }
     return layer;
   }
@@ -386,15 +463,32 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   // external library counts too.
   const skip = (file: string, real: string) => {
     if (inNodeModules(file) || inNodeModules(real)) return;
-    skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
+    skipped.add(`types layer skipped ${projectPath(real, { root: project.root })}: its real path is outside the app root`);
   };
-  const rootNames = parsed.fileNames.filter((f) => {
-    const real = outside(f);
-    if (real !== null) skip(f, real);
-    return real === null && readable(f, s.unread);
+  // A root name outside the app stays: what it declares is the app's too (BB-110).
+  const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
+  // A new program every time, over the cached source files: one that is given
+  // the old program takes the old resolutions of unchanged files from it
+  // (BB-111). The old builder's findings are taken over only while the imports
+  // resolve as they did and no file that declares for the others changed.
+  const program = ts.createProgram({
+    rootNames,
+    options,
+    host: s.host,
+    configFileParsingDiagnostics: configErrors,
+    ...(parsed.projectReferences ? { projectReferences: parsed.projectReferences } : {}),
   });
-  s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
+  const resolved = resolutions(program);
+  const declares = declaring(ts, program);
+  const same = resolved !== null && s.resolved != null && sameResolutions(s.resolved, resolved) && s.declaring === declares;
+  s.resolved = resolved;
+  s.declaring = declares;
+  s.builder = ts.createSemanticDiagnosticsBuilderProgram(program, s.host, same ? s.builder : undefined, configErrors);
   const b = s.builder;
+  // The builder has taken over the findings of every unchanged file. This
+  // drops those of the files a changed one reaches, which it does only when
+  // asked for the affected files one by one; none is checked here.
+  b.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true);
   const inside: TS.SourceFile[] = [];
   for (const sf of b.getProgram().getSourceFiles()) {
     const real = outside(sf.fileName);
@@ -420,7 +514,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   }
   for (const [file, why] of s.unread) {
     if (inNodeModules(file)) continue;
-    skipped.add(`types layer skipped ${quote(displayPath(file, { root: project.root }))}: it ${ODD_REASON[why]}`);
+    skipped.add(`types layer skipped ${projectPath(file, { root: project.root })}: it ${ODD_REASON[why]}`);
   }
   layer.info.push(...[...skipped].sort());
   layer.state = 'ran';

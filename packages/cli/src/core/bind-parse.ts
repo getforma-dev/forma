@@ -4,11 +4,18 @@
 // (`mono:crates/forma-ir/src/props/mod.rs:70-94`), before FORMA_LISTENING, and
 // the binary exits 1 (spike 0.2):
 //   BIND-101 route / props label: TypeScript declares "label", but Rust has no such field (Rust fields: ["count"]); TypeScript app.tsx:4:39; Rust src/main.rs:20:8
-// The TypeScript file is a basename only; resolveTsFile finds the page's entry
-// through the route, the manifest and build.ts. Rust paths are crate-relative.
+// The TypeScript file is relative to the folder of the page's entry, so an
+// entry is a basename only; resolveTsFile finds it through the route, the manifest and build.ts. Rust paths are relative to the
+// cargo workspace root (rustFile).
+// The Debug form of the same errors (`PropsError { code: "BIND-101", .. }`,
+// `IrLoadError { .. }`), as unwrap, expect and `{e:?}` print it, bare or
+// quoted, is read as the Display form is (BB-099, debugFindings).
 // BIND-201 (an extra Rust field) is a tracing WARN line on stdout, with ANSI
 // codes even when piped, and the server still starts: a warning. A RENDER code
-// at request time is a tracing ERROR line on stdout in the same Display form.
+// at request time is a tracing ERROR line on stdout: forma-server's Display for
+// RenderError (crates/forma-server/src/render.rs), which writes `CODE route: `
+// before the PropsError's own text, or `RENDER-405 route; <PropsError>; ..`
+// for the bind errors of a reload (BB-101).
 // Module load failures (`route R: IR file F: LOAD-10x reason`) are stderr too.
 // Any other coded line of the server's families (a MANIFEST code in the
 // template's `Error: admin/dist/manifest.json: MANIFEST-101 ...` line, a FRAME
@@ -24,7 +31,10 @@
 // A tracing line is known by one recognizer, tracingHead, whatever settings
 // tracing-subscriber wrote its head with (BB-075): its level decides the
 // severity and the quiet rule, and its message is read without tracing's
-// fields. Every place that knows a tracing line asks tracingHead. A level
+// fields. Every place that knows a tracing line asks tracingHead. A line that
+// is one JSON object (tracing's .json()) is the same event, read by its level
+// (BB-100, jsonEvent), and an ERROR event that holds a server code is always
+// a finding. A level
 // word counts only where a head can stand (the line's start, after a timer,
 // after a capture prefix): any other line that holds one is no tracing line
 // and is read as it was before there was a recognizer.
@@ -33,6 +43,8 @@ import path from 'node:path';
 import type { Manifest } from './build-report.js';
 import { routePages } from './build-report.js';
 import type { BuildConfig } from './entries.js';
+import { parseJson } from './json.js';
+import { fileInside, rustFile } from './project.js';
 import type { RawVerifyDiagnostic, SourceLocation } from './render.js';
 
 /** Spike 0.2's parser for one stderr line, verbatim. */
@@ -41,7 +53,33 @@ export const BIND_LINE =
 /** The same Display form with any props code (BIND, RENDER). */
 const PROPS_LINE =
   /^((?:BIND|RENDER)-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
+/** What RenderError's Display writes before a PropsError's own text (BB-101): `\S+` reads the one word after the code. */
+const RENDER_PREFIX = String.raw`RENDER-\d{3} \S+[:;] `;
+/** A RenderError that holds PropsErrors: its code, the `:` or `;` after its route, their text. */
+const RENDER_LINE = /^(RENDER-\d{3}) \S+([:;]) (?=(?:BIND|RENDER)-\d{3} route )/;
+/** Between the errors of a RENDER-405, or of a list a server joined with `; ` or `, `. */
+const BIND_ERRORS = /[;,] (?=(?:BIND|RENDER)-\d{3} route )/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
+// The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
+// prints crates/forma-ir/src/props/mod.rs and crates/forma-server/src/ir.rs.
+// Linear: a string is read to its closing quote, which a second head's own
+// quotes are, so no text is read by two tries.
+const DEBUG_STRING = String.raw`"([^"\\]*(?:\\.[^"\\]*)*)"`;
+const DEBUG_SOURCE = String.raw`(?:None|Some\(PropsSource \{ file: ${DEBUG_STRING}, line: (\d+), column: (\d+) \}\))`;
+const DEBUG_ERROR = new RegExp(
+  String.raw`PropsError \{ code: "((?:BIND|RENDER)-\d{3})", route: ${DEBUG_STRING}, path: ${DEBUG_STRING}, message: ${DEBUG_STRING}, typescript: ${DEBUG_SOURCE}, rust: ${DEBUG_SOURCE} \}` +
+    String.raw`|IrLoadError \{ route: ${DEBUG_STRING}, ir_file: ${DEBUG_STRING}, reason: ${DEBUG_STRING} \}`,
+  'g',
+);
+/** The most times a Debug form is quoted again (a String's own Debug form is one; an error that wraps it, two). */
+const DEBUG_QUOTES = 3;
+/** A String that main returned as its error, or that unwrap met, as Rust prints it: its Debug form. */
+const QUOTED_ERROR = /(?:^|\s)(?:Error|`Err` value): "([^"\\]*(?:\\.[^"\\]*)*)"$/;
+/** The same at the end of a panic's message, whatever `.expect()` wrote before it. */
+const QUOTED_MESSAGE = /: "([^"\\]*(?:\\.[^"\\]*)*)"$/;
+/** How the line above a panic's message ends: `thread 'main' panicked at src/main.rs:69:70:`. */
+const PANIC_PLACE = /:\d+:\d+:$/;
+const RUST_ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|(.))/g;
 /**
  * A server family's code as a word, then the rest of the line: the fallback for
  * coded lines in no fixed form. The rest is `[^]*` (any character, a line
@@ -76,18 +114,28 @@ const LEVEL = /(?<!\S)(TRACE|DEBUG|INFO|WARN|ERROR)(?!\S)/;
 const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // Where a fixed form starts inside a line that has a capture prefix (BB-042).
 // Each is tried from every position of the line and stays linear (D60):
-// - PROPS_HEAD reads a fixed number of characters;
+// - PROPS_HEAD reads a fixed number of characters, after the one word of a
+//   RenderError's route (RENDER_PREFIX);
 // - LOAD_HEAD's `\S+` reads the one word after `route `, and a later try
 //   starts after a space, so no word is read by two tries.
 // A tracing line is not found by a pattern of its time: tracingHead finds its
 // level (BB-075).
-const PROPS_HEAD = /(?<![\w-])(?:BIND|RENDER)-\d{3} route /;
+const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route `;
+const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
+/** A props form that a handler's own text leads to: `render failed: {error}` (BB-101), or a field, `render failed error={error}` (BB-100; a String's value is quoted). */
+const PROPS_AFTER_TEXT = new RegExp(String.raw`: (?=${PROPS_START})|\w=(?="?${PROPS_START})`);
+/** The fields of a tracing line after an error's last place. */
+const FIELDS_AFTER_PLACE = /(?<=:\d{1,9}:\d{1,9})(?=\s+\w+=)/g;
+/** Each of the fields of a tracing line. */
+const BEFORE_FIELD = /(?<!\s)(?=\s+\w+=)/g;
+/** A field's value that is a String. */
+const QUOTED_VALUE = new RegExp(`^${DEBUG_STRING}`);
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
 const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 // The parts of a tracing head after the level, each read once from where the
 // last one ended (sticky, no backtracking over a part already read).
 const THREAD_ID = /ThreadId\(\d+\)(?!\S)/y;
-const PROPS_AT = /(?:BIND|RENDER)-\d{3} route /y;
+const PROPS_AT = new RegExp(PROPS_START, 'y');
 /** The load form's start at a position: `\S+` reads the one word after `route `, once for each `route` word (linear, as LOAD_HEAD is). */
 const LOAD_AT = /route \S+: IR file /y;
 const PLAIN_WORD = /\S+/y;
@@ -359,21 +407,81 @@ function cutFixedForm(line: string): string {
   return line.slice(at);
 }
 
-/** A line of the server's output as the two passes read it. */
-interface LogLine {
-  /** The level, the message (tracing's fields stripped) and whether the head is the plain one, of a tracing line; null for any other line. */
-  tracing: { level: TracingHead['level']; message: string; plain: boolean } | null;
-  /** The line without a capture prefix. */
-  text: string;
+/** A tracing event as either format writes it. */
+interface TracingEvent {
+  level: TracingHead['level'];
+  /** The message without tracing's fields. */
+  message: string;
+  /** The message with its fields, as the default format writes them after it. */
+  whole: string;
+  /** The lines after the first of a JSON event's message and fields: `message` and `whole` hold their first lines. */
+  later: string[];
+  /** The default format's plain head (TracingHead.plain). */
+  plain: boolean;
+  /** The event of a JSON line. */
+  json: boolean;
 }
 
-/** A line of the server's output as the patterns read it: ANSI stripped, trimmed, known as a tracing line or cut at its fixed form. */
-function logLine(raw: string): LogLine {
-  const line = raw.replace(ANSI, '').trim();
-  const head = tracingHead(line);
-  if (!head) return { tracing: null, text: cutFixedForm(line) };
-  return { tracing: { level: head.level, message: stripFields(line.slice(head.message)), plain: head.plain }, text: line.slice(head.start) };
+/** The keys of a JSON event that are its head, not its fields, when the fields stand beside them (flatten_event). */
+const JSON_HEAD = new Set(['timestamp', 'level', 'message', 'target', 'filename', 'line_number', 'threadName', 'threadId', 'span', 'spans']);
+
+/** The lines of a field's value. */
+const fieldLines = (v: unknown): string[] => (typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).replace(ANSI, '').trim().split(/\r?\n/);
+
+/**
+ * The event of a line (ANSI stripped, trimmed) that is one JSON object with a
+ * tracing level, as tracing-subscriber's .json() writes it, behind a capture
+ * prefix or not; null for any other line (BB-100). The fields are the object's
+ * `fields`, or the object's own with flatten_event. A value of several lines
+ * is the lines the default format breaks it into: the first is the event's,
+ * the others follow it (`later`). A code that only another part of the object
+ * holds (a span) makes `whole` the line itself.
+ */
+function jsonEvent(line: string): TracingEvent | null {
+  const at = line.indexOf('{');
+  if (at < 0 || !line.endsWith('}')) return null;
+  const prefix = line.slice(0, at);
+  // Text that names a level or a code is no capture prefix: the line is that tracing line, or that refusal.
+  if (LEVEL.test(prefix) || SERVER_CODE.test(prefix)) return null;
+  try {
+    const event = parseJson(line.slice(at)) as Record<string, unknown>;
+    const level = event.level;
+    if (typeof level !== 'string' || !/^(?:TRACE|DEBUG|INFO|WARN|ERROR)$/.test(level)) return null;
+    const nested = event.fields !== null && typeof event.fields === 'object';
+    const fields = nested ? (event.fields as Record<string, unknown>) : event;
+    const [message, ...later] = fieldLines(fields.message ?? '');
+    let whole = message;
+    for (const [key, value] of Object.entries(fields)) {
+      if (nested ? key === 'message' : JSON_HEAD.has(key)) continue;
+      const [first, ...more] = fieldLines(value);
+      whole = `${whole} ${key}=${first}`.trim();
+      later.push(...more);
+    }
+    if (![whole, ...later].some((l) => SERVER_CODE.test(l))) whole = line;
+    return { level: level as TracingHead['level'], message, whole, later, plain: false, json: true };
+  } catch {
+    // No JSON, or a value nested too deep to print: a plain line.
+    return null;
+  }
 }
+
+/** The event of a line (ANSI stripped, trimmed) in either format; null when it is no tracing line. */
+function tracingEvent(line: string): TracingEvent | null {
+  const json = jsonEvent(line);
+  if (json) return json;
+  const head = tracingHead(line);
+  if (!head) return null;
+  const whole = line.slice(head.message);
+  return { level: head.level, message: stripFields(whole), whole, later: [], plain: head.plain, json: false };
+}
+
+/** The level of a line that is a tracing event in either format (BB-093); null when it is no tracing line. */
+export function logLevel(line: string): TracingHead['level'] | null {
+  return tracingEvent(logLine(line))?.level ?? null;
+}
+
+/** A line of the server's output as the patterns read it: ANSI stripped, trimmed. */
+const logLine = (raw: string): string => raw.replace(ANSI, '').trim();
 
 /** Parses one line in the PropsError Display form; null when it is not one. */
 export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindFinding | null {
@@ -390,21 +498,66 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
+/**
+ * A message from its props form on, where text that ends in a colon or a
+ * field's name, and names no server code, stands before it. Tracing's fields
+ * just before that field are not the message's text: one of them may hold the
+ * code (`code = error.code(), error = %error`).
+ */
+function afterText(message: string): string {
+  const m = PROPS_AFTER_TEXT.exec(message);
+  if (!m) return message;
+  const end = m.index + m[0].length;
+  // The spaces and the `x` make the first field and the error's own whole ones; after `: ` there is no field to take off.
+  const words = stripFields(` ${message.slice(0, end)}x`, BEFORE_FIELD).slice(0, m.index + 1);
+  if (SERVER_CODE.test(words)) return message;
+  const text = message.slice(end);
+  const quoted = QUOTED_VALUE.exec(text);
+  return quoted ? unescapeRust(quoted[1]) : text;
+}
+
+/**
+ * The PropsErrors of a message: its own (parseBindLine) or each of several
+ * joined with `; ` or `, `, the one of a RenderError::Props (its code is that
+ * error's), or each of a RENDER-405's bind errors, as a RENDER-405 whose
+ * message starts with the error's own code.
+ */
+function propsErrors(line: string): BindFinding[] {
+  const message = stripFields(afterText(line), FIELDS_AFTER_PLACE);
+  const render = RENDER_LINE.exec(message);
+  const text = render ? message.slice(render[0].length) : message;
+  const one = () => [parseBindLine(text)].filter((f) => f !== null);
+  if (render?.[2] === ':') return one();
+  const errors = text.split(BIND_ERRORS).map((e) => parseBindLine(e));
+  // One that is in no props form is a part of its neighbour's message; in a RENDER-405 the coded fallback reads the line.
+  if (errors.includes(null)) return render ? [] : one();
+  const several = errors.filter((f) => f !== null);
+  return render ? several.map((f) => ({ ...f, code: render[1], message: `${f.code}: ${f.message}` })) : several;
+}
+
+/** The text of a Rust string's Debug form. */
+function unescapeRust(text: string): string {
+  return text.replace(RUST_ESCAPE, (_m, hex: string | undefined, c: string) => {
+    if (hex !== undefined) return Number.parseInt(hex, 16) <= 0x10ffff ? String.fromCodePoint(Number.parseInt(hex, 16)) : '\ufffd';
+    return c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c;
+  });
+}
+
 /** Strips ANSI and a tracing head and fields; null when the line is not a WARN or ERROR event. */
 export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message: string } | null {
-  const t = logLine(line).tracing;
+  const t = tracingEvent(logLine(line));
   return t && (t.level === 'WARN' || t.level === 'ERROR') ? { level: t.level, message: t.message } : null;
 }
 
 /**
  * `message` without tracing's trailing fields: cut at the first code field
- * whose tail is only fields and spaces, as the one-regex form's leftmost match
+ * (or at the first place `heads` gives) whose tail is only fields and spaces, as the one-regex form's leftmost match
  * was. Linear: reading the tail from a position always takes the same steps,
  * so a position a failed read passed through is never read again.
  */
-export function stripFields(message: string): string {
+export function stripFields(message: string, heads: RegExp = FIELDS_HEAD): string {
   const failed = new Set<number>();
-  for (const head of message.matchAll(FIELDS_HEAD)) {
+  for (const head of message.matchAll(heads)) {
     const passed: number[] = [];
     let at = head.index + head[0].length;
     for (;;) {
@@ -440,47 +593,50 @@ function severityOf(code: string, severity: 'error' | 'warning'): 'error' | 'war
  */
 export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
   const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
-  if (!m) return null;
-  const code = m[1];
-  const rest = m[2].replace(CODED_SEPARATOR, '').trim();
-  const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
-  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message: rest || code };
+  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1]);
 }
 
-/** How the finding's TypeScript basename becomes a path: the route's pages, then their entries. */
+/** The finding of a code in no fixed form: no route, no place. */
+function codedFinding(code: string, severity: 'error' | 'warning', message: string): RawVerifyDiagnostic {
+  const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
+  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message };
+}
+
+/** How the finding's TypeScript file becomes a path: the route's pages, then their entries. */
 export interface ResolveContext {
   manifest: Manifest | null;
   config: BuildConfig | null;
-  /** The app root, for crate-relative Rust paths. */
+  /** The app root, for Rust paths (rustFile). */
   root: string;
 }
 
 /**
- * The page entry a basename (`app.tsx`) names for a route: the manifest's
- * route gives its pages (navigation owner, IR module), build.ts's route the
- * rest, and each page's ssrEntryPoints entry (else its entry) whose basename
- * matches wins. Absolute; null when no entry matches.
+ * The file the compiler's name for it (`app.tsx`, `../shared/types.ts`) is
+ * for a route: the manifest's route gives its pages (navigation owner, IR
+ * module), build.ts's route the rest. A page's ssrEntryPoints entry (else its
+ * entry) whose basename matches wins; else the file that name leads to from
+ * the folder of such an entry, when it is there inside the root (BB-102).
+ * Absolute; null when there is neither.
  */
-export function resolveTsFile(basename: string, route: string, ctx: ResolveContext): string | null {
+export function resolveTsFile(file: string, route: string, ctx: ResolveContext): string | null {
   const config = ctx.config;
   if (!config) return null;
   const pages = [...(ctx.manifest ? routePages(ctx.manifest, route) : []), ...(config.routes[route] ?? [])];
   const base = path.dirname(config.file);
-  const want = basename.replace(/\\/g, '/');
-  for (const page of pages) {
-    const entry = config.entryPoints.find((e) => e.page === page);
-    const candidates = [config.ssrEntryPoints[page], entry?.entry].filter((c): c is string => typeof c === 'string');
-    for (const c of candidates) {
-      const rel = c.replace(/\\/g, '/');
-      if (rel === want || rel.endsWith(`/${want}`)) return path.resolve(base, c);
-    }
+  const want = file.replace(/\\/g, '/');
+  const entries = pages
+    .flatMap((page) => [config.ssrEntryPoints[page], config.entryPoints.find((e) => e.page === page)?.entry])
+    .filter((e) => typeof e === 'string');
+  for (const e of entries) {
+    const rel = e.replace(/\\/g, '/');
+    if (rel === want || rel.endsWith(`/${want}`)) return path.resolve(base, e);
   }
-  return null;
+  return fileInside(ctx.root, entries.map((e) => path.dirname(path.resolve(base, e))), want);
 }
 
 function located(f: BindFinding, ctx: ResolveContext): { ts: SourceLocation | null; rust: SourceLocation | null } {
   const ts = f.ts ? { ...f.ts, file: resolveTsFile(f.ts.file, f.route, ctx) ?? f.ts.file } : null;
-  const rust = f.rust ? { ...f.rust, file: path.isAbsolute(f.rust.file) ? f.rust.file : path.resolve(ctx.root, f.rust.file) } : null;
+  const rust = f.rust ? { ...f.rust, file: rustFile(ctx.root, f.rust.file) } : null;
   return { ts, rust };
 }
 
@@ -503,22 +659,91 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
 }
 
 /**
- * The finding of a tracing line, by its level: a WARN line's is a warning, an
- * ERROR line's an error, any other level's none. Its message is read in the
- * forms a bare line has (props, load, a code in no fixed form), so a line
- * keeps its route whatever head it has.
+ * The findings of the errors `text` holds in their Debug form (BB-099), each
+ * the one its Display form gives; none when it holds no such error. A Debug
+ * form inside a String's Debug form has its quotes escaped, once for each
+ * String it is in: they are taken off until an error is read.
  */
-function tracingFinding(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic | null {
-  if (t.level !== 'WARN' && t.level !== 'ERROR') return null;
+function debugFindings(text: string, read: (display: string) => RawVerifyDiagnostic[], props: (f: BindFinding) => RawVerifyDiagnostic): RawVerifyDiagnostic[] {
+  for (let quotes = 0; quotes <= DEBUG_QUOTES; quotes++) {
+    const found: RawVerifyDiagnostic[] = [];
+    for (const m of text.matchAll(DEBUG_ERROR)) {
+      const [code, route, prop, message, tsFile, tsLine, tsCol, rsFile, rsLine, rsCol, loadRoute, irFile, reason] = m.slice(1).map((v, i) => (v === undefined ? '' : i === 0 ? v : unescapeRust(v)));
+      if (!code) found.push(...read(`route ${loadRoute}: IR file ${irFile}: ${reason}`));
+      else {
+        found.push(
+          props({
+            code,
+            route,
+            prop_path: prop || '<root>',
+            message,
+            ts: tsFile ? { file: tsFile, line: +tsLine, col: +tsCol } : null,
+            rust: rsFile ? { file: rsFile, line: +rsLine, col: +rsCol } : null,
+          }),
+        );
+      }
+    }
+    if (found.length || !text.includes('\\"')) return found;
+    text = unescapeRust(text);
+  }
+  return [];
+}
+
+/**
+ * The findings of one message: a bare line of the server's stderr, or a
+ * tracing line's message. In order: errors in their Debug form, the props
+ * form, the load form, a code in no fixed form. The load form's route is the
+ * line's own; its message names the IR file on a bare line (`bare`), and is
+ * the text after the code in a tracing line, as the coded fallback always
+ * gave it there (bb-042.test.ts).
+ */
+function messageFindings(message: string, severity: 'error' | 'warning', ctx: ResolveContext, bare: boolean): RawVerifyDiagnostic[] {
+  const read = (text: string): RawVerifyDiagnostic[] => {
+    const props = propsErrors(text);
+    if (props.length) return props.map((f) => toFinding(f, severity, ctx));
+    const load = LOAD_LINE.exec(text);
+    if (load) return [{ layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: bare ? `IR file ${load[2]}: ${load[4]}` : load[4].trim() || load[3], route: load[1] }];
+    const coded = parseCodedLine(text, severity);
+    return coded ? [coded] : [];
+  };
+  const debug = debugFindings(message, read, (f) => toFinding(f, severity, ctx));
+  return debug.length ? debug : read(message);
+}
+
+/**
+ * The findings of a line that is no tracing line. An error that Rust printed
+ * as a quoted String (`panicked`: the line is a panic's message) is read as
+ * the String's text, line by line.
+ */
+function bareFindings(line: string, severity: 'error' | 'warning', ctx: ResolveContext, panicked = false): RawVerifyDiagnostic[] {
+  const quoted = (panicked ? QUOTED_MESSAGE : QUOTED_ERROR).exec(line);
+  const lines = quoted ? unescapeRust(quoted[1]).split('\n') : [line];
+  return lines.flatMap((l) => messageFindings(cutCapturePrefix(l), severity, ctx, true));
+}
+
+/**
+ * The findings of a tracing line, by its level: a WARN line's are warnings, an
+ * ERROR line's errors, any other level's none. Its message is read in the
+ * forms a bare line has, so a line keeps its route whatever head it has; a
+ * JSON line's fields, too, where the default format would have written them,
+ * and its later lines as the default format's are: bare lines, of the event's
+ * level. An ERROR line that holds a server code and gave nothing is a finding
+ * with that code and the line's text, so no answer is "no findings" (BB-100).
+ */
+function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnostic[] {
+  if (t.level !== 'WARN' && t.level !== 'ERROR') return [];
   const severity = t.level === 'WARN' ? 'warning' : 'error';
-  const bind = parseBindLine(t.message);
-  if (bind) return toFinding(bind, severity, ctx);
-  // The load form, as the bare line on stderr gives it: the route is the
-  // line's own. The message is the text after the code, as the coded
-  // fallback always gave it for a tracing line (bb-042.test.ts).
-  const load = LOAD_LINE.exec(t.message);
-  if (load) return { layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: load[4].trim() || load[3], route: load[1] };
-  return parseCodedLine(t.message, severity);
+  const found = messageFindings(t.message, severity, ctx, false);
+  // In the default format the error may stand among the fields that the message is read without.
+  if (!found.length) found.push(...(t.json ? messageFindings(t.whole, severity, ctx, false) : propsErrors(t.whole).map((f) => toFinding(f, severity, ctx))));
+  const later = t.later.flatMap((l) => bareFindings(logLine(l), severity, ctx));
+  if (!found.length && t.level === 'ERROR') {
+    // The first line's own code, unless a later line gives it; with no later finding, a code of any line.
+    const text = later.length ? t.whole : [t.whole, ...t.later].join(' ').trim();
+    const code = SERVER_CODE.exec(text)?.[0];
+    if (code && !later.some((d) => d.code === code)) found.push(codedFinding(code, severity, text));
+  }
+  return [...found, ...later];
 }
 
 /**
@@ -544,32 +769,18 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
       out.push(d);
     }
   };
+  let panicked = false;
   for (const raw of stderr.split(/\r?\n/)) {
-    const read = logLine(raw);
+    const line = logLine(raw);
+    const tracing = tracingEvent(line);
     // A tracing line is read by its level; INFO and below are never findings.
-    if (read.tracing) {
-      const found = read.tracing.plain ? null : tracingFinding(read.tracing, ctx);
-      if (found) add(found);
-      continue;
-    }
-    const line = read.text;
-    const bind = parseBindLine(line);
-    if (bind) {
-      add(toFinding(bind, 'error', ctx));
-      continue;
-    }
-    const m = LOAD_LINE.exec(line);
-    if (m) {
-      add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
-      continue;
-    }
-    const coded = parseCodedLine(line, 'error');
-    if (coded) add(coded);
+    if (!tracing) bareFindings(line, 'error', ctx, panicked).forEach(add);
+    else if (!tracing.plain) tracingFindings(tracing, ctx).forEach(add);
+    panicked = line.includes('panicked at ') && PANIC_PLACE.test(line);
   }
   for (const raw of stdout.split(/\r?\n/)) {
-    const t = logLine(raw).tracing;
-    const found = t ? tracingFinding(t, ctx) : null;
-    if (found) add(found);
+    const t = tracingEvent(logLine(raw));
+    if (t) tracingFindings(t, ctx).forEach(add);
   }
   return out;
 }
@@ -603,17 +814,17 @@ export function codePlaces(text: string): number[] {
 /**
  * How many of the codes `text` spells (codePlaces) stand in a place the
  * parser reads (BB-076, D69(b)): anywhere in a tracing line, whatever its
- * level (tracingHead: its message is read, and a quiet level gives no
+ * level (tracingEvent: its message is read, and a quiet level gives no
  * finding by choice), and in any other line at its start, or after a space
  * or a colon (the coded fallback's places, which hold every fixed form's
  * code too). A code anywhere else (after a character that another
  * encoding's bytes decoded to, or a NUL) is one the parser cannot give.
- * Linear: each line is read once by tracingHead and once by one pattern.
+ * Linear: each line is read once by tracingEvent and once by one pattern.
  */
 export function codesShown(text: string): number {
   let shown = 0;
   for (const raw of text.split(/\r?\n/)) {
-    const places = tracingHead(raw.replace(ANSI, '').trim()) ? CODE_LETTERS : CODED_PLACES;
+    const places = tracingEvent(logLine(raw)) ? CODE_LETTERS : CODED_PLACES;
     shown += blankAnsi(raw).match(places)?.length ?? 0;
   }
   return shown;
