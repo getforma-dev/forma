@@ -98,9 +98,13 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
       expect(want, name).toHaveLength(1);
       const line = head(level, message);
       expect(parseServerLog(`${line}\n`, ctx), name).toEqual(want);
-      // verify full reads stdout; a tracing line on stderr is never a stderr refusal.
+      // verify full reads stdout. On stderr, a WARN or ERROR line in one of these
+      // shapes was read before there was a recognizer, and is never dropped: it
+      // is read by its level. Only the line tracing's default settings write is
+      // left to the stdout pass (bb-042.test.ts).
       expect(parseServerOutput(`${line}\n`, '', ctx), name).toEqual(want);
-      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual([]);
+      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual(want);
+      expect(parseServerOutput('', `${DEFAULT(level, message)}\n`, ctx), name).toEqual([]);
       // As tracing writes the line when there is no timer: the level's pad first.
       expect(parseServerLog(` ${line}\n`, ctx), name).toEqual(want);
     }
@@ -185,6 +189,69 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
     }
   });
 
+  // The review of the first fix: a level word is the head's only where a head
+  // can stand. Any other line is no tracing line, and is read as it was.
+  const PROPS = 'BIND-101 route / props label: msg; TypeScript app.tsx:4:39; Rust src/main.rs:20:8';
+  it('a level word inside a line is not a head: the line is the refusal it was, an error', () => {
+    const ctx = context();
+    const manifest = [{ layer: 'bind', code: 'MANIFEST-101', severity: 'error', message: 'bad manifest' }];
+    for (const line of ['Error: failed with INFO while reading: MANIFEST-101 bad manifest', 'Error: LOG_LEVEL is DEBUG ; admin/dist/manifest.json: MANIFEST-101 bad manifest']) {
+      expect(parseServerLog(`${line}\n`, ctx), line).toMatchObject(manifest);
+      expect(parseServerOutput('', `${line}\n`, ctx), line).toMatchObject(manifest);
+    }
+    const props = [{ code: 'BIND-101', severity: 'error', route: '/', prop_path: 'label', message: 'msg', line: 4, column: 39 }];
+    // A level word after other words; env_logger's default line, where the level is inside brackets with the time.
+    for (const line of [`server at WARN level: ${PROPS}`, `[2026-12-10T04:00:00Z ERROR app] ${PROPS}`, `[2026-12-10T04:00:00Z WARN app] ${PROPS}`]) {
+      expect(parseServerLog(`${line}\n`, ctx), line).toMatchObject(props);
+      expect(parseServerOutput('', `${line}\n`, ctx), line).toMatchObject(props);
+      expect(parseServerLog(`${line}\n`, ctx), line).toEqual(parseServerLog(`${PROPS}\n`, ctx));
+    }
+  });
+
+  it('verify full never drops a WARN or ERROR line on stderr that is not the default head\'s', () => {
+    const ctx = context();
+    const manifest = [{ layer: 'bind', code: 'MANIFEST-101', severity: 'error' }];
+    for (const line of ['ERROR admin/dist/manifest.json: MANIFEST-101 bad manifest', 'ERROR MANIFEST-101 bad manifest', "thread 'main' panicked at src/main.rs:5:5: ERROR MANIFEST-101 bad manifest"]) {
+      expect(parseServerOutput('', `${line}\n`, ctx), line).toMatchObject(manifest);
+      expect(parseServerLog(`${line}\n`, ctx), line).toEqual(parseServerOutput('', `${line}\n`, ctx));
+    }
+    expect(parseServerOutput('', `ERROR ${PROPS}\n`, ctx)).toEqual(parseServerOutput('', `${PROPS}\n`, ctx));
+    // By its level: a WARN line is a warning, an INFO line nothing.
+    expect(parseServerOutput('', ' WARN src/head.rs:9: HEAD-102 title is not text\n', ctx)).toMatchObject([{ code: 'HEAD-102', severity: 'warning' }]);
+    expect(parseServerOutput('', ` INFO src/pages.rs:9: ${PROPS}\n`, ctx)).toEqual([]);
+  });
+
+  it('a thread name of more than one word is read when a head part or the props form follows it', () => {
+    const ctx = context();
+    const want = parseServerLog(`${DEFAULT('ERROR', PROPS)}\n`, ctx);
+    expect(want).toMatchObject([{ code: 'BIND-101', severity: 'error', route: '/', prop_path: 'label', message: 'msg', file: path.join(ctx.root, 'admin', 'src', 'home', 'app.tsx'), line: 4 }]);
+    const lines = [
+      `2026-12-11T00:43:52Z ERROR my worker ${TARGET}: ${PROPS}`,
+      `2026-12-11T00:43:52Z ERROR my own worker ThreadId(07) ${TARGET}: ${PROPS}`,
+      `ERROR my worker request{method=GET uri=/}: ${PROPS}`,
+      `2026-12-11T00:43:52Z ERROR my worker ${PROPS}`,
+    ];
+    for (const line of lines) {
+      expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
+      expect(parseServerLog(`app-1  | ${line}\n`, ctx), line).toEqual(want);
+    }
+    // Words that no head part follows are the message.
+    expect(parseServerLog(`${RFC} ERROR my worker saw HEAD-102 title is not text\n`, ctx)).toMatchObject([{ code: 'HEAD-102', severity: 'error', message: 'title is not text' }]);
+  });
+
+  it('the head is known as before behind any prefix when its timer is the default one, and with any one word for a timer', () => {
+    const ctx = context();
+    const quiet = QUIET[0][1];
+    // containerd's line prefix ends in no `|`, `:` or `]`; a timer of one's own may print any one word.
+    for (const start of ['2026-12-10T04:00:00.000000000Z stderr F 2026-12-10T04:00:00.123Z', '[04:00:00]', 'up-3s']) {
+      expect(parseServerLog(`${start}  INFO ${TARGET}: ${quiet}\n`, ctx), start).toEqual([]);
+      expect(parseServerLog(`${start}  WARN ${TARGET}: ${BIND_201}\n`, ctx), start).toEqual(parseServerLog(`${DEFAULT(' WARN', BIND_201)}\n`, ctx));
+      expect(parseServerOutput('', `${start} ERROR ${TARGET}: ${RENDER}\n`, ctx), start).toEqual([]);
+    }
+    // docker compose logs -t: the capture's own time stands before tracing's.
+    expect(parseServerLog(`app-1  | 2026-12-10T04:00:00.000000000Z ${RFC}  INFO ${quiet}\n`, ctx)).toEqual([]);
+  });
+
   // D60: the recognizer is linear. Each line is 10,000 characters shaped
   // against one part of the head; fifty of them are a 500,000-character log.
   const line10k = (head: string, unit: string, tail: string) => {
@@ -207,6 +274,9 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
     ['spans whose close is no label end, repeated', line10k('WARN ', 'a{b}:c ', 'x')],
     ['thread ids, repeated', line10k('WARN ', 'ThreadId(1) ', 'x')],
     ['plain words before a props form, repeated', line10k('WARN ', 'w BIND-201 route ', 'x')],
+    ['plain words after the level, repeated', line10k('WARN ', 'w ', 'a: BIND-201 route / props a: m')],
+    ['plain words after the level, no head part', line10k('WARN ', 'w ', 'x')],
+    ['timer words before a level that is no head', line10k('x ', '00:43:52 ', ' WARN a b')],
     ['load heads before a level, repeated', line10k('', 'route a: ', 'INFO x')],
     ['codes before a level, repeated', line10k('', 'xBIND-101 ', 'INFO x')],
     ['fields after a tracing message, repeated', line10k('WARN t: BIND-201 route / props a: m', ' code="BIND-201" a="b', '')],
