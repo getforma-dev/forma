@@ -16,7 +16,7 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
 import { notReadInfo, readContained, type Project } from './project.js';
-import { displayPath } from './render.js';
+import { displayPath, isInsideRel } from './render.js';
 import { embedDirs, embedReport, scanRust } from './rust-scan.js';
 import { table } from './table.js';
 
@@ -50,6 +50,10 @@ export interface BuildConfig {
   unread: string[];
   /** `outputDir` when it is a literal string (the build's default is `dist`). */
   outputDir?: string;
+  /** Set when build.ts does not say for certain which folder it writes: `outputDir`, or its default, is then a guess. */
+  outputUnknown?: true;
+  /** With outputUnknown, the one folder in the npm directory that the server embeds (absolute), when there is one: the better guess. */
+  embeddedOutput?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
   /**
@@ -194,7 +198,9 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       return out;
     }
     case 'ObjectExpression': {
-      if (scope.changes.changed.has(node)) return UNKNOWN;
+      // Of the build's options, the keys that build.ts changes are not known; any other object it changes is not read (BB-105).
+      const changed = scope.changes.changed.get(node);
+      if (changed === null || (changed && !scope.changes.options.has(node))) return UNKNOWN;
       // Keyed by build.ts's own text: no prototype, so a key named `__proto__` is a key (BB-070).
       const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
@@ -233,6 +239,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
         // A method or accessor has a value the reader cannot read; its key is known.
         else set(name, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope, name) : UNKNOWN);
       }
+      for (const name of changed ?? []) set(name, UNKNOWN);
       // An inherited member never stands in for a key the object has: every key read stays known.
       if (inherits && !sure) sure = new Set(Object.keys(out));
       if (sure) OPEN.set(out, sure);
@@ -332,7 +339,7 @@ function emptyConfig(file: string): BuildConfig {
 
 /** The folder a call writes (build.ts stands in the npm directory), or null when its outputDir was not read. */
 function writes(config: BuildConfig): string | null {
-  if (config.unread.includes('outputDir') || config.unread.includes('build call')) return null;
+  if (config.outputUnknown) return null;
   return path.resolve(path.dirname(config.file), config.outputDir ?? 'dist');
 }
 
@@ -362,6 +369,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
     ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
   } catch (err) {
     config.unread.push(PARSE_FAILURE);
+    config.outputUnknown = true;
     const loc = (err as { loc?: { line?: unknown; column?: unknown } }).loc;
     const raw = err instanceof Error ? err.message : String(err);
     config.parseError = {
@@ -404,6 +412,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   for (const node of walk(ast.program)) if (isBuild(node)) calls.push(node);
   if (calls.length === 0) {
     config.unread.push('build call');
+    config.outputUnknown = true;
     return config;
   }
   // In the order of the file.
@@ -425,6 +434,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   const value = scope ? evaluate(options, scope) : UNKNOWN;
   if (!isObject(value)) {
     config.unread.push('build call');
+    config.outputUnknown = true;
     return config;
   }
 
@@ -485,8 +495,9 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (dropped('navigationGroups')) unreadOnce('navigationGroups');
 
   if (typeof value.outputDir === 'string') config.outputDir = value.outputDir;
-  // Not a literal: the commands fall back to dist, and say so (BB-033).
+  // Not a literal: the commands fall back to a guess, and say so (BB-033).
   else if (value.outputDir !== undefined) config.unread.push('outputDir');
+  if (!known(value, 'outputDir') || value.outputDir === UNKNOWN) config.outputUnknown = true;
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
@@ -523,10 +534,24 @@ export const BUILD_FILE_CAP = 1_048_576;
 export function readBuildConfig(project: Project): BuildConfig | null {
   const file = buildFilePath(project);
   const read = readContained(project.root, file, BUILD_FILE_CAP);
-  if (read.ok) return parseBuildConfig(read.text, file, () => (project.mode === 'stack' ? embedDirs(project.root, embedReport(scanRust(project.root)).folders).map((e) => e.dir) : []));
-  if (read.why === 'missing') return null;
-  const label = project.mode === 'stack' ? 'admin/build.ts' : 'build.ts';
-  return { ...emptyConfig(file), notRead: notReadInfo(label, read.why) };
+  let config: BuildConfig;
+  if (read.ok) config = parseBuildConfig(read.text, file, () => embeddedFolders(project));
+  else if (read.why === 'missing') return null;
+  else config = { ...emptyConfig(file), outputUnknown: true, notRead: notReadInfo(project.mode === 'stack' ? 'admin/build.ts' : 'build.ts', read.why) };
+  const folders = config.outputUnknown ? frontendEmbeds(project) : [];
+  if (folders.length === 1) config.embeddedOutput = folders[0];
+  return config;
+}
+
+/** The folders that the app's server embeds (absolute, each once), as far as the Rust sources say: one outside the npm directory counts too. */
+function embeddedFolders(project: Project): string[] {
+  if (project.mode !== 'stack') return [];
+  return [...new Set(embedDirs(project.root, embedReport(scanRust(project.root)).folders).map((e) => path.resolve(e.dir)))];
+}
+
+/** Those inside the npm directory, the frontend's own. */
+function frontendEmbeds(project: Project): string[] {
+  return embeddedFolders(project).filter((dir) => dir !== project.npmDir && isInsideRel(path.relative(project.npmDir, dir)));
 }
 
 /**

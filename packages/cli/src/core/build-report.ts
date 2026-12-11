@@ -181,8 +181,9 @@ export interface Manifest {
   aliases: Record<string, string>;
 }
 
-/** The folder the frontend build writes: <npm dir>/<outputDir or dist>. One place, for verify, check --log and info. */
+/** The folder the frontend build writes: <npm dir>/<outputDir or dist>; a guess when build.ts does not say (outputUnknown). One place, for verify, check --log and info. */
 export function outputFolder(project: Project, config: BuildConfig | null): string {
+  if (config?.embeddedOutput !== undefined) return config.embeddedOutput;
   return path.resolve(project.npmDir, config?.outputDir ?? 'dist');
 }
 
@@ -204,7 +205,7 @@ export function manifestFile(project: Project, config: BuildConfig | null): stri
  *   of something else only), or they were not read whole (embedReport's
  *   `whole`: a module not found, a `$` in an attribute, a file read in part).
  *   What was not read may name the build's folder, so 'differs' is never said
- *   then (BB-103).
+ *   then (BB-103); nor when build.ts does not say which folder it writes.
  * `partial` is there when the scan of some file stopped at its work budget
  * (D69(a)): the files read only in part.
  */
@@ -221,7 +222,7 @@ export function distLink(project: Project, config: BuildConfig | null, scanned?:
   const partial = read.partial.length ? { partial: read.partial } : {};
   const embeds = embedDirs(project.root, read.folders);
   if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same', ...partial };
-  if (!read.whole) return { state: 'unknown', ...partial };
+  if (!read.whole || config?.outputUnknown) return { state: 'unknown', ...partial };
   const frontend = embeds.find((e) => {
     const rel = path.relative(project.npmDir, e.dir);
     return rel === '' || isInsideRel(rel);

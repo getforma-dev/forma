@@ -87,7 +87,9 @@ describe('BB-105: the folder build.ts writes', () => {
       ] as Array<[string[], string]>) {
         const project = findProject(app(buildTs, embeds));
         const config = readBuildConfig(project);
-        expect(outputFolder(project, config), `${buildTs}${embeds}`).toBe(path.join(project.npmDir, folder));
+        // Where `shared` may override it, the outputDir that is written is the guess before dist is.
+        const guess = folder === 'dist' && buildTs.includes('...shared') ? 'build' : folder;
+        expect(outputFolder(project, config), `${buildTs}${embeds}`).toBe(path.join(project.npmDir, guess));
         expect(distLink(project, config).state, `${buildTs}${embeds}`).not.toBe('differs');
       }
     }

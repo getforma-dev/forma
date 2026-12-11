@@ -67,6 +67,7 @@ import {
   cap,
   CHECK_NEXT,
   displayPath,
+  isInsideRel,
   quote,
   renderCatalogue,
   stripUnsafe,
@@ -119,6 +120,8 @@ export const VERIFY_NEXT = Object.freeze({
   ssrBuildIn,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
   oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
+  literalOutput: (file: string) => `Write outputDir as a literal string in the build() call of ${file}, then run forma verify full`,
   /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
   stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
@@ -353,7 +356,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
         : manifestBefore
           ? `removed the previous ${folder}`
           : `wrote no ${folder}`;
-    st.info.push(`a failed build ${left}; nothing after the build ran`);
+    st.info.push(config?.outputUnknown ? 'the build failed; nothing after it ran' : `a failed build ${left}; nothing after the build ran`);
   }
   if (!failed) {
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
@@ -361,6 +364,13 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
       // the output folder holds, if anything, is an earlier build's, and the
       // binary would embed it.
       const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
+      if (config?.outputUnknown) {
+        // The folder is a guess (BB-105): no finding rests on it, and no manifest found there is this run's.
+        st.steps.dist = 'skipped';
+        st.info.push(`dist: verify could not read which folder build.ts writes, and this run wrote no ${rel}, so it did not check what the build wrote`);
+        st.next.push(VERIFY_NEXT.literalOutput(displayPath(config.file, { root: project.root })));
+        return true;
+      }
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
@@ -405,7 +415,9 @@ export function embedLevel(project: Project, config: BuildConfig | null, st: Run
   if (link.state === 'unknown') {
     const built = displayPath(outputFolder(project, config), ctx);
     st.info.push(
-      embedReport(scan).whole
+      config?.outputUnknown
+        ? "dist: verify could not read which folder build.ts writes, so it could not tie the build's output to the folder the server embeds"
+        : embedReport(scan).whole
         ? `dist: no #[folder = "..."] in the Rust sources names ${built}, so verify could not tie the build's output to the folder the server embeds`
         : `dist: verify could not read all of the Rust sources that may name the folder the server embeds, so it could not tie ${built} to it`,
     );
@@ -845,10 +857,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
-    // An outputDir verify cannot read without running build.ts: it looks in dist, and says so (BB-033).
-    if (config?.unread.includes('outputDir')) {
-      st.info.push('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
+    // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
+    if (config?.outputUnknown) {
+      st.info.push(`build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in ${outputShown(project, config)}`);
     }
+    // A build whose manifest verify did not find left none to read: one there is an earlier build's.
+    const manifestOfRun = () => (st.steps.dist === 'skipped' ? null : readManifest(manifestPath));
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [path.resolve(project.npmDir, config.diagnosticsJson)] : [])];
     // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
@@ -888,10 +902,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
           const built = await buildLevel(project, config, manifestPath, session, env, st);
-          manifest = readManifest(manifestPath);
+          manifest = manifestOfRun();
           return built;
         },
-        dist: () => distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
+        dist: () => st.steps.dist === 'skipped' || (distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st))),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
@@ -916,15 +930,20 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
       st.next.push(VERIFY_NEXT.again(level));
     }
-    manifest = readManifest(manifestPath);
-    const changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    manifest = manifestOfRun();
+    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    if (config?.outputUnknown) {
+      // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
+      const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);
+      changed = changed.filter((f) => !wrote.some((dir) => f.startsWith(dir)));
+    }
     const stale = changed.length > 0;
     const dist = distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
       st.info.push(`${outputShown(project, config)} holds browser-mode routes for server-rendered pages (as npm run build leaves them)`);
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
-    const done = level === 'full' && complete && errors.length === 0 && !stale;
+    const done = level === 'full' && complete && errors.length === 0 && !stale && st.steps.dist !== 'skipped';
     if (stale) {
       const files = shownInputs(changed, { root: project.root });
       st.info.push(`inputs changed while verify ran: ${files}`);
