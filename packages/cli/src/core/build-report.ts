@@ -70,6 +70,9 @@ const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
 /** A line of npm's error report that says what went wrong: none of its fields, its heading for the script that failed or its log's path. */
 const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
 
+/** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, brackets only (BB-129). */
+const NODE_REST = /^(?:\s+at .*|Node\.js v\S*|[[\](){},;\s]*)$/;
+
 /** What a build script printed, by stream, and the code it exited with. */
 export interface ScriptOutput {
   stderr: string;
@@ -106,10 +109,13 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
-/** What a build script printed, as the answer shows its last lines (BB-129): stderr's last, without npm's own lines where there are others. */
+/** What a build script printed, as the answer shows its last lines (BB-129): stderr's last, without npm's own lines and Node's stack where there are others. */
 export function scriptLines(stderr: string, stdout: string): string[] {
   const printed = `${stdout}\n${stderr}`.split(/\r?\n|\r/).filter((l) => l.trim() !== '');
-  const own = printed.filter((l) => !NPM_LINE.test(l.replace(ANSI, '')));
+  const own = printed.filter((l) => {
+    const line = l.replace(ANSI, '');
+    return !NPM_LINE.test(line) && !NODE_REST.test(line);
+  });
   return own.length ? own : printed.filter((l) => !NPM_ECHO.test(l));
 }
 
