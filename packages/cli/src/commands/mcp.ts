@@ -25,7 +25,7 @@ export const mcpCommand: CommandSpec<typeof input, null> = {
   async run(args, ctx) {
     const { serveStdio } = await import('../mcp.js').catch(() => {
       // The launcher's refusal (bin/forma.js, BB-158), for the one part of the CLI that it does not load itself.
-      throw new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it");
+      throw new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it", ['npm ci']);
     });
     // A session that ended on a transport error, not the client's end of stdin, is a tool failure.
     const { error } = await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });
