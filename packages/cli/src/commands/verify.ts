@@ -90,7 +90,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
-import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
+import { embedDirs, embedReport, readInPart, routeRegistered, scanRust } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
@@ -924,7 +924,8 @@ export function manifestShown(project: Project, config: BuildConfig | null): str
 async function serveLevel(project: Project, config: BuildConfig | null, manifest: Manifest | null, executable: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, catalogue: CatalogueLookup): Promise<void> {
   const started = cargoConfigEnv(project.root, env);
   if (started.unread) st.info.push(started.unread);
-  const r = await serveAndProbe(session, executable, project.root, started.env, manifest);
+  const scan = scanRust(project.root);
+  const r = await serveAndProbe(session, executable, project.root, started.env, manifest, (route) => routeRegistered(scan, route));
   serveOutcome(r, { manifest, config, root: project.root, manifestFile: manifestShown(project, config) }, catalogue, st);
 }
 
