@@ -70,10 +70,16 @@ function unwrap(schema: ZodLike): ZodLike {
   return s;
 }
 
+/** The input keys a command's bare arguments fill, in order. */
+export function positionalKeys(spec: AnyCommandSpec): readonly string[] {
+  return spec.positionals ?? (spec.positional === undefined ? [] : [spec.positional]);
+}
+
 /** The flags a command accepts, generated from its zod input object. */
 export function flagsFor(spec: AnyCommandSpec): FlagSpec[] {
   const shape = spec.input.shape as Record<string, ZodLike>;
-  return Object.entries(shape).filter(([key]) => key !== spec.positional).map(([key, field]) => {
+  const bare = positionalKeys(spec);
+  return Object.entries(shape).filter(([key]) => !bare.includes(key)).map(([key, field]) => {
     const inner = unwrap(field);
     const t = inner.def.type;
     const kind: FlagKind = t === 'boolean' ? 'boolean' : t === 'number' ? 'number' : t === 'enum' ? 'enum' : 'string';
@@ -186,11 +192,14 @@ export function parseCommandFlags(
       continue;
     }
     if (!arg.startsWith('-')) {
-      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
-      if (Object.hasOwn(parsed.raw, spec.positional)) {
-        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${quoteArg(arg)}`, [`forma ${name} --help`]);
+      const bare = positionalKeys(spec);
+      if (bare.length === 0) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
+      const key = bare.find((k) => !Object.hasOwn(parsed.raw, k));
+      if (key === undefined) {
+        const shown = bare.map((k) => `<${k}>`).join(' ');
+        throw new UsageError(`forma ${name} takes ${bare.length === 1 ? `one ${shown}` : shown}, not also ${quoteArg(arg)}`, [`forma ${name} --help`]);
       }
-      parsed.raw[spec.positional] = arg;
+      parsed.raw[key] = arg;
       continue;
     }
     const { name: flagName, value: given } = splitFlag(arg);
@@ -231,7 +240,7 @@ function helpText(spec?: AnyCommandSpec): string {
     ].join('\n');
   }
   const flags = flagsFor(spec);
-  const operand = spec.positional ? ` <${spec.positional}>` : '';
+  const operand = positionalKeys(spec).map((k) => ` <${k}>`).join('');
   const lines = [`Usage: forma ${spec.name}${operand}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
   if (flags.length) {
     lines.push('', 'Flags:');
@@ -319,8 +328,9 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
     const checked = spec.input.safeParse(parsed.raw);
     if (!checked.success) {
       const issue = checked.error.issues[0];
-      if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
-        throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
+      const key = issue.path[0];
+      if (typeof key === 'string' && positionalKeys(spec).includes(key) && parsed.raw[key] === undefined) {
+        throw new UsageError(`forma ${spec.name} needs a ${key.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
       }
       // The CLI's own words, never the schema library's message (BB-049).
       throw new UsageError(`invalid ${issueWhere(issue, 'input')}: ${issueReason(issue, parsed.raw)}`, [`forma ${spec.name} --help`]);

@@ -15,6 +15,7 @@ import { mcpCommand } from '../commands/mcp.js';
 import { verifyCommand } from '../commands/verify.js';
 import { agentsCommand } from '../commands/agents.js';
 import { newCommand } from '../commands/new.js';
+import { addCommand } from '../commands/scaffold.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -62,6 +63,12 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
    * (`forma explain CODE`); that key gets no flag.
    */
   positional?: string;
+  /**
+   * The input keys that a command's bare arguments fill, in order, for a
+   * command that takes more than one (`forma add page <name>`); those keys get
+   * no flag. A spec sets `positional` or `positionals`, not both.
+   */
+  positionals?: readonly string[];
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;
@@ -95,6 +102,7 @@ export const COMMANDS: readonly AnyCommandSpec[] = [
   verifyCommand,
   agentsCommand,
   newCommand,
+  addCommand,
 ];
 
 /** Every way a table breaks the capability rules; empty when it holds. */

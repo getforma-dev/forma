@@ -6,7 +6,7 @@
 // next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, StoppedError, type UsageError } from './codes.js';
-import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.js';
+import { ANSWER_CAP, cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe, stripUnsafeLine } from './render.js';
 
 /**
  * A refusal's detail as the JSON carries it (BB-048): every string in it, at
@@ -25,6 +25,16 @@ function renderDetail(value: unknown): unknown {
   return value;
 }
 
+/**
+ * The text a refusal gives to place by hand (CLI-004 from forma add), its
+ * lines kept and each stripped; null when it carries none. It is the
+ * generator's own text, made of constants and validated names.
+ */
+function snippetOf(err: CliRefusal | StoppedError | UsageError): string | null {
+  const text = err instanceof CliRefusal ? err.detail?.snippet : undefined;
+  return typeof text === 'string' ? cap(text.split('\n').map(stripUnsafeLine).join('\n'), ANSWER_CAP) : null;
+}
+
 export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
     const json: Record<string, unknown> = {
@@ -37,7 +47,7 @@ export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record
     };
     // A detail adds fields; it never replaces one of the refusal's own.
     for (const [key, value] of Object.entries(err.detail ?? {})) {
-      if (!Object.hasOwn(json, key)) json[key] = renderDetail(value);
+      if (!Object.hasOwn(json, key)) json[key] = key === 'snippet' ? snippetOf(err) : renderDetail(value);
     }
     return json;
   }
@@ -75,7 +85,8 @@ function usageMessage(err: StoppedError | UsageError): string {
 export function refusalText(err: CliRefusal | StoppedError | UsageError): string {
   const head =
     err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
-  return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
+  const snippet = snippetOf(err);
+  return [head, ...err.next.map((line) => `next: ${line}`), ...(snippet === null ? [] : ['snippet:', snippet])].join('\n');
 }
 
 /** The last segment of a path, whichever separator it uses. */
