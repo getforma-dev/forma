@@ -1071,7 +1071,8 @@ export function parseCargo(
       file: '',
       line: 0,
       column: 0,
-      message: `cargo built ${choice.bins.length} binaries (${names}${more}) and Cargo.toml names no default among them, so verify ran none; set default-run in [package] of Cargo.toml to the server's binary`,
+      // The bin targets cargo metadata names: one behind required-features is among them, and cargo did not build it.
+      message: `cargo names ${choice.bins.length} bin targets (${names}${more}) and Cargo.toml names no default among them, so verify ran none; set default-run in [package] of Cargo.toml to the server's binary`,
     });
   }
   return out;

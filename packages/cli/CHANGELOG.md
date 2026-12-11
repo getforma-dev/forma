@@ -6,7 +6,8 @@
   run` would run, chosen from cargo's own answer (`cargo metadata`): the
   package's `default-run`; else its only bin; else the bin named after the
   package. With several bins and none of these it runs nothing and gives
-  VERIFY-002, which names the bins, with the next line `Add default-run =
+  VERIFY-002, which names the bin targets cargo names (one behind
+  `required-features` is among them, built or not), with the next line `Add default-run =
   "<the server's bin>" to [package] in Cargo.toml`. Before, an app with
   `default-run = "server"` and a tool in `src/bin/` had the tool executed (the
   first bin cargo printed), with the user's environment, and was told the
