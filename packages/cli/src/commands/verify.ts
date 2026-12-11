@@ -1123,8 +1123,12 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       } catch (err) {
         // The lock and the pidfile could not be created under target/forma-cli
         // (a read-only app root or folder): the environment, CLI-019 (BB-023, D62c).
+        // The cargo target folder's lock (BB-203) names that folder: it is the one that refused.
         if (isPermissionError(err)) {
           const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
+          const at = (err as NodeJS.ErrnoException).path;
+          const inShared = shared && typeof at === 'string' && isInsideRel(path.relative(shared.dir, at)) && !isInsideRel(path.relative(path.dirname(pidfileFor(project.root)), at));
+          if (inShared) throw new CliRefusal('CLI-019', `forma verify cannot create its lock in the cargo target folder ${projectPath(shared.dir, { root: project.root })}${why}`);
           throw new CliRefusal('CLI-019', `forma verify cannot create its lock and pidfile in ${path.posix.dirname(PIDFILE_REL)}/${why}`);
         }
         if (!(err instanceof SessionBusy)) throw err;
