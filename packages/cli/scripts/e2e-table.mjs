@@ -404,8 +404,8 @@ const ADD_DIFF = [
 ];
 /** Everything forma agents may write, removed before and after each agents row. */
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
-/** The 3.2.2 block's first line (templates/agents-block.md). */
-const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.2 -->';
+/** The 3.2.3 block's first line (templates/agents-block.md). */
+const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.3 -->';
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
 const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
@@ -1770,7 +1770,7 @@ const adversarial = [
   {
     id: 'mismatch/info/core-3.1',
     app: 'core-3.1', door: 'cli-json', launch: 'npx', command: 'info', args: [],
-    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.2'] },
+    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.3'] },
   },
   {
     id: 'mismatch/check/core-3.1',

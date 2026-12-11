@@ -46,10 +46,10 @@ describe('agents block checker', () => {
   it('fails missing, duplicated or unstamped markers and a stamp that is not this version', () => {
     expect(check(block.replace('<!-- END:forma-agent-rules -->', '')).problems).toContain('expected one END marker, found 0');
     expect(check(`${block}<!-- END:forma-agent-rules -->\n`).problems).toContain('expected one END marker, found 2');
-    expect(check(block.replace(' cli=3.2.2 -->', ' -->')).problems).toContain(
+    expect(check(block.replace(' cli=3.2.3 -->', ' -->')).problems).toContain(
       'the first line must be <!-- BEGIN:forma-agent-rules X.Y.Z cli=X.Y.Z --> (or X.Y.Z v0)',
     );
-    expect(check(block.replace('cli=3.2.2', 'cli=3.2.9')).problems).toEqual([`stamp cli=3.2.9 differs from this package's version ${cliVersion}`]);
+    expect(check(block.replace('cli=3.2.3', 'cli=3.2.9')).problems).toEqual([`stamp cli=3.2.9 differs from this package's version ${cliVersion}`]);
     expect(check(block, true).problems).toContain('a v0 block must be stamped "v0", not cli=');
     expect(check(v0).problems).toContain('the CLI block must be stamped cli=<version>, not v0');
   });
