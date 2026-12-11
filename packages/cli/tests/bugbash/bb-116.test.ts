@@ -41,9 +41,9 @@ describe('BB-116: npm and Cargo.lock at different Forma minors', () => {
     expect(r.next).toEqual([UPGRADE_GUIDE_LINE, 'cargo update -p forma-server --precise 3.2.0', 'cargo update -p forma-ir --precise 3.2.0']);
   });
 
-  it('npm\'s own packages apart: the npm line for the one that is off', () => {
+  it('npm\'s own packages apart, one below the oldest Forma served: the guide, the npm line for it, and the CLI that serves the result', () => {
     const r = report({ ...NPM_32, router: '3.1.0' }, { 'forma-ir': '3.2.0' });
-    expect(r.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i @getforma/router@3.2']);
+    expect(r.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i @getforma/router@3.2', 'npm i -D -E @getforma/cli@3.2.1']);
     expect(r.message).toContain('npm has 3.2.0 (@getforma/core, @getforma/build, @getforma/compiler) and 3.1.0 (@getforma/router)');
   });
 

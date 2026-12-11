@@ -217,7 +217,7 @@ function sideInText(side: readonly Mismatch[]): string {
 /**
  * The answer for an app whose own packages are at different Forma minors, as
  * read; null when they agree (BB-116). No CLI can match such an app, so no
- * line names one: an npm side that is apart, or behind the CLI, is brought to
+ * line names another one: an npm side that is apart, or behind the CLI, is brought to
  * the CLI's minor; else Cargo.lock is brought to npm's version.
  */
 function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
@@ -232,6 +232,8 @@ function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cli
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
   const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
+  // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
+  if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
   return {
     next: old ? [UPGRADE_GUIDE_LINE, ...lines] : lines,
     message: `Forma versions differ: npm has ${sideInText(npm)}${crates.length > 0 ? ` and Cargo.lock has ${sideInText(crates)}` : ''}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
