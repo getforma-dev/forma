@@ -48,7 +48,7 @@ It needs Node.js 22 or later; `forma verify full` also needs cargo.
 forma info                       # the app: root, versions, pages, routes, modes, Rust props structs, navigation groups
 forma check                      # static check, runs nothing: compiler, lint and TypeScript findings at file:line
 forma verify build               # the frontend build, with its findings
-forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route
+forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route without a parameter
 forma explain <CODE>             # why, the fix, and a failing and a passing example
 forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
 forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
@@ -75,8 +75,9 @@ server log; `forma verify full --timeout <seconds>` (default 540);
    The first run compiles Rust: allow 10 minutes, or run it in the background.
 
 A clean `forma check` is not done: only `verify full` builds the app, starts
-its server and requests each page. It runs the app's `main()`, so never run it
-with production credentials in the environment.
+its server and requests each page without a parameter in its route (open one
+like `/blog/:slug` yourself). It runs the app's `main()`, so never run it with
+production credentials in the environment.
 
 ## Exit statuses
 
@@ -309,7 +310,7 @@ pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 `src/commands/verify.ts`) is the one command that executes, and `verify full`
 is the done command: the app's `build:ssr` (else `build`) script through npm,
 then `cargo build --locked`, then the app binary on a free loopback port and
-one GET per route. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
+one GET per route without a parameter. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
 RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
 leaves and `stale:true` when an input changed mid-run. Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a

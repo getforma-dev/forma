@@ -46,7 +46,7 @@ mount(() => About(), '#app');
 
 - Register with an object literal, `activateIslands({ Toggle })`, in the page file before `mount`.
 - On a native-router page, register without `await`: `activateIslands({ Toggle });`, as that template's own pages do. With `await` there, `forma check` reports BUILD-611.
-- An island's inputs are literals or the page's own props (`<Counter count={props.count} />` in the home page). Give each island its own props type; reusing the page's type makes every page field a required island input (BUILD-610 "missing declared island input").
+- An island's inputs are literals, the page's own props (`<Counter count={props.count} />` in the home page) or a list row's fields (section 4). Give each island its own props type; reusing the page's type makes every page field a required island input (BUILD-610 "missing declared island input").
 - build.ts and `src/main.rs` do not change: the page is already in `entryPoints`, `routes` and `ssrEntryPoints`, and the page's Rust props are unchanged.
 
 An npm widget that touches the DOM cannot render on the server (BUILD-401): wrap it in `browserOnly` and register it as an island, see [islands](islands#browser-only-components-browseronly). Never use `browserOnly` just to silence a BUILD code.
@@ -57,3 +57,27 @@ An npm widget that touches the DOM cannot render on the server (BUILD-401): wrap
 2. In `admin/`, `forma verify full` must exit 0.
 
 The served HTML of `/about` now holds `data-forma-component="Toggle"`, and the page loads its own script. More: [islands](islands#getting-props-to-the-island) and [island-state](island-state).
+
+## 4. A list whose rows open or are selected
+
+Make each row an island with its own boolean. Comparing a signal with a row's field (`open() === item.id`) is BUILD-610.
+
+```jsx
+type Item = { id: number; q: string; a: string };
+
+function Row(props: { q: string; a: string }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div>
+      <button onClick={() => setOpen(!open())}>{props.q}</button>
+      {createShow(() => open(), () => <p>{props.a}</p>)}
+    </div>
+  );
+}
+
+function Faq(props: { items: Item[] }) {
+  return <ul>{createList(() => props.items, i => i.id, i => (<li><Row q={i.q} a={i.a} /></li>) as HTMLElement)}</ul>;
+}
+```
+
+Register `Row` (`activateIslands({ Row })`) and not `Faq`, which has no state. For one open row at a time, keep the open row's close function in a module-level `let` and call it before opening another.

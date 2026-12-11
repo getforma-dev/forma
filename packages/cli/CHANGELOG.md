@@ -79,6 +79,10 @@
   when it must shrink (BUILD-612, 613 and 616 lost it). Two sides cut to one
   text print their file paths only (BUILD-622).
 
+- Bug bash round 5 (BB-135): the `AGENTS.md` block no longer says the compiler
+  refuses what breaks a contract; it says that a component with handlers left
+  out of `activateIslands` renders dead HTML, and that nothing reports it.
+
 - Bug bash round 5 (BB-134): `forma info` shows every route that build.ts gives
   a page, not only the first: `routes /, /overview` in text, `routes` in JSON.
 
@@ -119,9 +123,25 @@
 - Bug bash round 5 (BB-124): `forma verify full` names the routes it does not
   request, because they have a parameter, in an info line.
 
+- Bug bash round 5 (BB-124): the block, the skill, the README and the recipes
+  say `forma verify full` sends one GET per route without a parameter. They
+  said one per route.
+
 - Bug bash round 5 (BB-123): a page that answers `forma verify full` with a
   redirect elsewhere, a 401 or a 403 is an info line, no longer a VERIFY-004:
   an app with a page behind a sign-in can be done.
+
+- Bug bash round 5 (DOC-1 to DOC-3): `add-page` and `add-layout` show a page
+  with a parameter (`/blog/:slug`), a not-found page, and a header or footer on
+  every page without the router.
+
+- Bug bash round 5 (DOC-4, DOC-5, DOC-8): the block and the skill say how to
+  see the app running, that a conditional attribute on server data is refused,
+  and that `cargo add` and `npm i -E` update the lockfiles.
+
+- Bug bash round 5 (DOC-6, DOC-7, DOC-9, DOC-10): the recipes cover a list row
+  with its own state, `createFetch`, saving data and timers in a browser page,
+  links out of a navigation group, and the router's own `role="status"`.
 
 - Bug bash round 4 (BB-122): a `forma verify` stopped by SIGINT, SIGTERM or
   SIGHUP writes its whole answer and then dies of the signal. Before, on a busy
