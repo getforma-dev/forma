@@ -450,6 +450,10 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const options: TS.CompilerOptions = { ...parsed.options, noEmit: true };
   for (const key of [...EMIT_ONLY, ...PRINT_ONLY]) delete options[key];
   const optionsKey = JSON.stringify(options);
+  // What parseJsonConfigFileContent leaves out: with it, as tsc has it, a
+  // program reports what it finds in the tsconfig.json of a referenced
+  // project too, and an option's error where the option is (BB-154).
+  options.configFile = ts.readJsonConfigFile(tsConfigPath, configSys.readFile);
   onSession(sessionKey);
   let session = sessions.get(sessionKey);
   const warm = session !== undefined && session.optionsKey === optionsKey && session.ts === ts;
@@ -503,10 +507,9 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     if (real === null) inside.push(sf);
     else if (!sf.isDeclarationFile && !b.getProgram().isSourceFileFromExternalLibrary(sf)) skip(sf.fileName, real);
   }
-  const config = b.getConfigFileParsingDiagnostics();
+  const config = [...b.getConfigFileParsingDiagnostics(), ...b.getOptionsDiagnostics()];
   const all = [
     ...config,
-    ...b.getOptionsDiagnostics(),
     ...b.getGlobalDiagnostics(),
     ...inside.flatMap((sf) => b.getSyntacticDiagnostics(sf)),
     ...inside.flatMap((sf) => b.getSemanticDiagnostics(sf)),
