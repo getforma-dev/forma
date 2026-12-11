@@ -2,11 +2,20 @@
 
 ## [Unreleased]
 
-- Bug bash round 8 (BB-199): a cargo workspace member with no Cargo.lock of its own, below a
-  workspace that has one, gets info's line that the crate versions were not compared.
+- Bug bash round 8 (DOC-24): recipes/testing says that verify full starts the server at
+  the app root, as `cargo run` does, also when verify runs in admin/.
+
+- Bug bash round 8 (DOC-23): check's fix line for BUILD-610 "unsupported pre-return expression
+  or mutation" first says that code run in the browser on load goes in an element's `ref`.
+
+- Bug bash round 8 (BB-201): `forma docs --search shared signal` searches "shared signal":
+  the bare words after --search's value, up to the next flag, are more words of the query.
 
 - Bug bash round 8 (BB-200): Forma packages installed below the minor that the npm folder's
   package-lock.json gives are a stale install: CLI-001's next line is `npm ci`, with no upgrade line.
+
+- Bug bash round 8 (BB-199): a cargo workspace member with no Cargo.lock of its own, below a
+  workspace that has one, gets info's line that the crate versions were not compared.
 
 - Bug bash round 8 (BB-198): `forma mcp` serves the app its launch path names, even where admin/node_modules
   is a link to another checkout's, and says once on stderr where its node_modules come from.
