@@ -24,7 +24,7 @@
 //   package; BB-061), so a custom target dir and Windows' `.exe` need no
 //   guessing, and a tool in src/bin is never run for the server.
 
-import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { fileInside, readRegular, rustFile } from './project.js';
@@ -45,8 +45,11 @@ export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
   executable: string | null;
   findings: RawVerifyDiagnostic[];
-  /** CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one. */
-  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string } | null;
+  /**
+   * CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one;
+   * `withoutRustup` in place of a `next` that only rustup can follow, where rustup is not on the PATH cargo runs with (BB-187, rustupOnPath).
+   */
+  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string; withoutRustup?: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
   /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
@@ -138,13 +141,40 @@ function toolMissing(message: string, program: string | null): NonNullable<Cargo
   return { code: 'CLI-003', message, next };
 }
 
+/** The next line of a missing cargo, and of a rustup line where there is no rustup (BB-187). */
+export const INSTALL_RUST = 'Install Rust with rustup, then run forma verify full again';
+
+/**
+ * Whether a rustup is in a folder of the PATH `env` gives: the PATH cargo runs
+ * with, where a next line of rustup's can be run (BB-187).
+ */
+export function rustupOnPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const onPath = Object.entries(env).find(([name]) => (platform === 'win32' ? name.toUpperCase() : name) === 'PATH')?.[1] ?? '';
+  return onPath.split(p.delimiter).some((folder) => p.isAbsolute(folder) && isFile(p.join(folder, platform === 'win32' ? 'rustup.exe' : 'rustup')));
+}
+
+function isFile(file: string): boolean {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The CLI-003 of a rustc error that says what this machine is missing (`own`: it has no code and no place); else null. */
 function missingFromMachine(text: string, notes: readonly string[], own: boolean): CargoOutcome['environment'] {
   for (const note of notes) {
     const target = NO_TARGET.exec(note);
     if (target) {
       const plain = /^[A-Za-z0-9._-]+$/.test(target[1]);
-      return { code: 'CLI-003', message: `${text} (${note})`, next: plain ? `rustup target add ${target[1]}` : 'Install the Rust target the message names with rustup, then run forma verify full again' };
+      const named = plain ? `the target ${target[1]}` : 'the target the message names';
+      return {
+        code: 'CLI-003',
+        message: `${text} (${note})`,
+        next: plain ? `rustup target add ${target[1]}` : 'Install the Rust target the message names with rustup, then run forma verify full again',
+        withoutRustup: `Install Rust with rustup and ${named}, then run forma verify full again`,
+      };
     }
     if (NO_XCODE.test(note)) return toolMissing(`${text} (${note})`, null);
   }
@@ -1091,6 +1121,8 @@ function rustTooOld(stderr: string, firstError: string, root: string): CargoOutc
     code: 'CLI-003',
     message: `this Rust is older than ${others ? 'a crate the app uses' : 'the app'} asks for${version === null ? '' : ` (rust-version ${projectText(version, 40)} in Cargo.toml)`}: ${(lines[at] === firstError ? said : `${firstError} (${said})`).replace(/^error: /, '')}`,
     next: moves ? `rustup update ${moves}` : `Raise the channel in ${pinned!.file} (it pins ${projectText(pinned!.channel, 40)}), then run forma verify full again`,
+    // Only rustup reads the pin. `rustup update` keeps its line without rustup too: bb-173.test.ts pins it so in verify full.
+    ...(moves ? {} : { withoutRustup: INSTALL_RUST }),
   };
 }
 

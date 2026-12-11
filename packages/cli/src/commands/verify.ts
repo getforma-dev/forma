@@ -63,7 +63,21 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import {
+  cargoConfigEnv,
+  cargoDebugDir,
+  CARGO_ARGS,
+  cleanPlan,
+  crateName,
+  embedCrates,
+  INSTALL_RUST,
+  isCargoProgress,
+  parseCargo,
+  parseCleanFailure,
+  rustupOnPath,
+  VERIFY_CARGO_FAILED,
+  type CargoOutcome,
+} from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
@@ -250,14 +264,15 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
-/** The next line for a cargo command the environment refused. */
-function cargoNext({ code, next }: NonNullable<CargoOutcome['environment']>): string {
+/** The next line for a cargo command the environment refused; rustup's only where rustup is on the PATH cargo ran with (BB-187). */
+function cargoNext({ code, next, withoutRustup }: NonNullable<CargoOutcome['environment']>, env: NodeJS.ProcessEnv): string {
+  if (withoutRustup !== undefined && !rustupOnPath(env)) return withoutRustup;
   return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
 }
 
 /** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
 function cargoMissing(): CliRefusal {
-  return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+  return new CliRefusal('CLI-003', 'cargo was not found on PATH', [INSTALL_RUST]);
 }
 
 /** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
@@ -646,7 +661,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(cargoNext(failure.environment));
+    st.next.push(cargoNext(failure.environment, env));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
@@ -872,7 +887,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message), ...outcome.findings);
-    st.next.push(cargoNext(outcome.environment));
+    st.next.push(cargoNext(outcome.environment, env));
     return null;
   }
   st.diagnostics.push(...outcome.findings);
