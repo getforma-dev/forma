@@ -262,7 +262,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   process.on('uncaughtException', (err) => {
     if (answered) return;
     const message = failureMessage(err);
-    if (argv.includes('--json')) process.stdout.write(`${toJson(failureJson(message))}\n`);
+    if (asksJson(argv)) process.stdout.write(`${toJson(failureJson(message))}\n`);
     else process.stderr.write(`${failureText(message)}\n`);
     process.exit(EXIT.failure);
   });
