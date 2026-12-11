@@ -33,7 +33,8 @@
 // reported. A source file there (not a declaration file) gets one info line
 // naming it as `<outside-root>/<basename>`, as the compiler layer names a
 // skipped entry, unless it sits under a node_modules path segment (a hoisted
-// or linked package): that one is skipped without a line.
+// or linked package): that one is skipped without a line. An error in the
+// configuration is always reported, in a base above the root too (BB-154).
 //
 // Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
 // tsconfig.json, at a file it extends or at a source file would never return.
@@ -502,8 +503,9 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     if (real === null) inside.push(sf);
     else if (!sf.isDeclarationFile && !b.getProgram().isSourceFileFromExternalLibrary(sf)) skip(sf.fileName, real);
   }
+  const config = b.getConfigFileParsingDiagnostics();
   const all = [
-    ...b.getConfigFileParsingDiagnostics(),
+    ...config,
     ...b.getOptionsDiagnostics(),
     ...b.getGlobalDiagnostics(),
     ...inside.flatMap((sf) => b.getSyntacticDiagnostics(sf)),
@@ -513,7 +515,8 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   for (const d of all) {
     const raw = toRaw(ts, d, configPath);
     if (!raw) continue;
-    if (d.file && outside(d.file.fileName) !== null) continue;
+    // An error in the configuration is the app's wherever its file is (BB-154).
+    if (d.file && outside(d.file.fileName) !== null && !config.includes(d)) continue;
     const k = JSON.stringify([raw.code, raw.file, raw.line, raw.column, raw.message]);
     if (seen.has(k)) continue;
     seen.add(k);

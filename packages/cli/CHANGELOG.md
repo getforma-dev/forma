@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-154): an option error in a config above the app root that
+  `tsconfig.json` extends is a finding of `forma check`, at
+  `<outside-root>/<name>`. Before, it was dropped.
+
 - Bug bash round 5 (BB-140): where TypeScript had no file of the app (a
   `tsconfig.json` with only project references), `forma check` says the types
   layer is n/a and why. Before: "no findings (layers run: ... types)".
