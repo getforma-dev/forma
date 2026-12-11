@@ -12,8 +12,10 @@
   first bin cargo printed), with the user's environment, and was told the
   server exited before it listened. In a workspace with no root package the
   one `default-run` of the packages cargo builds there is taken, else the
-  only bin. When `cargo metadata` gives no answer the choice is the one
-  verify had.
+  only bin; the same under a root package with no bin of its own (a lib,
+  with `default-members` naming the crate that holds the server), which
+  `cargo run` runs and verify ran before. When `cargo metadata` gives no
+  answer the choice is the one verify had.
 
 - Bug bash round 3 (BB-060, D68a): `forma verify full` takes the binary
   itself as the evidence of where it was built. After `cargo build`, when

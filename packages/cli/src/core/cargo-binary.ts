@@ -102,16 +102,23 @@ export type BinChoice = { kind: 'bin'; manifest: string; name: string } | { kind
  * the package in the app root; else its only bin; else the bin named after
  * the package (kinder than cargo run, and the rule verify always had).
  * Several bins and none of these: no bin at all. In a workspace with no root
- * package the packages `cargo build` builds there stand in for it: the one
- * `default-run` among them, else the only bin.
+ * package, and under a root package with no bin (a lib only), the packages
+ * `cargo build` builds there stand in for it (cargo's
+ * workspace_default_members: the root package alone unless `default-members`
+ * names more): the one `default-run` among them, else the only bin. No bin
+ * is taken there for its name.
  *
- * Null when the answer names no package to choose in: the caller keeps the
- * choice it had.
+ * Null when the answer names no package to choose in, and for a bin-less
+ * root package when cargo does not name its default members (before 1.71):
+ * the caller keeps the choice it had.
  */
 export function chooseBin(meta: CargoMeta, root: string): BinChoice | null {
   const rootManifest = path.join(root, 'Cargo.toml');
-  const own = meta.packages.find((p) => samePath(p.manifest, rootManifest));
+  const found = meta.packages.find((p) => samePath(p.manifest, rootManifest));
+  // A root package with a bin is the only candidate; one with none is a member like the others.
+  const own = found && found.bins.length > 0 ? found : undefined;
   const members = meta.defaultMembers;
+  if (found && !own && members === null) return null;
   const candidates = own ? [own] : members === null ? meta.packages : meta.packages.filter((p) => members.includes(p.id));
   if (candidates.length === 0) return null;
   const all = candidates.flatMap((p) => p.bins.map((name) => ({ manifest: p.manifest, name })));
