@@ -176,10 +176,10 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
  * The parsed file, or null with why it could not be read: missing, not a
  * regular file or over the cap (the bounded read, BB-026), or not JSON.
  */
-function readJson(file: string): { value: unknown; error: string | null } {
+function readJson(file: string): { value: unknown; error: string | null; notJson?: true } {
   const read = readJsonFile(file);
   if (read.ok) return { value: read.value, error: null };
-  if (read.why === 'not-json') return { value: null, error: read.error ?? 'it is not JSON' };
+  if (read.why === 'not-json') return { value: null, error: read.error ?? 'it is not JSON', notJson: true };
   return { value: null, error: read.why === 'missing' ? 'it is missing' : notReadReason(read.why) };
 }
 
@@ -366,10 +366,17 @@ function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir:
 }
 
 async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const pkg = readJson(path.join(project.npmDir, 'package.json'));
+  const packageJson = path.join(project.npmDir, 'package.json');
+  const pkg = readJson(packageJson);
   const script = buildScript(pkg.value);
   if (!script) {
     st.steps.build = 'failed';
+    if (pkg.error && pkg.notJson) {
+      // A fault in the app's own file, not a missing install (BB-161). V8 gives most of these a place.
+      const [, line = 0, column = 0] = /\(line (\d+) column (\d+)\)$/.exec(pkg.error) ?? [];
+      st.diagnostics.push({ layer: 'build', code: VERIFY_BUILD_FAILED, severity: 'error', file: packageJson, line: Number(line), column: Number(column), message: `package.json does not parse: ${projectText(pkg.error)}` });
+      return false;
+    }
     // A package.json that does not parse is not one without a script (BB-017).
     st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${projectText(pkg.error)}` : 'package.json has no build:ssr or build script'));
     return false;
