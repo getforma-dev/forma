@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-183): `forma info` says a page's route is unknown in
+  main.rs, not "not in main.rs", where a parameter or catch-all route
+  (`/docs/{page}`, `/{*path}`) may serve it.
+
 - Bug bash round 7 (BB-181): `check --log` reads a log collector's one-line JSON
   record (Docker's, journald's) as the server lines its values hold, so a
   finding keeps both places and a wrapped tracing ERROR line is a finding.
