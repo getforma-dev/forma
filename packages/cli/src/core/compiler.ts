@@ -96,10 +96,15 @@ export const BUNDLE_FAILURE = 'CHECK-001';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An SSR entry could not be compiled',
-    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing relative import or file, or an uncoded compiler failure), so no other finding for the page is known yet.',
+    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },
 });
+
+/** The finding for an entry that build.ts declares and that names no file (BB-126): the build fails on that path. */
+export function missingEntry(layer: 'compiler' | 'lint', page: string, file: string): RawDiagnostic {
+  return { layer, code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: 'build.ts names this entry, but it does not exist' };
+}
 
 function readPackageJson(dir: string): Record<string, unknown> | null {
   // Through the bounded read (BB-026): the package.json of a tool under the app's node_modules.

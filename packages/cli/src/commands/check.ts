@@ -19,7 +19,7 @@
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
@@ -31,6 +31,7 @@ import {
   CLI_CATALOGUE,
   compilerInstalled,
   MAX_STALLED_ENTRIES,
+  missingEntry,
   NOT_INSTALLED,
   transformVerdict,
   type LoadedCompiler,
@@ -145,8 +146,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
-  // Entries a permission denies: findings, not skips (deniedEntry).
-  const denied: RawDiagnostic[] = [];
+  // Entries that are not there, or that a permission denies: findings, not skips.
+  const failed: RawDiagnostic[] = [];
   const declared = ssrEntries(config);
   for (const entry of declared) {
     const files = entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client];
@@ -166,8 +167,14 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     if (refused !== null) {
       // Only 'denied' is the page's own failure; a path that is outside, or
       // through a link that does not resolve, is one the check will not read.
-      if (refused.why === 'denied') denied.push(deniedEntry(entry.page, refusedFile));
+      if (refused.why === 'denied') failed.push(deniedEntry(entry.page, refusedFile));
       else layer.info.push(skippedEntryInfo(entry.page, refusedFile, ctx, containmentReason(refused.why)));
+      continue;
+    }
+    // A file that is not there (BB-126): the page's finding, as a denied one is.
+    const missing = files.filter((file) => !existsSync(file));
+    if (missing.length > 0) {
+      failed.push(...missing.map((file) => missingEntry('compiler', entry.page, file)));
       continue;
     }
     // A FIFO or device at an entry would hang the compiler's read (BB-002).
@@ -180,7 +187,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     // path, not the errno's own text from the compiler's read.
     const closed = files.find(deniedToRead);
     if (closed !== undefined) {
-      denied.push(deniedEntry(entry.page, closed));
+      failed.push(deniedEntry(entry.page, closed));
       continue;
     }
     // The same for what the compiler and esbuild read from the entry on: a
@@ -196,7 +203,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     }
     entries.push(entry);
   }
-  if (entries.length === 0 && denied.length === 0) {
+  if (entries.length === 0 && failed.length === 0) {
     // Entries that were read and all skipped are not "no entries" (BB-002,
     // BB-022), and neither are entries that could not be read (BB-016).
     const unknown = entriesUnknown(config);
@@ -246,7 +253,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
       }
     }
   }
-  if (stalled === entries.length && denied.length === 0) {
+  if (stalled === entries.length && failed.length === 0) {
     // As above: entries that were all skipped are not a layer that ran. An
     // entry a permission denies is a finding, not a skip (BB-029).
     layer.info.push('compiler layer n/a: every server-rendered entry was skipped');
@@ -254,7 +261,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   // In the order build.ts declares the pages (the sort is stable).
   const order = new Map(declared.map((entry, i) => [entry.page, i]));
-  layer.diagnostics = [...denied, ...checked].sort((a, b) => (order.get(a.page) ?? 0) - (order.get(b.page) ?? 0));
+  layer.diagnostics = [...failed, ...checked].sort((a, b) => (order.get(a.page) ?? 0) - (order.get(b.page) ?? 0));
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
   return layer;

@@ -40,6 +40,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
+import { missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
@@ -685,7 +686,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const file of own) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
-      if (contained(e.page, file)) files.push({ page: e.page, file, browser: !(ssrBuild && e.ssr) });
+      if (!contained(e.page, file)) continue;
+      const browser = !(ssrBuild && e.ssr);
+      if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
+      else files.push({ page: e.page, file, browser });
     }
   }
 
