@@ -86,7 +86,7 @@ function indentBefore(text: string, at: number): string | null {
 
 /** The text that puts `names` after the last one of a list: on its line, or on lines of their own where that one has its own. */
 function joined(text: string, last: { start: number; end: number }, names: readonly string[], eol: string): Edit {
-  const indent = text.slice(0, last.start).includes('\n') ? indentBefore(text, last.start) : null;
+  const indent = indentBefore(text, last.start);
   return { start: last.end, end: last.end, text: names.map((n) => (indent === null ? `, ${n}` : `,${eol}${indent}${n}`)).join('') };
 }
 

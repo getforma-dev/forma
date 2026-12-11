@@ -970,7 +970,6 @@ main.push(
         files: { contains: { 'admin/src/settings/app.tsx': ['await activateIslands({ Toggle });'], 'admin/build.ts': ["    settings: 'src/settings/app.tsx',"], 'src/main.rs': ['pub struct SettingsProps {'] } },
         forbid: [NO_ABS_PATH],
       },
-      timing: 'check',
     },
     {
       id: `${app}/add/island/write`,
@@ -988,7 +987,6 @@ main.push(
         files: { contains: { 'admin/src/about/app.tsx': ['function Clock(props: ClockProps) {', '<Clock open={false} />'] } },
         forbid: [NO_ABS_PATH],
       },
-      timing: 'check',
     },
   ]),
   {
