@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, stackAround, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
@@ -310,6 +310,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   // nothing about it.
   const appPackage = appPackageInfo(project);
   if (appPackage !== null) info.push(appPackage);
+  if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so

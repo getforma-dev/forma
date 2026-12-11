@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-157): the app is the nearest Forma app. A folder with a
+  `Cargo.toml` and an `admin/` that is not Forma's no longer hides the Forma
+  package below it, nor does a Stack app hide a second frontend in its folder.
+
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
   `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
   `tsconfig.json` of a referenced project are findings of `forma check`. Before,

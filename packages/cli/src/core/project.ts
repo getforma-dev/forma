@@ -1,12 +1,14 @@
 // Project discovery and path containment (plan §4, "Project modes").
 //
-// Stack mode: the nearest ancestor directory holding a Cargo.toml beside an
-// admin/package.json; the npm packages live under admin/. TS-only mode: when no
-// ancestor is a stack app, the nearest package.json that depends on
-// @getforma/core; the npm packages live beside it. Neither: CLI-003.
+// The nearest Forma app upward (BB-157). Stack mode: a Cargo.toml beside an
+// admin/package.json, with a sign of Forma in either; the npm packages live
+// under admin/. TS-only mode: a package.json that depends on @getforma/core,
+// not inside the admin/ of a stack app; the npm packages live beside it.
+// Neither: the nearest Cargo.toml beside an admin/package.json, then CLI-003.
 
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { quoteArg } from './render.js';
@@ -41,16 +43,31 @@ function isFile(p: string): boolean {
   }
 }
 
-function dependsOnCore(packageJson: string): boolean {
+/** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
+export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {
   const read = readJsonFile(packageJson);
-  if (!read.ok) return false;
+  if (!read.ok) return null;
   const pkg = read.value;
-  if (pkg === null || typeof pkg !== 'object') return false;
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+  if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+  return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].some((field) => {
     const deps = (pkg as Record<string, unknown>)[field];
-    if (deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@getforma/core')) return true;
+    return deps !== null && typeof deps === 'object' && Object.keys(deps).some(wanted);
+  });
+}
+
+/** The Forma crate a server's Cargo.toml in `dir` names, forma-server first; null when it names none, or cannot be read. */
+function formaCrate(dir: string): string | null {
+  const read = readContained(dir, path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+  const tables: TomlValue[] = [read.ok ? readToml(read.text) : null];
+  const named = new Set<TomlValue>();
+  for (const table of tables) {
+    if (typeof table !== 'object' || table === null || Array.isArray(table)) continue;
+    for (const [key, value] of Object.entries(table)) {
+      tables.push(value);
+      named.add(key === 'package' ? value : key);
+    }
   }
-  return false;
+  return ['forma-server', 'forma-ir'].find((crate) => named.has(crate)) ?? null;
 }
 
 function ancestors(start: string): string[] {
@@ -128,10 +145,32 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   }
 }
 
-/** Whether `dir` is the root of a Forma Stack app: a Cargo.toml beside admin/package.json. */
+/** Whether `dir` has the shape of a Forma Stack app's root: a Cargo.toml beside admin/package.json. */
 function isStackRoot(dir: string): boolean {
   return isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'));
 }
+
+/** Whether `dir` has that shape and a sign of Forma (BB-157): an @getforma package in admin/package.json (or one that cannot be parsed), or a Forma crate in Cargo.toml. */
+function isFormaStack(dir: string): boolean {
+  return isStackRoot(dir) && (declaresPackage(path.join(dir, 'admin', 'package.json'), (name) => name.startsWith('@getforma/')) !== false || formaCrate(dir) !== null);
+}
+
+/** Whether the path `dir` is the folder whose real path is `real`. */
+function sameFolder(dir: string, real: string): boolean {
+  try {
+    return realpathSync.native(dir) === real;
+  } catch {
+    return false;
+  }
+}
+
+/** The Forma Stack app whose folder, outside its admin/, holds this TypeScript-only app; null when there is none (BB-157). */
+export function stackAround(project: Project): string | null {
+  return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
+}
+
+/** What an answer about a TypeScript-only app says of the Stack app around it. */
+export const INSIDE_STACK_INFO = "this package is a TypeScript-only app inside a Forma Stack app; this answer is not about that app's admin/ or its server";
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
@@ -144,15 +183,16 @@ export function findProject(cwd: string): Project {
     throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
-  for (const dir of chain) {
-    if (isStackRoot(dir)) {
-      return { root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') };
-    }
+  const stack = (dir: string): Project => ({ root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') });
+  for (const [i, dir] of chain.entries()) {
+    if (isFormaStack(dir)) return stack(dir);
+    if (declaresPackage(path.join(dir, 'package.json'), (name) => name === '@getforma/core') !== true) continue;
+    // admin/, or a package inside it, belongs to the stack app above.
+    const above = chain.find((folder, j) => j > i && isFormaStack(folder) && sameFolder(path.join(folder, 'admin'), chain[j - 1]));
+    return above === undefined ? { root: dir, mode: 'ts-only', npmDir: dir } : stack(above);
   }
-  for (const dir of chain) {
-    const pkg = path.join(dir, 'package.json');
-    if (isFile(pkg) && dependsOnCore(pkg)) return { root: dir, mode: 'ts-only', npmDir: dir };
-  }
+  const bare = chain.find(isStackRoot);
+  if (bare !== undefined) return stack(bare);
   throw new CliRefusal(
     'CLI-003',
     'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core',
