@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (BB-197): the jsx.d.ts fix line of a TS2322 is for a standard HTML or SVG
+  attribute only; any other name (key, defaultValue, a misspelling) is to be corrected or removed.
+
 - Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
   dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
 
