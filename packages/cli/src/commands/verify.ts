@@ -930,7 +930,11 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
     if (config?.outputUnknown) {
-      st.info.push(`build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in ${outputShown(project, config)}`);
+      const why =
+        config.handed?.outputDir !== undefined && config.givenAt
+          ? `outputDir is a literal, but the call at line ${config.givenAt} is given the object it is in and may change it, so verify could not rely on it`
+          : 'outputDir is not a literal verify can read without running build.ts';
+      st.info.push(`build.ts: ${why}; it looked for the build in ${outputShown(project, config)}`);
     }
     // A build whose manifest verify did not find left none to read: one there is an earlier build's.
     const manifestOfRun = () => (st.steps.dist === 'skipped' ? null : readManifest(manifestPath));
