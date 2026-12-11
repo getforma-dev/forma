@@ -85,7 +85,7 @@ export interface ClientEntry {
 }
 
 export interface AgentsOutcome {
-  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.1`. */
+  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.2`. */
   block: string;
   files: AgentsFile[];
   steps: string[];
@@ -107,7 +107,7 @@ export interface AgentsOptions {
 // The block
 // ---------------------------------------------------------------------------
 
-/** The 3.2.1 block from templates/agents-block.md, stamped with `cliVersion`, LF, no final newline. */
+/** The block from templates/agents-block.md, stamped with `cliVersion`, LF, no final newline. */
 export function renderBlock(cliVersion: string, templateText?: string): string {
   const raw = templateText ?? readFileSync(path.join(ownPackageDir(), 'templates', 'agents-block.md'), 'utf8');
   const lines = raw.replace(/\r\n/g, '\n').trimEnd().split('\n');
@@ -129,7 +129,7 @@ function shownStamp(stamp: string): string {
   return projectText(stripUnsafe(stamp), 60);
 }
 
-/** `3.2.0 cli=3.2.1` from a BEGIN line. */
+/** `3.2.0 cli=3.2.2` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }

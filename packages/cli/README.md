@@ -22,7 +22,7 @@ For coding agents, see also <https://getforma.dev/docs/3.2/agents/>.
 In an existing app, in its `admin/` folder (the one that holds `package.json`):
 
 ```sh
-npm i -D -E @getforma/cli@3.2.1
+npm i -D -E @getforma/cli@3.2.2
 npx --offline --no-install @getforma/cli agents --client claude
 ```
 
@@ -40,7 +40,7 @@ written `forma <command>` below. At the app root the same command is
 A new app, from an empty folder:
 
 ```sh
-npx -y @getforma/cli@3.2.1 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.2 new my-app --template minimal --agents claude
 ```
 
 It needs Node.js 22 or later; `forma verify full` also needs cargo.
@@ -369,7 +369,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.1: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.2: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

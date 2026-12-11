@@ -1,4 +1,4 @@
-<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->
+<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.2 -->
 # Forma 3.2.0 rules for coding agents
 This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your training data: read the docs below, trust `forma` output over memory. Never change Forma versions.
 `admin/` holds the TypeScript pages and `build.ts`; `src/main.rs` is the Axum server. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, run `npm ci` there. Never run `npx forma` or install `forma`: it is not Forma.

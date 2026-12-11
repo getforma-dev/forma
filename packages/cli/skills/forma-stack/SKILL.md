@@ -10,17 +10,17 @@ training data: read the rules and docs below before writing Forma code, and
 trust `forma` output over memory. Never change Forma versions. Never run
 `npx forma` or install `forma`: that unscoped npm package is not Forma.
 
-## 1. The tool: @getforma/cli 3.2.1
+## 1. The tool: @getforma/cli 3.2.2
 
 Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, or
 `npm exec` without `--offline`.
 
 | Case | Line |
 |---|---|
-| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.1 && npx --offline --no-install @getforma/cli agents --client claude` |
+| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.2 && npx --offline --no-install @getforma/cli agents --client claude` |
 | Shell in `admin/` | `npx --offline --no-install @getforma/cli <cmd>` |
 | Shell at the app root | `node admin/node_modules/@getforma/cli/bin/forma.js <cmd>` |
-| Empty directory | `npx -y @getforma/cli@3.2.1 new <name> --template minimal --agents claude` |
+| Empty directory | `npx -y @getforma/cli@3.2.2 new <name> --template minimal --agents claude` |
 
 Below, `forma <cmd>` means the line for a shell in `admin/`. If the tool is
 missing in an app that lists it, run `npm ci` in `admin/`.
