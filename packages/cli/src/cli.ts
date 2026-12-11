@@ -257,7 +257,8 @@ function helpText(spec?: AnyCommandSpec): string {
  */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
   const ownsProcess = opts.cwd === undefined && opts.stdout === undefined && opts.stderr === undefined;
-  if (!ownsProcess || firstOperand(argv) === 'mcp') return runCommand(argv, opts);
+  if (!ownsProcess) return runCommand(argv, opts);
+  if (firstOperand(argv) === 'mcp') return statusWritten(await runCommand(argv, opts));
   let answered = false;
   process.on('uncaughtException', (err) => {
     if (answered) return;
