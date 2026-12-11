@@ -50,6 +50,18 @@
   prints with no place (`error: BUILD-606 ...`): the BUILD finding with its
   page, or VERIFY-001 with its text, not "Build failed with 1 error:".
 
+- Bug bash round 5 (BB-138): an import that does not resolve, or a module that
+  does not parse, is its page's only finding. `forma check` added what the
+  compiler said of the half-read page, such as a false BUILD-610.
+
+- Bug bash round 5 (BB-137): CHECK-101's fix no longer offers a local that holds
+  the first value, which the compiler refuses (BUILD-102, BUILD-610). For a
+  one-time read: render the value the signal starts from.
+
+- Bug bash round 5 (BB-136): `forma explain`'s fail excerpt keeps the faulty line
+  when it must shrink (BUILD-612, 613 and 616 lost it). Two sides cut to one
+  text print their file paths only (BUILD-622).
+
 - Bug bash round 5 (BB-134): `forma info` shows every route that build.ts gives
   a page, not only the first: `routes /, /overview` in text, `routes` in JSON.
 
@@ -70,6 +82,18 @@
 - Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
   gives when rustc gives none, and where a failed step has a finding with no
   place, `forma verify` shows the last lines of its tool (`output` in --json).
+
+- Bug bash round 5 (BB-128): without `@getforma/compiler`, `forma check` no
+  longer says that no page is server-rendered when `build.ts` declares one, or
+  could not be read. It says that those pages were not checked.
+
+- Bug bash round 5 (BB-127): two `entryPoints` with one `outfile` are one error,
+  at the second `outfile` in `build.ts`. `forma check` gave a false BUILD-610 or
+  BUILD-611 in a healthy page; `forma info` listed the page twice.
+
+- Bug bash round 5 (BB-126): an entry that `build.ts` names and that does not
+  exist is its page's CHECK-001, at that path, exit 2. For a browser page
+  `forma check` said "no findings".
 
 - Bug bash round 5 (BB-125): where BIND or LOAD findings name more than one
   page, as BIND-110's do, verify's next line no longer says that one run shows

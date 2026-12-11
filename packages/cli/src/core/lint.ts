@@ -40,7 +40,8 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
+import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
+import { BUILD_FILE_CAP, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -53,7 +54,7 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   [REACTIVE_READ]: {
     title: 'Signal read once in a reactive position',
     why: 'A component runs once, so a signal or memo that can change, called directly as a JSX child or a non-event attribute value, is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes. A signal can change when its setter is kept (const [count, setCount] = createSignal(0)); a memo can change when its function reads such a signal. The 3.2 compiler does not report this; BUILD-304 does from 3.3.',
-    fix: 'Wrap the read so core re-runs it: {() => count()} for a child, class={() => cls()} for a non-event attribute. For an intentional one-time read, assign it to a local first (const initial = count()), or drop the setter when nothing ever sets the signal.',
+    fix: 'Read the signal in a function, which core re-runs: {() => count()} for a child, class={() => cls()} for a non-event attribute. When nothing ever sets the signal, drop its setter instead: const [count] = createSignal(0). For an intentional one-time read, render the value the signal starts from (the prop or the literal).',
   },
   [MISSING_SSR_ENTRY]: {
     title: 'Mounted page missing from ssrEntryPoints',
@@ -685,7 +686,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const file of own) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
-      if (contained(e.page, file)) files.push({ page: e.page, file, browser: !(ssrBuild && e.ssr) });
+      if (!contained(e.page, file)) continue;
+      const browser = !(ssrBuild && e.ssr);
+      if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
+      else files.push({ page: e.page, file, browser });
     }
   }
 
@@ -696,6 +700,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     seen.add(k);
     layer.diagnostics.push(d);
   };
+
+  // BB-127: the build refuses this build.ts before it reads a page.
+  for (const { outfile, line, column } of config.repeated ?? []) {
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
+  }
 
   // CHECK-103: pages the reader could not find are named once, on build.ts.
   const unreadKeys = pagesUnread(config);

@@ -96,10 +96,15 @@ export const BUNDLE_FAILURE = 'CHECK-001';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An SSR entry could not be compiled',
-    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing relative import or file, or an uncoded compiler failure), so no other finding for the page is known yet.',
+    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },
 });
+
+/** The finding for an entry that build.ts declares and that names no file (BB-126): the build fails on that path. */
+export function missingEntry(layer: 'compiler' | 'lint', page: string, file: string): RawDiagnostic {
+  return { layer, code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: 'build.ts names this entry, but it does not exist' };
+}
 
 function readPackageJson(dir: string): Record<string, unknown> | null {
   // Through the bounded read (BB-026): the package.json of a tool under the app's node_modules.
@@ -189,7 +194,7 @@ export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): Catalogu
   return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
 }
 
-export const NOT_INSTALLED = '@getforma/compiler is not installed, so no page is server-rendered';
+export const NOT_INSTALLED = '@getforma/compiler is not installed';
 
 /** An error's class name for a message: never its text, which holds absolute paths. */
 function errorClass(err: unknown): string {
@@ -541,8 +546,19 @@ function fromLoadGuard(m: EsbuildMessage): boolean {
 }
 
 /**
+ * Whether an esbuild error is esbuild's own: a module it could not resolve, read,
+ * parse or link. esbuild marks those with an empty pluginName, a plugin's with
+ * the plugin's name; a message with neither is not known to be esbuild's.
+ */
+function fromEsbuildItself(m: EsbuildMessage): boolean {
+  return m.pluginName === '';
+}
+
+/**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
- * Returns every finding, the earlier ones kept when the walk throws. A file
+ * Returns every finding, the earlier ones kept when the walk throws; but of a
+ * page that esbuild itself could not read whole, esbuild's alone (BB-138): what
+ * the compiler said of it may be false, and the build prints none of it. A file
  * esbuild resolves that is not a regular file, or is over the source cap, is
  * never loaded (source-guard.ts): `onUnread` is told, and the page's bundle
  * stops there. A bundle that does not finish by its deadline is abandoned
@@ -653,9 +669,13 @@ export async function checkEntry(
       return [];
     }
   }
-  for (const d of reported) add(fromCompiler(d, entry.page));
-  if (thrown !== null) {
-    for (const m of thrownMessages(thrown)) {
+  const messages = thrown === null ? [] : thrownMessages(thrown);
+  const own = messages.filter(fromEsbuildItself);
+  if (own.length > 0) {
+    for (const m of own) add(fromEsbuild(m, entry, npmDir));
+  } else {
+    for (const d of reported) add(fromCompiler(d, entry.page));
+    for (const m of messages) {
       if (fromLoadGuard(m)) continue;
       const d = fromEsbuild(m, entry, npmDir);
       // The plugin already reported a coded refusal into onDiagnostics; esbuild's
