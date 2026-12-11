@@ -12,7 +12,10 @@
 // quoted, is read as the Display form is (BB-099, debugFindings).
 // BIND-201 (an extra Rust field) is a tracing WARN line on stdout, with ANSI
 // codes even when piped, and the server still starts: a warning. A RENDER code
-// at request time is a tracing ERROR line on stdout in the same Display form.
+// at request time is a tracing ERROR line on stdout: forma-server's Display for
+// RenderError (crates/forma-server/src/render.rs), which writes `CODE route: `
+// before the PropsError's own text, or `RENDER-405 route; <PropsError>; ..`
+// for the bind errors of a reload (BB-101).
 // Module load failures (`route R: IR file F: LOAD-10x reason`) are stderr too.
 // Any other coded line of the server's families (a MANIFEST code in the
 // template's `Error: admin/dist/manifest.json: MANIFEST-101 ...` line, a FRAME
@@ -50,6 +53,12 @@ export const BIND_LINE =
 /** The same Display form with any props code (BIND, RENDER). */
 const PROPS_LINE =
   /^((?:BIND|RENDER)-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
+/** What RenderError's Display writes before a PropsError's own text (BB-101): `\S+` reads the one word after the code. */
+const RENDER_PREFIX = String.raw`RENDER-\d{3} \S+[:;] `;
+/** A RenderError that holds PropsErrors: its code, the `:` or `;` after its route, their text. */
+const RENDER_LINE = /^(RENDER-\d{3}) \S+([:;]) (?=(?:BIND|RENDER)-\d{3} route )/;
+/** Between the bind errors of a RENDER-405. */
+const BIND_ERRORS = /; (?=(?:BIND|RENDER)-\d{3} route )/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
 // The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
 // prints crates/forma-ir/src/props/mod.rs and crates/forma-server/src/ir.rs.
@@ -101,18 +110,20 @@ const LEVEL = /(?<!\S)(TRACE|DEBUG|INFO|WARN|ERROR)(?!\S)/;
 const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // Where a fixed form starts inside a line that has a capture prefix (BB-042).
 // Each is tried from every position of the line and stays linear (D60):
-// - PROPS_HEAD reads a fixed number of characters;
+// - PROPS_HEAD reads a fixed number of characters, after the one word of a
+//   RenderError's route (RENDER_PREFIX);
 // - LOAD_HEAD's `\S+` reads the one word after `route `, and a later try
 //   starts after a space, so no word is read by two tries.
 // A tracing line is not found by a pattern of its time: tracingHead finds its
 // level (BB-075).
-const PROPS_HEAD = /(?<![\w-])(?:BIND|RENDER)-\d{3} route /;
+const PROPS_START = String.raw`(?:${RENDER_PREFIX})?(?:BIND|RENDER)-\d{3} route `;
+const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
 const HEADS: readonly RegExp[] = [PROPS_HEAD, LOAD_HEAD];
 // The parts of a tracing head after the level, each read once from where the
 // last one ended (sticky, no backtracking over a part already read).
 const THREAD_ID = /ThreadId\(\d+\)(?!\S)/y;
-const PROPS_AT = /(?:BIND|RENDER)-\d{3} route /y;
+const PROPS_AT = new RegExp(PROPS_START, 'y');
 /** The load form's start at a position: `\S+` reads the one word after `route `, once for each `route` word (linear, as LOAD_HEAD is). */
 const LOAD_AT = /route \S+: IR file /y;
 const PLAIN_WORD = /\S+/y;
@@ -472,6 +483,22 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
+/**
+ * The PropsErrors of a message: its own (parseBindLine), the one of a
+ * RenderError::Props (its code is that error's), or each of a RENDER-405's
+ * bind errors, as a RENDER-405 whose message starts with the error's own code.
+ */
+function propsErrors(message: string): BindFinding[] {
+  const render = RENDER_LINE.exec(message);
+  if (!render) return [parseBindLine(message)].filter((f) => f !== null);
+  const text = message.slice(render[0].length);
+  if (render[2] === ':') return [parseBindLine(text)].filter((f) => f !== null);
+  const errors = text.split(BIND_ERRORS).map((e) => parseBindLine(e));
+  // One that is in no props form: the whole line is, and the coded fallback reads it.
+  if (errors.includes(null)) return [];
+  return errors.filter((f) => f !== null).map((f) => ({ ...f, code: render[1], message: `${f.code}: ${f.message}` }));
+}
+
 /** The text of a Rust string's Debug form. */
 function unescapeRust(text: string): string {
   return text.replace(RUST_ESCAPE, (_m, hex: string | undefined, c: string) => {
@@ -635,8 +662,8 @@ function debugFindings(text: string, read: (display: string) => RawVerifyDiagnos
  */
 function messageFindings(message: string, severity: 'error' | 'warning', ctx: ResolveContext, bare: boolean): RawVerifyDiagnostic[] {
   const read = (text: string): RawVerifyDiagnostic[] => {
-    const bind = parseBindLine(text);
-    if (bind) return [toFinding(bind, severity, ctx)];
+    const props = propsErrors(text);
+    if (props.length) return props.map((f) => toFinding(f, severity, ctx));
     const load = LOAD_LINE.exec(text);
     if (load) return [{ layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: bare ? `IR file ${load[2]}: ${load[4]}` : load[4].trim() || load[3], route: load[1] }];
     const coded = parseCodedLine(text, severity);
