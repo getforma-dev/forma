@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-196): `forma agents` counts a CLI installed above admin/
+  as installed, and in a workspace that hoists Forma gives the version gate's
+  own line (or none), never `npm ci`.
+
 - Bug bash round 7 (BB-195): in a hoisted workspace where admin/ depends on a
   package of that workspace, CLI-003 names it and gives no `npm install
   --no-workspaces`, which would look for it in the registry.

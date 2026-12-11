@@ -308,6 +308,20 @@ export function workspaceDependency(npmDir: string): string | null {
   return null;
 }
 
+/** The hoisted-workspace refusal's line (BB-114), as npm's arguments. */
+export const NO_WORKSPACES = 'install --no-workspaces';
+
+/**
+ * BB-196: the hoisted-workspace refusal's next lines (npm's arguments) when
+ * @getforma/core or build is not in `npmDir`'s node_modules but above it, as
+ * the version gate reads it: none when the app depends on a package of the
+ * workspace (BB-195). Null when Forma is not hoisted.
+ */
+export function hoistedNext(npmDir: string): string[] | null {
+  const hoisted = REQUIRED.some((name) => !existsSync(path.join(npmDir, 'node_modules', '@getforma', name, 'package.json')) && installedAbove(npmDir, name));
+  return !hoisted ? null : workspaceDependency(npmDir) === null ? [NO_WORKSPACES] : [];
+}
+
 /** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
 export function installedAbove(npmDir: string, name: string): boolean {
   for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
@@ -377,7 +391,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
         member === null
           ? `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`
           : `Forma is installed in node_modules above ${above} (a workspace that hoists packages), and ${where} depends on ${projectText(member, 120)}, a package of this workspace, so it cannot be installed on its own; forma ${cliVersion} reads Forma's packages from ${own} only`,
-        member === null ? ['npm install --no-workspaces'] : [],
+        member === null ? [`npm ${NO_WORKSPACES}`] : [],
         { dir: project.npmDir, untrusted_fields: ['dir'] },
       );
     }
