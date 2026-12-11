@@ -33,6 +33,7 @@ const EVENTS: Array<[string, string, string, string]> = [
   ['a field whose value holds spaces and commas', 'ERROR', RENDER, ', note: one, two and three, route: /'],
   ['a field whose value is a place', 'ERROR', RENDER, ', at: "src/a.rs:1:2", route: /'],
   ['a TypeScript place alone', 'ERROR', TS_ONLY, ', route: /'],
+  ['a dotted field', 'ERROR', RENDER, ', http.route: "/", error.code: "RENDER-402"'],
   ['no place', 'ERROR', UNBOUND, ', code: "BIND-110", route: /about'],
 ];
 
@@ -60,6 +61,25 @@ describe("an error ends at its last place, whichever way tracing's fields are wr
     }
   });
 
+  it('an error that is a String, whose value is quoted, with or without a text before it', () => {
+    const ctx = context();
+    const named = 'BIND-101 route / props label: TypeScript declares "label", but Rust has no such field (Rust fields: ["count"]); TypeScript app.tsx:3:20; Rust src/main.rs:21:5';
+    for (const error of [RENDER, `RENDER-402 /: ${RENDER}`, UNBOUND, named]) {
+      const want = parseServerLog(plain('ERROR', error), ctx);
+      expect(want).toHaveLength(1);
+      const value = JSON.stringify(error);
+      for (const message of [`render failed, error: ${value}, route: "/"`, `render failed, error: ${value}`, `error: ${value}, route: "/"`, `error: ${value}`, `route: "/", error: ${value}, http.status: 500`]) {
+        expect(parseServerLog(pretty('ERROR', message), ctx), message).toEqual(want);
+        expect(parseServerOutput(pretty('ERROR', message), '', ctx), message).toEqual(want);
+      }
+    }
+  });
+
+  it('a dotted field in the default format', () => {
+    const ctx = context();
+    expect(parseServerLog(plain('ERROR', `${RENDER} http.route=/`), ctx)).toEqual(parseServerLog(plain('ERROR', RENDER), ctx));
+  });
+
   it('a field whose value holds spaces, in the default format', () => {
     const ctx = context();
     expect(parseServerLog(plain('ERROR', `${RENDER} note=one two and three`), ctx)).toEqual(parseServerLog(plain('ERROR', RENDER), ctx));
@@ -76,6 +96,8 @@ describe("an error ends at its last place, whichever way tracing's fields are wr
     ['codes', ', code: "BIND-101"'],
     ['digits', ':1111111111'],
     ['heads', '; TypeScript '],
+    ['dotted names', ', a.b.c'],
+    ['quoted errors', ', error: "BIND-101 route / '],
   ];
   it.each(UNITS)('linear time (D60): %s', (_name, unit) => {
     const ctx = context();
