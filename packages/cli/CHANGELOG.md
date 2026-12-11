@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-148): in a cargo workspace, a Rust error outside the
+  app is shown as outside it. Before, it was shown in the app's file of the
+  same relative path, when there was one.
+
 - Bug bash round 5 (BB-147): where `Cargo.toml` pins a Forma crate to another
   version (`=3.1.0`), CLI-001's first next line says which to set there. Its
   `cargo update` lines fail until that is done.

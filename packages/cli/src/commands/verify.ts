@@ -819,7 +819,9 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     return null;
   }
   // cargo's own answer names the bin to run (BB-061); the crate name stands in when cargo gives none.
-  const meta = again ? again.meta : r.code === 0 ? await cargoMeta(project, session, env) : null;
+  // A build that failed is asked about once cargo came to build: the places its errors name are from the workspace root.
+  const asks = r.code === 0 || (session.abortedBy === null && /^\{/m.test(r.stdout));
+  const meta = again ? again.meta : asks ? await cargoMeta(project, session, env) : null;
   const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };

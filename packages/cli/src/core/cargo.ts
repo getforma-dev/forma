@@ -25,7 +25,7 @@
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { readRegular, rustFile } from './project.js';
+import { fileInside, readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, MESSAGE_CAP, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
@@ -1071,6 +1071,13 @@ export function parseCleanFailure(stderr: string): CleanFailure {
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 
+/** The file rustc names: from the workspace root cargo metadata gives (BB-148), else looked for from the app root up (rustFile). */
+function spanFile(root: string, file: string, meta: CargoMeta | null | undefined): string {
+  const from = meta?.workspaceRoot;
+  if (from === undefined) return rustFile(root, file);
+  return fileInside(root, [from], file) ?? path.resolve(from, file);
+}
+
 /** The most bin names an undecided build's finding lists; the rest are counted. */
 const BINS_SHOWN = 8;
 
@@ -1129,7 +1136,7 @@ export function parseCargo(
         layer: 'rust',
         code: VERIFY_CARGO_FAILED,
         severity: 'error',
-        file: span?.file_name ? rustFile(root, span.file_name) : '',
+        file: span?.file_name ? spanFile(root, span.file_name, meta) : '',
         line: span?.line_start ?? 0,
         column: span?.column_start ?? 0,
         message: rustc ? `${rustc} ${text}` : text,
