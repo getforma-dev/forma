@@ -23,7 +23,8 @@ import type { BuildConfig } from './entries.js';
 import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
-import { stripUnsafe } from './render.js';
+import { isInsideRel, stripUnsafe } from './render.js';
+import { embedFolders, scanRust, type RustScan } from './rust-scan.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
 
@@ -178,9 +179,47 @@ export interface Manifest {
   aliases: Record<string, string>;
 }
 
+/** The folder the frontend build writes: <npm dir>/<outputDir or dist>. One place, for verify, check --log and info. */
+export function outputFolder(project: Project, config: BuildConfig | null): string {
+  return path.resolve(project.npmDir, config?.outputDir ?? 'dist');
+}
+
 /** Where the build writes its manifest: <npm dir>/<outputDir or dist>/manifest.json. */
 export function manifestFile(project: Project, config: BuildConfig | null): string {
-  return path.join(project.npmDir, config?.outputDir ?? 'dist', 'manifest.json');
+  return path.join(outputFolder(project, config), 'manifest.json');
+}
+
+/**
+ * Whether the folder the build writes is the folder the binary embeds
+ * (BB-033). A manifest written in this run proves the build, not that the
+ * server reads it: the binary serves the folder its `#[folder = "..."]`
+ * names, whatever outputDir says.
+ * - same: an embed attribute names the build's folder;
+ * - differs: none does, and one names another folder under the npm directory
+ *   (the frontend's own), so the server would serve what an earlier build
+ *   left there;
+ * - unknown: the Rust sources name no such folder the scan can read (no
+ *   attribute, a non-literal one, an embed of something else only).
+ */
+export type DistLink =
+  | { state: 'same' }
+  | { state: 'differs'; built: string; embedded: string; file: string; line: number }
+  | { state: 'unknown' };
+
+export function distLink(project: Project, config: BuildConfig | null, scanned?: RustScan): DistLink {
+  const scan = scanned ?? scanRust(project.root);
+  if (!scan.read) return { state: 'unknown' };
+  const built = outputFolder(project, config);
+  const embeds = embedFolders(scan).flatMap((e) =>
+    // rust-embed resolves a relative folder against Cargo.toml's folder; a `$VAR` in it is expanded at build time.
+    e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(project.root, e.folder) }] : [],
+  );
+  if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same' };
+  const frontend = embeds.find((e) => {
+    const rel = path.relative(project.npmDir, e.dir);
+    return rel === '' || isInsideRel(rel);
+  });
+  return frontend ? { state: 'differs', built, embedded: frontend.dir, file: frontend.file, line: frontend.line } : { state: 'unknown' };
 }
 
 export function readManifest(file: string): Manifest | null {

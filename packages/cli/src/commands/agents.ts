@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, MCP_RELEASE, syncAgents, type AgentsFile, type AgentsOutcome } from '../core/agents.js';
-import { findProject } from '../core/project.js';
+import { findProject, STACK_APP_LINE } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { stripUnsafe } from '../core/render.js';
 
@@ -71,7 +71,7 @@ export const agentsCommand: CommandSpec<typeof input, AgentsData> = {
     }
     const project = findProject(ctx.cwd);
     if (project.mode !== 'stack') {
-      throw new CliRefusal('CLI-003', 'forma agents needs a Forma Stack app: no Cargo.toml beside admin/package.json above this folder');
+      throw new CliRefusal('CLI-003', 'forma agents needs a Forma Stack app: no Cargo.toml beside admin/package.json above this folder', [STACK_APP_LINE]);
     }
     const outcome = syncAgents(project.root, {
       ...(args.client ? { client: args.client } : {}),

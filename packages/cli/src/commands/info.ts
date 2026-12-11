@@ -11,12 +11,13 @@
 
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, CODES, EXIT } from '../core/codes.js';
+import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
+import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
-import { containedPath, findProject, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
-import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
+import { containedPath, ContainmentRefusal, findProject, notReadInfo, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
+import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
@@ -148,20 +149,31 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Reads admin/dist/manifest.json (outputDir 'dist' beside build.ts); routes is null when there is none. */
-export function readManifest(project: Project, ctx: PathContext): Manifest {
-  const file = path.join(project.npmDir, 'dist', 'manifest.json');
+/**
+ * Reads the build's manifest, <npm dir>/<outputDir or dist>/manifest.json: the
+ * folder verify reads too (BB-033, build-report.ts manifestFile). routes is
+ * null when there is none.
+ */
+export function readManifest(project: Project, ctx: PathContext, config: BuildConfig | null = null): Manifest {
+  const file = manifestFile(project, config);
   const shown = displayPath(file, ctx);
   let real: string;
   try {
     real = containedPath(project.root, file);
   } catch (err) {
-    if (!(err instanceof CliRefusal)) throw err;
-    return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    if (!(err instanceof ContainmentRefusal)) throw err;
+    // The check's own reason (BB-029): only a path that resolves to a place
+    // outside the root is "outside"; a link that leads nowhere, in a circle
+    // or through a folder forma may not enter is named as that. The reason is
+    // never worked out again from the path: one more resolve of the whole
+    // path cannot tell a missing file below a link from a dangling link.
+    if (err.why === 'outside') return { routes: null, info: [`${shown} is outside the app root; built modes were not read`] };
+    return { routes: null, info: [`${notReadInfo(shown, err.why === 'unresolved' ? 'unreadable' : err.why)}; built modes were not read`] };
   }
   // One descriptor, regular files only, capped (BB-026): nothing between a stat and the read.
   const read = readRegular(real, MANIFEST_CAP);
-  if (!read.ok) return { routes: null, info: read.why === 'too-large' ? [`${shown} is larger than the CLI reads; built modes were not read`] : [] };
+  // BB-029: a manifest that exists and was not read is named with its reason; only a missing one is silent.
+  if (!read.ok) return { routes: null, info: read.why === 'missing' ? [] : [`${notReadInfo(shown, read.why)}; built modes were not read`] };
   const text = read.text;
   let json: unknown;
   try {
@@ -298,8 +310,10 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
     const report = readVersions(project, ctx.cliVersion);
     const data: InfoData = {
       schema: 'forma-info/1',
-      // The root is a directory name the user chose: stripped, still absolute (plan §5).
-      root: stripUnsafe(project.root),
+      // The root is a directory name the user chose: stripped, still absolute
+      // (plan §5), and never folded or trimmed: `my  app` folded is `my app`,
+      // another folder (BB-048).
+      root: stripKeepSpaces(project.root),
       mode: project.mode,
       versions: report.versions,
       match: report.match,
@@ -316,10 +330,15 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
       info.push(...unreadInfo(config, 'info'));
-      const manifest = readManifest(project, pathCtx);
+      const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
       if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
+      // The built modes above are the build's folder; the server serves the one it embeds (BB-033).
+      const link = scan ? distLink(project, config, scan) : null;
+      if (link?.state === 'differs') {
+        info.push(`build.ts writes ${displayPath(link.built, pathCtx)}, but ${displayPath(link.file, pathCtx)} embeds ${displayPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
+      }
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
       const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project)] : [];
@@ -395,7 +414,7 @@ export function infoText(data: InfoData): string {
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
-  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripUnsafe(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripKeepSpaces(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
   if (data.match) {
     lines.push('match: yes');
   } else {

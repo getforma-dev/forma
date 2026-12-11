@@ -6,9 +6,10 @@
 
 import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
 import { currentDir, findProject } from './core/project.js';
-import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
+import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
@@ -253,9 +254,17 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
       if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
         throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
       }
-      throw new UsageError(`invalid ${issue.path.join('.') || 'input'}: ${issue.message}`, [`forma ${spec.name} --help`]);
+      // The CLI's own words, never the schema library's message (BB-049).
+      throw new UsageError(`invalid ${issueWhere(issue, 'input')}: ${issueReason(issue, parsed.raw)}`, [`forma ${spec.name} --help`]);
     }
-    const result = await spec.run(checked.data, { cwd, cliVersion, env, ...(spec.ownsStdio ? {} : { stdin: () => opts.stdin ?? process.stdin }) });
+    const result = await spec.run(checked.data, {
+      cwd,
+      cliVersion,
+      env,
+      // No cwd handed in: this run is the process (bin/forma.js), so a command may leave the launch folder (BB-031).
+      ...(opts.cwd === undefined ? { ownsProcess: true } : {}),
+      ...(spec.ownsStdio ? {} : { stdin: () => opts.stdin ?? process.stdin }),
+    });
     // A command that owns stdin and stdout (the MCP server) has printed all it prints.
     if (spec.ownsStdio) return result.exit;
     stdout.write(parsed.json ? `${toJson(result.data)}\n` : `${spec.text(result.data)}\n`);
@@ -268,7 +277,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     }
     const message = failureMessage(err);
     if (wantsJson) stdout.write(`${toJson(failureJson(message))}\n`);
-    else stderr.write(`forma: internal error: ${message}\n`);
+    else stderr.write(`${failureText(message)}\n`);
     return EXIT.failure;
   }
 }

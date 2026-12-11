@@ -14,7 +14,7 @@
 // code's own entry in diagnostics.json (step 3.1).
 //
 // The CLI's own codes are explained from the tables that ship with it, not
-// from the tag-sourced bundle (D50): CLI-001 to CLI-019 from codes.ts (meaning,
+// from the tag-sourced bundle (D50): CLI-001 to CLI-019 and CLI-021 from codes.ts (meaning,
 // exit status, next line), CHECK-101 to CHECK-103 from the lint catalogue,
 // VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
@@ -24,11 +24,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CODES, EXIT, UsageError, type CliCode } from '../core/codes.js';
+import { CLI_CATALOGUE } from '../core/compiler.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocPointer, docPointer } from '../core/docs.js';
 import { type Bundle, type DiagnosticRow, filesUnder, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
 import { LINT_CATALOGUE } from '../core/lint.js';
-import { type CatalogueEntry, cap, stripUnsafe, toJson } from '../core/render.js';
+import { type CatalogueEntry, cap, showInvisible, toJson } from '../core/render.js';
 import { TS_CODE } from '../core/types.js';
 import { VERIFY_CATALOGUE } from '../core/verify-codes.js';
 
@@ -109,7 +110,10 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
 const CLI_WHY: Partial<Record<CliCode, string>> = {
   // D61 as D62(c) widened it: reads as well as writes.
   'CLI-019':
-    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission. Nothing was half-written; the refusal names the file or folder.',
+    'The system refused forma a file or folder it works on (EACCES, EPERM, or EROFS on a read-only file system). Writes: forma new could not create the app folder, forma agents could not write AGENTS.md or a client config, forma verify could not make target/forma-cli/. Reads: a file forma agents merges, such as an AGENTS.md without read permission, or the log forma check --log was given (the file, or a folder on its path). Nothing was half-written; the refusal names the file or folder.',
+  // D65(b).
+  'CLI-021':
+    'forma agents adds its lines to AGENTS.md and CLAUDE.md byte for byte, and only to UTF-8 text it can read whole. The named file starts with a UTF-16 or UTF-32 byte order mark, holds NUL bytes, or is larger than forma reads (4 MiB). A line added there would leave a file valid in no encoding, or cut it short, so nothing was written to any file. A file over the read cap is never read: forma agents refuses it with this code (AGENTS.md, CLAUDE.md, or a client config it would merge its entry into), and forma agents --check lists it as stale, "larger than forma reads".',
 };
 
 const isCliCode = (code: string): code is CliCode => Object.hasOwn(CODES, code);
@@ -132,6 +136,11 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
     const how = code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }
+  // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.
+  const compiler = CLI_CATALOGUE[code];
+  if (compiler && code.startsWith('CHECK-')) {
+    return { family: 'CHECK', title: compiler.title, why: `${compiler.why} forma check lists it as an error (exit 2).`, fix: compiler.fix };
+  }
   const verify = VERIFY_CATALOGUE[code];
   if (verify && code.startsWith('VERIFY-')) {
     return { family: 'VERIFY', title: verify.title, why: `${verify.why} forma verify reports it as an error finding (exit 2).`, fix: verify.fix };
@@ -139,10 +148,22 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   return null;
 }
 
-/** Every code the CLI defines and explains (D50). */
+/**
+ * Every code the CLI defines and explains (D50): the four tables a CLI, CHECK
+ * or VERIFY code can live in. tests/bugbash/bb-054.test.ts scans the source,
+ * so a code named anywhere else fails there.
+ */
 export function ownCodes(): string[] {
-  return [...Object.keys(CODES), ...Object.keys(LINT_CATALOGUE), ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-'))];
+  return [
+    ...Object.keys(CODES),
+    ...Object.keys(CLI_CATALOGUE).filter((c) => c.startsWith('CHECK-')),
+    ...Object.keys(LINT_CATALOGUE),
+    ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-')),
+  ];
 }
+
+/** The families of the CLI's own codes: an unknown code of one is nearest to an own code, not a bundle code. */
+const OWN_FAMILY = /^(CLI|CHECK|VERIFY)-/;
 
 const input = z
   .object({
@@ -310,11 +331,15 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
   const codes = bundle.diagnostics.codes;
   const row = codes.find((c) => c.code === code);
   if (!row) {
-    // Stripped before it is quoted: JSON escapes C0 but keeps bidi, zero-width and tag characters.
-    const shown = toJson(cap(stripUnsafe(wanted), 40));
-    throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [
-      `forma explain ${nearestCode(code, codes.map((c) => c.code))}`,
-    ]);
+    // The code as it was looked up (trimmed), with what a reader cannot see
+    // named (BB-049): JSON escapes C0 but keeps bidi, zero-width and tag
+    // characters, and a stripped echo called BUILD-610 with a zero-width
+    // space an unknown code "BUILD-610".
+    const shown = toJson(cap(showInvisible(wanted.trim()), 40));
+    // BB-054: CHECK-002 is nearest to CHECK-001, which the bundle does not hold, not to BUILD-101.
+    const family = OWN_FAMILY.exec(code)?.[0];
+    const known = family === undefined ? codes.map((c) => c.code) : ownCodes().filter((c) => c.startsWith(family));
+    throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [`forma explain ${nearestCode(code, known)}`]);
   }
   const pair = pairCandidates(bundle, row.code);
   const data: ExplainData = {

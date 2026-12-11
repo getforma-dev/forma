@@ -25,7 +25,10 @@ export type CliCode =
   | 'CLI-016'
   | 'CLI-017'
   | 'CLI-018'
-  | 'CLI-019';
+  | 'CLI-019'
+  // CLI-020 is unassigned: a test on main uses it as a code nobody defines
+  // (tests/explain-own.test.ts). D65(b)'s code is CLI-021.
+  | 'CLI-021';
 
 export interface CodeInfo {
   meaning: string;
@@ -72,6 +75,17 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
     meaning: 'Permission denied (cannot read or write here)',
     exit: 3,
     next: "Fix the file's permissions, or pick a folder you can write to",
+  },
+  // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
+  // that it cannot edit byte for byte.
+  // Two callers, both in agents.ts: 'not UTF-8 text' is refuseUnplaceable
+  // (BB-050), and 'larger than forma reads' is the write door's refusal of a
+  // file over the read cap (BB-032: it is refused, not read whole and
+  // appended to).
+  'CLI-021': {
+    meaning: 'Cannot edit this file safely (not UTF-8 text, or larger than forma reads)',
+    exit: 2,
+    next: 'Save <file> as UTF-8 text under 4 MiB, then re-run',
   },
 });
 

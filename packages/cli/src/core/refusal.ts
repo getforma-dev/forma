@@ -1,25 +1,66 @@
 // A refusal in both forms, for every door: the forma-refusal/1 JSON (CLI
 // --json, MCP structuredContent) and the text (CLI stderr, MCP text). The text
 // always carries the code, when there is one, and every next line (D40).
-// Every message is stripped here (no escape, control character or line break
-// reaches a door), so only the next lines below the head start with `next:`.
+// Every message is stripped and capped here (no escape, control character or
+// line break reaches a door, and none passes 300 characters), so only the
+// next lines below the head start with `next:`.
 
 import { CODES, CliRefusal, type UsageError } from './codes.js';
-import { cap, MESSAGE_CAP, stripUnsafe } from './render.js';
+import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.js';
+
+/**
+ * A refusal's detail as the JSON carries it (BB-048): every string in it, at
+ * any depth, is stripped and capped like a message, since a detail may hold a
+ * path or other project text (CLI-003's `dir`). Numbers and booleans pass.
+ * Rendering here, where the JSON is built, covers any detail added later.
+ * Stripped, never folded or trimmed: a folded `dir` for an app under `my  app`
+ * named a folder that does not exist, and a folded ' 3.2.0' read as 3.2.0.
+ */
+function renderDetail(value: unknown): unknown {
+  if (typeof value === 'string') return cap(stripKeepSpaces(value), MESSAGE_CAP);
+  if (Array.isArray(value)) return value.map(renderDetail);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, renderDetail(inner)]));
+  }
+  return value;
+}
 
 export function refusalJson(err: CliRefusal | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
-    return {
+    const json: Record<string, unknown> = {
       schema: 'forma-refusal/1',
       ok: false,
       code: err.code,
       meaning: CODES[err.code].meaning,
-      message: stripUnsafe(err.message),
+      message: refusalMessage(err),
       next: err.next,
-      ...(err.detail ?? {}),
     };
+    // A detail adds fields; it never replaces one of the refusal's own.
+    for (const [key, value] of Object.entries(err.detail ?? {})) {
+      if (!Object.hasOwn(json, key)) json[key] = renderDetail(value);
+    }
+    return json;
   }
   return { schema: 'forma-refusal/1', ok: false, code: null, kind: 'usage', message: usageMessage(err), next: err.next };
+}
+
+/**
+ * A refusal's message may name project or environment text (a version, a
+ * path): the sites quote it, and it is stripped and capped here, so no door
+ * prints a refusal past the message cap (BB-043, plan §10 "Untrusted output").
+ */
+function refusalMessage(err: CliRefusal): string {
+  return cap(oneLine(err.message), MESSAGE_CAP);
+}
+
+/**
+ * A message as one line: escapes and invisible characters stripped, a line
+ * break as a space. Runs of spaces are kept (BB-049): a value a site echoes
+ * exactly (quoteExact: a padded cursor, a path with two spaces) must reach
+ * the door as the site quoted it, or the sentence is no longer true.
+ */
+function oneLine(message: string): string {
+  return stripKeepSpaces(message).trim();
 }
 
 /**
@@ -28,18 +69,45 @@ export function refusalJson(err: CliRefusal | UsageError): Record<string, unknow
  * here, so no door prints it raw (plan §10 "Untrusted output").
  */
 function usageMessage(err: UsageError): string {
-  return cap(stripUnsafe(err.message), MESSAGE_CAP);
+  return cap(oneLine(err.message), MESSAGE_CAP);
 }
 
 export function refusalText(err: CliRefusal | UsageError): string {
   const head =
-    err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${stripUnsafe(err.message)}` : `forma: ${usageMessage(err)}`;
+    err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
   return [head, ...err.next.map((line) => `next: ${line}`)].join('\n');
 }
 
-/** An unexpected exception may quote tool or project text: stripped and capped. */
+/** The last segment of a path, whichever separator it uses. */
+function baseName(file: string): string {
+  return file.split(/[\\/]/).filter(Boolean).pop() ?? '';
+}
+
+/**
+ * An unexpected exception may quote tool or project text: stripped and capped.
+ * Node's file-system errors carry the absolute path they failed on (`path`,
+ * and `dest` for a rename or a link) in their text; no door prints it, so the
+ * path is shown by its last segment only (BB-037's class guard: this is the
+ * one line every uncoded failure leaves through).
+ */
 export function failureMessage(err: unknown): string {
-  return cap(stripUnsafe(err instanceof Error ? err.message : String(err)), MESSAGE_CAP);
+  let text = err instanceof Error ? err.message : String(err);
+  if (err instanceof Error) {
+    const { path: file, dest } = err as NodeJS.ErrnoException & { dest?: unknown };
+    for (const p of [file, dest]) {
+      if (typeof p === 'string' && p !== '' && p !== baseName(p)) text = text.split(p).join(baseName(p));
+    }
+  }
+  return cap(stripUnsafe(text), MESSAGE_CAP);
+}
+
+/**
+ * The text form of an unexpected exception, for both doors. The message is
+ * another library's (Node, the compiler, the SDK) and may hold a path or
+ * project text: one quoted string, `$` and the backtick escaped (BB-046).
+ */
+export function failureText(message: string): string {
+  return `forma: internal error: ${quote(message)}`;
 }
 
 export function failureJson(message: string): Record<string, unknown> {

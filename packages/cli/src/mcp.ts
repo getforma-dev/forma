@@ -36,11 +36,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { CliRefusal, UsageError } from './core/codes.js';
+import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, readJsonFile } from './core/project.js';
-import { failureJson, failureMessage, refusalJson, refusalText } from './core/refusal.js';
-import { cap, quoteArg, stripUnsafe } from './core/render.js';
+import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
+import { issueReason, issueWhere } from './core/input-issue.js';
+import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
+import { capKeepEnd, MESSAGE_CAP, quote, quoteArg, showInvisible } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -51,6 +52,31 @@ export const BIN_UNDER_ROOT = ['admin', 'node_modules', '@getforma', 'cli', 'bin
 
 /** The shell form of the done command, for the instructions (plan §7: a shell in admin/). */
 export const VERIFY_SHELL_LINE = 'npx --offline --no-install @getforma/cli verify full';
+
+/**
+ * Cap on the bin path CLI-015 echoes. The path is quoted (BB-046) and comes
+ * last in the message, so the sentence that says what to do is never cut.
+ */
+const BIN_ECHO_CAP = 200;
+
+/**
+ * The bin path as CLI-015 shows it: quoted, at most BIN_ECHO_CAP characters
+ * and at most `room` once quoted, so the door's message cap never cuts it. A
+ * path too long for that loses its start, not its end: the end says where the
+ * bin is, and a long absolute prefix says little.
+ */
+function binEcho(bin: string, room: number): string {
+  const shown = showInvisible(bin);
+  for (let max = BIN_ECHO_CAP; ; max--) {
+    const quoted = quote(capKeepEnd(shown, max));
+    if (quoted.length <= room || max <= 8) return quoted;
+  }
+}
+
+/** A CLI-015 message: `head`, then the bin path in brackets after `label`, within the message cap. */
+function binMessage(head: string, label: string, bin: string): string {
+  return `${head} (${label}${binEcho(bin, MESSAGE_CAP - head.length - label.length - 3)})`;
+}
 
 /** Tool names are unprefixed: the platform MCP owns forma_* (plan §5). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
@@ -64,14 +90,18 @@ export function mcpRootFromBin(bin: string): string {
   try {
     real = realpathSync.native(bin);
   } catch {
-    throw new CliRefusal('CLI-015', `cannot resolve this CLI's bin (${cap(stripUnsafe(bin), 200)})`);
+    throw new CliRefusal('CLI-015', binMessage("cannot resolve this CLI's bin", '', bin));
   }
   let dir = real;
   for (const name of [...BIN_UNDER_ROOT].reverse()) {
     if (path.basename(dir) !== name) {
       throw new CliRefusal(
         'CLI-015',
-        `this CLI's bin is at ${cap(stripUnsafe(real), 200)}, not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+        binMessage(
+          `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+          'the bin is at ',
+          real,
+        ),
       );
     }
     dir = path.dirname(dir);
@@ -193,7 +223,7 @@ function failureResult(err: unknown): CallToolResult {
   const message = failureMessage(err);
   return {
     isError: true,
-    content: [{ type: 'text', text: `forma: internal error: ${message}` }],
+    content: [{ type: 'text', text: failureText(message) }],
     structuredContent: doneNextFirst(failureJson(message)),
   };
 }
@@ -209,7 +239,10 @@ function assertBound(root: string): void {
     throw err;
   }
   if (found.root !== root) {
-    throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`);
+    // Its own next line (BB-057): `npm ci`, the code's default, cannot make this folder an app root.
+    throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`, [
+      `Start the server from the Forma Stack app root: ${CODES['CLI-015'].next ?? 'node admin/node_modules/@getforma/cli/bin/forma.js mcp'}`,
+    ]);
   }
 }
 
@@ -242,7 +275,11 @@ export function createMcpServer(opts: McpServerOptions): Server {
     { capabilities: { tools: {} }, instructions: instructionsFor([...byTool.keys()], docsOnly) },
   );
   // The session's esbuild service stops when the session closes, after the
-  // last call holding it (D57); never in the middle of another call's build.
+  // last call holding it; never in the middle of another call's build. Before
+  // that, only a call that abandoned its own build (a deadline passed, or the
+  // service died) stops it: at once when no other call holds it, else at the
+  // last release, and the next call starts a new one (D57 as D65d updates it;
+  // toolchain.ts).
   server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
@@ -254,9 +291,9 @@ export function createMcpServer(opts: McpServerOptions): Server {
       }
       const checked = spec.input.safeParse(args);
       if (!checked.success) {
+        // The CLI's own words, never the schema library's message (BB-046).
         const issue = checked.error.issues[0];
-        const where = issue.path.join('.') || 'arguments';
-        throw new UsageError(cap(stripUnsafe(`invalid ${where} for ${spec.mcpTool}: ${issue.message}`), 300), [
+        throw new UsageError(`invalid ${issueWhere(issue, 'arguments')} for ${spec.mcpTool}: ${issueReason(issue, args)}`, [
           `call ${spec.mcpTool} with the arguments its inputSchema in tools/list names`,
         ]);
       }
@@ -300,8 +337,20 @@ export function routeConsoleToStderr(): () => void {
   };
 }
 
-/** The largest JSON-RPC message the server reads: the SDK's default, named here. */
+/**
+ * The most unread input the server holds: the size of the SDK's read buffer
+ * (its default, named here). The SDK enforces it, not the CLI (D38), and it
+ * counts the bytes buffered plus the read that just arrived, before any
+ * complete message is taken out (BB-045). The SDK refuses on "larger than",
+ * so a message of exactly this size is taken; one larger than this goes over
+ * it, and so does a smaller one (within one stdin read, about 64 KiB) when
+ * more input arrives in the same read. It is not a per-message limit, and no
+ * sentence of the CLI calls it one.
+ */
 export const MAX_FRAME_BYTES = 10 * 1024 * 1024;
+
+/** What the stderr line says about MAX_FRAME_BYTES when the session ends on it. */
+export const READ_BUFFER_NOTE = `the server holds at most ${MAX_FRAME_BYTES} bytes (10 MiB) of unread input; one message larger than that, or a smaller one with more input right behind it, goes over it`;
 
 export interface ServeResult {
   /** The error the session ended on (stripped and capped); null when the client ended it. */
@@ -310,7 +359,7 @@ export interface ServeResult {
 
 /**
  * Serves forma-stack on stdin and stdout until the client goes away, or until
- * the transport fails (a message over MAX_FRAME_BYTES closes it). Every error
+ * the transport fails (unread input over MAX_FRAME_BYTES closes it). Every error
  * is one line on stderr, never stdout (the JSON-RPC channel). When the session
  * ends, stdin is destroyed so the process exits rather than living on with a
  * dead session; a session that ended on an error, not on the client's end of
@@ -319,6 +368,12 @@ export interface ServeResult {
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
   assertOwnInstall(root, opts.cliVersion);
+  // The server serves <root> whatever folder the client started it in (D37),
+  // so it does not stay there: the client's folder may be removed while the
+  // session lives, and the app's esbuild starts its service in the folder the
+  // process is in when it is loaded (BB-031). Only the real stdio process
+  // moves; a test's own transport leaves its process alone.
+  if (opts.transport === undefined) leaveLaunchFolder(path.join(root, ...BIN_UNDER_ROOT.slice(0, 1)));
   const server = createMcpServer({ root, cliVersion: opts.cliVersion, docsOnly: opts.docsOnly === true });
   const closed = new Promise<void>((resolve) => {
     const closeSession = server.onclose;
@@ -331,13 +386,15 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   // transport leaves the console and process.stdin alone.
   const stdio = opts.transport === undefined;
   let error: string | null = null;
-  let frameTooLarge = false;
+  let bufferFull = false;
   let clientEnded = false;
   server.onerror = (err) => {
     error = failureMessage(err);
-    // The SDK's ReadBuffer throws this when one message passes maxBufferSize.
-    frameTooLarge = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
-    if (stdio) process.stderr.write(`forma mcp: error: ${error}\n`);
+    // The SDK's ReadBuffer throws this when the bytes it holds plus the read
+    // that just arrived pass maxBufferSize, complete messages included.
+    bufferFull = err instanceof Error && err.message.startsWith('ReadBuffer exceeded maximum size');
+    // The SDK's text may quote the client's input: one quoted string (BB-046).
+    if (stdio) process.stderr.write(`forma mcp: error: ${quote(error)}\n`);
   };
   const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
   const end = () => {
@@ -365,8 +422,8 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     process.stderr.write(
       error === null
         ? 'forma mcp: the session closed; the server exits\n'
-        : frameTooLarge
-          ? `forma mcp: the session closed on that error, so the server exits with status 1 (one message may be at most ${MAX_FRAME_BYTES} bytes, 10 MiB)\n`
+        : bufferFull
+          ? `forma mcp: the session closed on that error, so the server exits with status 1 (${READ_BUFFER_NOTE})\n`
           : 'forma mcp: the session closed on that error, so the server exits with status 1\n',
     );
   }

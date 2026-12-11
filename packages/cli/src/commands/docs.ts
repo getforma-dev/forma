@@ -19,13 +19,15 @@ import { CliRefusal, EXIT, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocEntry, type DocHeading, docFile, docsIndex, docText, RECIPE_PREFIX, recipesIndex } from '../core/docs.js';
 import { type Bundle, knowledgeVersionFor, loadBundle } from '../core/knowledge.js';
-import { ANSWER_CAP, cap, quote, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
+import { ANSWER_CAP, cap, quoteExact, stripUnsafe, stripUnsafeLine, toJson, UNTRUSTED_BANNER } from '../core/render.js';
 
 /** The most characters the index and a search answer take, as JSON and as text. */
 export const DOCS_SMALL_CAP = 1500;
 /** The most hits a search returns. */
 export const SEARCH_MAX_HITS = 10;
 const SNIPPET_MAX = 100;
+/** The most characters of a search query an answer echoes. */
+const SEARCH_ECHO_CAP = 100;
 const TARGET = /^([a-z0-9][a-z0-9/-]*?)(?:\.md)?(?:#(.*))?$/;
 
 const input = z
@@ -99,7 +101,26 @@ function requireIndex(bundle: Bundle) {
   return index;
 }
 
-const shown = (s: string) => quote(cap(stripUnsafe(s), 60));
+/** A slug or anchor as it was given: its spaces kept, an invisible character named (BB-049). */
+const shown = (s: string) => quoteExact(s, 60);
+
+/**
+ * The recipes list as a target (BB-058), in every spelling a document's slug
+ * may take: `recipes`, `recipes/`, `recipes.md`, each with or without
+ * `#anchor`. Null when `target` names something else; else the anchor asked
+ * for (`''` when none).
+ */
+export function recipesListTarget(target: string): { anchor: string } | null {
+  const text = target.trim();
+  const hash = text.indexOf('#');
+  const slug = (hash === -1 ? text : text.slice(0, hash)).trim().replace(/\/$/, '').replace(/\.md$/, '');
+  return slug === RECIPES_TARGET ? { anchor: hash === -1 ? '' : text.slice(hash + 1).trim() } : null;
+}
+
+/** The list is one answer: it has no sections to name and no pages to continue. CLI-016, next the list itself. */
+function recipesListOnly(what: string): CliRefusal {
+  return new CliRefusal('CLI-016', `the recipes list has no ${what}; forma docs ${RECIPES_TARGET} lists every recipe in one answer`, [`forma docs ${RECIPES_TARGET}`]);
+}
 
 // ---------------------------------------------------------------------------
 // Index
@@ -137,9 +158,17 @@ export function resolveTarget(bundle: Bundle, target: string): { doc: DocEntry; 
   const m = TARGET.exec(target.trim());
   const doc = m ? allDocuments(bundle).find((d) => d.slug === m[1]) : undefined;
   if (!m || !doc) {
-    const slug = target.split('#')[0];
-    const list = slug.trim().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
-    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs`, [list]);
+    // The list is not a document: a caller that asks for a part of it is told so (BB-058).
+    const list = recipesListTarget(target);
+    if (list !== null) throw recipesListOnly(list.anchor === '' ? 'pages' : `sections (${shown(`#${list.anchor}`)})`);
+    // The part before `#` of the target as it was looked up: trimmed at its
+    // two ends only (BB-049). A target the pattern refused was never looked
+    // up, so the space or character that made it miss stays in the echo:
+    // 'core-api #signals' is "core-api ", never the core-api that exists.
+    const slug = target.trim().split('#')[0];
+    const index = slug.trimStart().startsWith(RECIPE_PREFIX) ? `forma docs ${RECIPES_TARGET}` : 'forma docs';
+    const why = /\s/.test(slug) ? '; a slug holds no space' : '';
+    throw new CliRefusal('CLI-016', `no document ${shown(slug)} in the Forma ${bundle.version} docs${why}`, [index]);
   }
   const anchor = m[2];
   if (anchor === undefined || anchor === '') return { doc, heading: null };
@@ -228,10 +257,25 @@ export function searchText(data: DocsSearchData): string {
 
 const searchSize = (data: DocsSearchData) => Math.max(toJson(data).length, searchText(data).length);
 
+/**
+ * The string a search looks for, which is also the string its answer echoes
+ * (BB-049): the query with its unsafe characters stripped, every space
+ * separator (the no-break, figure, narrow no-break and ideographic spaces
+ * ...), tab and line break a plain space, runs of spaces folded to one and
+ * both ends trimmed. An answer never names one string beside the count of
+ * another: a look-alike is not echoed as the plain space while it was
+ * searched as itself, nor named while the plain query was searched.
+ */
+export function searchQuery(query: string): string {
+  return stripUnsafe(query).replace(/\p{Zs}+/gu, ' ').trim();
+}
+
 /** Hits over headings first, then text, one per section, in bundle order (the docs, then the recipes). */
 export function docsSearch(bundle: Bundle, query: string): DocsSearchData {
   const documents = allDocuments(bundle);
-  const q = cap(stripUnsafe(query), 100);
+  // The search and its echo read one string (BB-049): `the<U+00A0>app`,
+  // ' the  app ' and a tab between the words each search, and echo, "the app".
+  const q = cap(searchQuery(query), SEARCH_ECHO_CAP);
   const needle = q.toLowerCase();
   const headingHits: DocsHit[] = [];
   const textHits: DocsHit[] = [];
@@ -315,7 +359,10 @@ export const docsCommand: CommandSpec<typeof input, DocsData> = {
     const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
     if (args.search !== undefined) return { exit: EXIT.ok, data: docsSearch(bundle, args.search) };
     if (args.target === undefined) return { exit: EXIT.ok, data: docsIndexAnswer(bundle) };
-    if (args.target.trim().replace(/\/$/, '') === RECIPES_TARGET && args.cursor === undefined) {
+    const list = recipesListTarget(args.target);
+    if (list !== null) {
+      if (list.anchor !== '') throw recipesListOnly(`sections (${shown(`#${list.anchor}`)})`);
+      if (args.cursor !== undefined) throw recipesListOnly(`pages (--cursor ${args.cursor})`);
       return { exit: EXIT.ok, data: recipesIndexAnswer(bundle) };
     }
     return { exit: EXIT.ok, data: docsPage(bundle, args.target, args.cursor) };

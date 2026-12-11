@@ -5,10 +5,11 @@
 // ancestor is a stack app, the nearest package.json that depends on
 // @getforma/core; the npm packages live beside it. Neither: CLI-003.
 
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CliRefusal } from './codes.js';
+import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
+import { quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -20,8 +21,17 @@ export interface Project {
   npmDir: string;
 }
 
+/** Cap on a path a refusal echoes (a cwd, a target): quoted through quoteArg (BB-043). */
+const PATH_ECHO_CAP = 200;
+
 /** The line that starts a new app; step 3.3 switches it to `forma new`. */
 export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
+
+/**
+ * The next line for a command that needs a Forma Stack app and found a
+ * TS-only package (BB-057): `npm ci`, CLI-003's default, cannot clear that.
+ */
+export const STACK_APP_LINE = `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${CREATE_APP_LINE}`;
 
 function isFile(p: string): boolean {
   try {
@@ -70,8 +80,37 @@ export function currentDir(): string {
   }
 }
 
+/**
+ * Moves the process out of the folder it was launched in, into `dir` (the
+ * app's npm directory), and reports whether it did (BB-031). A long-running
+ * read-only command must not depend on the launch folder staying: esbuild
+ * captures process.cwd() when it is loaded and starts its service child, and
+ * the child of its sync worker, in that folder, so a folder deleted meanwhile
+ * makes the spawn fail (ENOENT) or the sync call wait for good. Path arguments
+ * are resolved against the launch folder's string before this, never against
+ * process.cwd(). Only a door that is the process itself calls it.
+ */
+export function leaveLaunchFolder(dir: string): boolean {
+  try {
+    process.chdir(dir);
+    return true;
+  } catch {
+    // The target is gone or this is a worker thread: the process stays where it is.
+    return false;
+  }
+}
+
 function missingCwd(next: string[], message = 'No Forma app found: the working folder no longer exists'): CliRefusal {
   return new CliRefusal('CLI-003', message, next);
+}
+
+/**
+ * The working folder exists but the system will not resolve it: a folder on
+ * the way to it has no search permission. That is CLI-019 (D62c), not
+ * CLI-003's "does not exist" (BB-037's class).
+ */
+function unreadableCwd(): CliRefusal {
+  return new CliRefusal('CLI-019', 'forma cannot read the working folder, or a folder above it');
 }
 
 /**
@@ -83,7 +122,8 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   if (cwd === MISSING_CWD) throw missingCwd(next, message);
   try {
     return realpathSync.native(cwd);
-  } catch {
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
     throw missingCwd(next, message);
   }
 }
@@ -94,8 +134,9 @@ export function findProject(cwd: string): Project {
   let start: string;
   try {
     start = realpathSync.native(cwd);
-  } catch {
-    throw new CliRefusal('CLI-003', `No Forma app found: ${cwd} does not exist`, [CREATE_APP_LINE]);
+  } catch (err) {
+    if (isPermissionError(err)) throw unreadableCwd();
+    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
   for (const dir of chain) {
@@ -132,56 +173,216 @@ function realpathAllowMissing(base: string, target: string): string {
     current = base;
     rest = target;
   }
-  for (const segment of rest.split(/[\\/]+/)) {
+  const segments = rest.split(/[\\/]+/);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
       current = path.dirname(current);
       continue;
     }
     const next = path.join(current, segment);
-    if (!entryExists(next)) {
-      current = next;
-      continue;
-    }
+    let exists = false;
     try {
-      current = realpathSync.native(next);
-    } catch {
-      // A link whose target is missing: where a write would land is not provable.
-      throw new CliRefusal('CLI-002', `Path goes through a dangling link: ${target}`, []);
+      exists = entryExists(next);
+      if (exists) current = realpathSync.native(next);
+    } catch (err) {
+      // No entry could be looked for at `next` (a folder forma may not enter,
+      // a name too long), or `next` exists and its real path does not (a link
+      // on the way). Where a read or a write would land is not provable, and
+      // the errno says why.
+      const code = (err as NodeJS.ErrnoException).code;
+      throw isDenial(code) && deniedOutside(base, current, segments.slice(i), exists)
+        ? outsideRefusal(target)
+        : unresolvedRefusal(target, code);
     }
+    if (!exists) current = next;
   }
   return current;
 }
 
+/**
+ * Why the containment check refused a path (BB-029). Only 'outside' is a path
+ * that resolved; the others are a path whose real path the system would not
+ * give:
+ * - 'dangling-link': a link on the way whose target is missing (ENOENT, ENOTDIR);
+ * - 'link-loop': a link loop, or more links in a row than the system follows
+ *   (both are ELOOP, and the system does not say which);
+ * - 'denied': a folder on the way, inside the root, may not be entered,
+ *   through a link or with no link at all (EACCES, EPERM); a denial met when
+ *   the path has already left the root is 'outside' (deniedOutside);
+ * - 'unresolved': any other errno.
+ */
+export type ContainmentWhy = 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'unresolved';
+
+/**
+ * containedPath's refusal, with the reason it was thrown for. A caller that
+ * turns the refusal into a line of its own reads `why` and never guesses the
+ * reason again from the path (BB-029: a second resolve of the whole path
+ * called a missing file below an outside folder "a dangling link").
+ */
+export class ContainmentRefusal extends CliRefusal {
+  readonly why: ContainmentWhy;
+  /** For 'unresolved': the errno as a token (`ENAMETOOLONG`), or 'error'. A caller with a line of its own for such a path names it (BB-038). */
+  readonly errno?: string;
+
+  constructor(code: 'CLI-002' | 'CLI-019', why: ContainmentWhy, message: string, errno?: string) {
+    super(code, message, code === 'CLI-002' ? [] : undefined);
+    this.why = why;
+    if (errno !== undefined) this.errno = errno;
+  }
+}
+
+/** A path that goes through a link, as the end of a sentence about it: `goes through a dangling link`. */
+const LINK_REASON: Record<'dangling-link' | 'link-loop', string> = {
+  'dangling-link': 'goes through a dangling link',
+  'link-loop': 'goes through a link loop, or too many links in a row',
+};
+
+/** A path a permission stopped the system from resolving; one sentence for every caller. */
+export const PATH_DENIED_REASON = 'permission was denied on its path';
+
+const isDenial = (code: string | undefined): boolean => code === 'EACCES' || code === 'EPERM';
+
+function outsideRefusal(target: string): ContainmentRefusal {
+  // The target is the caller's text: echoed exactly, quoted when it is not plain (BB-043, BB-049).
+  return new ContainmentRefusal('CLI-002', 'outside', `Path is outside the app root: ${quoteArg(target, PATH_ECHO_CAP)}`);
+}
+
+function unresolvedRefusal(target: string, code: string | undefined): ContainmentRefusal {
+  // The target is the caller's text: echoed exactly, quoted when it is not plain (BB-043, BB-049).
+  const shown = quoteArg(target, PATH_ECHO_CAP);
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new ContainmentRefusal('CLI-002', 'dangling-link', `Path ${LINK_REASON['dangling-link']}: ${shown}`);
+  if (code === 'ELOOP') return new ContainmentRefusal('CLI-002', 'link-loop', `Path ${LINK_REASON['link-loop']}: ${shown}`);
+  // D62(c): a read that fails on a permission is the environment, CLI-019.
+  if (isDenial(code)) return new ContainmentRefusal('CLI-019', 'denied', `forma cannot follow the path ${shown}: ${PATH_DENIED_REASON}`);
+  const errno = typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error';
+  return new ContainmentRefusal('CLI-002', 'unresolved', `Path could not be resolved (${errno}): ${shown}`, errno);
+}
+
+/** True when the real path `real` is not `realRoot` and not below it. */
+function outsideRoot(realRoot: string, real: string): boolean {
+  const rel = path.relative(realRoot, real);
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+}
+
+/**
+ * Whether a permission denied the path when it had already left the root
+ * (BB-029): outside wins once it is known, so such a path is "outside"
+ * (CLI-002) and never "denied" (CLI-019, whose next line says to fix a
+ * permission; the run after that fix would refuse the path as outside).
+ * `from` is the real folder the walk stood in, and `rest` the segments not
+ * resolved yet; the denial came at `rest[0]`. The path has left the root:
+ * - as resolved so far: `from` is outside the root, or `rest[0]` is a link
+ *   (`viaLink`) and, followed by hand, it is denied in a folder outside;
+ * - as written: `rest`, joined to `from` as it stands, ends outside.
+ */
+function deniedOutside(realRoot: string, from: string, rest: string[], viaLink: boolean): boolean {
+  if (outsideRoot(realRoot, from) || outsideRoot(realRoot, path.join(from, ...rest))) return true;
+  const at = viaLink ? denialPoint(from, rest[0]) : null;
+  return at !== null && outsideRoot(realRoot, at);
+}
+
+/** More links than any system follows in one path (Linux 40, macOS 32). */
+const MAX_LINK_HOPS = 64;
+
+/**
+ * The folder in which the system denies the entry `name` of the real folder
+ * `from`, found by following its links by hand; null when no denial is met
+ * that way. realpath gives the errno and not the place.
+ */
+function denialPoint(from: string, name: string): string | null {
+  let current = from;
+  const pending = [name];
+  let hops = 0;
+  while (pending.length > 0) {
+    const segment = pending.shift()!;
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      current = path.dirname(current);
+      continue;
+    }
+    const next = path.join(current, segment);
+    try {
+      if (!lstatSync(next).isSymbolicLink()) {
+        // Its real name, so a link written in another case compares with the root.
+        current = realpathSync.native(next);
+        continue;
+      }
+      if (++hops > MAX_LINK_HOPS) return null;
+      let to = readlinkSync(next);
+      if (path.isAbsolute(to)) {
+        const { root } = path.parse(to);
+        current = root;
+        to = to.slice(root.length);
+      }
+      pending.unshift(...to.split(/[\\/]+/));
+    } catch (err) {
+      return isDenial((err as NodeJS.ErrnoException).code) ? current : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * What a containment refusal says of the path, after its name: `is outside
+ * the app root`, `goes through a dangling link`. For a caller's own line
+ * about a path it did not read (a page's entry, a log).
+ */
+export function containmentReason(why: ContainmentWhy): string {
+  if (why === 'outside') return 'is outside the app root';
+  if (why === 'denied') return `was not resolved: ${PATH_DENIED_REASON}`;
+  return why === 'unresolved' ? 'could not be resolved' : LINK_REASON[why];
+}
+
+/**
+ * True when there is an entry at `p`. Only ENOENT and ENOTDIR say there is
+ * none. Any other errno is thrown, and is not "missing" (BB-029): a folder
+ * forma may not enter (EACCES, EPERM) hides what is below it, links
+ * included, so the path is refused as denied (CLI-019), and the rest (a name
+ * too long, an I/O error) as unresolved, as realpath's own errnos are. Read
+ * as "missing", such a path was joined as written and passed the check, and
+ * the caller's read then failed with a raw errno or with no reason at all.
+ */
 function entryExists(p: string): boolean {
   try {
     lstatSync(p);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw err;
   }
 }
 
 /**
  * Resolves `target` (relative to `root` unless absolute) and returns its real
- * path if it lies inside `root`; otherwise refuses with CLI-002. Both sides go
- * through realpathSync.native, so a symlink or junction that points out of the
- * root is refused.
+ * path if it lies inside `root`; otherwise refuses with a ContainmentRefusal
+ * that carries the reason. Both sides go through realpathSync.native, so a
+ * symlink or junction that points out of the root is refused (CLI-002), and
+ * so is a link that does not resolve (CLI-002). A path a permission stops
+ * the system from resolving, through a link or not, is refused CLI-019 when
+ * the denial is met inside the root, and CLI-002 as outside when the path
+ * had already left it (deniedOutside).
  */
 export function containedPath(root: string, target: string): string {
   const realRoot = realpathSync.native(root);
   const real = realpathAllowMissing(realRoot, target);
-  const rel = path.relative(realRoot, real);
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new CliRefusal('CLI-002', `Path is outside the app root: ${target}`, []);
-  }
+  if (outsideRoot(realRoot, real)) throw outsideRefusal(target);
   return real;
 }
 
-/** Why a bounded read returned no text (BB-002). */
-export type NotRead = 'missing' | 'outside' | 'not-file' | 'too-large' | 'unreadable';
+/**
+ * Why a bounded read returned no text (BB-002). 'dangling-link', 'link-loop'
+ * and 'denied' are the containment check's (BB-029): readRegular never gives
+ * them.
+ */
+export type NotRead = 'missing' | 'outside' | 'dangling-link' | 'link-loop' | 'denied' | 'not-file' | 'too-large' | 'unreadable';
 
 export type BoundedRead = { ok: true; text: string } | { ok: false; why: NotRead };
+
+/** A bounded read that keeps the file's bytes as they are (readRegularBytes). */
+export type BoundedBytes = { ok: true; bytes: Buffer } | { ok: false; why: NotRead };
 
 // O_NONBLOCK makes opening a FIFO return at once instead of waiting for a
 // writer; Windows has no such flag and no FIFOs to open.
@@ -191,12 +392,19 @@ const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
  * The UTF-8 text of `file` when it is a regular file of at most `cap` bytes.
  * The file is opened once and checked through its descriptor, so a FIFO, a
  * device or a file that grows past the cap is never read whole and never
- * blocks. No containment: see readContained.
+ * blocks. No containment: see readContained. `extraFlags` adds open flags (the
+ * safe read's O_NOFOLLOW: a link at the last segment is then 'unreadable').
  */
-export function readRegular(file: string, cap: number): BoundedRead {
+export function readRegular(file: string, cap: number, extraFlags = 0): BoundedRead {
+  const read = readRegularBytes(file, cap, extraFlags);
+  return read.ok ? { ok: true, text: read.bytes.toString('utf8') } : read;
+}
+
+/** readRegular before the decode: the file's bytes, for a caller that writes them back (the safe read, BB-032 and BB-050). */
+export function readRegularBytes(file: string, cap: number, extraFlags = 0): BoundedBytes {
   let fd: number;
   try {
-    fd = openSync(file, OPEN_FLAGS);
+    fd = openSync(file, OPEN_FLAGS | extraFlags);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, why: 'missing' };
@@ -224,7 +432,7 @@ export function readRegular(file: string, cap: number): BoundedRead {
       got += n;
       if (got > cap) return { ok: false, why: 'too-large' };
     }
-    return { ok: true, text: buf.toString('utf8', 0, got) };
+    return { ok: true, bytes: buf.subarray(0, got) };
   } catch {
     return { ok: false, why: 'unreadable' };
   } finally {
@@ -233,15 +441,31 @@ export function readRegular(file: string, cap: number): BoundedRead {
 }
 
 /**
+ * True when a permission stops forma from opening `file` to read it (EACCES,
+ * EPERM). The file is opened and closed, and nothing of it is read; a FIFO
+ * does not block the open. A missing file is false.
+ */
+export function deniedToRead(file: string): boolean {
+  try {
+    closeSync(openSync(file, OPEN_FLAGS));
+    return false;
+  } catch (err) {
+    return isDenial((err as NodeJS.ErrnoException).code);
+  }
+}
+
+/**
  * readRegular for a file the CLI reads on its own account (build.ts,
- * Cargo.lock): its real path must lie inside `root` (plan §4), else 'outside'.
+ * Cargo.lock): its real path must lie inside `root` (plan §4). A path the
+ * containment check refuses is not read, and `why` is the check's own reason
+ * (BB-029): 'outside' only for a path that resolved to a place outside.
  */
 export function readContained(root: string, file: string, cap: number): BoundedRead {
   let real: string;
   try {
     real = containedPath(root, file);
   } catch (err) {
-    if (err instanceof CliRefusal) return { ok: false, why: 'outside' };
+    if (err instanceof ContainmentRefusal) return { ok: false, why: err.why === 'unresolved' ? 'unreadable' : err.why };
     throw err;
   }
   return readRegular(real, cap);
@@ -274,6 +498,9 @@ export function readJsonFile(file: string, cap: number = CONFIG_FILE_CAP): JsonR
 
 const NOT_READ_REASON: Record<Exclude<NotRead, 'missing'>, string> = {
   outside: 'its real path is outside the app root',
+  'dangling-link': `its path ${LINK_REASON['dangling-link']}`,
+  'link-loop': `its path ${LINK_REASON['link-loop']}`,
+  denied: PATH_DENIED_REASON,
   'not-file': 'it is not a regular file',
   'too-large': 'it is larger than the CLI reads',
   unreadable: 'it could not be read',
@@ -287,6 +514,22 @@ export function notReadReason(why: Exclude<NotRead, 'missing'>): string {
 /** The info line for a file the CLI did not read: `<label> was not read: <why>`. */
 export function notReadInfo(label: string, why: Exclude<NotRead, 'missing'>): string {
   return `${label} was not read: ${NOT_READ_REASON[why]}`;
+}
+
+/**
+ * The info line for an app whose own package.json (admin/package.json in a
+ * stack app) is there and is not a JSON object the CLI can read (BB-059), or
+ * null: `admin/package.json was not read: it is not valid JSON`.
+ */
+export function appPackageInfo(project: Project): string | null {
+  const label = project.mode === 'stack' ? 'admin/package.json' : 'package.json';
+  const read = readJsonFile(path.join(project.npmDir, 'package.json'));
+  if (!read.ok) {
+    if (read.why === 'missing') return null;
+    return read.why === 'not-json' ? `${label} was not read: it is not valid JSON` : notReadInfo(label, read.why);
+  }
+  const isObject = read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value);
+  return isObject ? null : `${label} was not read: it is not a JSON object`;
 }
 
 /** True when `file` exists and is not a regular file (a FIFO, device, socket or directory). Never opens it. */

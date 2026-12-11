@@ -2,6 +2,192 @@
 
 ## [Unreleased]
 
+- Bug bash round 2 (BB-049): a flag-value refusal stays true to what was
+  passed and is in the CLI's own words. A padded number flag is echoed as one
+  JSON string with its spaces kept and gets its own reason (`invalid cursor:
+  " 2" has spaces around the number; pass plain digits`); before, the echo was
+  trimmed and read `2 is not a whole number`. A value the flag's schema
+  refuses is worded by the CLI (`it must be 1 or more`, `it must be at most
+  200 characters`, `it must be one of: build, full`), never by the schema
+  library. A `--log` path and a docs slug or anchor are echoed with their
+  spaces kept, and the doors no longer fold runs of spaces in a refusal
+  message. From the review: `forma docs 'core-api #signals'` no longer says
+  `no document core-api` while core-api exists (it echoes `"core-api "` and
+  adds `a slug holds no space`), and a value that holds an invisible
+  character is never echoed as the plain value: every echo of a caller's
+  value (a number flag, a `--log` path, a docs slug or anchor, an explain
+  code, an unknown command, flag, argument or tool) names each such character
+  in its place (`"server.log<U+200B>"`, `"2<U+200B>" is not a whole number`)
+  and keeps the value's spaces. From the second review: a blank that is
+  not the plain space is named too (the no-break space, the figure, thin,
+  narrow no-break and ideographic spaces, every other space separator, the
+  blank braille pattern, a tab and a line break), so with `my log.txt` in
+  the root `forma check --log 'my<U+00A0>log.txt'` answers `no log file
+  "my<U+00A0>log.txt"`, never `no log file "my log.txt"`. Only U+0020 is
+  echoed as a space. From the third review: `forma docs --search` tells
+  the truth about what it searched. The query is normalized before the
+  search (unsafe characters stripped; every space separator, tab and line
+  break made a plain space; runs of spaces folded to one; both ends trimmed)
+  and the echo, in the text line and in the JSON `query` on both doors, is
+  that normalized query, the string that was searched. So `the<U+00A0>app`,
+  `the<TAB>app` and a padded ` the  app ` each answer as `the app` does
+  (`forma docs --search "the app": 37 sections`; before, `"the app": 0
+  sections` with a raw no-break space in the echo), and `the<U+200B>app`
+  answers for `"theapp"`. A capped echo is cut before a character's name,
+  never inside it.
+- Bug bash round 2, output safety (BB-048): every string a refusal's JSON
+  detail carries is stripped and capped where the JSON is built, so the
+  `CLI-003` "not installed" refusal's `dir` no longer holds raw escape, bidi
+  or zero-width characters from the folder the app sits in; that refusal now
+  lists `dir` in `untrusted_fields`. A detail adds fields and never replaces
+  one of the refusal's own (`schema`, `ok`, `code`, `message`, `next`). A
+  detail string is stripped but never folded or trimmed, so the `dir` of an
+  app under `my  app` names the folder that exists. From the second review:
+  `forma info`'s `root` is rendered the same way, in the JSON and in the
+  text line; it was folded, so that app was shown at `my app`. From the
+  third review: the exact path is kept in every file field an answer shows
+  (a finding's `file`, `chain[].file`, `ts.file` and `rust.file`, and the
+  files `forma info` lists); a file under `src/my  page` was shown under
+  `src/my page`. A path quoted inside a finding's message or an info line is
+  part of that sentence and is folded with it (runs of whitespace become one
+  space, D66(c)); the exact path is the one in the `file` field.
+- Bug bash round 2, output safety (BB-047): the renderer strips the whole
+  Unicode `Default_Ignorable_Code_Point` set, with the bidi controls and the
+  tag block, in one pattern. The hand-listed ranges had left U+180B to U+180D
+  and U+180F (Mongolian variation selectors), U+17B4, U+17B5, U+2065, U+FFF0
+  to U+FFF8 and the unassigned code points of U+E0000 to U+E0FFF in quoted
+  text.
+- Bug bash round 2, output safety (BB-046): no door prints another library's
+  text bare. An MCP argument the schema refuses is told in the CLI's own words
+  (`unknown argument "<key>"`, `it must be a whole number`, `it must be 0 or
+  more`, `it must not be empty`), with the caller's key quoted; the schema
+  library's message is never forwarded. `CLI-015` quotes the path of the bin
+  and puts it last, so the sentence that says what to do is never cut; the
+  echo holds up to 200 characters, and a path too long for the message loses
+  its start, never its end. An
+  internal error's message, and the SDK error `forma mcp` writes to stderr,
+  are one quoted string each, with `$` and the backtick escaped.
+- Bug bash round 2 (BB-045): when an MCP session ends on the SDK's read
+  buffer, `forma mcp`'s stderr line no longer says "one message may be at most
+  10485760 bytes". It says what the limit is: the server holds at most
+  10485760 bytes (10 MiB) of unread input, so one message larger than that,
+  or a smaller one with more input right behind it, goes over it. The
+  behaviour is the SDK's and is unchanged (D38, D65(e), FORMA-378).
+- Bug bash round 2 (BB-044): an app root whose name the output strip changes
+  (two spaces in a row, a tab, a zero-width character, a terminal escape) is
+  still the root, so a file inside it is shown root-relative in `check`,
+  `verify` and `info` messages instead of as `<outside-root>/<basename>`. The
+  root is matched as it is written, before the message's spaces are folded
+  and its invisible characters stripped, and never in a folded or stripped
+  spelling: a sibling folder that differs from the root only in its runs of
+  spaces (`my app` beside `my  app`) or by a character the strip removes
+  (`myapp` beside `my<U+200B>app`) is never shown as inside it. A message is
+  relativized as it is shown, with its terminal escapes removed, so a
+  coloured path is still the path. A root that ends in a space is not
+  relativized when it ends a log line: the log parsers trim the whole line
+  (a review nit, declined).
+- Bug bash round 2, output safety (BB-043): every installed version a message
+  shows goes through one helper (`versionInText`: stripped, capped at 40 and
+  quoted unless it is strict semver), so `forma agents`' `CLI-001` no longer
+  prints a hand-edited `@getforma/core` version bare; it names the full
+  installed version and carries `untrusted_fields`. Every refusal message is
+  capped at 300 characters on both doors. The refusals that named project or
+  environment text bare now quote it: a missing ESM entry (`CLI-003`), a
+  working folder that does not exist (`CLI-003`), and a path outside the root
+  or through a dangling link (`CLI-002`).
+  From the review: a version that is not strict semver is unreadable, and the
+  sentence says so. It is shown as it is (its spaces kept, an invisible
+  character named; quoted unless it is a plain token), followed by `(not a
+  version forma can read)`, so ` 3.2.0` and `v3.2.0` no longer read `has
+  @getforma/core 3.2.0; this CLI writes the Forma 3.2.x rules`. The
+  `versions` fields keep such a version's spaces too.
+- `forma agents` writes its files in two phases (BB-035): every changing file
+  is first staged as a temp file beside its target, its folders made, and only
+  when all are staged is each renamed into place. A target that cannot be
+  written (`agents --client claude --skill` with a read-only `.claude/`) now
+  refuses with `CLI-019` before any file changed, where it had already written
+  `AGENTS.md` and `CLAUDE.md`; the temp files and the folders the run made are
+  removed. `forma explain CLI-019`'s "Nothing was half-written" is true of it.
+  A rename that still fails after staging names the files already written.
+  `forma new --agents`: a refusal of the agent files says the app folder was
+  created and that none of them was written.
+- `forma verify full` no longer trusts a binary that was built in another
+  folder (BB-034). A `target/` copied with its app and its file times (`cp
+  -a`, `rsync -a`, Finder Duplicate) or moved with it holds a binary cargo
+  calls fresh and that reads the ORIGINAL folder's dist. Before the cargo
+  step verify reads, in `target/debug`, the dep-info of the app crate's own
+  targets; when it names another folder verify runs `cargo clean -p <crate>`
+  (the app crate's own artifacts, under `target/` only), says so in an info
+  line, and the cargo step rebuilds the binary here. A copy with a real
+  `BIND-101` now reports it; a renamed app is done after the rebuild instead
+  of `VERIFY-003`. Any other dep-info file there is not read (D65a): one that
+  cargo no longer rewrites (a bin that was removed or renamed) would make
+  every later run clean again. A crate inside the app root that holds an
+  embed struct (`#[folder = "..."]` in a workspace member or a path
+  dependency) is cleaned with the app crate (`-p <crate> -p <member>`), and
+  its dep-info is read too; only when cargo says a name matched no package is
+  the whole target cleaned. A clean that fails is read as a failed build is:
+  `CLI-011` for a `Cargo.lock` that is missing or out of date (exit 3, as
+  before BB-034, and `target/` is left alone), `CLI-010` for the network or a
+  permission, `CLI-014` for a signal from outside; any other failure of the
+  clean is `VERIFY-002`. The crate and bin names are read with a TOML reader
+  of the CLI's own (no new dependency): literal strings, a comment after a
+  table header, indented headers, an inline `bin = [{ ... }]` and a virtual
+  workspace root are read, a `[[bin]]` whose `path` is a file cargo would
+  find on its own (`src/bin/foo.rs`) takes that file, and a name goes into a
+  path or onto cargo's command line only when it is one cargo accepts
+  (letters, digits, `-`, `_`). The dep-info is read where cargo writes it:
+  `build.target-dir` and `build.target` of a cargo config (`.cargo/config.toml`
+  or `.cargo/config` in the app root, a folder above it or `CARGO_HOME`),
+  `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET`. When the names or that folder
+  cannot be worked out the check is skipped with an info line (`cargo: ...,
+  so verify did not check whether target/ was built in another folder`),
+  never in silence. A member crate's `src/` is walked for an embed struct
+  only after a dep-info named another folder.
+- `forma verify full` ties the folder the build wrote to the folder the
+  binary embeds (BB-033). When `outputDir` in `build.ts` names another folder
+  of the frontend than the `#[folder = "..."]` in the Rust sources, the dist
+  step fails with `CLI-007` (`build.ts writes admin/out, but src/main.rs
+  embeds admin/dist; the server would serve an earlier build`), exit 2, not
+  done, before cargo or the server runs. When the sources name no such folder
+  verify says so in one info line and goes on. `forma info` reads the built
+  modes from the same folder (`outputDir`, no longer always `admin/dist`) and
+  names the mismatch; an `outputDir` that is not a literal is named unread.
+- `forma agents` and `forma agents --check` read `AGENTS.md`, `CLAUDE.md`, a
+  client config and each skill file through one descriptor with a 4 MiB cap
+  (BB-032), instead of whole. Under `--check` a file over the cap is listed
+  as stale (`larger than forma reads`), exit 2; the write door refuses with
+  `CLI-021` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
+  copy (`CLI-009`). A folder on the way that cannot be searched refuses with
+  `CLI-019` and the root-relative path, where it was an uncoded internal error
+  with an absolute path. The Rust scan and the types layer's file stamp use
+  the same bounded read.
+- `forma check` no longer depends on the folder it was launched in (BB-031).
+  The shell command moves into the app's npm folder before it loads the app's
+  esbuild, and `forma mcp` does so at startup, so a launch folder that is
+  removed meanwhile cannot make esbuild's service fail to start (a false
+  `CHECK-001` on every page) or its sync call wait for good. A build service
+  that still fails is the environment, not a finding: `CLI-003`, exit 3, next
+  `npm ci`, and an MCP session starts a new service on its next call. A bundle
+  that runs out of file handles (`EMFILE`, `ENFILE`, also in esbuild's own
+  words: `Cannot read file "...": too many open files`, `... in system`), or
+  meets a path longer than Node allows (`ENAMETOOLONG`), skips its page with
+  an info line. An import too long for the machine that esbuild itself
+  refuses stays the page's `CHECK-001`: the app's build fails the same way.
+  `CLI-003` also answers the app's own CLI, or create-app under
+  `forma new`, that cannot be started because the working folder went.
+- `forma check` answers when a file esbuild reads on its own account is a FIFO
+  or never ends (BB-030): each page's bundle has a deadline (6 s; 2 s once one
+  bundle of the run has passed its own, and after three the pages left are not
+  built). A bundle that passes it is abandoned, esbuild's service is stopped
+  and started again for the next page, and the page is skipped with an info
+  line (`page home skipped: its bundle did not finish in 6 s; ...`), exit 0,
+  never a finding. In an MCP session the stop is at once when no other call
+  holds the service, and otherwise waits for the last running call to let go;
+  the next call starts a new service (D57 as D65d updates it). The walk before the build now
+  also names, at once, a Yarn PnP manifest (`.pnp.cjs`, `.pnp.js`,
+  `.pnp.data.json`), the `package.json` of a folder an entry imports, and a
+  `tsconfig.json` extended from a package.
 - `forma check --log <file|->` (plan step 2.4, D59): reads a captured server
   log and adds its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines as
   findings of layer `log`, through `verify full`'s parser, so both give the
@@ -133,7 +319,8 @@
   `explain` and `docs` only and loads no compiler, TypeScript or app code;
   `check` and `info` stay listed and answer `CLI-005` with the shell line that
   runs them. A session keeps one esbuild service and stops it only when the
-  session closes and no call holds it (D57), so concurrent `check` calls no
+  session closes and no call holds it (D57; since BB-030 also when a call
+  abandons a bundle at its deadline, D65d), so concurrent `check` calls no
   longer hang; the shell door still stops it after its one run. Tests, in
   memory and as a stdio child in both modes, patch Node's socket, listener and
   request entry points (`net`, `http`, `https`, `http2`, `tls`, `dgram`,
@@ -468,3 +655,182 @@
   `forma docs` keeps refusing a line outside the document or section (D62a:
   its cursor is a line in one document, not a place in a list). Digits past
   2^53 - 1 are refused as "too large", not as "not a whole number".
+- Bug bash round 2 (BB-029): `forma info` names `admin/dist/manifest.json`
+  and the reason when it exists and was not read (not a regular file, larger
+  than the CLI reads, could not be read), instead of an empty `info`. A
+  missing manifest stays silent. A link there that leads nowhere, or back to
+  itself, is named as that ("its path goes through a dangling link", "its
+  path goes through a link loop, or too many links in a row"), no longer as
+  "is outside the app root", which is kept for a path that does resolve to a
+  place outside the root (also `admin/dist` as a link to a folder outside
+  that holds no manifest). The same holds wherever forma checks that a path
+  is inside the app root before it reads it: `admin/build.ts`, `Cargo.lock`,
+  a page's entry in `forma check` (the file that is refused is the one
+  named) and `forma check --log`. A folder inside the app root that forma
+  may not enter, met through a link or with no link at all, is "permission
+  was denied on its path" (it was read as a missing path: `forma info` said
+  "it could not be read", and the lint layer of `forma check` dropped a
+  page's entry in such a folder with no line). `forma check` keeps its
+  `CHECK-001` finding at an entry a permission denies, with exit 2, because
+  the app's own build fails on it the same way; the finding's message is now
+  that sentence, for a folder on the entry's path and for an entry file that
+  may not be opened (it was the errno's own text, "EACCES: permission
+  denied, open ..."), and a denied client entry beside its own SSR entry gets
+  the finding too (it had none). An entry the check will not read for any
+  other reason (outside the root, a dangling link, a link loop, a path that
+  could not be resolved) is still skipped with an info line and no finding.
+  `forma check --log` refuses a log below such a folder with `CLI-019`
+  (exit 3), also when the log file itself may not be opened (that was
+  `forma: internal error` with exit 1 for the folder, and a usage refusal
+  with exit 2 for the file). Outside wins once it is known: a denial met
+  when the path has already left the app root (a log under `/var/root`,
+  under a folder beside the app that forma may not enter, or through a link
+  inside the app to such a folder) is "is outside the app root", `CLI-002`
+  with exit 2 at `--log`, as before. A dangling or looping link at the log
+  keeps `CLI-002` with its own reason.
+  `forma explain CLI-019` names `forma check --log` among its reads.
+- BB-037: a permission error on `forma check --log` is `CLI-019` (D62c),
+  exit 3, with the catalogue's next line, whether the log file or a folder on
+  the way to it cannot be read, on the CLI and over MCP; it was an uncoded
+  usage refusal (exit 2) or an internal error with the absolute path (exit 1).
+  The same class: a working folder under a folder without search permission
+  is `CLI-019`, not `CLI-003` "does not exist"; an internal error names a
+  file-system error's path by its last segment only, never the absolute path;
+  `forma explain CLI-019` names the log read.
+- BB-038: a log path the file system rejects is a usage refusal (exit 2) with
+  the log next line, on the CLI and over MCP: a control character in the path
+  (a NUL through the MCP `check` tool) is refused before any file-system
+  call, and every other error of the read (a name or path too long, an
+  invalid argument) names the path as given and the error's code token. It
+  was an internal error with Node's text and the absolute path. A link loop
+  inside the root answers `CLI-002` with its own reason ("goes through a link
+  loop, or too many links in a row", the containment check's sentence since
+  BB-029), not "outside the app root".
+- BB-039: `forma check`'s line for the next page carries the flags of the run
+  that printed it: `forma check --no-types --log server.log --cursor 40`
+  instead of `forma check --cursor 40`, which read no log and answered "no
+  findings". A log from stdin, or a path that is not a plain relative token,
+  never enters a next line: the line is then "Run the same forma check --log
+  command again with --cursor 40". With `--log`, the past-the-end info line
+  names the same flags for the first page.
+- BB-040: `forma check --log` reads a UTF-16 log (what Windows PowerShell 5.1
+  writes for `2> server.log`): a byte order mark (LE or BE), or NUL bytes in
+  every second place of the head, makes it UTF-16, with the info line `log:
+  read as UTF-16 LE text`; the 1 MiB cut ends on a whole line or character
+  there too, and invalid UTF-16 is replaced with U+FFFD. It was decoded as
+  UTF-8 and answered "no findings", exit 0. A log that still holds NUL bytes
+  and names no Forma code (UTF-32, a binary file) is a usage refusal, exit 2;
+  one that names a code keeps its findings, with an info line about the NUL
+  bytes.
+- BB-041: a relative path that climbs out of the app root is shown as
+  `<outside-root>/<basename>` wherever a finding names a file (`file`, `ts`,
+  `rust`, a chain link), in `check` and `verify`: a log's `TypeScript
+  ../../../../../etc/passwd:4:39` was shown as written. A relative path with
+  a `..` segment that stays inside is normalised (`sub/../a.tsx` is
+  `a.tsx`). A path that is only `..` segments is `<outside-root>/..`, never
+  an empty name, and a drive-relative path with a `..` segment
+  (`C:..\..\z.tsx`) is always `<outside-root>/<basename>`, never a bare
+  name. A line, column or position past 2^53 - 1 is 0, not
+  `1.2345678901234568e+29`.
+- BB-042: a server line behind a capture prefix (docker compose's `app-1  | `,
+  journald's `Dec 10 04:00:00 host app[123]: `, a wrapper's `Error: `) gives
+  the finding its bare line gives, in every family: the prefix is cut before
+  any pattern runs, so a prefixed BIND or RENDER props line keeps its route,
+  props path and both locations (a prefixed BIND line gave "no findings",
+  exit 0), a prefixed LOAD line keeps its route, a prefixed tracing WARN
+  with `BIND-201` is a warning, and a prefixed tracing INFO line that names
+  a code is no finding. A BIND code in no fixed form is a coded finding like
+  the other families' (a `BIND-2xx` a warning). Two kinds of line are never
+  cut, so they parse as they did before: a line that already is a tracing
+  line, whatever its timer prints (tracing-subscriber's `uptime()`, a time of
+  day), and a line whose text before the fixed form names a server code
+  (`MANIFEST-101 ... (while handling BIND-101 route / props x: y)` keeps
+  `MANIFEST-101`). A `BIND-2xx` is a warning in the props form too, on either
+  stream and at any tracing level (D45): `BIND-201 route / props extra: ...`
+  on stderr was an error, exit 2. Every new pattern runs in linear time
+  (D60), with a timing test each.
+- Bug bash round 2 (BB-050): `forma agents` edits `AGENTS.md` and `CLAUDE.md`
+  as bytes, so every byte outside its marker region (or before the added
+  `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
+  (Latin-1 text kept its accents as `EF BF BD` before). A file that starts
+  with a UTF-16 or UTF-32 byte order mark, or holds NUL bytes, is refused with
+  `CLI-021` before any write (next: save it as UTF-8), also under `--check`.
+  A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
+  skill copy is compared byte for byte. The region is the two markers and
+  what lies between them: white space that shares a marker's line (a UTF-8
+  byte order mark or an indent before BEGIN, spaces after END) stays, and such
+  a file with a current block is "current" under `--check` (it was "stale
+  (text differs)", and a run then dropped the byte order mark).
+- Bug bash round 2 (BB-051): a `build.ts` option the reader cannot read is no
+  longer dropped without a word. An unknown spread (an import, a call,
+  `a || b`, `a ?? b`, `cond ? imported : {}`), a computed key it cannot name
+  or a computed method in the `build({...})` options leaves the keys before it
+  unknown: without `entryPoints` written after it, check gives the `CHECK-103`
+  note (exit 0) and info its "build call is not a literal" line, instead of
+  "declares no server-rendered entry" and "pages: 0". A literal written after
+  the spread still wins. A method named like an option makes that option
+  unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
+  object, a dropped member or a value that is not a literal names its key.
+- New code `CLI-021` (D65b): "Cannot edit this file safely (not UTF-8 text,
+  or larger than forma reads)", exit 2, next "Save <file> as UTF-8 text under
+  4 MiB, then re-run". `forma agents` refuses an `AGENTS.md` or `CLAUDE.md`
+  that is UTF-16 or UTF-32 text, or holds NUL bytes, with it (BB-050), in
+  place of `CLI-004`, whose meaning is "Anchor not unique". `forma explain
+  CLI-021` answers, and the README table lists it.
+- Bug bash round 2 (BB-052): a `tsconfig.json` the types layer could not read
+  (permission denied) makes the layer n/a with one info line ("tsconfig.json
+  was not read: it could not be read"), as `tsc` stops there, instead of a
+  run on TypeScript's default options that reported about 22 errors on
+  healthy files. The same when the CLI itself withheld a config in the
+  `extends` chain (not a regular file, or over the cap): the layer is n/a and
+  names the file. A `tsconfig.json` that does not parse, and an extended
+  config TypeScript itself cannot read, still report what `tsc` reports.
+  On Windows too: there a `tsconfig.json` with a syntax error made the types
+  layer n/a ("the app's typescript threw an error"), because TypeScript was
+  given the path with backslashes; it now gets `/` separators and the syntax
+  error is the first finding, as on macOS and Linux.
+- Bug bash round 2 (BB-053): `forma new` refuses a name create-app refuses (a
+  Rust keyword such as `fn` or `self`, `test`, one of cargo's build directory
+  names, a Windows device name) as a usage refusal, exit 2, that names the
+  rule, with one next line, before create-app runs. It was "internal error:
+  create-app exited with status 1", exit 1, next []. A name refusal from
+  create-app itself by a rule this CLI does not mirror is the same usage
+  refusal; a create-app crash stays exit 1.
+- Bug bash round 2 (BB-054): `forma explain CHECK-001` answers (an SSR entry
+  that could not be compiled; forma check lists it as an error, exit 2). It
+  was "unknown code" with the next line `forma explain BUILD-101`. An unknown
+  code that starts with `CLI-`, `CHECK-` or `VERIFY-` is now sent to the
+  nearest code of that family.
+- Bug bash round 2 (BB-055): the `Cargo.lock` reader takes names and versions
+  only from `[[package]]` tables. A `[[patch.unused]]` table (cargo writes one
+  for an unused `[patch]` entry) or a `[metadata]` table naming forma-server
+  or forma-ir at another minor no longer gives a false `CLI-001`.
+- Bug bash round 2 (BB-056): before `npm ci` (no `@getforma/core` installed),
+  `forma agents` reads the range `admin/package.json` declares by one rule: a
+  range admits this CLI's minor only if it can resolve to a version of it.
+  `~3.1`, `3.1.x`, `3.1`, `>=3.1.0 <3.2.0` and `3.1.0 - 3.1.9` now refuse
+  with `CLI-001` (they passed, and the 3.2 block was written into a 3.1 app);
+  `^3.1.0`, which npm may resolve to 3.2.x, now passes (it refused). A spec
+  that is not a semver range (a tag, a git or file spec) passes as before, and
+  an installed core still decides first. An `npm:` alias of `@getforma/core`
+  itself (`npm:@getforma/core@3.1.0`) is read by its own range.
+- Bug bash round 2 (BB-057): `forma agents` in a TypeScript-only package still
+  refuses with `CLI-003`, and its next line now fits: cd to a Forma Stack app
+  root, or create one with the create-app line (it was `npm ci`, the code's
+  default, which cannot clear it). The same for `forma mcp` started in a
+  folder that is not the app root, and `forma verify` without npm gets a next
+  line where it had none.
+- Bug bash round 2 (BB-058): `forma docs recipes#<anchor>` and `forma docs
+  recipes --cursor <n>` refuse with `CLI-016` as "the recipes list has no
+  sections" (or pages) and the next line `forma docs recipes`, instead of "no
+  document recipes" and `forma docs`. `recipes.md` and `recipes#` are the
+  list, like `recipes` and `recipes/`.
+- Bug bash round 2 (BB-059): with a broken `admin/package.json` (`null`, a
+  truncated file, no read permission) `forma check` no longer says "types
+  layer n/a: typescript in the app's node_modules cannot be resolved". The
+  types layer finds typescript through typescript's own `package.json`, so it
+  runs as `tsc` would, and check, info and verify carry one info line naming
+  the app's `package.json` and why it was not read. A typescript whose own
+  `package.json` or entry file is broken is named as that, and a compiler
+  entry that cannot be resolved for a reason other than being missing names
+  the errno.

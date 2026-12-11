@@ -11,11 +11,19 @@
 //   entry (the first of path, .ts/.tsx/.jsx/.js, index.* that exists and is
 //   not a directory) and reads it whole. The walk also covers what esbuild's
 //   resolver reads on its own account for those files: a tsconfig.json (and
-//   what it extends by path), jsconfig.json and package.json in each
-//   directory up to the app root.
+//   what it extends, by path or from a package), jsconfig.json, package.json
+//   and the Yarn PnP manifests in each directory up to the app root, and the
+//   package.json of a folder a file imports.
 // - loadGuardPlugin is an esbuild onLoad that runs before esbuild's own read
 //   of anything else it resolves (a tsconfig paths alias, an asset).
 // - the types layer asks oddFile from its compiler host (types.ts).
+//
+// The walk is not the bound (BB-030). esbuild's resolver reads the same names
+// in every folder ABOVE the app root too, and through names only it resolves (a
+// tsconfig paths alias to a folder), so no list is complete. The bound is the
+// deadline on each entry's esbuild.build (compiler.ts): what the walk misses
+// costs the page its deadline, not the command its answer. What the walk finds
+// is answered at once, and by name.
 
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -82,7 +90,9 @@ function resolveAsCompiler(fromDir: string, specifier: string): string | null {
 // it finds in a comment costs one stat.
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([./][^'"\n]*)\1/g;
 const SCANNED = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
-const CONFIG_NAMES = ['tsconfig.json', 'jsconfig.json', 'package.json'];
+const CONFIG_NAMES = ['tsconfig.json', 'jsconfig.json', 'package.json', '.pnp.cjs', '.pnp.js', '.pnp.data.json'];
+/** Bound on the folders searched upward for the node_modules of a package a tsconfig.json extends. */
+const PACKAGE_SEARCH_DEPTH = 32;
 
 function insideRoot(root: string, file: string): boolean {
   try {
@@ -92,7 +102,21 @@ function insideRoot(root: string, file: string): boolean {
   }
 }
 
-/** The files a tsconfig.json extends by path (not from a package), followed. */
+/** The candidates for a tsconfig.json `extends` that names a package: each node_modules upward, as esbuild looks. */
+function packageExtends(fromDir: string, specifier: string): string[] {
+  const out: string[] = [];
+  let at = fromDir;
+  for (let i = 0; i < PACKAGE_SEARCH_DEPTH; i++) {
+    const base = path.join(at, 'node_modules', specifier);
+    out.push(base, `${base}.json`, path.join(base, 'tsconfig.json'));
+    const up = path.dirname(at);
+    if (up === at) break;
+    at = up;
+  }
+  return out;
+}
+
+/** The files a tsconfig.json extends, by path or from a package, followed. */
 function oddExtends(config: string, depth: number): OddFile | null {
   if (depth >= EXTENDS_DEPTH) return null;
   const read = readRegular(config, CONFIG_FILE_CAP);
@@ -100,9 +124,10 @@ function oddExtends(config: string, depth: number): OddFile | null {
   const field = /"extends"\s*:\s*(\[[^\]]*\]|"[^"\n]*")/.exec(read.text);
   if (!field) return null;
   for (const m of field[1].matchAll(/"([^"\n]*)"/g)) {
-    if (!m[1].startsWith('.') && !path.isAbsolute(m[1])) continue;
+    if (m[1] === '') continue;
+    const byPath = m[1].startsWith('.') || path.isAbsolute(m[1]);
     const base = path.resolve(path.dirname(config), m[1]);
-    for (const file of [base, `${base}.json`]) {
+    for (const file of byPath ? [base, `${base}.json`] : packageExtends(path.dirname(config), m[1])) {
       const why = oddFile(file);
       if (why) return { file, why };
       if (existsNotDirectory(file)) {
@@ -168,6 +193,10 @@ export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: nu
       continue;
     }
     for (const m of read.text.matchAll(SPECIFIER)) {
+      // A folder import: esbuild reads the folder's package.json (for `main`).
+      const manifest = path.join(path.resolve(path.dirname(file), m[2]), 'package.json');
+      const why = oddFile(manifest);
+      if (why) return { file: manifest, why };
       const next = resolveAsCompiler(path.dirname(file), m[2]);
       if (next !== null && !seen.has(next)) queue.push(next);
     }

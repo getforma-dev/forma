@@ -10,14 +10,26 @@
 // is missing, broken or outside node_modules is looked up again on the next
 // call, so `npm ci` in the middle of a session needs no restart.
 //
-// esbuild (D57): one esbuild module, and so one esbuild service, serves every
-// call of a session, and the SDK runs tool calls concurrently. esbuild's stop()
-// abandons every build in flight (its promise never settles), so a session
-// never stops the service while a call holds it. Each esbuild() handle is a
-// reference: its stop() only releases it. close() marks the session closing and
-// stops the service once no handle is held, now or when the last one is
-// released. The shell door's freshToolchain hands out the module's own stop(),
-// which ends its one run.
+// esbuild (D57, as D65d updates it): one esbuild module, and so one esbuild
+// service at a time, serves the calls of a session, and the SDK runs tool
+// calls concurrently. esbuild's stop() abandons every build in flight (its
+// promise never settles), so a session never stops the service while ANOTHER
+// call holds it. Each esbuild() handle is a reference: its stop() only
+// releases it. The service is stopped in three cases: the session closed and
+// no handle is held (now, or when the last one is released); a call abandoned
+// a build and holds the only handle (at once); a call abandoned a build while
+// others held the service (when the last of them releases it). After the last
+// two the next call's build starts a new service. The shell door's
+// freshToolchain hands out the module's own stop(), which ends its one run.
+//
+// A service that must go (BB-030, BB-031): a build that passed its deadline
+// never settles and holds a blocked child, and a service whose child died
+// answers every later build with the same error. The call that met it says so
+// with its handle's abandon(). The module stays loaded (Node keeps one per
+// file), its service is stopped, and esbuild starts a new one by itself on the
+// next build(). The stop is at once when the abandoning call is the only
+// holder, else at the last release (D65d): no other call's build is abandoned
+// by it.
 
 import { compilerReportsReactiveReads, loadCompiler, loadEsbuild, type LoadedCompiler, type LoadedEsbuild } from './compiler.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
@@ -48,21 +60,38 @@ export function sessionToolchain(): Toolchain {
   const compilers = new Map<string, Promise<{ compiler: LoadedCompiler | null; reason?: string }>>();
   const esbuilds = new Map<string, Promise<LoadedEsbuild>>();
   const typescripts = new Map<string, LoadedTypeScript>();
+  // The esbuild modules that loaded: what stop() is called on.
+  const services = new Set<LoadedEsbuild>();
   // esbuild handles held by running calls, and whether the session is closing.
   let held = 0;
   let closing = false;
   let stopped: Promise<void> | null = null;
+  // A call abandoned a build while other calls held the service: stop it when the last one lets go.
+  let abandoned = false;
 
-  /** Stops every esbuild service this session loaded; only once nothing holds one. */
+  /**
+   * Stops every esbuild service this session started. Each stop() is called
+   * before this returns, so no build of a later call can start in between.
+   */
+  function stopServices(): Promise<void> {
+    abandoned = false;
+    const stops: unknown[] = [];
+    for (const service of services) {
+      try {
+        stops.push(service.stop?.());
+      } catch {
+        // A failed stop leaves nothing running to stop.
+      }
+    }
+    return Promise.allSettled(stops).then(() => undefined);
+  }
+
+  /** The stop that ends the session; only once nothing holds a service. */
   function stopEsbuilds(): Promise<void> {
     stopped ??= (async () => {
-      for (const pending of esbuilds.values()) {
-        try {
-          await (await pending).stop?.();
-        } catch {
-          // A failed load or stop leaves nothing running to stop.
-        }
-      }
+      // A load still pending has started no service; wait for it, then stop all.
+      await Promise.allSettled(esbuilds.values());
+      await stopServices();
     })();
     return stopped;
   }
@@ -88,18 +117,31 @@ export function sessionToolchain(): Toolchain {
   const toolchain: Toolchain = {
     compiler: (npmDir) => once(compilers, npmDir, () => loadCompiler(npmDir), (loaded) => loaded.compiler !== null),
     async esbuild(npmDir) {
-      const { stop: _serviceStop, ...loaded } = await once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true);
+      const service = await once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true);
+      services.add(service);
+      const { stop: _serviceStop, ...loaded } = service;
       held++;
       stopped = null;
       let released = false;
       return {
         ...loaded,
-        // Releases this call's hold; the service itself stops only at close().
+        // Releases this call's hold; the service itself stops at close(), or
+        // here when a call abandoned a build and this was the last holder.
         stop() {
           if (released) return undefined;
           released = true;
           held--;
-          return closing && held === 0 ? stopEsbuilds() : undefined;
+          if (held > 0) return undefined;
+          return closing ? stopEsbuilds() : abandoned ? stopServices() : undefined;
+        },
+        // This call's build will never settle, or the service is dead: stop
+        // it now when no other call holds it (this call is between builds),
+        // else when the last holder lets go.
+        abandon() {
+          if (released) return undefined;
+          if (held === 1) return stopServices();
+          abandoned = true;
+          return undefined;
         },
       };
     },
