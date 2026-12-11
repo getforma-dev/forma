@@ -47,6 +47,22 @@ describe('BB-154: an error in the configuration is a finding wherever its file i
     expect(r.text).not.toContain(shared);
   });
 
+  it.each([
+    ['inside the root', 'app', './liba', 'liba/tsconfig.json'],
+    ['outside it', '.', '../liba', '<outside-root>/tsconfig.json'],
+  ])('an error in the tsconfig.json of a referenced project %s', async (_name, dir, reference, shown) => {
+    const project = (name: string, config: object) => {
+      write(path.join(shared, dir, name, 'tsconfig.json'), JSON.stringify({ ...config, include: ['*.ts'] }));
+      write(path.join(shared, dir, name, 'index.ts'), 'export {};\n');
+    };
+    project('libb', { compilerOptions: BASE });
+    project('liba', { references: [{ path: '../libb' }], compilerOptions: { ...BASE, composite: true } });
+    write(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions: BASE, include: ['src'], references: [{ path: reference }] }));
+    const r = await check();
+    expect(r.found).toEqual([`TS6306 ${shown}:1:16`]);
+    expect(r.exit).toBe(2);
+  });
+
   it('the errors of a source file outside the root are still dropped', async () => {
     write(path.join(shared, 'shared', 'bad.ts'), "export const bad: number = 'x';\n");
     write(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions: BASE, include: ['src', '../shared'] }));
