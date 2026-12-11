@@ -13,9 +13,9 @@ import { distLink, outputFolder } from '../../src/core/build-report.js';
 import { CliRefusal } from '../../src/core/codes.js';
 import { readBuildConfig } from '../../src/core/entries.js';
 import { findProject } from '../../src/core/project.js';
-import type { VerifyData } from '../../src/core/render.js';
+import { verifyText, type VerifyData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
-import { makeStack, tempDir, write } from '../fixtures.js';
+import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 
 const HEAD = "import { build } from '@getforma/build';\nimport { shared } from './shared.js';\n";
 const OPTIONS = "const options = { ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], routes: { '/': { js: ['home'], css: [] } }, outputDir: 'build' };\n";
@@ -114,10 +114,60 @@ describe.skipIf(process.platform === 'win32')('BB-105: verify, on a build whose 
     expect(r?.exit).toBe(0);
     expect(r?.data.diagnostics).toEqual([]);
     expect(r?.data.steps).toEqual({ build: 'ok', dist: 'skipped' });
-    expect(r?.data.dist_mode).toBe('absent');
+    // admin/dist/manifest.json is there, from an earlier build.
+    expect(r?.data.dist_mode).toBe('unknown');
+    expect(verifyText(r!.data)).toContain('forma verify build: dist not checked\n');
+    expect(verifyText(r!.data)).not.toMatch(/: passed|absent/);
     expect(r?.data.info.join('\n')).toContain('it looked for the build in admin/dist');
     expect(r?.data.info.join('\n')).not.toContain('did not write');
     expect(await verify(root, 'full')).toBeNull();
+  }, 60_000);
+
+  // That the run did not write the folder the server embeds needs no word of build.ts.
+  it('CLI-007 and exit 2 for a folder that the server embeds and this run did not write', async () => {
+    for (const buildTs of UNKNOWN) {
+      for (const embeds of [['admin/dist/'], ['admin/dist/', 'migrations/'], ['admin/dist/', 'admin/public/']]) {
+        for (const level of ['build', 'full'] as const) {
+          const r = await verify(app(buildTs, embeds), level);
+          const at = `${level} ${embeds} ${buildTs}`;
+          expect(r?.exit, at).toBe(2);
+          expect(r?.data.steps, at).toEqual({ build: 'ok', dist: 'failed' });
+          expect(r?.data.diagnostics, at).toMatchObject([
+            {
+              code: 'CLI-007',
+              file: 'src/main.rs',
+              line: 2,
+              message: 'npm run build:ssr passed but did not write admin/dist/manifest.json in this run, and the server embeds admin/dist; the dist there is from an earlier build',
+            },
+          ]);
+        }
+      }
+    }
+  }, 120_000);
+
+  it('of several folders that the server embeds, one that this run wrote is enough', async () => {
+    expect(await verify(app(UNKNOWN[3], ['admin/dist/', 'admin/build/']), 'full')).toBeNull();
+  }, 60_000);
+
+  it('a folder the server may embed, in sources that were not read whole: not checked, and no finding', async () => {
+    for (const embeds of [['admin/dist/', '$OUT_DIR/pages/'], ['$CARGO_MANIFEST_DIR/admin/dist/']]) {
+      const r = await verify(app(UNKNOWN[3], embeds), 'build');
+      expect(r?.data.diagnostics).toEqual([]);
+      expect(r?.data.steps).toEqual({ build: 'ok', dist: 'skipped' });
+      expect(r?.data.dist_mode).toBe('unknown');
+    }
+  }, 60_000);
+
+  it('verify full exits 0 for done alone: a dist that was not checked is exit 2', async () => {
+    const root = makeTsOnly(tempDir());
+    write(path.join(root, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { 'build:ssr': 'node build-fake.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
+    write(path.join(root, 'build-fake.cjs'), '');
+    write(path.join(root, 'build.ts'), `${HEAD}${UNKNOWN[3]}`);
+    const r = await verify(root, 'full');
+    expect(r?.data).toMatchObject({ done: false, steps: { build: 'ok', dist: 'skipped' }, diagnostics: [] });
+    expect(r?.exit).toBe(2);
+    expect(verifyText(r!.data)).toContain('forma verify full: dist not checked\n');
+    expect(r?.data.next.join('\n')).toContain('Write outputDir as a literal string');
   }, 60_000);
 
   it('control: a folder that build.ts names is still held to', async () => {
