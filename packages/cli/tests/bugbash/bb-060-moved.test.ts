@@ -12,6 +12,9 @@
 // this run's build wrote is there. An info line says what that means and the
 // one next line clears it.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { serveOutcome, type RunState } from '../../src/commands/verify.js';
 import type { ResolveContext } from '../../src/core/bind-parse.js';
@@ -19,11 +22,21 @@ import type { Manifest } from '../../src/core/build-report.js';
 import type { ServeResult } from '../../src/core/serve-probe.js';
 import { tempDir } from '../fixtures.js';
 
-/** What each template's server prints when its Assets hold no manifest.json, word for word. */
-const TEMPLATES = {
-  'minimal and dashboard': '\n  Error: Frontend not built yet.\n\n  Run these commands first:\n    cd admin\n    npm ci\n    npm run build\n\n',
-  'native-router': 'Frontend not built: cd admin && npm ci && npm run build\n',
-};
+const TEMPLATE_DIR = fileURLToPath(new URL('../../../create-app/templates', import.meta.url));
+
+/**
+ * What each template's server prints when its Assets hold no manifest.json: the
+ * eprintln! lines of that `if` in its own main.rs, so that a reworded template
+ * fails here and does not switch the hint off.
+ */
+const TEMPLATES = Object.fromEntries(
+  readdirSync(TEMPLATE_DIR).map((name) => {
+    const source = readFileSync(path.join(TEMPLATE_DIR, name, 'src', 'main.rs'), 'utf8');
+    const block = /if Assets::get\("manifest\.json"\)\.is_none\(\) \{([\s\S]*?)\n    \}/.exec(source);
+    const lines = [...(block?.[1] ?? '').matchAll(/eprintln!\("((?:[^"\\]|\\.)*)"\)/g)].map((m) => `${m[1].replaceAll('\\n', '\n')}\n`);
+    return [name, lines.join('')];
+  }),
+);
 
 const exited = (stderr: string): ServeResult => ({ url: null, loopback: false, exitedEarly: true, exitCode: 1, stdout: '', stderr, findings: [], pages: 0 });
 const MANIFEST = { routes: { '/': { mode: 'ssr' } }, aliases: {} } as unknown as Manifest;
@@ -38,6 +51,11 @@ function outcome(stderr: string, manifest: Manifest | null = MANIFEST, manifestF
 const NEXT = 'Run cargo clean in the app root, then forma verify full again';
 
 describe('BB-060: the server finds no frontend, and the one this run built is there', () => {
+  it('every template says so when it starts with none', () => {
+    expect(Object.keys(TEMPLATES).sort()).toEqual(['dashboard', 'minimal', 'native-router']);
+    for (const [name, stderr] of Object.entries(TEMPLATES)) expect(stderr, name).not.toBe('');
+  });
+
   for (const [template, stderr] of Object.entries(TEMPLATES)) {
     it(`${template}: VERIFY-003, why, and cargo clean as the one next line`, () => {
       const st = outcome(stderr);

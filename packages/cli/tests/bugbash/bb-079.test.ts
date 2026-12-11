@@ -11,12 +11,12 @@
 // end of the pipe closed before forma has started, so its write meets EPIPE.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, cpSync, mkdirSync, openSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, mkdirSync, openSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BIN_UNDER_ROOT } from '../../src/mcp.js';
-import { makeStack, tempDir } from '../fixtures.js';
+import { makeStack, tempDir, write } from '../fixtures.js';
 
 const PKG = fileURLToPath(new URL('../..', import.meta.url));
 const BIN = path.join(PKG, 'bin', 'forma.js');
@@ -123,13 +123,13 @@ describe.runIf(POSIX)('BB-079: the reader of stderr has gone, or both', () => {
 });
 
 /** Runs the bin with `stream` a file opened for reading only, so that forma's write to it fails with EBADF. */
-async function withUnwritable(cwd: string, argv: string[], stream: 'stdout' | 'stderr'): Promise<Ended> {
+async function withUnwritable(cwd: string, argv: string[], stream: 'stdout' | 'stderr', nodeArgs: string[] = []): Promise<Ended> {
   const file = path.join(tempDir(), 'read-only');
   writeFileSync(file, '');
   const fd = openSync(file, 'r');
   try {
     return await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [BIN, ...argv], { cwd, env: env(), stdio: ['ignore', stream === 'stdout' ? fd : 'pipe', stream === 'stderr' ? fd : 'pipe'], timeout: 20_000 });
+      const child = spawn(process.execPath, [...nodeArgs, BIN, ...argv], { cwd, env: env(), stdio: ['ignore', stream === 'stdout' ? fd : 'pipe', stream === 'stderr' ? fd : 'pipe'], timeout: 20_000 });
       let stdout = '';
       let stderr = '';
       child.stdout?.on('data', (chunk) => (stdout += chunk));
@@ -155,6 +155,36 @@ describe.runIf(POSIX)('BB-079: an answer that cannot be written is never a succe
       expect(r.stderr).toBe('forma: the answer could not be written to stdout (EBADF)\n');
     });
   }
+
+  // Node's stdout on a file drops what a short write did not take and raises no error: the disk fills mid-answer,
+  // and the file holds the first part of it. A limit on the file's size (one block, 512 or 1,024 bytes) does the same.
+  for (const argv of [['docs', 'core-api'], ['--json', 'docs', 'core-api']]) {
+    it(`forma ${argv.join(' ')} > file, which takes only the start of it: one line on stderr, exit 1`, () => {
+      const cwd = tempDir();
+      const r = spawnSync('sh', ['-c', 'ulimit -f 1; exec "$@" > out', 'sh', process.execPath, BIN, ...argv], { cwd, env: env(), encoding: 'utf8', timeout: 20_000 });
+      expect(statSync(path.join(cwd, 'out')).size).toBeLessThanOrEqual(1024);
+      expect(r.stderr).toBe('forma: the answer could not be written to stdout (EFBIG)\n');
+      expect(r.status).toBe(1);
+    });
+  }
+
+  it('forma docs core-api > file, which takes all of it: the same bytes as through a pipe, exit 0', () => {
+    const cwd = tempDir();
+    const piped = spawnSync(process.execPath, [BIN, 'docs', 'core-api'], { cwd, env: env(), encoding: 'utf8', timeout: 20_000 });
+    for (const to of ['>', '>>']) {
+      const r = spawnSync('sh', ['-c', `exec "$@" ${to} out`, 'sh', process.execPath, BIN, 'docs', 'core-api'], { cwd, env: env(), encoding: 'utf8', timeout: 20_000 });
+      expect([r.status, r.stderr]).toEqual([0, '']);
+    }
+    expect(readFileSync(path.join(cwd, 'out'), 'utf8')).toBe(piped.stdout + piped.stdout);
+  });
+
+  it('a warning that Node cannot print on stderr does not fail a run whose answer was written', async () => {
+    const cwd = tempDir();
+    write(path.join(cwd, 'late.mjs'), "process.once('beforeExit', () => process.emitWarning('late'));\n");
+    const r = await withUnwritable(cwd, ['explain', 'BUILD-610'], 'stderr', ['--import', './late.mjs']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('BUILD-610');
+  });
 
   it('a refusal keeps its status, 2: stdout not writable under --json, stderr not writable in text', async () => {
     const json = await withUnwritable(tempDir(), ['--json', 'explain', 'NOPE'], 'stdout');
