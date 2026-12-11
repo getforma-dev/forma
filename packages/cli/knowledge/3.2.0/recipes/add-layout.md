@@ -1,10 +1,10 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. Its `shell` page is the layout: it and its island state stay while the router swaps the page in its `data-forma-outlet`. Each page is an owner in one navigation group.
+Template: native-router. Its `shell` page is the layout: it and its island state stay while the router swaps the page. Each page is an owner in one navigation group.
 
 These pages, the shell included, may not hold an `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe` or custom element, a `style` or HTML `on*` attribute (JSX `onClick` is fine), or a link that is not relative (`https:`, `mailto:`). `forma check` may not report it; every GET answers 500 (RENDER-601). Such a page stays out of `navigationGroups` and the shell's `children`: bind it alike, answer `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`: the same 500), and link to it plainly: a full load.
 
-Example: `/settings`, with a prop `theme: string`.
+Example: `/settings`, prop `theme: string`.
 
 ## 1. The page file
 
@@ -59,7 +59,7 @@ mount(() => Settings({ theme: '' }), '#app');
        NavigationBranch::new(path, vec![shell, owner])
    }
    ```
-   Keep the shell's props and reuse key the same on every route: they keep the layout alive.
+   Keep the shell's props and reuse key the same on every route.
 3. `render` takes `leaf: Leaf` instead of `about: bool` and calls `branch(&state, leaf)`; `home` and `about` pass `Leaf::Home` and `Leaf::About`. Copy `about` as `settings`, with `Leaf::Settings`, and add `.route("/settings", get(settings))`.
 
 ## 4. Check, then done
@@ -68,7 +68,7 @@ In `admin/`: `forma check`, then `forma verify full` must exit 0. More: [router-
 
 ## 5. A page with a parameter
 
-`/blog/:slug`: `:slug` in build.ts and navigation.ts (`path: 'blog/:slug'`), `{slug}` in Axum. `NavigationBranch::new` takes the requested path, so the leaf carries it:
+`/blog/:slug`: `:slug` in build.ts and navigation.ts (`path: 'blog/:slug'`), `{slug}` in Axum. `NavigationBranch::new` takes `uri.path()`, never the query (a 500, RENDER-601: read `?q=` with Axum's `Query`), so the leaf carries it:
 
 ```rust
 enum Leaf<'a> { Home, About, Settings, Post(&'a str, Option<&'a PostProps>) }

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-21): recipes/add-layout says that NavigationBranch::new takes
+  `uri.path()`, never the query (RENDER-601), and that Axum's `Query` reads it.
+
 - Bug bash round 7 (DOC-20): recipes/form-post says what to do with an attribute
   Forma 3.2's JSX types lack: the camelCase spelling, or a declaration in admin/src/jsx.d.ts.
 
