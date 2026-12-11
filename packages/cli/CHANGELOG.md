@@ -2,6 +2,64 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-061, D68a): `forma verify full` runs the bin `cargo
+  run` would run, chosen from cargo's own answer (`cargo metadata`): the
+  package's `default-run`; else its only bin; else the bin named after the
+  package. With several bins and none of these it runs nothing and gives
+  VERIFY-002, which names the bin targets cargo names (one behind
+  `required-features` is among them, built or not), with the next line `Add default-run =
+  "<the server's bin>" to [package] in Cargo.toml`. Before, an app with
+  `default-run = "server"` and a tool in `src/bin/` had the tool executed (the
+  first bin cargo printed), with the user's environment, and was told the
+  server exited before it listened. In a workspace with no root package the
+  one `default-run` of the packages cargo builds there is taken, else the
+  only bin; the same under a root package with no bin of its own (a lib,
+  with `default-members` naming the crate that holds the server), which
+  `cargo run` runs and verify ran before. When `cargo metadata` gives no
+  answer the choice is the one verify had.
+
+- Bug bash round 3 (BB-060, D68a): `forma verify full` takes the binary
+  itself as the evidence of where it was built. After `cargo build`, when
+  cargo reused the binary, verify reads its bytes for the path of each
+  `#[folder = "..."]` of the workspace's crates (a debug build of rust-embed
+  holds it, and reads that folder when it runs). This folder's path: nothing
+  is said. The same folder of another checkout of the crate: verify runs
+  `cargo clean -p` on the workspace's packages, builds once more and reads
+  again, with one info line (`cargo: the binary cargo reused was built in
+  another folder (app), so its binary read that folder's dist; ran cargo clean
+  -p app to rebuild it here`); if the binary still holds the other folder it
+  is VERIFY-002 at the `#[folder]`, naming both folders, and the binary is
+  not run. No such path (rust-embed's `debug-embed` feature, a release-style
+  build): nothing is said and nothing is cleaned. A crate of this build (a
+  package `cargo metadata` names, the app root, and every crate `cargo build`
+  names in this run, so also a path dependency outside the app root such as
+  `shared = { path = "../shared" }`) is never "another checkout": two crates
+  of one build may hold the same `#[folder]` text, and the binary of one
+  holds its own path and those of the crates it links. Before, the check read only
+  cargo's dep-info file, so three ordinary setups gave done: yes while the
+  server read another folder's `admin/dist`: a copy of a built app after a
+  plain `cargo build` in it, a copy of an app with `build.dep-info-basedir`,
+  and two same-named apps under one `CARGO_TARGET_DIR`. The check before the
+  build stays as it was. The workspace's packages come from `cargo metadata
+  --no-deps --offline`, which verify now runs after a build that succeeded. A
+  clean that fails keeps its answers (CLI-011, CLI-010, CLI-014, else
+  VERIFY-002 with cargo's line). Under a shared `CARGO_TARGET_DIR` each app's
+  run rebuilds the app crate when the other app ran last. Not found: a
+  binary built in a folder that no longer exists, which fails at start with
+  VERIFY-003 as before.
+
+- Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
+  sentence and the network or permission words only where cargo or rustc
+  states them: cargo's own stderr lines and a compiler error that points at
+  no source (a linker that was killed). Before, a Rust error on a line whose
+  text held `(signal: 9, SIGKILL: kill)`, or a failed `build.rs` that printed
+  it, was CLI-014 "out of memory or killed", exit 3, with the real error
+  dropped, and a `build.rs` that printed cargo's lock sentence was CLI-011.
+  Both are VERIFY-002 now, exit 2, with the error cargo reports. What a build
+  script printed (the `--- stdout` and `--- stderr` sections and its
+  `warning: pkg@version:` lines), a source line rustc quotes and a
+  `Cargo.toml` line cargo quotes are the project's text and decide nothing.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is
