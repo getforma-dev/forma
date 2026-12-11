@@ -39,13 +39,18 @@
   was picked for the whole log from its first bytes: a log that held a
   BIND-101 line answered `no findings`, exit 0, and whether it did depended
   on whether the part before the line had an odd or an even number of bytes.
-  A log in one encoding is read as before: in UTF-16 a 0x0A byte that is half
-  of a character (U+4E0A, U+010A) is no line break, and a UTF-8 log with a
+  A UTF-16 log in one encoding is read as before: after a byte order mark, or
+  a line whose own NUL bytes showed UTF-16, a 0x0A byte that is half of a
+  character (U+4E0A, U+010A, all of Gurmukhi) is no line break, and a line is
+  read in another encoding only where its bytes spell a server code in it. So
+  bytes appended to a UTF-16 log that hold no NUL byte and spell no code are
+  read as UTF-16, as they were (no finding is in them). A UTF-8 log with a
   stray NUL byte, inside a code or before its last line break, is no mix (it
   keeps its findings and the info line about NUL bytes). One case is still
-  read as a mix: a UTF-16 line whose first characters have no zero byte, are
-  valid UTF-8 as bytes, and end in a character whose second byte is 0x0A
-  (U+0A30 at a line's start, in little-endian). The file, `--log -` and the
+  read as a mix: in a UTF-16 log with no byte order mark, a line that stands
+  before any line whose NUL bytes showed UTF-16, and has no NUL byte before a
+  0x0A byte that is half of a character (a first line that starts with
+  Gurmukhi), is taken for UTF-8 up to that byte. The file, `--log -` and the
   MCP check tool share the decoder.
 
 - Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know

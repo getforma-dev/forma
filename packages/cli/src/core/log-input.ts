@@ -301,51 +301,40 @@ function endsLine(bytes: Uint8Array, pos: number, lf: number, encoding: LogEncod
 
 /**
  * The 0x0A byte that ends the evidence of the line at `pos`, read after lines
- * in `mode`; -1 when the log ends first. In UTF-8 it is the next 0x0A. In
- * UTF-16 a 0x0A byte is also half of a character (U+4E0A is 0A 4E in
- * little-endian, U+0A4E in big-endian), so a 0x0A on a code unit's first
- * byte with a byte that is not zero after it is such a half, and no line
- * break, when the text goes on as the mode's UTF-16: the next NUL byte is
- * where the mode has the high byte of a character below U+0100. Then a UTF-8
- * line could only end there before a part in the other byte order. With no
- * NUL byte after it, or one in the other place, UTF-8 lines follow, and the
- * 0x0A ends the first. Until a mark or a line's own NUL bytes showed UTF-16
- * (`shown`), the mode is only the count over the log's head, which a UTF-8
- * line before UTF-16 ones turns: then only a 0x0A that is the line's first
- * byte is taken for a half (as UTF-8 the line would be empty).
- * (A 0x0A on a code unit's second byte stays a candidate: UTF-8 lines of an
- * even length before UTF-16 ones have the same bytes.)
- * Linear: the NUL byte is looked for again only past the last one found.
+ * in `mode`; -1 when the log ends first. In UTF-8 it is the next 0x0A. The
+ * other modes come here only while nothing but the count over the log's head
+ * named them (no mark, no line whose own NUL bytes showed UTF-16; after one,
+ * shownLine reads the line): a UTF-8 line before UTF-16 ones turns that
+ * count, so the next 0x0A is the candidate there too, with one exception. A
+ * 0x0A that is the line's first byte, with a byte that is not zero after it,
+ * is half of a character (U+4E0A is 0A 4E in little-endian) when the text
+ * goes on as the mode's UTF-16: the next NUL byte is where the mode has the
+ * high byte of a character below U+0100. As UTF-8 the line would be empty.
  */
-function evidenceEnd(bytes: Buffer, pos: number, mode: LogEncoding, shown: boolean): number {
-  let lf = bytes.indexOf(0x0a, pos);
-  if (mode === 'utf-8') return lf;
-  const high = mode === 'utf-16le' ? 1 : 0;
-  let nul = -2;
-  for (; lf >= 0; lf = bytes.indexOf(0x0a, lf + 2)) {
-    if ((lf - pos) % 2 === 1 || lf + 1 >= bytes.length || bytes[lf + 1] === 0) return lf;
-    if (!shown && lf !== pos) return lf;
-    if (nul !== -1 && nul < lf + 2) nul = bytes.indexOf(0, lf + 2);
-    if (nul < 0 || (nul - pos) % 2 !== high) return lf;
-  }
-  return -1;
+function evidenceEnd(bytes: Buffer, pos: number, mode: LogEncoding): number {
+  const lf = bytes.indexOf(0x0a, pos);
+  if (mode === 'utf-8' || lf !== pos || lf + 1 >= bytes.length || bytes[lf + 1] === 0) return lf;
+  const nul = bytes.indexOf(0, lf + 2);
+  if (nul < 0 || (nul - pos) % 2 !== (mode === 'utf-16le' ? 1 : 0)) return lf;
+  return bytes.indexOf(0x0a, lf + 2);
 }
 
 /**
  * The encoding of the line that starts at `pos`, after lines read as `mode`
- * (BB-076). The bytes up to the 0x0A that ends it (evidenceEnd) are the
+ * (BB-076), where `mode` is UTF-8, or a UTF-16 that only the count over the
+ * log's head named (shownLine reads a line after a mark or a line that
+ * showed UTF-16). The bytes up to the 0x0A that ends it (evidenceEnd) are the
  * evidence, by the rule logEncoding has for a whole log, counted from the
  * line's own start (so the number of bytes before it never decides):
  * - NUL bytes in every second place (40% of the pairs on one side, at most
- *   10% on the other) and a line break that is a whole code unit: UTF-16;
- * - no NUL byte at all after UTF-16 lines: UTF-8, unless the line may still
- *   be UTF-16. A UTF-16 line with no character below U+0100 has no NUL byte
- *   either: it ends in the UTF-16 line break, so a line that does is left as
- *   it is, and so is a last line with no line break that names no server
- *   code (nothing in it could be a finding; one odd last byte is such a
- *   line). When a mark or an earlier line showed UTF-16 (`shown`), the bytes
- *   must be valid UTF-8 too; when only logEncoding's count of the whole
- *   log's head said UTF-16, this line has nothing for it;
+ *   10% on the other) and a line break that is a whole code unit: UTF-16.
+ *   Where the head's count named that same UTF-16, the NUL bytes are enough
+ *   (the 0x0A may be half of a character, and lineEnd finds the line's end);
+ * - no NUL byte at all, where only the head's count said UTF-16: UTF-8,
+ *   unless the line ends in the UTF-16 line break (a UTF-16 line with no
+ *   character below U+0100 has no NUL byte either) or is a last line with no
+ *   line break that names no server code (nothing in it could be a finding;
+ *   one odd last byte is such a line);
  * - anything else: as the lines before it (a stray NUL, a hole of them, a
  *   UTF-16 line that is mostly not ASCII).
  * `byNul` says the NUL bytes of this line named the encoding. `cut` says
@@ -354,8 +343,8 @@ function evidenceEnd(bytes: Buffer, pos: number, mode: LogEncoding, shown: boole
  * line with a stray NUL, as it was before.
  * Linear: the line's bytes are read once here and once by lineEnd.
  */
-function lineEncoding(bytes: Buffer, pos: number, mode: LogEncoding, shown: boolean, cut: boolean): { encoding: LogEncoding; byNul: boolean } {
-  const lf = evidenceEnd(bytes, pos, mode, shown);
+function lineEncoding(bytes: Buffer, pos: number, mode: LogEncoding, cut: boolean): { encoding: LogEncoding; byNul: boolean } {
+  const lf = evidenceEnd(bytes, pos, mode);
   const stop = lf < 0 ? bytes.length : lf + 1;
   const pairs = (stop - pos) >> 1;
   let even = 0;
@@ -369,17 +358,92 @@ function lineEncoding(bytes: Buffer, pos: number, mode: LogEncoding, shown: bool
   if (even === 0 && odd === 0 && !unpaired) {
     if (mode === 'utf-8') return same;
     if (lf < 0 ? !SERVER_CODE.test(bytes.toString('latin1', pos, stop)) : endsLine(bytes, pos, lf, mode, false)) return same;
-    if (!shown) return { encoding: 'utf-8', byNul: false };
-    try {
-      STRICT_UTF8.decode(bytes.subarray(pos, stop));
-      return { encoding: 'utf-8', byNul: false };
-    } catch {
-      return same;
-    }
+    return { encoding: 'utf-8', byNul: false };
   }
-  if (pairs > 0 && odd >= pairs * 0.4 && even <= pairs * 0.1 && (lf < 0 || endsLine(bytes, pos, lf, 'utf-16le', cut))) return { encoding: 'utf-16le', byNul: true };
-  if (pairs > 0 && even >= pairs * 0.4 && odd <= pairs * 0.1 && (lf < 0 || endsLine(bytes, pos, lf, 'utf-16be', true))) return { encoding: 'utf-16be', byNul: true };
+  // The 0x0A may be half of a character of a UTF-16 line (U+0A38 is 38 0A): when the head's count named the same UTF-16, the line's NUL bytes are enough.
+  if (pairs > 0 && odd >= pairs * 0.4 && even <= pairs * 0.1 && (lf < 0 || mode === 'utf-16le' || endsLine(bytes, pos, lf, 'utf-16le', cut))) return { encoding: 'utf-16le', byNul: true };
+  if (pairs > 0 && even >= pairs * 0.4 && odd <= pairs * 0.1 && (lf < 0 || mode === 'utf-16be' || endsLine(bytes, pos, lf, 'utf-16be', true))) return { encoding: 'utf-16be', byNul: true };
   return same;
+}
+
+const SERVER_CODES = new RegExp(SERVER_CODE.source, 'g');
+
+/** What shownLine keeps between the lines of one log; every part of it only moves forward, so the whole read is linear. */
+interface Look {
+  /** Where the log's bytes spell a server code as UTF-8 (`utf8`) and as UTF-16 code units, at the code's first letter (`units`); in order. */
+  codes?: { utf8: number[]; units: number[] };
+  /** The first of `codes.utf8`, and of `codes.units`, not yet behind the line. */
+  b: number;
+  u: number;
+  /** The last NUL byte found (-1: none is left; -2: not looked for yet). */
+  nul: number;
+}
+
+/**
+ * Where `bytes` spell a server code: as UTF-8, and as UTF-16 code units that
+ * start on either byte. The codes are ASCII, so a code's units are its
+ * letters with a NUL byte beside each: after it in little-endian, before it
+ * in big-endian. Both are found as little-endian units from an even or an odd
+ * byte, and the place is the first letter's.
+ */
+function codePlaces(bytes: Buffer): { utf8: number[]; units: number[] } {
+  const places = (text: string) => Array.from(text.matchAll(SERVER_CODES), (m) => m.index);
+  const even = places(bytes.toString('utf16le')).map((i) => 2 * i);
+  const odd = places(bytes.subarray(1).toString('utf16le')).map((i) => 2 * i + 1);
+  return { utf8: places(bytes.toString('latin1')), units: [...even, ...odd].sort((x, y) => x - y) };
+}
+
+/**
+ * The encoding of the line that starts at `pos`, after a byte order mark or
+ * a line whose own NUL bytes showed the UTF-16 `mode` (BB-076). Every byte
+ * pair is a UTF-16 code unit, and a 0x0A byte is half of many characters
+ * (U+4E0A, 上, is 0A 4E in little-endian and 4E 0A in big-endian; all of
+ * Gurmukhi, U+0A00 to U+0A7F, has it as the other half), so bytes with no NUL
+ * that hold a 0x0A are as much this UTF-16 as they are UTF-8 lines. The line
+ * is the mode's, to the mode's own line break (lineEnd), as a log in one
+ * encoding is read. Only what this UTF-16 cannot give says otherwise: a
+ * server code spelled in another encoding. The codes are ASCII, so read as
+ * the mode's UTF-16 such a code would be characters no log holds.
+ * - A code spelled in UTF-8 bytes before the line's first NUL byte: the line
+ *   is UTF-8 (cmd's `2>>` after PowerShell 5.1's `2>`), when its bytes are
+ *   valid UTF-8.
+ * - A code spelled in UTF-16 units off the line's alignment, before the
+ *   mode's next line break: the other byte order from here; or, when bytes
+ *   with no NUL that end in a line break stand before text of the mode one
+ *   byte off, UTF-8 lines of an odd length (PowerShell's `2>>` again after
+ *   cmd's).
+ * Anything else that is not this UTF-16 spells no code here, so no finding
+ * is lost by reading it as the mode's; a code it garbles is counted by
+ * decodeLog, which refuses the log by name.
+ * Linear: the mode's line is read once, and `look` only moves forward.
+ */
+function shownLine(bytes: Buffer, pos: number, mode: 'utf-16le' | 'utf-16be', look: Look): LogEncoding {
+  const { end } = lineEnd(bytes, pos, mode);
+  if (look.nul !== -1 && look.nul < pos) look.nul = bytes.indexOf(0, pos);
+  const stretch = look.nul < 0 ? bytes.length : look.nul;
+  const { utf8, units } = (look.codes ??= codePlaces(bytes));
+  const utf8Line = () => {
+    const lf = bytes.indexOf(0x0a, pos);
+    try {
+      STRICT_UTF8.decode(bytes.subarray(pos, lf < 0 ? bytes.length : lf + 1));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  while (look.b < utf8.length && utf8[look.b] < pos) look.b++;
+  if (look.b < utf8.length && utf8[look.b] < stretch) return utf8Line() ? 'utf-8' : mode;
+  // A code unit of the mode starts `shift` bytes before a letter of a code.
+  const shift = mode === 'utf-16le' ? 0 : 1;
+  while (look.u < units.length && units[look.u] - shift < pos) look.u++;
+  for (let k = look.u; k < units.length && units[k] < end; k++) {
+    if ((units[k] - shift - pos) % 2 === 0) continue;
+    // Where text of the mode would start one byte off: its first NUL byte is the high byte of its first character.
+    const text = mode === 'utf-16le' ? stretch - 1 : stretch;
+    if (text > pos && (text - pos) % 2 === 1 && bytes[text - 1] === 0x0a && utf8Line()) return 'utf-8';
+    return mode === 'utf-16le' ? 'utf-16be' : 'utf-16le';
+  }
+  return mode;
 }
 
 /** Where the line that starts at `pos` in `encoding` ends (after its line break), and whether it has one. */
@@ -395,19 +459,25 @@ function lineEnd(bytes: Uint8Array, pos: number, encoding: LogEncoding): { end: 
  * The log's bytes as runs of whole lines, each run in one encoding, and where
  * its last whole line ends. The log starts in the encoding logEncoding names
  * (a byte order mark is honoured there only, and is in no run); each line
- * after that is read by lineEncoding. A log in one encoding is one run.
+ * after that is read by lineEncoding, or by shownLine once a mark or a line
+ * showed UTF-16. A log in one encoding is one run.
  */
 function logRuns(bytes: Buffer, cut: boolean): { runs: Run[]; lastLine: number } {
   let mode = logEncoding(bytes);
   const mark = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
   // Whether a mark or a line's own NUL bytes showed UTF-16, not only the count over the log's head.
   let shown = mark;
+  const look: Look = { b: 0, u: 0, nul: -2 };
   const runs: Run[] = [];
   let lastLine = 0;
   for (let pos = mark ? 2 : 0; pos < bytes.length; ) {
-    const line = lineEncoding(bytes, pos, mode, shown, cut);
-    mode = line.encoding;
-    shown ||= line.byNul;
+    if (shown && mode !== 'utf-8') {
+      mode = shownLine(bytes, pos, mode, look);
+    } else {
+      const line = lineEncoding(bytes, pos, mode, cut);
+      mode = line.encoding;
+      shown ||= line.byNul;
+    }
     const { end, whole } = lineEnd(bytes, pos, mode);
     const run = runs[runs.length - 1];
     if (run && run.encoding === mode) run.to = end;
@@ -459,7 +529,6 @@ function decodeRuns(bytes: Buffer, runs: Run[], end: number, cut: boolean): Deco
   return { text, read: end, to: cut ? 'line' : 'character', info };
 }
 
-const SERVER_CODES = new RegExp(SERVER_CODE.source, 'g');
 /** How many server codes `text` names. */
 const codeCount = (text: string) => text.match(SERVER_CODES)?.length ?? 0;
 /**
