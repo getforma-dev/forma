@@ -642,9 +642,11 @@ export async function checkEntry(
  * What the installed esbuild says of one source file (BB-073, D68c): it
  * rejects the file, at a place and in its words; it accepts it; or it could
  * not be asked (no transform, a file the bounded read refuses, a service that
- * failed or did not answer by the deadline).
+ * failed or did not answer by the deadline). `lost` marks the last of these:
+ * the service gave no answer or is dead, which says nothing of the file, and
+ * the next file asked would wait for its own deadline the same way.
  */
-export type TransformVerdict = { verdict: 'rejected'; line: number; column: number; text: string } | { verdict: 'accepted' } | { verdict: 'unknown' };
+export type TransformVerdict = { verdict: 'rejected'; line: number; column: number; text: string } | { verdict: 'accepted' } | { verdict: 'unknown'; lost?: true };
 
 /** The most of one source file esbuild's transform is given: the lint pass's own cap. */
 const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
@@ -693,7 +695,7 @@ export async function transformVerdict(esbuild: LoadedEsbuild, file: string, dea
   if (stalled || (thrown !== null && serviceFailure(thrown))) {
     // Not an answer about the file: the service is given up, as for a build.
     await (esbuild.abandon ?? esbuild.stop)?.();
-    return { verdict: 'unknown' };
+    return { verdict: 'unknown', lost: true };
   }
   if (thrown === null) return { verdict: 'accepted' };
   const first = thrownMessages(thrown)[0];

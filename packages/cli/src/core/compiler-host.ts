@@ -260,8 +260,12 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
       try {
         const answer = await request(live, { id: nextId++, kind: 'transform', npmDir, file, deadlineMs: ENTRY_DEADLINE_MS }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
         if (answer.kind === 'transform') return answer.answer;
-        // No esbuild to ask (a refusal), or a worker that stalled or died: the file's line says it was not checked.
-        if (answer.kind === 'stalled' || answer.kind === 'died') live.abandoned = true;
+        // A worker that stalled or died: the file's line says it was not checked, and the answer says the service is lost.
+        if (answer.kind === 'stalled' || answer.kind === 'died') {
+          live.abandoned = true;
+          return { verdict: 'unknown', lost: true };
+        }
+        // No esbuild to ask (a refusal): the file's line says it was not checked.
         return { verdict: 'unknown' };
       } finally {
         await release(live);

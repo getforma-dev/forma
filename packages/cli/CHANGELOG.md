@@ -65,6 +65,13 @@
   keeps its words. `forma explain CLI-004` now says what the code means for
   `forma agents`, its one emitter in 3.2.1, and how to clear it.
 
+- Bug bash round 3 (BB-073): when the esbuild service gives no answer about a
+  browser page file that forma's parser could not read (it did not answer by
+  the deadline, or it is dead), `forma check` does not ask it about the files
+  after that one: each gets its `was not checked` line unasked. Up to 20 files
+  are asked in turn, each with its own deadline, so before, a broken service
+  cost one deadline for every file.
+
 - Bug bash round 3 (BB-073): `forma check` no longer says `no findings` for a
   browser page (`ssr: false`) that does not parse. For such an entry and the
   modules it imports that forma's own parser cannot read, the installed

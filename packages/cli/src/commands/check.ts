@@ -262,7 +262,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
 const MAX_TRANSFORM_ASKS = 20;
 
 /** The installed esbuild's verdict on one file: through the toolchain's worker, else on this thread. */
-async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string): Promise<TransformVerdict> {
+async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string, deadlineMs?: number): Promise<TransformVerdict> {
   if (toolchain.worker) return toolchain.worker.transform(npmDir, file);
   let esbuild;
   try {
@@ -273,7 +273,7 @@ async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string): P
     throw err;
   }
   try {
-    return await transformVerdict(esbuild, file);
+    return await transformVerdict(esbuild, file, deadlineMs);
   } finally {
     await esbuild.stop?.();
   }
@@ -285,12 +285,21 @@ async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string): P
  * own transform rejects it too (the app's build fails the same way, D62b),
  * else an info line that says it was not checked. A file another layer
  * already reports (`reported`) gets neither.
+ *
+ * Each file asked has its own deadline. A service that did not answer by it,
+ * or is dead (`lost`), is not asked again in this run: it would not answer
+ * the next file either, so a broken service costs one deadline, not one for
+ * each file, and the files after it get the 'not checked' line unasked.
+ * `deadlineMs` is the deadline of an ask on this thread (the tests' own); the
+ * worker keeps its own.
  */
-export async function unparsedFiles(lint: LintLayer, reported: ReadonlySet<string>, npmDir: string, ctx: PathContext, toolchain: Toolchain): Promise<void> {
+export async function unparsedFiles(lint: LintLayer, reported: ReadonlySet<string>, npmDir: string, ctx: PathContext, toolchain: Toolchain, deadlineMs?: number): Promise<void> {
   let asked = 0;
+  let lost = false;
   for (const u of lint.unparsed) {
     if (reported.has(u.file)) continue;
-    const answer: TransformVerdict = asked++ < MAX_TRANSFORM_ASKS ? await askEsbuild(toolchain, npmDir, u.file) : { verdict: 'unknown' };
+    const answer: TransformVerdict = !lost && asked++ < MAX_TRANSFORM_ASKS ? await askEsbuild(toolchain, npmDir, u.file, deadlineMs) : { verdict: 'unknown' };
+    if (answer.verdict === 'unknown' && answer.lost) lost = true;
     if (answer.verdict === 'rejected') {
       lint.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: u.page, file: u.file, line: answer.line, column: answer.column, message: answer.text });
     } else {
