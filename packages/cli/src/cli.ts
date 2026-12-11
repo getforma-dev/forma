@@ -8,6 +8,7 @@ import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
+import { quietWhenReaderGoes } from './core/reader-gone.js';
 import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
@@ -253,6 +254,10 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   const env = opts.env ?? process.env;
   const stdout = opts.stdout ?? process.stdout;
   const stderr = opts.stderr ?? process.stderr;
+  // No stream handed in: this run owns the process's own. A reader that has
+  // gone ends the run in silence, with the status it reaches (BB-079, D68(e)).
+  if (opts.stdout === undefined) quietWhenReaderGoes(process.stdout);
+  if (opts.stderr === undefined) quietWhenReaderGoes(process.stderr);
   const wantsJson = asksJson(argv);
   try {
     const cliVersion = ownVersion();

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
+  pager closed early, a harness that dropped the pipe, `forma docs core-api |
+  true`), forma writes nothing more and exits with the status the command
+  reached: 0 for an answer, 2 for a refusal. Before, it died with Node's
+  `Unhandled 'error' event ... write EPIPE` stack and exit 1. For `forma mcp`
+  a client that stops reading stdout ends the session as one that closes
+  stdin does (exit 0, nothing on stderr); before, the server died with the
+  same stack and a `MaxListenersExceededWarning`.
+
 - Bug bash round 3 (BB-083): a value on a global flag is refused for what it
   is. `forma info --json=true` answers `flag --json takes no value`, exit 2,
   as a `forma-refusal/1` object on stdout (an argument that names `--json`

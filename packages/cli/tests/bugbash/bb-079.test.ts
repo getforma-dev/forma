@@ -175,9 +175,47 @@ describe.runIf(POSIX)('BB-079: forma mcp and a client that stops reading', () =>
       const code = await Promise.race([exited, new Promise<'running'>((resolve) => setTimeout(() => resolve('running'), 10_000))]);
       expect(code, `stderr: ${stderr}`).not.toBe('running');
       noStack(stderr);
-      expect(stderr).not.toContain('MaxListenersExceededWarning');
+      expect(stderr, stderr).not.toContain('MaxListenersExceededWarning');
       expect(stderr.split('\n').filter((l) => l !== '').length, stderr).toBeLessThanOrEqual(1);
       expect(code).toBe(0);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+        await exited;
+      }
+    }
+  });
+
+  it('a client that reads gets every reply of 14 calls sent at once, in full, and no listener warning', async () => {
+    const app = appWithCli();
+    const child = spawn(process.execPath, [path.join(app, ...BIN_UNDER_ROOT), 'mcp'], { cwd: app, env: env(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.stdin.on('error', () => {});
+    const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+    const frames = () => stdout.split('\n').filter((l) => l !== '');
+    const until = async (count: number) => {
+      for (let waited = 0; frames().length < count && waited < 15_000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    try {
+      const send = (msg: Record<string, unknown>) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`);
+      send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bb-079', version: '0.0.0' } } });
+      await until(1);
+      send({ method: 'notifications/initialized' });
+      for (let id = 2; id < 16; id++) send({ id, method: 'tools/call', params: { name: 'docs', arguments: { target: 'core-api' } } });
+      await until(15);
+      const replies = frames().map((l) => JSON.parse(l) as { id: number; result?: { content: Array<{ text: string }> } });
+      expect(replies.map((r) => r.id).sort((a, b) => a - b)).toEqual(Array.from({ length: 15 }, (_, k) => k + 1));
+      // Each reply's frame is larger than a stream's 16 KiB mark, and all 14 are whole and equal.
+      const texts = replies.filter((r) => r.id > 1).map((r) => r.result?.content[0].text ?? '');
+      expect(Math.min(...frames().slice(1).map((l) => l.length))).toBeGreaterThan(16_384);
+      expect(texts[0].length).toBeGreaterThan(1_000);
+      expect(new Set(texts).size).toBe(1);
+      child.stdin.end();
+      expect(await Promise.race([exited, new Promise<'running'>((resolve) => setTimeout(() => resolve('running'), 10_000))])).toBe(0);
+      expect(stderr).toBe('');
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGKILL');

@@ -31,6 +31,7 @@
 import { Console } from 'node:console';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -40,6 +41,7 @@ import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
+import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { capKeepEnd, MESSAGE_CAP, quote, quoteArg, showInvisible } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
@@ -401,8 +403,35 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     clientEnded = true;
     void server.close();
   };
+  // BB-079 (D68(e)): a client that no longer reads stdout has gone as surely
+  // as one that closed stdin, and the session ends the same way. The transport
+  // writes through this one stream, not to process.stdout itself: the reply
+  // that meets the closed pipe ends the session, the replies queued behind it
+  // are dropped (nothing more is written), and none of them waits on a 'drain'
+  // of stdout that never comes (the listener warning). The 'error' event of
+  // stdout itself is taken where the process's streams are owned.
+  let readerLeft = false;
+  const replies = new Writable({
+    // Never "full": the transport would wait on this stream's 'drain' for each
+    // reply over the mark, one listener each; the replies wait here in order.
+    highWaterMark: Number.MAX_SAFE_INTEGER,
+    write(chunk: Buffer, _encoding, done) {
+      if (readerLeft) {
+        done();
+        return;
+      }
+      process.stdout.write(chunk, (err) => {
+        if (err && readerGone(err)) {
+          readerLeft = true;
+          end();
+        }
+        done();
+      });
+    },
+  });
+  if (stdio) quietWhenReaderGoes(process.stdout);
   try {
-    await server.connect(opts.transport ?? new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_FRAME_BYTES }));
+    await server.connect(opts.transport ?? new StdioServerTransport(process.stdin, replies, { maxBufferSize: MAX_FRAME_BYTES }));
     if (stdio) {
       process.stdin.once('end', end);
       process.stdin.once('close', end);
