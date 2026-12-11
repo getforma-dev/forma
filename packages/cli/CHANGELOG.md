@@ -54,10 +54,18 @@
   app root, made every run `stale: true`, exit 2, and `forma verify full`
   could never say done. The inputs are the files under the npm folder outside
   `node_modules` and the build's output, and for the cargo step `Cargo.toml`,
-  `Cargo.lock`, `build.rs`, the cargo config and the sources cargo's dep-info
-  names for the app's binary (the `.rs` files in the tree until a first build
-  has written it). A source folder named `dist` or `target` is now an input
-  too. A stale answer names the changed files, the first three, in an info
+  `Cargo.lock`, `build.rs`, the cargo config, the sources cargo's dep-info
+  names for the app's binary, and every `.rs` file in the tree outside the
+  npm folder, with or without a dep-info (wider than the dep-info, to the
+  safe side: they stand in until a first build has written it and hold a
+  source made while verify ran). A source folder named `dist` or `target` is
+  now an input too. A folder link is followed, and what is left out is
+  decided by the real path: a link in the npm folder that leads back to an
+  ancestor (`admin/up` to the app root) ends at its first turn and brings in
+  no file of the output or of `target/`, a link to a folder or a file inside
+  the npm folder adds nothing, and a file is an input once, under its own
+  name before a link's. What a link out of the npm folder leads to is an
+  input under the link (with `admin/up`, a log in the app root is one). A stale answer names the changed files, the first three, in an info
   line and in its next line (`Inputs changed while verify ran
   (admin/src/home/app.tsx): run forma verify full again`). A build that
   writes new bytes into a file under `admin/` on every run stays stale, by

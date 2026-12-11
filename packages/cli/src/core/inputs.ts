@@ -7,8 +7,12 @@
 // - the cargo step reads Cargo.toml, Cargo.lock, build.rs, the cargo config
 //   and the sources cargo's own record names: the dep-info of the root crate's
 //   targets (target/debug/<name>.d lists every source and include file rustc
-//   read). With no dep-info yet (a first build), the .rs files in the tree
-//   stand in.
+//   read), and every .rs file in the tree outside the npm folder: they stand
+//   in until a first build has written the dep-info, and after it they hold
+//   a source made while verify ran. That is wider than the dep-info, to the
+//   safe side: stale by name, never a false done.
+// A folder link is followed, and what is left out is decided by the real
+// path: see snapshotInputs.
 // A file a child of the run writes beside its sources (a log, a database in
 // the app root) is not an input, and a file rewritten with the same bytes did
 // not change. A build that writes new bytes into a file under the npm folder
@@ -16,7 +20,7 @@
 // while it ran.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { cargoDebugDir, crateArtifacts, depInfoTarget } from './cargo.js';
 import { CONFIG_FILE_CAP, readRegular, readRegularBytes } from './project.js';
@@ -98,8 +102,33 @@ function cargoRecord(root: string, env: NodeJS.ProcessEnv | undefined): { files:
 }
 
 /**
+ * The real path of `p`, also when its last segments are not there yet (an
+ * output folder before the first build): the nearest folder that exists is
+ * resolved and the rest is joined on.
+ */
+function realish(p: string): string {
+  const rest: string[] = [];
+  for (let at = p; ; ) {
+    try {
+      return path.join(realpathSync.native(at), ...rest);
+    } catch {
+      const up = path.dirname(at);
+      if (up === at) return p;
+      rest.unshift(path.basename(at));
+      at = up;
+    }
+  }
+}
+
+/**
  * The stamp of every input as it is now. `skip` is what the run itself
  * writes (the build's output folder, its diagnostics JSON).
+ *
+ * The walk follows a link, so what is left out is decided by the real path
+ * as well as by the path as spelled, and a folder is walked once: a link
+ * that leads back to an ancestor (admin/up -> the app root) ends at its
+ * first turn and never reaches the output or target/ under another spelling.
+ * A file is stamped once, under its own name before a link's.
  */
 export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}): InputSnapshot {
   const out: InputSnapshot = new Map();
@@ -107,8 +136,12 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
   const record = sources.rust === false ? { files: null, debugDir: null } : cargoRecord(base, sources.env);
   // Written by the run, never read as a source: the output, cargo's target and verify's own files under target/.
   const written = [...skip.map((s) => path.resolve(s)), path.join(base, 'target'), ...(record.debugDir ? [record.debugDir] : [])];
-  const add = (file: string, listed: boolean) => {
-    if (out.size >= SNAPSHOT_CAP || out.has(file) || written.some((w) => under(w, file))) return;
+  const writtenReal = written.map(realish);
+  const isWritten = (file: string, real: string) => written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real));
+  /** The real path of every file stamped: one reached again through a link is the same input. */
+  const stamped = new Set<string>();
+  const add = (file: string, real: string, listed: boolean) => {
+    if (out.size >= SNAPSHOT_CAP || out.has(file) || stamped.has(real) || isWritten(file, real)) return;
     // The bounded read: a regular file only, so a FIFO at an input's name is never opened to block (BB-026).
     const read = readRegularBytes(file, HASH_CAP);
     let stamp: InputStamp;
@@ -121,46 +154,70 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
         return;
       }
     } else return; // Gone or not a regular file: not stamped, so a file that was there before counts as changed.
+    stamped.add(real);
     out.set(file, listed ? { ...stamp, listed: true } : stamp);
   };
-  const walk = (dir: string, take: (file: string) => boolean, leave: readonly string[]) => {
-    let names: string[];
-    try {
-      names = readdirSync(dir).sort();
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (out.size >= SNAPSHOT_CAP) return;
-      const p = path.join(dir, name);
-      if (NEVER.has(name) || leave.includes(p) || written.some((w) => under(w, p))) continue;
-      let isDir: boolean;
+  const walk = (start: string, take: (file: string) => boolean, leave: readonly string[]) => {
+    const realStart = realish(start);
+    const leaveReal = leave.map(realish);
+    const walked = new Set<string>();
+    const visit = (dir: string, realDir: string) => {
+      walked.add(realDir);
+      let names: string[];
       try {
-        isDir = statSync(p).isDirectory();
+        names = readdirSync(dir).sort();
       } catch {
-        continue;
+        return;
       }
-      if (isDir) walk(p, take, leave);
-      else if (take(p)) add(p, false);
-    }
+      for (const name of names) {
+        if (out.size >= SNAPSHOT_CAP) return;
+        if (NEVER.has(name)) continue;
+        const p = path.join(dir, name);
+        let real = path.join(realDir, name);
+        let linked = false;
+        let isDir: boolean;
+        try {
+          linked = lstatSync(p).isSymbolicLink();
+          if (linked) real = realpathSync.native(p);
+          isDir = statSync(p).isDirectory();
+        } catch {
+          continue; // Gone, or a link to nothing.
+        }
+        if (isWritten(p, real) || leaveReal.some((l) => under(l, real))) continue;
+        // A link into the folder being walked adds nothing: what it leads to
+        // is an input under its own name, or is left out by a rule above
+        // (node_modules, the output).
+        if (linked && under(realStart, real)) continue;
+        if (!isDir) {
+          if (take(p)) add(p, real, false);
+          continue;
+        }
+        // Any other folder is walked once, so a loop ends at its first turn.
+        if (walked.has(real)) continue;
+        visit(p, real);
+      }
+    };
+    visit(start, realStart);
   };
   const npmDir = sources.npmDir ? path.resolve(sources.npmDir) : null;
+  if (sources.rust !== false) {
+    for (const rel of CARGO_FILES) {
+      const file = path.join(base, ...rel.split('/'));
+      add(file, realish(file), false);
+    }
+    // Every .rs file outside the npm folder, with or without a dep-info:
+    // they stand in until a build has written it, and a source made while
+    // verify ran is among them before the dep-info names it.
+    walk(base, (file) => file.endsWith('.rs'), npmDir && npmDir !== base ? [npmDir] : []);
+  }
+  // After the cargo step's files, so that one the npm folder reaches through a link keeps its own name.
   if (npmDir) walk(npmDir, () => true, []);
   if (sources.rust !== false) {
-    for (const rel of CARGO_FILES) add(path.join(base, ...rel.split('/')), false);
-    // The .rs files stand in until a build has written the dep-info, and a
-    // source made while verify ran is among them before the dep-info names it.
-    walk(base, (file) => file.endsWith('.rs'), npmDir && npmDir !== base ? [npmDir] : []);
     // cargo names a file by the root's real path: under a root spelled through a link it is the same file.
-    let real = base;
-    try {
-      real = realpathSync.native(base);
-    } catch {
-      // As spelled, then.
-    }
+    const real = realish(base);
     for (const listed of record.files ?? []) {
       const file = path.normalize(listed);
-      add(real !== base && under(real, file) ? path.join(base, path.relative(real, file)) : file, true);
+      add(real !== base && under(real, file) ? path.join(base, path.relative(real, file)) : file, file, true);
     }
   }
   return out;
