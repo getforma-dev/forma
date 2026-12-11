@@ -25,8 +25,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
   },
   [VERIFY_SERVER_EXITED]: {
-    title: 'The server exited before it listened',
-    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT).',
+    title: 'The server exited before verify finished its requests',
+    why: 'The app binary stopped before printing FORMA_LISTENING and named no BIND or LOAD code (a panic, a missing frontend build, a bad FORMA_PORT), or it died while verify requested a page (a stack overflow, an abort).',
     fix: 'Run the binary yourself (cargo run) to read its whole output, fix the cause, then run forma verify full again.',
   },
   [VERIFY_PAGE_STATUS]: {

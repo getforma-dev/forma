@@ -819,8 +819,9 @@ export interface RunResult extends ExitInfo {
 
 export interface Spawned {
   pid: number;
-  child: ChildProcess;
   exited: Promise<ExitInfo>;
+  /** How the process ended, as soon as it did (`exited` waits for its output too); null while it lives. */
+  ended(): Pick<ExitInfo, 'code' | 'signal'> | null;
   stdout(): string;
   stderr(): string;
 }
@@ -1022,7 +1023,8 @@ export class ProcessSession {
       child.on('error', (e: NodeJS.ErrnoException) => done({ code: null, signal: null, error: e }));
       child.on('close', (code, signal) => done({ code, signal }));
     });
-    return { pid, child, exited, stdout: () => out, stderr: () => err };
+    const ended = () => (child.exitCode === null && child.signalCode === null ? null : { code: child.exitCode, signal: child.signalCode });
+    return { pid, exited, ended, stdout: () => out, stderr: () => err };
   }
 
   /** Runs a child to its end within the session deadline; throws ExecTimeout past it. */

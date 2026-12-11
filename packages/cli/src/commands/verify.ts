@@ -778,6 +778,12 @@ async function serveLevel(project: Project, config: BuildConfig | null, manifest
  */
 const NO_FRONTEND = /\bFrontend not built\b/;
 
+/** The VERIFY-003 of a server that exited: how and when, then what stopped it (BB-093). */
+function serverExited(r: ServeResult, how: string): RawVerifyDiagnostic {
+  const cause = exitCause(r.stderr, r.stdout);
+  return { layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message: `the server exited with ${how}${cause ? `: ${cause}` : ''}` };
+}
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
@@ -788,16 +794,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
     else {
-      const cause = exitCause(r.stderr, r.stdout);
-      st.diagnostics.push({
-        layer: 'serve',
-        code: VERIFY_SERVER_EXITED,
-        severity: 'error',
-        file: '',
-        line: 0,
-        column: 0,
-        message: `the server exited with ${r.exitCode ?? 'a signal'} before it listened${cause ? `: ${cause}` : ''}`,
-      });
+      st.diagnostics.push(serverExited(r, `${r.exitCode ?? 'a signal'} before it listened`));
       if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
         st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);
         st.next.push(VERIFY_NEXT.noFrontend);
@@ -815,8 +812,9 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     return;
   }
+  if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${r.died.route}`}`));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
-  st.steps.pages = pageErrors.length ? 'failed' : 'ok';
+  st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
 }
 

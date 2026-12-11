@@ -35,6 +35,8 @@ export { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED };
 /** How long the binary may take to print FORMA_LISTENING (spike 0.2: 330-620 ms). */
 export const LISTEN_TIMEOUT_MS = 30_000;
 export const GET_TIMEOUT_MS = 10_000;
+/** How long a request that got no answer waits for the server's exit to be seen: a dying process closes its connections first. */
+const EXIT_GRACE_MS = 1_000;
 
 const LISTENING = /^FORMA_LISTENING (https?:\/\/(\S+))\s*$/;
 
@@ -154,6 +156,8 @@ export interface ServeResult {
   /** The process exited before it listened. */
   exitedEarly: boolean;
   exitCode: number | null;
+  /** The process exited after it listened and before verify stopped it: its code or signal, and the route verify was requesting (BB-090). */
+  died?: { with: string; route: string | null };
   stdout: string;
   stderr: string;
   findings: RawVerifyDiagnostic[];
@@ -232,11 +236,14 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(await loopbackBase(origin), manifest, session);
-    result.findings.push(...probed.findings);
+    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null);
     result.pages = probed.pages;
     // Let a RENDER line logged for the last request reach the pipe.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await sleep(150);
+    const end = proc.ended();
+    if (end) result.died = { with: String(end.code ?? end.signal), route: probed.last };
+    // What a dead server did not answer is no fault of the page.
+    result.findings.push(...probed.findings.filter((d) => !end || d.route !== probed.last));
     return result;
   } finally {
     await session.stop(proc);
@@ -248,15 +255,18 @@ export async function serveAndProbe(
 /**
  * One GET per probe route of the manifest on the server at `base` (a loopback
  * URL the server printed). A route that would leave that origin is a finding,
- * never a request.
+ * never a request. The requests stop when the server `exited`; `last` is the
+ * route they came to.
  */
 export async function probePages(
   base: string,
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
-): Promise<{ findings: RawVerifyDiagnostic[]; pages: number }> {
+  exited: () => boolean = () => false,
+): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null }> {
   const findings: RawVerifyDiagnostic[] = [];
   let pages = 0;
+  let last: string | null = null;
   const finding = (route: string, message: string): RawVerifyDiagnostic => ({
     layer: 'serve',
     code: VERIFY_PAGE_STATUS,
@@ -276,16 +286,22 @@ export async function probePages(
       findings.push(finding(route, `route ${JSON.stringify(route)} resolves outside the server's origin; verify sent it no request`));
       continue;
     }
+    last = route;
     for (const accept of navigation ? [null, NAVIGATION_ACCEPT] : [null]) {
+      if (exited()) return { findings, pages, last };
       pages++;
       const status = await get(url, route, accept, session);
+      for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
+      if (status === null && exited()) return { findings, pages, last };
       if (status !== 200) {
         findings.push(finding(route, `GET ${route}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`));
       }
     }
   }
-  return { findings, pages };
+  return { findings, pages, last };
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | null> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());

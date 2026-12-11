@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-090): a server that dies while `forma verify full`
+  requests its pages is one VERIFY-003 that names the route, and the requests
+  stop. Before, each later page was VERIFY-004 and no line said it had exited.
+
 - Bug bash round 4 (BB-093): VERIFY-003 gives what stopped the server: the last
   panic with its text, else the last `Error` line, the last ERROR log line or
   the last line that is no log line. Before, the first line of stderr.
