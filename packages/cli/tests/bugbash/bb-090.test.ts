@@ -28,7 +28,7 @@ process.stderr.write('\\nfatal runtime error: stack overflow\\n', () => process.
   }, 60_000);
 
   it('one that exits after it answered the last page is the same', async () => {
-    const r = await verifyServer(listens("res.end('ok', () => setTimeout(() => process.exit(3), 20));"));
+    const r = await verifyServer(listens("res.end('ok', () => process.exit(3));"));
     expect(codes(r)).toEqual(['VERIFY-003']);
     expect(r.data.diagnostics[0].message).toMatch(/^the server exited with 3 while verify requested \//);
     expect(r.data.steps.pages).toBe('failed');
