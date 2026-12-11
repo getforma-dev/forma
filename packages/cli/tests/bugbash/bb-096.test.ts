@@ -3,7 +3,9 @@
 // missing command or a size check, and "@getforma/build: invalid config"
 // without the lines under it that name the mistake.
 
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { write } from '../fixtures.js';
 import { stackApp, verify } from './r3-verify-app.js';
 
 /** forma verify build on an app whose build script prints these and exits with `code`. */
@@ -31,6 +33,24 @@ describe('BB-096: VERIFY-001 says what the build script said', () => {
   it("what it printed on stderr comes before the last line of its stdout", async () => {
     expect((await failed('home.js is 300 kB, over 250 kB\n', 'checked 3 files\n')).message).toBe('home.js is 300 kB, over 250 kB');
     expect((await failed('', 'home.js is 300 kB, over 250 kB\n')).message).toBe('home.js is 300 kB, over 250 kB');
+  }, 60_000);
+
+  // Where only npm's own lines are left, npm's error is what the script said.
+  for (const [what, stderr, message] of [
+    ['a missing script', 'npm error Missing script: "typecheck"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\nnpm error A complete log of this run can be found in: /x/0.log\n', 'npm error Missing script: "typecheck"'],
+    ['a package npx may not install', 'npm error npx canceled due to missing packages and no YES option: ["rimrafx@1.0.0"]\nnpm error A complete log of this run can be found in: /x/0.log\n', 'npm error npx canceled due to missing packages and no YES option: ["rimrafx@1.0.0"]'],
+    ['the fields npm gives first are passed over', 'npm error code ENOENT\nnpm error syscall open\nnpm error path /x/package.json\nnpm error errno -2\nnpm error enoent Could not read package.json\n', 'npm error enoent Could not read package.json'],
+    ["npm's own form before npm 10.9", 'npm ERR! code EUSAGE\nnpm ERR!\nnpm ERR! The `npm ci` command needs a lock file\n', 'npm ERR! The `npm ci` command needs a lock file'],
+    ['lines of npm that name no error', 'npm warn Unknown env config "x"\nnpm error code 1\n', "the build script exited with 1 and printed only npm's own lines"],
+  ] as const) {
+    it(`npm's error: ${what}`, async () => expect((await failed(stderr, '', 1)).message).toBe(message), 60_000);
+  }
+
+  it('a nested npm run of a script that is not there', async () => {
+    const root = stackApp('');
+    write(path.join(root, 'admin', 'package.json'), JSON.stringify({ name: 'admin', private: true, scripts: { 'build:ssr': 'npm run typecheck && node build-fake.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
+    const r = await verify(root, 'build');
+    expect(r.data.diagnostics.map((d) => d.message)).toEqual(['npm error Missing script: "typecheck"']);
   }, 60_000);
 
   it('a script that printed nothing is said to have', async () => {
