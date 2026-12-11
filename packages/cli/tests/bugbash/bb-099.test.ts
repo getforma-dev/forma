@@ -90,6 +90,36 @@ describe("the Debug form of Forma's server errors gives its Display form's findi
     ]);
   });
 
+  it('a panic whose message ends in a quoted String is read as its text: .expect() on load_manifest', () => {
+    const ctx = context();
+    const manifest = 'MANIFEST-101 unsupported manifest schema 1; reader requires schema 2';
+    const want = parseServerLog(`${manifest}\n`, ctx);
+    expect(want).toMatchObject([{ layer: 'bind', code: 'MANIFEST-101', message: 'unsupported manifest schema 1; reader requires schema 2' }]);
+    for (const at of ["thread 'main' panicked at src/main.rs:69:70:", "thread 'main' (4242) panicked at src\\main.rs:69:70:"]) {
+      expect(parseServerLog(`${at}\nmanifest: ${rust(manifest)}\nnote: run with\n`, ctx), at).toEqual(want);
+      expect(parseServerLog(`app-1  | ${at}\r\napp-1  | the manifest: ${rust(manifest)}\r\n`, ctx), at).toEqual(want);
+    }
+    // A quoted text after any other line is what it was: no finding.
+    for (const log of [`manifest: ${rust(manifest)}\n`, `panicked\nmanifest: ${rust(manifest)}\n`, `thread 'main' panicked at src/main.rs:69:70:\nboom\n{"a": 1,\n"code": "RENDER-301"\n`]) {
+      expect(parseServerLog(log, ctx), log).toEqual([]);
+    }
+  });
+
+  it('errors joined with "; " in their Display form are one finding each, with its own places', () => {
+    const ctx = context();
+    const second = 'BIND-102 route /about props x: wrong; Rust src/main.rs:30:8';
+    const joined = `${PROPS_DISPLAY}; ${second}; ${ROOT_DISPLAY}`;
+    const want = parseServerLog([PROPS_DISPLAY, second, ROOT_DISPLAY].map((l) => `${l}\n`).join(''), ctx);
+    expect(want.map((d) => [d.code, d.line])).toEqual([['BIND-101', 3], ['BIND-102', 30], ['BIND-110', 0]]);
+    for (const line of [joined, `Error: ${rust(joined)}`, `app-1  | ${joined}`, `2026-12-10T04:00:00.000000Z ERROR app: ${joined}`]) {
+      expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
+    }
+    // Text that only starts as another error is its error's own message.
+    expect(parseServerLog('BIND-101 route / props count: gone; BIND-102 route was read; Rust src/main.rs:20:8\n', ctx)).toMatchObject([
+      { code: 'BIND-101', message: 'gone; BIND-102 route was read', line: 20 },
+    ]);
+  });
+
   it('verify full: the finding replaces the bare VERIFY-003', () => {
     const ctx = context();
     const stderr = `thread 'main' panicked at src/main.rs:69:70:\ncalled \`Result::unwrap()\` on an \`Err\` value: [${PROPS}]\n`;
