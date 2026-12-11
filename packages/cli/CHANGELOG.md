@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, last fixes (BB-049, D66(e)): `forma docs --search` applies
+  its 2-character floor to the query it searches, the normalized one, in the
+  shell and over MCP. `a<U+00A0>` searches "a", so it is refused exactly as
+  `a` is (`invalid search: it must be at least 2 characters`, exit 2), and so
+  is a query of blanks only; before, each answered `"...": 0 sections`. The
+  blank braille pattern U+2800 counts as a blank in the normalization, as it
+  does in every echo.
+
 - Bug bash round 2 (BB-049): a flag-value refusal stays true to what was
   passed and is in the CLI's own words. A padded number flag is echoed as one
   JSON string with its spaces kept and gets its own reason (`invalid cursor:
