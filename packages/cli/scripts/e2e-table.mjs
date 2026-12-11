@@ -1021,6 +1021,12 @@ main.push(
     },
   },
   {
+    // A local of main(): the route would serve it in place of the page.
+    id: 'minimal/add/page/name',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'add', args: ['page', 'home_page', '--route', '/hp', '--write'], cleanup: ['admin/src/home_page'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['src/main.rs already uses the name home_page; pick another page name or --route'], files: { absent: ['admin/src/home_page'] } },
+  },
+  {
     // A list of Rust's pages that forma finds no place in is no app of browser pages (CLI-012).
     id: 'native-router/add/page/CLI-004',
     app: 'native-router', door: 'cli-json', launch: 'node', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'ssr-entries-on-one-line', cleanup: ['admin/src/settings'],

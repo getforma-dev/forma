@@ -352,7 +352,7 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
   } catch (err) {
     if (err instanceof CliRefusal || err instanceof StoppedError || err instanceof UsageError) {
       if (wantsJson) stdout.write(`${toJson(refusalJson(err))}\n`);
-      else stderr.write(`${refusalText(err)}\n`);
+      else stderr.write(`${refusalText(err, true)}\n`);
       return err.exit;
     }
     const message = failureMessage(err);

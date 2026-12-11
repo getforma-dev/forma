@@ -114,7 +114,7 @@ const EXIT_WORDS: Record<2 | 3, string> = {
 const CLI_FIX: Partial<Record<CliCode, string>> = {
   // BB-080: what clears forma agents' CLI-004, then forma add's, whose the catalogue next line is too.
   'CLI-004':
-    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line. For forma add: the refusal prints the code and where each part of it goes.',
+    'For forma agents: edit AGENTS.md so it holds one BEGIN:forma-agent-rules line with one END:forma-agent-rules line below it (or remove every marker line, and forma agents appends a new block), then re-run forma agents. The refusal says which fault it found: the marker counts, or an END line above the BEGIN line. For forma add: place the code that the refusal prints, each part where it says; one that prints no code says in its next line what to put right first.',
   // BB-081.
   'CLI-017':
     'Look at the path the refusal names (ls -ld). A link: replace it with a plain file or folder of the app\'s own. A directory where forma writes a file, or a file where it needs a folder: move or remove it. Then re-run the command.',

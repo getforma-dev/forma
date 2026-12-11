@@ -100,9 +100,11 @@ text, to make into yours.
 
 Both know the shapes of the 3.2 templates. In a file of another shape they
 refuse with `CLI-004`, write nothing, and print the code to place by hand: all
-of the page or the island, each part with its place. A page inside a native
-router's layout, that layout itself, and a page that the browser renders are
-`CLI-012`, with the recipe to read.
+of the page or the island, each part with its place. A `CLI-004` that prints no
+code says in its next line what to put right first: a `build.ts` that does not
+parse or has two entries for the page, or a page that is no `.tsx`. A page
+inside a native router's layout, that layout itself, and a page that the
+browser renders are `CLI-012`, with the recipe to read.
 
 ## The loop, and done
 
@@ -285,14 +287,14 @@ the nearest app, checks its versions and its install, and gives each file's
 change, in the words of the door that asks (`src/gen/door.ts`). A page (`src/gen/page.ts`) is put in by anchors: each edit site in
 `src/main.rs` and `admin/build.ts` is one line of the 3.2.0 templates, and a
 missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
-part. An app whose `build.ts` turns no `ssr` on is `CLI-012`. The struct comes from the
+part, and so is a name the handler uses that `src/main.rs` does not import. An app whose `build.ts` turns no `ssr` on is `CLI-012`. The struct comes from the
 compiler's `pagePropsRust`, vendored in `src/gen/props-rust.ts` and held
 byte-equal by a test; a TS `number` is `f64` unless `--props` names a narrower
 Rust numeric type (D31). On native-router the page is a standalone page outside
 the navigation layout. An existing page folder is `CLI-018`; a name or route
 already in use (routes compared as `forma info` compares them), a name
-`src/main.rs` imports, a Rust keyword or an item it declares is a usage
-refusal. An island (`src/gen/island.ts`) is put in by the page's syntax tree
+`src/main.rs` imports, binds or uses for a value (the route would serve that
+local), a Rust keyword or an item it declares is a usage refusal. An island (`src/gen/island.ts`) is put in by the page's syntax tree
 (`src/gen/page-file.ts`): one `mount` of a function, whose page is one element.
 Another shape is `CLI-004`, and so is a page that is no `.tsx`, since the
 compiler reads an island's props from their types; a name that is taken in the file, or registered by
@@ -307,7 +309,8 @@ lines end as the file's own do. `--write` stages every file before it renames
 one (`writeAllSafe`), then runs the fast check, types layer included: the
 answer's `check` is its `forma-check/1` object, or its refusal, and the exit
 status is the check's. The answer stays within 12,000 characters: fewer
-findings first, then a diff that says it is cut.
+findings first, then a diff that says it is cut. So does a refusal with a long
+snippet, except in the shell's text form, which prints all of it.
 
 `forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
 `src/commands/check.ts`: a static check that never runs app code. It reads

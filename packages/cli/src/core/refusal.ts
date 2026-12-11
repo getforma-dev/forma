@@ -32,32 +32,39 @@ const SNIPPET_CAP = ANSWER_CAP - 3000;
  * The text a refusal gives to place by hand (CLI-004 from forma add), its
  * lines kept and each stripped; null when it carries none. It is the
  * generator's own text, made of constants and validated names. One too long
- * for the answer (§10) is cut at a line, and says so.
+ * for an answer (§10) is cut at a line, and says so, unless `whole`: the
+ * shell's text form, which has no reason to cut what is to be placed whole.
  */
-function snippetOf(err: CliRefusal | StoppedError | UsageError): string | null {
+function snippetOf(err: CliRefusal | StoppedError | UsageError, whole = false): { text: string; cut: boolean } | null {
   const text = err instanceof CliRefusal ? err.detail?.snippet : undefined;
   if (typeof text !== 'string') return null;
   const lines = text.split('\n').map(stripUnsafeLine);
+  if (whole) return { text: lines.join('\n'), cut: false };
   const total = lines.length;
   const size = (shown: readonly string[]) => JSON.stringify(shown.join('\n')).length;
   while (lines.length > 1 && size(lines) > SNIPPET_CAP) lines.pop();
-  if (lines.length < total) lines.push(`(the snippet is cut to ${lines.length} of its ${total} lines)`);
-  return cap(lines.join('\n'), ANSWER_CAP);
+  const cut = lines.length < total;
+  if (cut) lines.push(`(the snippet is cut to ${lines.length} of its ${total} lines)`);
+  return { text: cap(lines.join('\n'), ANSWER_CAP), cut };
 }
+
+/** The next line in place of a refusal's own, where its snippet is cut: part of a page is no page to place. */
+const SNIPPET_CUT = 'Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand';
 
 export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record<string, unknown> {
   if (err instanceof CliRefusal) {
+    const snippet = snippetOf(err);
     const json: Record<string, unknown> = {
       schema: 'forma-refusal/1',
       ok: false,
       code: err.code,
       meaning: CODES[err.code].meaning,
       message: refusalMessage(err),
-      next: err.next,
+      next: snippet?.cut ? [SNIPPET_CUT] : err.next,
     };
     // A detail adds fields; it never replaces one of the refusal's own.
     for (const [key, value] of Object.entries(err.detail ?? {})) {
-      if (!Object.hasOwn(json, key)) json[key] = key === 'snippet' ? snippetOf(err) : renderDetail(value);
+      if (!Object.hasOwn(json, key)) json[key] = key === 'snippet' && snippet !== null ? snippet.text : renderDetail(value);
     }
     return json;
   }
@@ -92,11 +99,13 @@ function usageMessage(err: StoppedError | UsageError): string {
   return cap(oneLine(err.message), MESSAGE_CAP);
 }
 
-export function refusalText(err: CliRefusal | StoppedError | UsageError): string {
+/** The text form of a refusal. `whole`, as the shell prints it, never cuts a snippet. */
+export function refusalText(err: CliRefusal | StoppedError | UsageError, whole = false): string {
   const head =
     err instanceof CliRefusal ? `forma: ${err.code} ${CODES[err.code].meaning}: ${refusalMessage(err)}` : `forma: ${usageMessage(err)}`;
-  const snippet = snippetOf(err);
-  return [head, ...err.next.map((line) => `next: ${line}`), ...(snippet === null ? [] : ['snippet:', snippet])].join('\n');
+  const snippet = snippetOf(err, whole);
+  const next = snippet?.cut ? [SNIPPET_CUT] : err.next;
+  return [head, ...next.map((line) => `next: ${line}`), ...(snippet === null ? [] : ['snippet:', snippet.text])].join('\n');
 }
 
 /** The last segment of a path, whichever separator it uses. */

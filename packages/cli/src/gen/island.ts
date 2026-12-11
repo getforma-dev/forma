@@ -14,7 +14,7 @@ import { scanRust } from '../core/rust-scan.js';
 import { appShape, readManifest } from '../commands/info.js';
 import type { Door } from './door.js';
 import { editedFile, type Edit, type FileChange } from './diff.js';
-import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
+import { activateLine, isIslandName, islandLines, islandUse, isTakenByJavaScript } from './island-source.js';
 import { ADD_LAYOUT, BROWSER_PAGE } from './page.js';
 import { NotThisShape, readPageFile, registeredIslands, type PageFile } from './page-file.js';
 import { isCrlf, readSource, refuseUnparsed, SOURCE_CAP } from './source.js';
@@ -132,6 +132,7 @@ function islandEdits(text: string, file: PageFile, name: string, awaited: boolea
 export function planIsland(project: Project, config: BuildConfig | null, req: IslandRequest, door: Door): FileChange {
   const { name, page } = req;
   if (!isIslandName(name)) throw new UsageError('the island name must be a PascalCase component name such as Clock (at most 41 letters and digits)', door.help);
+  if (isTakenByJavaScript(name)) throw new UsageError(`the island name ${name} is JavaScript's own name, and no component to the build; pick another`, door.help);
   // Its own refusals first: a build.ts that is a link, or is no text forma can edit by.
   if (readSource(project.root, 'admin/build.ts') === null || config === null) {
     throw new CliRefusal('CLI-003', `${door.subject('island')} needs admin/build.ts, as create-app makes it`, ['forma docs recipes/add-island']);
@@ -175,6 +176,8 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
   for (const taken of [name, `${name}Props`]) {
     if (read.names.has(taken)) throw new UsageError(`${projectText(rel)} already uses the name ${taken}; pick another island name`, door.help);
   }
+  // A quoted key is no name that stands in the file.
+  if (registeredIslands(text, rel).has(name)) throw new UsageError(`${projectText(rel)} already registers an island ${name}; pick another island name`, door.help);
   const beside = registeredBeside(project, config, page, name);
   if (beside !== null) {
     throw new UsageError(`${projectText(beside)} already registers an island ${name}, and the pages of one navigation group share their islands; pick another island name`, door.help);

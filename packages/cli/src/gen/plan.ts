@@ -71,9 +71,9 @@ function addPage(project: Project, config: BuildConfig | null, req: AddRequest, 
   const { name, route, props, island, layout } = req;
   if (route === undefined) throw new UsageError(`${door.subject('page')} needs ${door.arg('route')}, the path of the page, such as ${door.example('route', '/settings')}`, door.help);
   if (req.page !== undefined) throw new UsageError(`${door.arg('page')} is for ${door.subject('island')}; a page names its island with ${door.arg('island')}`, door.help);
-  const { shape, changes } = planPage(project.root, config, { name, route, props, island, layout }, door);
+  const { shape, changes, info } = planPage(project.root, config, { name, route, props, island, layout }, door);
   const flags = [...(props ? ['--props', propsArgument(props)] : []), ...(island ? ['--island', island] : [])];
-  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '), door);
+  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '), door, info);
 }
 
 /** A page's name that a shell line may hold as it is. */
@@ -89,8 +89,8 @@ function addIsland(project: Project, config: BuildConfig | null, req: AddRequest
   return finish(project, { kind: 'island', name, page }, [change], command, door);
 }
 
-function finish(project: Project, added: Added, changes: FileChange[], command: string, door: Door): AddPlan {
+function finish(project: Project, added: Added, changes: FileChange[], command: string, door: Door, said: readonly string[] = []): AddPlan {
   const { text, replaced } = shownDiff(changes.map(unifiedDiff).join(''));
-  const info = replaced ? [`the diff shows ${replaced} character${replaced === 1 ? '' : 's'} of the project's lines by name, as <U+XXXX>; ${door.trueBytes}`] : [];
-  return { project, added, changes, diff: text, info, command };
+  const shown = replaced ? [`the diff shows ${replaced} character${replaced === 1 ? '' : 's'} of the project's lines by name, as <U+XXXX>; ${door.trueBytes}`] : [];
+  return { project, added, changes, diff: text, info: [...said, ...shown], command };
 }

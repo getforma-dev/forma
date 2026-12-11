@@ -8,6 +8,11 @@ export function isIslandName(name: string): boolean {
   return ISLAND.test(name);
 }
 
+/** Whether JavaScript has the name for something that the build needs: a component of that name is none to it (BUILD-610). The others, such as Map and Date, build. */
+export function isTakenByJavaScript(name: string): boolean {
+  return name === 'Promise';
+}
+
 /** The island component, without a line after it. `createSignal` is the page's own name for it. */
 export function islandLines(name: string, createSignal = 'createSignal'): string[] {
   return [

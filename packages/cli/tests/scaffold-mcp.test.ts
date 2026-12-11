@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, commandTableProblems, findCommand, SHELL_COMMANDS } from '../src/core/commands.js';
-import { UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ANSWER_CAP, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { makeStack, tempDir } from './fixtures.js';
 import { call, connect, textOf } from './mcp-client.js';
 import { forma, read, scaffold } from './scaffold-app.js';
@@ -79,6 +79,13 @@ describe('mcp: scaffold', () => {
     expect(String(sc(result).snippet).split('\n').length).toBeGreaterThan(5);
     expect(textOf(result)).toContain('\nsnippet:\n// admin/src/settings/app.tsx, a new file:\n');
     expect(textOf(result)).toContain('\n// src/main.rs, before pages.finalize():\n    let settings_page = ');
+    // One that is cut cannot be placed.
+    const long = await call(client, 'scaffold', { ...PAGE, props: Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',') });
+    const whole = 'Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand';
+    expect(sc(long).next).toEqual([whole]);
+    expect(textOf(long)).toContain(`\nnext: ${whole}\nsnippet:\n`);
+    expect(textOf(long)).toMatch(/\n\(the snippet is cut to \d+ of its \d+ lines\)$/);
+    expect(textOf(long).length).toBeLessThanOrEqual(ANSWER_CAP);
   });
 
   it("speaks of the tool's arguments, and of no flag of the shell", async () => {

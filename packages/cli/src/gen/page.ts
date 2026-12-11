@@ -14,11 +14,13 @@
 // owner is bound (`PageHandle<…>`) and the new page is a standalone page
 // outside the navigation layout. A page inside a router layout (native-router
 // with --layout, or the dashboard's browser router) is CLI-012. Every edit
-// site is a unique anchor (anchors.ts); a miss is CLI-004 with the whole page
-// as its snippet, each part with its place: no part of it was written.
+// site is a unique anchor (anchors.ts), and every name the code stands on is
+// imported (rust-names.ts); a miss is CLI-004 with the whole page as its
+// snippet, each part with its place: no part of it was written.
 
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
+import { parseExpression } from '@babel/parser';
 import { CliRefusal, UsageError } from '../core/codes.js';
 import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
 import { projectPath, projectText } from '../core/render.js';
@@ -26,8 +28,9 @@ import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
 import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
 import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
-import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
+import { activateLine, isIslandName, islandLines, islandUse, isTakenByJavaScript } from './island-source.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
+import { itemNames, notImported, useNames, usedAsValue } from './rust-names.js';
 import { isCrlf, readSource, refuseUnparsed, rustSource, tsSource } from './source.js';
 
 export interface PageRequest {
@@ -44,6 +47,8 @@ export type MainShape = 'route-mode' | 'bound';
 export interface PagePlan {
   shape: MainShape;
   changes: FileChange[];
+  /** What to say of them. */
+  info: string[];
 }
 
 const NAME = /^[a-z][a-z0-9_]*$/;
@@ -76,69 +81,15 @@ export function validateRequest(req: PageRequest, door: Door): void {
     throw new UsageError('the page name must be lowercase letters, digits and _, starting with a letter (at most 40)', help);
   }
   if (RESERVED_NAMES.has(req.name)) throw new UsageError(`the page name ${req.name} is a Rust keyword or a name src/main.rs already uses; pick another`, help);
+  if (isTakenByJavaScript(pascal(req.name))) throw new UsageError(`the page name ${req.name} gives a component named ${pascal(req.name)}, which is JavaScript's own name and no component to the build; pick another`, help);
   if (!ROUTE.test(req.route) || req.route.length > 100) {
     throw new UsageError(`${route} must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"`, help);
   }
   if (req.island !== undefined) {
     if (!isIslandName(req.island)) throw new UsageError(`${island} must be a PascalCase component name such as Toggle`, help);
+    if (isTakenByJavaScript(req.island)) throw new UsageError(`${island} ${req.island} is JavaScript's own name, and no component to the build; pick another`, help);
     if (req.island === pascal(req.name)) throw new UsageError(`${island} ${req.island} has the page component's own name; pick another`, help);
   }
-}
-
-/**
- * The names the `use` declarations of a Rust source bring into scope: each
- * leaf of a use tree, an `as` alias instead of its path, a `self` leaf as the
- * module it names. `as _` and globs bring no name.
- */
-export function useNames(source: string): Map<string, string> {
-  const names = new Map<string, string>();
-  const statements = source.match(/^[ \t]*(?:pub(?:\([^)\n]*\))?\s+)?use\s+[^;]*;/gm) ?? [];
-  for (const statement of statements) {
-    const shown = statement.trim().replace(/\s+/g, ' ');
-    const body = statement.replace(/\/\/[^\n]*/g, '').replace(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+/, '');
-    const tokens = body.match(/(?:r#)?[A-Za-z_][A-Za-z0-9_]*|::|[{},*]/g) ?? [];
-    const prefixes: (string | undefined)[] = [];
-    let last: string | undefined;
-    let pending = false;
-    const emit = (name: string | undefined) => {
-      if (name !== undefined && name !== '_' && !names.has(name.replace(/^r#/, ''))) names.set(name.replace(/^r#/, ''), shown);
-    };
-    for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i]!;
-      if (t === '::' || t === '*') {
-        pending = false;
-      } else if (t === '{') {
-        prefixes.push(last);
-        last = undefined;
-        pending = false;
-      } else if (t === ',' || t === '}') {
-        if (pending) emit(last);
-        pending = false;
-        last = undefined;
-        if (t === '}') prefixes.pop();
-      } else if (t === 'as') {
-        emit(tokens[i + 1]);
-        i++;
-        pending = false;
-      } else {
-        last = t === 'self' ? prefixes.at(-1) : t;
-        pending = true;
-      }
-    }
-    if (pending) emit(last);
-  }
-  return names;
-}
-
-/** The items src/main.rs declares at any depth (fn, const, static, struct, enum, type, mod, trait, union, macro), by name. */
-function itemNames(source: string): Map<string, string> {
-  const names = new Map<string, string>();
-  const items = /\b(fn|const|static|struct|enum|type|mod|trait|union)\s+(?:mut\s+)?((?:r#)?[A-Za-z_][A-Za-z0-9_]*)|\bmacro_rules!\s*([A-Za-z_][A-Za-z0-9_]*)/g;
-  for (const m of source.matchAll(items)) {
-    const name = (m[2] ?? m[3]!).replace(/^r#/, '');
-    if (!names.has(name)) names.set(name, m[3] !== undefined ? `macro_rules! ${name}` : `${m[1]} ${name}`);
-  }
-  return names;
 }
 
 /** The page file. */
@@ -295,7 +246,9 @@ function anchorRefusal(misses: readonly AnchorMiss[], parts: readonly Part[], do
   const first = misses[0]!;
   const others = misses.length > 1 ? ` (and ${misses.length - 1} more site${misses.length > 2 ? 's' : ''})` : '';
   const how = first.found === 0 ? 'matches no line' : first.found === 1 ? 'has no closing line at its indentation' : `matches ${first.found} lines`;
-  return new CliRefusal('CLI-004', `${first.file}: the anchor "${first.anchor}" ${how}${others}; the generator wrote nothing`, [door.place], {
+  const imported = /^use (.*);$/.exec(first.anchor)?.[1];
+  const what = imported === undefined ? `${first.file}: the anchor "${first.anchor}" ${how}` : `${first.file} does not import ${imported}, which the code of the page stands on`;
+  return new CliRefusal('CLI-004', `${what}${others}; the generator wrote nothing`, [door.place], {
     sites: misses,
     snippet: parts.map((p) => [`// ${p.file}, ${p.where}:`, ...p.lines].join('\n')).join('\n\n'),
   });
@@ -306,7 +259,7 @@ const WHERE = {
   entryPoints: 'inside entryPoints: [ ... ]',
   routes: 'inside routes: { ... }',
   ssrEntryPoints: 'inside ssrEntryPoints: { ... }',
-  propsImport: 'at the top, with the other use lines',
+  imports: 'at the top, with the other use lines',
   field: 'inside struct AppState { ... }',
   bind: 'before pages.finalize()',
   literal: 'inside the Arc::new(AppState { ... }) literal',
@@ -315,7 +268,7 @@ const WHERE = {
 };
 
 /** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names. */
-const PLAIN_CSS = /\bcss: \[(?:'[\w.-]{1,40}'(?:, )?){1,4}\]/;
+const PLAIN_CSS = /\bcss: (\[(?:'[\w.-]{1,40}'(?:, )?){1,4}\])/;
 
 /** What src/main.rs has when its pages take their mode from the manifest, as minimal's do: all that the code of such a page stands on. */
 const ROUTE_MODE_CODE = [
@@ -327,10 +280,44 @@ const ROUTE_MODE_CODE = [
   /\bstate\.manifest\b/,
 ];
 
+/** What the code of a page stands on, by the path that src/main.rs imports it by; and what that of a page whose mode is the manifest's does too. */
+const PAGE_IMPORTS = [
+  'forma_ir::PageProps',
+  'forma_server::PageHandle',
+  'forma_server::RenderCtx',
+  'std::sync::Arc',
+  'axum::extract::State',
+  'axum::http::header',
+  'axum::http::StatusCode',
+  'axum::response::IntoResponse',
+  'axum::response::Response',
+  'axum::routing::get',
+];
+const ROUTE_MODE_IMPORTS = ['forma_server::PageConfig', 'forma_server::RouteMode', 'forma_server::render_browser_shell'];
+
+/** The css of the last entry of build.ts's routes, as it is written there; null where that entry does not say it. `entries` is the text between the braces. */
+function lastCss(entries: string): string | null {
+  const text = `({${entries}\n})`;
+  try {
+    // Babel's own node types are loose where this only looks at shapes.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const last = (parseExpression(text, { plugins: ['typescript'] }) as any).properties.at(-1);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const css = last.value.properties.find((p: any) => p.type === 'ObjectProperty' && !p.computed && (p.key.name ?? p.key.value) === 'css').value;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const written = (node: any): string => text.slice(node.start, node.end);
+    const shown = css.type === 'ArrayExpression' ? `[${css.elements.map(written).join(', ')}]` : written(css);
+    return shown.includes('\n') ? null : shown;
+  } catch {
+    return null;
+  }
+}
+
 /** Refuses a name or route the app already uses (exit 2, usage); `main` and `build` are code without its comments. */
 function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, door: Door): void {
   const props = `${pascal(req.name)}Props`;
-  const imported = useNames(main).get(req.name);
+  const imports = useNames(main);
+  const imported = imports.get(req.name);
   const item = itemNames(main).get(req.name);
   // As axum compares two routes, and forma info (BB-142, BB-164).
   const shape = routeShape(req.route);
@@ -345,9 +332,12 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     ((pagesUnread(config).length > 0 || entriesUnknown(config) !== null) && new RegExp(`(['"/])${req.name}(\\.js)?['"]|^\\s*${req.name}\\s*:`, 'm').test(build));
   const checks: [boolean, string][] = [
     [new RegExp(`\\bstruct ${props}\\b`).test(main), `src/main.rs already declares struct ${props}`],
+    [imports.has(props), `src/main.rs already imports ${props}`],
     [new RegExp(`\\bfn ${req.name}\\s*[<(]`).test(main), `src/main.rs already has a fn ${req.name}`],
     [imported !== undefined, `the page name ${req.name} clashes with ${req.name}, which src/main.rs imports (${projectText(imported ?? '', 120)})`],
     [item !== undefined, `the page name ${req.name} clashes with the item ${projectText(item ?? '', 80)} in src/main.rs`],
+    // The route's `get(<name>)` would serve a local of that name, not the page.
+    [usedAsValue(main, req.name), `src/main.rs already uses the name ${req.name}`],
     [new RegExp(`\\b${req.name}_page\\b`).test(main), `src/main.rs already uses ${req.name}_page`],
     [new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(stateBlock), `AppState already has a field ${req.name}`],
     [routed !== undefined, `${routed === undefined ? '' : projectPath(routed.file, { root })} already routes ${req.route}`],
@@ -392,11 +382,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
   const entryLine = `{ entry: 'src/${req.name}/app.tsx', outfile: '${req.name}.js' },`;
   const ssrLine = `${req.name}: 'src/${req.name}/app.tsx',`;
 
-  const propsImported = /\bforma_ir\b/.test(useNames(code).get('PageProps') ?? '');
-
   // main.rs sites.
   const m = new Sites(mainSource);
-  if (!propsImported) m.one(ANCHORS.propsImport, WHERE.propsImport);
+  const uses = notImported(code, [...PAGE_IMPORTS, ...(shape === 'route-mode' ? ROUTE_MODE_IMPORTS : [])]).map((name) => `use ${name};`);
+  m.misses.push(...uses.map((use) => ({ file: mainRel, anchor: use, found: 0, where: WHERE.imports })));
   const state = m.block(ANCHORS.appState, WHERE.field);
   const finalize = m.one(ANCHORS.finalize, WHERE.bind);
   const literal = m.block(ANCHORS.stateLiteral, WHERE.literal);
@@ -416,8 +405,9 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
 
   const lastRoute = routes === null ? '' : (buildSource.code.slice(routes.start + 1, routes.end).filter((l) => l.trim() !== '').at(-1) ?? '');
   const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
-  // The build takes no route without its css.
-  const routeLine = (css = 'css: []') => `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
+  // The build takes no route without its css: the last one's, or none.
+  const css = routes === null ? null : lastCss(buildSource.code.slice(routes.start + 1, routes.end).join('\n'));
+  const routeLine = (list: string) => `${quote}${req.route}${quote}: { js: ['${req.name}'], css: ${list} },`;
   const page = pageSource(req.name, props.fields, req.island);
 
   const misses = [...m.misses, ...b.misses];
@@ -427,9 +417,9 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
       [
         { file: pageRel, where: 'a new file', lines: page.trimEnd().split('\n') },
         { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
-        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine(PLAIN_CSS.exec(buildSource.code.join('\n'))?.[0])}`] },
+        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine(PLAIN_CSS.exec(buildSource.code.join('\n'))?.[1] ?? '[]')}`] },
         { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
-        ...(propsImported ? [] : [{ file: mainRel, where: WHERE.propsImport, lines: ['use forma_ir::PageProps;'] }]),
+        ...(uses.length === 0 ? [] : [{ file: mainRel, where: WHERE.imports, lines: uses }]),
         { file: mainRel, where: 'above struct AppState', lines: parts.struct },
         { file: mainRel, where: WHERE.field, lines: [`    ${parts.field}`] },
         { file: mainRel, where: WHERE.bind, lines: parts.bind },
@@ -453,9 +443,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     { at: favicon, lines: [`${indentAt(mainSource, favicon)}${parts.route}`] },
     { at: itemStart(mainSource, faviconFn), lines: [...parts.handler, ''] },
   ];
-  const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine(/css: \[[^\]]*\]/.exec(lastRoute)?.[0])), entryIn(buildSource, ssr!, ssrLine)];
+  const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine(css ?? '[]')), entryIn(buildSource, ssr!, ssrLine)];
   return {
     shape,
+    info: css === null ? [`${buildRel}'s last route does not say its css in a form forma reads, so ${req.route} has css: [], which is no stylesheet: put its css there`] : [],
     changes: [
       newFile(pageRel, page),
       editedFile(buildRel, build, insert(build, buildIns)),

@@ -9,7 +9,7 @@ import type { BuildConfig } from '../core/entries.js';
 import { blankRust } from '../core/rust-scan.js';
 import { readSafeBytes, TOO_LARGE } from '../core/safe-write.js';
 import { projectText } from '../core/render.js';
-import type { Source } from './anchors.js';
+import type { RustSource, Source } from './anchors.js';
 
 /** The most of one file that forma add reads: what forma's own readers of build.ts and main.rs take. */
 export const SOURCE_CAP = 1024 * 1024;
@@ -53,8 +53,11 @@ function blankTs(text: string): string {
 
 const linesOf = (text: string) => text.replace(/\n$/, '').split('\n');
 
-export function rustSource(text: string): Source {
-  return { lines: linesOf(text), code: linesOf(blankRust(text)) };
+export function rustSource(text: string): RustSource {
+  const lines = linesOf(text);
+  // A mark before each line goes where a comment or a string holds the line's start.
+  const marked = blankRust(lines.map((line) => `;${line}`).join('\n')).split('\n');
+  return { lines, code: linesOf(blankRust(text)), inside: marked.map((line) => !line.startsWith(';')) };
 }
 
 export function tsSource(text: string): Source {

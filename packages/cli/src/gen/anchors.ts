@@ -56,10 +56,18 @@ export function blockEnd(source: Source, start: number): number {
   return -1;
 }
 
-/** The first line of the item that stands at a line: the attributes and comments right above it are its own. */
-export function itemStart(source: Source, line: number): number {
+/** A Rust file, and for each of its lines whether it starts inside a comment or a string. */
+export interface RustSource extends Source {
+  inside: readonly boolean[];
+}
+
+/** The first line of the item that stands at a line: the attributes and comments right above it are its own, and a blank line inside one is no end of it. */
+export function itemStart(source: RustSource, line: number): number {
+  const blank = (i: number) => source.lines[i]!.trim() === '' && !source.inside[i];
   let at = line;
-  while (at > 0 && source.lines[at - 1]!.trim() !== '' && !/[};]$/.test(source.code[at - 1]!.trim())) at--;
+  while (at > 0 && !blank(at - 1) && !/[};]$/.test(source.code[at - 1]!.trim())) at--;
+  // A comment that starts after the code above it ends first.
+  while (source.inside[at]) at++;
   return at;
 }
 
@@ -91,7 +99,6 @@ export function entryIndent(source: Source, block: Block): string {
 /** The anchors, by site. */
 export const ANCHORS = Object.freeze({
   appState: { file: 'src/main.rs', shown: 'struct AppState {', test: (l: string) => l.trim() === 'struct AppState {' },
-  propsImport: { file: 'src/main.rs', shown: 'use forma_ir::PageProps;', test: (l: string) => l.trim() === 'use forma_ir::PageProps;' },
   finalize: { file: 'src/main.rs', shown: 'pages.finalize()', test: (l: string) => /^\s*pages\.finalize\(\)/.test(l) },
   stateLiteral: { file: 'src/main.rs', shown: 'Arc::new(AppState {', test: (l: string) => /Arc::new\(AppState \{\s*$/.test(l) },
   favicon: { file: 'src/main.rs', shown: '.route("/favicon.ico", get(favicon))', test: (l: string) => l.includes('.route("/favicon.ico", get(favicon))') },
