@@ -94,7 +94,7 @@ Without the tool (it cannot be installed), done means: the frontend build exits
 0 in `admin/` (minimal: `npm run build:ssr`; others: `npm run build`);
 `cargo build --locked` exits 0 at the app root; `cargo run` prints
 `FORMA_LISTENING` with no BIND or LOAD line before it; a GET of each route
-returns 200; and you stopped the server.
+without a parameter returns 200; and you stopped the server.
 
 ## 6. Docs
 

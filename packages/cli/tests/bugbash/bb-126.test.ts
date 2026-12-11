@@ -2,7 +2,10 @@
 // that names no file. For a browser page forma check said "no findings", exit
 // 0, and nothing else; for the browser entry of a server-rendered page it gave
 // an ENOENT at the page's other file. The build fails on exactly that path, so
-// it is the page's CHECK-001 there, whichever kind of entry it is.
+// it is the page's CHECK-001 there, whichever kind of entry it is. Excepted
+// (D74(b)): a server-rendered page of an app without @getforma/compiler. None
+// of its pages is checked, check says so (BB-128), and the build reports the
+// missing file.
 
 import { rmSync } from 'node:fs';
 import path from 'node:path';
@@ -47,8 +50,7 @@ describe('BB-126: an entry that names no file is the page\'s CHECK-001, at the p
     expect(r.exit).toBe(2);
   });
 
-  // A server-rendered page of such an app is not checked at all, and check says so (BB-128):
-  // check-fast.test.ts has one whose entries are not there, exit 0.
+  // Its server-rendered page is the exception: check-fast.test.ts has an app whose entries are not there, exit 0.
   it('a browser app with no compiler', async () => {
     const root = makeCheckApp(tempDir(), {}, BUILD_TS.replace('ssr: true', 'ssr: false').replace('src/about/', 'src/abuot/'));
     rmSync(path.join(root, 'admin', 'node_modules', '@getforma', 'compiler'), { recursive: true });
