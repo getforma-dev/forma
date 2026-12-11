@@ -43,9 +43,13 @@
 // for that too, so that a failed load can be tried again (BB-113). A toolchain
 // without `worker` (a caller that embeds a command, the tests' in-memory
 // transport) builds on the calling thread, with the same engine.
+//
+// The types worker (BB-153, types-host.ts): where there is a `worker`, the
+// app's TypeScript runs in a thread of its own too, kept as long.
 
 import { compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, type CompilerFacts, type LoadedEsbuild } from './compiler.js';
 import { compilerWorker, type CompilerWorker } from './compiler-host.js';
+import { typesWorker, type TypesWorker } from './types-host.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
 
 export interface Toolchain {
@@ -59,6 +63,8 @@ export interface Toolchain {
   typescript(npmDir: string): LoadedTypeScript | null;
   /** Runs the entries' bundles off the calling thread (compiler-host.ts). Absent: they run on it, with compiler() and esbuild(). */
   worker?: CompilerWorker;
+  /** Runs the types layer off the calling thread (types-host.ts). Absent: it runs on it, with typescript(). */
+  types?: TypesWorker;
   /** Lets go of the app's compiler, so the next call loads it, and what it imports, as they are on disk then (BB-121). Absent where every call does. */
   reload?(npmDir: string): void;
   /** Ends the session: stops what it keeps running once no call holds it. Absent on the shell door's toolchain. */
@@ -73,19 +79,21 @@ export const freshToolchain: Toolchain = Object.freeze({
   typescript: loadTypeScript,
 });
 
-/** The shell door's toolchain for a run that is the process: freshToolchain, with the bundles in a worker that close() ends. */
+/** The shell door's toolchain for a run that is the process: freshToolchain, with the bundles and TypeScript in workers that close() ends. */
 export function workerToolchain(): Toolchain & { close(): Promise<void> } {
   const worker = compilerWorker();
-  return { ...freshToolchain, worker, close: () => worker.close() };
+  const types = typesWorker();
+  return { ...freshToolchain, worker, types, close: async () => void (await Promise.all([worker.close(), types.close()])) };
 }
 
 /**
  * A toolchain that resolves each package once per npm directory and keeps
  * what loaded. With `worker`, the bundles run in one worker thread kept for
- * the session.
+ * the session, and TypeScript in another.
  */
 export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
   const worker = opts.worker ? compilerWorker() : null;
+  const types = opts.worker ? typesWorker() : null;
   const compilers = new Map<string, Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>>();
   const esbuilds = new Map<string, Promise<LoadedEsbuild>>();
   const typescripts = new Map<string, LoadedTypeScript>();
@@ -207,9 +215,10 @@ export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
     },
     async close() {
       closing = true;
-      await Promise.all([held === 0 ? stopEsbuilds() : Promise.resolve(), worker?.close()]);
+      await Promise.all([held === 0 ? stopEsbuilds() : Promise.resolve(), worker?.close(), types?.close()]);
     },
     ...(worker ? { worker } : {}),
+    ...(types ? { types } : {}),
   };
   return toolchain;
 }

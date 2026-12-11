@@ -8,13 +8,15 @@
 // when it is a different version (planReexec / runReexec); the MCP door turns
 // that off.
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
+import { rangeAdmitsMinor } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -215,13 +217,36 @@ function sideInText(side: readonly Mismatch[]): string {
 }
 
 /**
+ * The Forma crates the app's Cargo.toml asks for at versions that leave out
+ * the Forma minor `minor` (BB-147: `=3.1.0`), or in words this does not read:
+ * cargo refuses to move those.
+ */
+function pinnedCrates(project: Project, minor: string): string[] {
+  const read = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+  const found = new Set<string>();
+  const tables: TomlValue[] = [read.ok ? readToml(read.text) : null];
+  for (const table of tables) {
+    if (typeof table !== 'object' || table === null) continue;
+    for (const [key, value] of Object.entries(table)) {
+      tables.push(value);
+      const version = typeof value === 'object' && value !== null && !Array.isArray(value) ? value.version : value;
+      if (!(RELEASE_CRATES as readonly string[]).includes(key) || typeof version !== 'string') continue;
+      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`.
+      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)/, '^')).join(' ');
+      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(key);
+    }
+  }
+  return RELEASE_CRATES.filter((name) => found.has(name));
+}
+
+/**
  * The answer for an app whose own packages are at different Forma minors, as
  * read; null when they agree, or no crate was read (BB-116). No CLI can match
  * such an app, so no line names another one: an npm side that is apart, or
  * behind the CLI, is brought to the CLI's minor; else Cargo.lock is brought to
- * npm's version.
+ * npm's version, after the crates that Cargo.toml pins elsewhere.
  */
-function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
+function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
   if (crates.length === 0) return null;
   const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
   if (minors.size < 2) return null;
@@ -236,8 +261,10 @@ function disagreement(npm: readonly Mismatch[], crates: readonly Mismatch[], cli
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
   // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
   if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  const pinned = npmIsOff ? [] : pinnedCrates(project, npmMinor);
+  const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
-    next: old ? [UPGRADE_GUIDE_LINE, ...lines] : lines,
+    next: [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
     message: `Forma versions differ: npm has ${sideInText(npm)} and Cargo.lock has ${sideInText(crates)}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
   };
 }
@@ -356,7 +383,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
-  const apart = disagreement(npm, locked, cliVersion);
+  const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {
     versions: full,
@@ -484,24 +511,60 @@ export function planReexec(project: Project, opts: ReexecOptions): ReexecPlan | 
   return { bin, version: pkg.version };
 }
 
-/** Runs the app's CLI with the same arguments and returns its exit status. */
-export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessEnv, cwd: string): number {
-  const result = spawnSync(process.execPath, [plan.bin, ...argv], {
-    cwd,
-    stdio: 'inherit',
-    env: { ...env, [REEXEC_ENV]: '1' },
-  });
-  if (result.error) {
-    // The app's CLI could not be started: the launch folder went between this
-    // CLI's start and the spawn (BB-031's race), or node itself cannot be run.
-    // The environment (CLI-003), never an uncoded failure.
-    const errno = (result.error as NodeJS.ErrnoException).code;
-    throw new CliRefusal(
+/** The signals that stop a command: the app's CLI gets each one the typed forma does. */
+const STOPS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/**
+ * Runs in the app's CLI, whatever its version, before its own code: it stops,
+ * as a SIGTERM stops it, once the forma that was typed is gone and the channel
+ * between them closes. The channel keeps neither running.
+ */
+const WATCHES_TYPED = "if (process.channel) { process.on('disconnect', () => process.kill(process.pid, 'SIGTERM')); process.channel.unref(); }";
+
+/**
+ * Runs the app's CLI with the same arguments and gives its exit status; dies
+ * of the signal it died of (BB-149). On POSIX it is in a session of its own,
+ * so that a Ctrl-C reaches it once, from here, and not from the terminal too.
+ */
+export function runReexec(plan: ReexecPlan, argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
+  // The app's CLI could not be started: the launch folder went between this
+  // CLI's start and the spawn (BB-031's race), or node itself cannot be run.
+  // The environment (CLI-003), never an uncoded failure.
+  const notStarted = (err: unknown) => {
+    const errno = (err as NodeJS.ErrnoException).code;
+    return new CliRefusal(
       'CLI-003',
       `the app's own forma CLI could not be started${typeof errno === 'string' ? ` (${errno})` : ''}; the working folder may no longer exist`,
       ['cd into the app folder, then re-run the command'],
     );
+  };
+  try {
+    statSync(cwd);
+  } catch (err) {
+    throw notStarted(err);
   }
-  if (typeof result.status === 'number') return result.status;
-  return 1;
+  const posix = process.platform !== 'win32';
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(WATCHES_TYPED)}`, plan.bin, ...argv], {
+      cwd,
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      env: { ...env, [REEXEC_ENV]: '1' },
+      detached: posix,
+    });
+    // On Windows the console tells the app's CLI itself; here it is only outlived.
+    const stop = (signal: NodeJS.Signals) => void (posix && child.kill(signal));
+    for (const signal of STOPS) process.on(signal, stop);
+    const over = () => {
+      for (const signal of STOPS) process.off(signal, stop);
+    };
+    child.on('error', (err) => {
+      over();
+      reject(notStarted(err));
+    });
+    child.on('exit', (code, signal) => {
+      over();
+      if (signal !== null) process.kill(process.pid, signal);
+      resolve(code ?? 1);
+    });
+  });
 }

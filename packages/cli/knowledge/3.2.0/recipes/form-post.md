@@ -59,5 +59,5 @@ async fn add_count(
 ## 3. Check, then done
 
 1. In `admin/`, `forma check`.
-2. In `admin/`, `forma verify full` must exit 0 (it GETs each page; it does not post).
+2. In `admin/`, `forma verify full` must exit 0 (it GETs each route without a parameter; it does not post).
 3. Try the post: `FORMA_PORT=0 cargo run` prints `FORMA_LISTENING http://127.0.0.1:<port>`; then `curl -i -X POST --data amount=5 http://127.0.0.1:<port>/count` answers `303` with `location: /`, and `curl http://127.0.0.1:<port>/` shows the count 12. Stop the server afterwards.

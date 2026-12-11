@@ -19,10 +19,11 @@
 // re-executes another CLI: if this bin's version is not the version of
 // <root>/admin/node_modules/@getforma/cli, it refuses at startup with CLI-001.
 // The app's compiler, esbuild and typescript are resolved once per session
-// (src/core/toolchain.ts) and every call reuses them and TypeScript's warm
-// builder program. With --docs-only only explain and docs answer: check and
-// info stay listed (one tool list for both modes) but answer CLI-005, and no
-// compiler, TypeScript or app module is loaded.
+// (src/core/toolchain.ts), in two worker threads that end with the session, and
+// every call reuses them and TypeScript's warm builder program. With
+// --docs-only only explain and docs answer: check and info stay listed (one
+// tool list for both modes) but answer CLI-005, and no compiler, TypeScript or
+// app module is loaded.
 //
 // Only the SDK's low-level Server and its stdio transport are used; tsup
 // bundles them into dist, so the SDK is a devDependency (D38). Nothing here
@@ -339,6 +340,18 @@ export function routeConsoleToStderr(): () => void {
   };
 }
 
+/**
+ * Keeps the process's stdout for the transport, for the life of the process
+ * (BB-152): whatever else writes to it (a library's process.stdout.write, a
+ * stray console line) goes to stderr. Returns the one write that still
+ * reaches stdout.
+ */
+function ownStdout(): typeof process.stdout.write {
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = process.stderr.write.bind(process.stderr);
+  return write;
+}
+
 /** The calls a session has accepted and not yet answered. */
 export interface AcceptedCalls {
   /** Resolves when every request the transport delivered has had its response written, or was cancelled; at once when none is open. */
@@ -464,6 +477,7 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   };
   // For the life of the process: the function that gives the console back is for tests, and is not kept.
   if (stdio) routeConsoleToStderr();
+  const writeOut = stdio ? ownStdout() : process.stdout.write.bind(process.stdout);
   let calls: AcceptedCalls | null = null;
   let ending = false;
   // stdin's 'end' and 'close' both come here; the session closes once, after the last accepted call is answered.
@@ -491,7 +505,7 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
         done();
         return;
       }
-      process.stdout.write(chunk, (err) => {
+      writeOut(chunk, (err) => {
         if (err && readerGone(err)) {
           readerLeft = true;
           ending = true;

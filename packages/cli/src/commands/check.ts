@@ -19,7 +19,7 @@
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
@@ -31,6 +31,7 @@ import {
   CLI_CATALOGUE,
   compilerInstalled,
   MAX_STALLED_ENTRIES,
+  missingEntry,
   NOT_INSTALLED,
   transformVerdict,
   type LoadedCompiler,
@@ -42,7 +43,7 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
-import { callsInfo, entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
@@ -130,10 +131,6 @@ function deniedEntry(page: string, file: string): RawDiagnostic {
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
 export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
-  if (!compilerInstalled(project.npmDir)) {
-    layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}`);
-    return layer;
-  }
   const config = readBuildConfig(project);
   if (!config) {
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
@@ -145,10 +142,20 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   layer.info.push(...unreadInfo(config, 'the check'));
   const entries: SsrEntry[] = [];
-  // Entries a permission denies: findings, not skips (deniedEntry).
-  const denied: RawDiagnostic[] = [];
+  // Entries that are not there, or that a permission denies: findings, not skips.
+  const failed: RawDiagnostic[] = [];
   const declared = ssrEntries(config);
+  if (!compilerInstalled(project.npmDir)) {
+    // BB-128: of pages it did not read, no absence is claimed (D71f).
+    const none = entriesUnknown(config) === null && !config.calls;
+    const pages = declared.length > 0 ? 'the server-rendered pages that build.ts declares were not checked' : none ? 'no page is server-rendered' : 'any server-rendered page that build.ts declares was not checked';
+    layer.info.push(`compiler layer n/a: ${NOT_INSTALLED}, so ${pages}`);
+    return layer;
+  }
+  const repeated = repeatedPages(config);
   for (const entry of declared) {
+    // Two entries for one page: the lint layer's finding, on build.ts (BB-127).
+    if (repeated.has(entry.page)) continue;
     const files = entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client];
     // The file that is refused is the one named, with the check's own reason (BB-029).
     let refused: ContainmentRefusal | null = null;
@@ -166,8 +173,14 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     if (refused !== null) {
       // Only 'denied' is the page's own failure; a path that is outside, or
       // through a link that does not resolve, is one the check will not read.
-      if (refused.why === 'denied') denied.push(deniedEntry(entry.page, refusedFile));
+      if (refused.why === 'denied') failed.push(deniedEntry(entry.page, refusedFile));
       else layer.info.push(skippedEntryInfo(entry.page, refusedFile, ctx, containmentReason(refused.why)));
+      continue;
+    }
+    // A file that is not there (BB-126): the page's finding, as a denied one is.
+    const missing = files.filter((file) => !existsSync(file));
+    if (missing.length > 0) {
+      failed.push(...missing.map((file) => missingEntry('compiler', entry.page, file)));
       continue;
     }
     // A FIFO or device at an entry would hang the compiler's read (BB-002).
@@ -180,7 +193,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     // path, not the errno's own text from the compiler's read.
     const closed = files.find(deniedToRead);
     if (closed !== undefined) {
-      denied.push(deniedEntry(entry.page, closed));
+      failed.push(deniedEntry(entry.page, closed));
       continue;
     }
     // The same for what the compiler and esbuild read from the entry on: a
@@ -196,7 +209,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     }
     entries.push(entry);
   }
-  if (entries.length === 0 && denied.length === 0) {
+  if (entries.length === 0 && failed.length === 0) {
     // Entries that were read and all skipped are not "no entries" (BB-002,
     // BB-022), and neither are entries that could not be read (BB-016).
     const unknown = entriesUnknown(config);
@@ -213,6 +226,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   const { compiler, reason } = await toolchain.compiler(project.npmDir);
   if (!compiler) {
     layer.info.push(`compiler layer n/a: ${reason}`);
+    // What was found without it stands (BB-126).
+    layer.diagnostics = failed;
     return layer;
   }
   let checked: RawDiagnostic[] = [];
@@ -246,7 +261,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
       }
     }
   }
-  if (stalled === entries.length && denied.length === 0) {
+  if (stalled === entries.length && failed.length === 0) {
     // As above: entries that were all skipped are not a layer that ran. An
     // entry a permission denies is a finding, not a skip (BB-029).
     layer.info.push('compiler layer n/a: every server-rendered entry was skipped');
@@ -254,7 +269,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   }
   // In the order build.ts declares the pages (the sort is stable).
   const order = new Map(declared.map((entry, i) => [entry.page, i]));
-  layer.diagnostics = [...denied, ...checked].sort((a, b) => (order.get(a.page) ?? 0) - (order.get(b.page) ?? 0));
+  layer.diagnostics = [...failed, ...checked].sort((a, b) => (order.get(a.page) ?? 0) - (order.get(b.page) ?? 0));
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
   return layer;
@@ -376,12 +391,16 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
-    // A run that is the process builds in a worker of its own (BB-068), ended
-    // with the run; a caller that embeds the command builds on its thread.
+    // A run that is the process builds, and runs TypeScript, in workers of its
+    // own (BB-068, BB-153), ended with the run; a caller that embeds the
+    // command runs both on its thread.
     const own = ctx.toolchain === undefined && ctx.ownsProcess ? workerToolchain() : null;
     const toolchain = ctx.toolchain ?? own ?? freshToolchain;
     let data: CheckData;
     try {
+      // Asked before the compiler layer, so that the two run side by side (BB-153); a refusal is thrown where it is awaited.
+      const typesAsked = args.noTypes ? undefined : toolchain.types?.layer(project);
+      typesAsked?.catch(() => {});
       const compiler = await compilerLayer(project, pathCtx, toolchain);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
       const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
@@ -396,7 +415,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       });
       const types = args.noTypes
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-        : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+        : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
       await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
       const log = logText ? logLayer(project, config, logText) : null;

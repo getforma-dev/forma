@@ -29,7 +29,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   [VERIFY_CARGO_FAILED]: {
     title: 'The Rust build failed',
     why: 'cargo or rustc refused to build the server crate (the message starts with rustc\'s own code), so there is no binary to start.',
-    fix: 'Fix the Rust error at its file:line, then run forma verify full again.',
+    fix: 'Fix the error the message names, then run forma verify full again.',
   },
   [VERIFY_SERVER_EXITED]: {
     title: 'The server exited before verify finished its requests',
@@ -38,8 +38,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   [VERIFY_PAGE_STATUS]: {
     title: 'A page did not answer 200',
-    why: 'A GET of a parameterless route from the manifest answered another status, or nothing. A RENDER finding for the same route names the cause when the server logged one.',
-    fix: "Check the route's handler in src/main.rs and the route in build.ts, then run forma verify full again.",
+    why: 'A GET of a route without a parameter was answered with another status, or not within 10 s. A redirect elsewhere, a 401 or a 403 is no error: verify asks as a visitor who is not signed in. A RENDER finding for the same route names the cause when the server logged one; a route that build.ts declares and nobody serves answers 404.',
+    fix: "Check the route's handler in src/main.rs and the route in build.ts. For a not-found page: its own route answers 200, and the fallback that shows the same page answers 404. Then run forma verify full again.",
   },
   [VERIFY_NEVER_LISTENED]: {
     title: 'The server never listened',
@@ -59,7 +59,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   'CLI-007': {
     title: CODES['CLI-007'].meaning,
     why: 'build.ts declares this page server-rendered, but the build\'s output folder serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing manifest.json in its output folder in this run, so the dist is an earlier build\'s and the binary would embed it.',
-    fix: 'Build with the SSR script (npm run build:ssr where the app\'s package.json is, which passes --ssr to build.ts and writes the output folder), then run forma verify full again.',
+    fix: 'Run the app\'s own build script (build:ssr where its package.json has one, else build): it must server-render the pages build.ts declares (--ssr) and write the folder the server embeds. Then run forma verify full again.',
   },
   'CLI-008': {
     title: CODES['CLI-008'].meaning,
@@ -68,8 +68,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-010': {
     title: CODES['CLI-010'].meaning,
-    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, or a permission error.',
-    fix: 'Run cargo fetch --locked once with network approval, or leave the sandbox that refused it, then run forma verify full again.',
+    why: 'cargo or npm could not start, reach the registry or write a file, or a local connection was refused: a sandbox without network (E403, EPERM), no DNS, a permission error, or a full disk.',
+    fix: 'Run cargo fetch --locked once with network approval, leave the sandbox that refused it, or free disk space, as the message says; then run forma verify full again.',
   },
   'CLI-014': {
     title: CODES['CLI-014'].meaning,

@@ -48,7 +48,7 @@ It needs Node.js 22 or later; `forma verify full` also needs cargo.
 forma info                       # the app: root, versions, pages, routes, modes, Rust props structs, navigation groups
 forma check                      # static check, runs nothing: compiler, lint and TypeScript findings at file:line
 forma verify build               # the frontend build, with its findings
-forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route
+forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route without a parameter
 forma explain <CODE>             # why, the fix, and a failing and a passing example
 forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
 forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
@@ -75,8 +75,9 @@ server log; `forma verify full --timeout <seconds>` (default 540);
    The first run compiles Rust: allow 10 minutes, or run it in the background.
 
 A clean `forma check` is not done: only `verify full` builds the app, starts
-its server and requests each page. It runs the app's `main()`, so never run it
-with production credentials in the environment.
+its server and requests each page without a parameter in its route (open one
+like `/blog/:slug` yourself). It runs the app's `main()`, so never run it with
+production credentials in the environment.
 
 ## Exit statuses
 
@@ -107,7 +108,7 @@ general one.
 | `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
 | `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
 | `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
-| `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
+| `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
 | `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
@@ -252,7 +253,8 @@ Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
 compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
 a types layer that fails (a `typescript` without the JS API, an exception
-inside TypeScript), and the compiler and lint findings are kept.
+inside TypeScript, or its worker out of time or memory), and the compiler and
+lint findings are kept.
 
 `forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
 server startup log the agent captured (the app binary's stderr, or both streams
@@ -280,11 +282,12 @@ in one info line.
 and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
 are listed, but the check exits 0 with `ok: true` (`done` stays false).
 
-`forma info` lists each page `admin/build.ts` declares: its route, the mode
+`forma info` lists each page `admin/build.ts` declares: its routes, the mode
 build.ts declares (`ssr` or `browser`), the mode the last build left in
 `admin/dist/manifest.json` (`ssr`, `browser` or `missing`), its entry and the
-`#[derive(PageProps)]` struct it binds in `src/main.rs` or `src/lib.rs` (a read-only
-text scan, `src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
+`#[derive(PageProps)]` struct it binds in the app's crate or in one inside the app
+that `Cargo.toml` names by path (a read-only text scan, `src/core/rust-scan.ts`;
+never cargo). Navigation groups show their owners and,
 from the manifest, their outlets. A page declared `ssr` that the last build left
 in browser mode is flagged `CLI-007` with the SSR build as the next line,
 written for the folder the command ran in (`npm run build:ssr` in `admin/`,
@@ -300,8 +303,8 @@ changes the exit status.
 
 The whole answer stays within the renderer's 12,000-character cap, text and
 JSON alike, as `forma check` does: at most 200 pages from `--cursor`, at most
-32 navigation groups, 64 owners and 64 outlets per group and 64 fields per
-struct, then fewer until it fits. Any cut sets `truncated: true` and says what
+32 navigation groups, 64 owners and 64 outlets per group, 64 routes per page
+and 64 fields per struct, then fewer until it fits. Any cut sets `truncated: true` and says what
 was left out in an `info` line; `pages_total` counts every page, and when more
 pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 
@@ -309,7 +312,7 @@ pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 `src/commands/verify.ts`) is the one command that executes, and `verify full`
 is the done command: the app's `build:ssr` (else `build`) script through npm,
 then `cargo build --locked`, then the app binary on a free loopback port and
-one GET per route. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
+one GET per route without a parameter. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
 RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
 leaves and `stale:true` when an input changed mid-run. Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a

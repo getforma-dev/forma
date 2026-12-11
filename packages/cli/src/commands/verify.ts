@@ -12,7 +12,8 @@
 //      CLI-010 network or permission, CLI-011 an out-of-date Cargo.lock);
 //   4. the binary on a free loopback port: BIND and LOAD refusals before
 //      FORMA_LISTENING, BIND-201 warnings, CLI-008 off loopback;
-//   5. one GET per parameterless manifest route; non-200 and RENDER codes;
+//   5. one GET per parameterless manifest route; non-200 (but a redirect
+//      elsewhere, 401 and 403: BB-123) and RENDER codes;
 //   6. the tree stopped, the dist mode left behind stated, stale:true when an
 //      input changed while verify ran.
 // Every child runs under exec.ts: own process group, pidfile, watchdog,
@@ -55,14 +56,15 @@ import {
   parseBuildOutput,
   readDiagnosticsJson,
   readManifest,
+  scriptLines,
   VERIFY_BUILD_FAILED,
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
-import { changedInputs, inBuildWorking, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
+import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
@@ -70,6 +72,7 @@ import {
   CHECK_NEXT,
   displayPath,
   isInsideRel,
+  MESSAGE_CAP,
   projectPath,
   projectText,
   renderCatalogue,
@@ -81,11 +84,12 @@ import {
   type RawVerifyDiagnostic,
   type StepState,
   type VerifyData,
+  type VerifyInput,
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
-import { exitCause, localRefusalFinding, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -108,7 +112,8 @@ const npmCiIn = (where: string) => `npm ci ${where} (with network approval), the
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
-  fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
+  /** `placed`: whether a finding has a file and line (BB-129). */
+  fixThenVerify: (level: 'build' | 'full', placed: boolean) => `Fix each finding${placed ? ' at its file:line' : ''}, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
   /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
@@ -121,8 +126,8 @@ export const VERIFY_NEXT = Object.freeze({
   /** The line for the templates' layout (the npm folder is admin/); ssrBuildIn is the same line for any app (BB-067). */
   ssrBuild: ssrBuildIn('in admin/'),
   ssrBuildIn,
-  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
-  oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
+  /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the app's build line. */
+  oneDist: (build: string) => `Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then ${build}`,
   /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
   literalOutput: (file: string) => `Write outputDir as a literal string in the build() call of ${file}, then run forma verify full`,
   /** The same, where the literal is there and a call may change it. */
@@ -203,6 +208,27 @@ export interface RunState {
   info: string[];
   steps: Partial<Record<VerifyStep, StepState>>;
   next: string[];
+  /** What the tool of the step that failed printed, its progress left out (BB-129). */
+  printed?: NonNullable<VerifyInput['output']>;
+  /** The folders cargo metadata says cargo writes (BB-150). */
+  cargoWrites?: string[];
+}
+
+/** The codes whose finding says little more than that a step's tool failed, when it has no place. */
+const TOOL_FAILED: ReadonlySet<string> = new Set([VERIFY_BUILD_FAILED, VERIFY_CARGO_FAILED, VERIFY_SERVER_EXITED, VERIFY_NEVER_LISTENED, 'CLI-010']);
+
+/**
+ * What the failed step's tool printed, when a finding of that step has no
+ * file and line (BB-129): a cause verify did not recognise is never lost.
+ */
+function printedOf(st: RunState): RunState['printed'] {
+  const layer = st.printed && ({ build: 'build', cargo: 'rust' } as Partial<Record<VerifyStep, VerifyLayer>>)[st.printed.step];
+  return st.diagnostics.some((d) => d.severity === 'error' && !d.file && d.layer === (layer ?? 'serve') && TOOL_FAILED.has(d.code)) ? st.printed : undefined;
+}
+
+/** cargo's lines, for the answer's last lines: its stderr without its progress, under rustc's own text. */
+function cargoLines(stderr: string, rustc: readonly string[] = []): string[] {
+  return [...rustc, stderr].flatMap((text) => text.split(/\r?\n/)).filter((line) => !isCargoProgress(line));
 }
 
 /** A child ended by a signal that this session neither forwarded nor sent at a timeout (D51, CLI-014). */
@@ -314,6 +340,11 @@ export function inNpmFolder(project: Project): string {
   return shown === '.' ? 'in the app root' : `in ${shown}/`;
 }
 
+/** The app's build as a next line gives it: the script verify ran, where it ran; an app without build:ssr has no other to name (BB-130). */
+function ownBuild(project: Project): string {
+  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build');
+}
+
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
 export function outputShown(project: Project, config: BuildConfig | null): string {
   return projectPath(outputFolder(project, config), { root: project.root });
@@ -363,6 +394,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     return false;
   }
   const failed = r.code !== 0;
+  if (failed) st.printed = { step: 'build', lines: scriptLines(r.stderr, r.stdout) };
   const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir, r), project.npmDir, 'output');
   // The diagnostics JSON is this build's only when this run wrote it, told as
   // the manifest is (by its stamp, not by its time alone: BB-063's class). One
@@ -420,7 +452,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       st.diagnostics.push(
         cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${projectPath(e.manifest, ctx)} in this run, and the server embeds ${projectPath(e.dir, ctx)}; ${left}`, { file: e.file, line: e.line }),
       );
-      st.next.push(VERIFY_NEXT.oneDist);
+      st.next.push(VERIFY_NEXT.oneDist(ownBuild(project)));
       return false;
     }
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
@@ -442,8 +474,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
-      // The script verify ran, where it ran: an app without build:ssr has no other to name.
-      st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), script));
+      st.next.push(ownBuild(project));
       return false;
     }
   }
@@ -461,7 +492,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${projectText(route)} is a browser shell, but build.ts declares its page ${projectText(page)} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
-  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
+  if (browser.length) st.next.push(ownBuild(project));
   return browser.length === 0;
 }
 
@@ -500,7 +531,7 @@ export function embedLevel(project: Project, config: BuildConfig | null, st: Run
       { file: link.file, line: link.line },
     ),
   );
-  st.next.push(VERIFY_NEXT.oneDist);
+  st.next.push(VERIFY_NEXT.oneDist(ownBuild(project)));
   return false;
 }
 
@@ -568,6 +599,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
+  if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
@@ -795,12 +827,16 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     return null;
   }
   // cargo's own answer names the bin to run (BB-061); the crate name stands in when cargo gives none.
-  const meta = again ? again.meta : r.code === 0 ? await cargoMeta(project, session, env) : null;
+  // A build that failed is asked about once cargo came to build: the places its errors name are from the workspace root.
+  const asks = r.code === 0 || (session.abortedBy === null && /^\{/m.test(r.stdout));
+  const meta = again ? again.meta : asks ? await cargoMeta(project, session, env) : null;
+  st.cargoWrites = meta?.writes ?? st.cargoWrites;
   const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
+  if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };
   if (outcome.environment) {
     st.steps.cargo = 'failed';
-    st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
+    st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message), ...outcome.findings);
     st.next.push(cargoNext(outcome.environment));
     return null;
   }
@@ -823,13 +859,15 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
 
 /**
  * The next lines for a server that stopped at start, one per kind of bind
- * error: a BIND or LOAD error shows one page a run; a MANIFEST code asks for
- * a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
+ * error: a BIND or LOAD error shows one page a run, unless the answer lists
+ * them all (BIND-110, or more than one route: BB-125); a MANIFEST code asks
+ * for a frontend rebuild; a FRAME-1xx code gets its catalogue fix.
  */
 export function startupNext(bindErrors: readonly RawVerifyDiagnostic[], catalogue: CatalogueLookup, manifest: string = DEFAULT_MANIFEST): string[] {
   const next: string[] = [];
+  const listed = bindErrors.some((d) => d.code === 'BIND-110') || new Set(bindErrors.flatMap((d) => d.route ?? [])).size > 1;
   for (const d of bindErrors) {
-    let line: string = VERIFY_NEXT.onePage;
+    let line: string = listed ? VERIFY_NEXT.fixThenVerify('full', bindErrors.some((d) => d.file !== '')) : VERIFY_NEXT.onePage;
     if (d.code.startsWith('MANIFEST-')) line = VERIFY_NEXT.manifest(manifest);
     else if (d.code.startsWith('FRAME-')) {
       const fix = renderCatalogue(catalogue(d.code)?.fix);
@@ -870,11 +908,24 @@ function serverExited(r: ServeResult, how: string): RawVerifyDiagnostic {
   return { layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message: `the server exited with ${how}${cause ? `: ${cause}` : ''}` };
 }
 
+/** The most pages one info line names. */
+const PAGES_SHOWN = 5;
+
+/** The pages an info line names: the first few, then a count; fewer where the line would be cut at its cap. */
+function pagesLine(pages: readonly string[], line: (names: string) => string): string {
+  for (let n = Math.min(pages.length, PAGES_SHOWN); ; n--) {
+    const more = pages.length - n;
+    const text = line(`${pages.slice(0, n).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+    if (n === 1 || text.length <= MESSAGE_CAP) return text;
+  }
+}
+
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
   const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
+  st.printed = { step: r.exitedEarly || !r.url ? 'bind' : 'pages', lines: `${r.stdout}\n${r.stderr}`.split(/\r?\n/) };
   if (r.exitedEarly) {
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
@@ -906,6 +957,16 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
   st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
   st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
+  const elsewhere = (r.elsewhere ?? []).map((e) => `${projectText(e.route, 80)} answered ${e.status}${e.to === null ? '' : ` to ${projectText(e.to, 80)}`}`);
+  if (elsewhere.length) {
+    const it = elsewhere.length === 1 ? 'that page' : 'those pages';
+    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify asks as a visitor who is not signed in, so it did not see ${it}`));
+  }
+  const unasked = ctx.manifest ? parameterRoutes(ctx.manifest).map((route) => projectText(route, 80)) : [];
+  if (unasked.length) {
+    const [has, it, one] = unasked.length === 1 ? ['has', 'it', 'one'] : ['have', 'them', 'one of each'];
+    st.info.push(pagesLine(unasked, (names) => `pages: ${names} ${has} a parameter, so verify did not request ${it}; open ${one} yourself`));
+  }
 }
 
 export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
@@ -1006,7 +1067,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = manifestOfRun();
-    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime()));
+    let changed = outsideCargo(changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime())), project, st.cargoWrites ?? []);
     if (config?.outputUnknown) {
       // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
       const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);
@@ -1026,7 +1087,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       // A stopped run already says to run it again.
       if (!session.abortedBy) st.next.unshift(VERIFY_NEXT.stale(files, level));
     }
-    if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
+    if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level, errors.some((d) => d.file !== '')));
     if (level === 'build' && errors.length === 0 && !session.abortedBy) st.next.push(VERIFY_NEXT.full);
     const data = renderVerify({
       level,
@@ -1039,6 +1100,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       steps: st.steps,
       info: st.info,
       diagnostics: st.diagnostics,
+      output: printedOf(st),
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
       catalogue,
     });
@@ -1068,7 +1130,7 @@ export interface Levels {
  */
 export function stoppable(st: RunState, live: () => boolean, levels: Levels): Levels {
   const guard = async <T>(step: VerifyStep, stoppedAs: T, run: () => Promise<T>): Promise<T> => {
-    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps } };
+    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps }, printed: st.printed };
     let result = stoppedAs;
     try {
       result = await run();
@@ -1081,6 +1143,7 @@ export function stoppable(st: RunState, live: () => boolean, levels: Levels): Le
     st.info.length = mark.info;
     st.next.length = mark.next;
     st.steps = { ...mark.steps, [step]: 'stopped' };
+    st.printed = mark.printed;
     return stoppedAs;
   };
   return {

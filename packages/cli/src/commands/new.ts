@@ -14,10 +14,10 @@ import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, UsageError } from '../core/codes.js';
+import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, StoppedError, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
-import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
+import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
 import { readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
@@ -127,8 +127,13 @@ interface CreateAppRun {
   status: number | null;
   signal: NodeJS.Signals | null;
   timedOut: boolean;
+  /** The signal sent to forma new that stopped create-app; null when none was. */
+  stopped: NodeJS.Signals | null;
   stderr: string;
 }
+
+/** The signals that stop a command. */
+const STOPS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 function runCreateApp(bin: string, name: string, template: string, cwd: string): Promise<CreateAppRun> {
   return new Promise((resolve, reject) => {
@@ -160,13 +165,15 @@ function runCreateApp(bin: string, name: string, template: string, cwd: string):
       timedOut = true;
       killTree();
     }, newSeams.timeoutMs);
-    const onSignal = () => killTree();
-    process.on('SIGINT', onSignal);
-    process.on('SIGTERM', onSignal);
+    let stopped: NodeJS.Signals | null = null;
+    const onSignal = (sig: NodeJS.Signals) => {
+      stopped ??= sig;
+      killTree();
+    };
+    for (const sig of STOPS) process.on(sig, onSignal);
     const done = () => {
       clearTimeout(timer);
-      process.off('SIGINT', onSignal);
-      process.off('SIGTERM', onSignal);
+      for (const sig of STOPS) process.off(sig, onSignal);
     };
     child.on('error', (err) => {
       done();
@@ -174,7 +181,7 @@ function runCreateApp(bin: string, name: string, template: string, cwd: string):
     });
     child.on('close', (status, signal) => {
       done();
-      resolve({ status, signal, timedOut, stderr });
+      resolve({ status, signal, timedOut, stopped, stderr });
     });
   });
 }
@@ -273,11 +280,16 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
         `cd into a folder that exists, then re-run forma new ${name} --template ${template}`,
       ]);
     }
+    const startOver = `Delete the folder ${name}/ it may have left, then re-run forma new ${name} --template ${template}`;
+    if (ran.stopped) {
+      if (ctx.ownsProcess) dieOnceAnswered(ran.stopped);
+      throw new StoppedError(`forma new was stopped by ${ran.stopped} while it made ${name}/`, signalStatus(ran.stopped), [startOver]);
+    }
     if (ran.timedOut) {
       throw new CliRefusal(
         'CLI-006',
         `create-app did not finish within ${Math.round(newSeams.timeoutMs / 1000)} s (its git commit can wait on a signing prompt or a lock) and was stopped`,
-        [`Delete the folder ${name}/ it may have left, then re-run forma new ${name} --template ${template}`],
+        [startOver],
       );
     }
     if (ran.status !== 0) {

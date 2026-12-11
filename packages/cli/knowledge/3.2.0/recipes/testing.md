@@ -8,7 +8,9 @@ Seconds; runs nothing. The compiler, lint and TypeScript layers report findings 
 
 ## 2. Real: `forma verify full`
 
-The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server, checks that every page's props bind, and GETs each route. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
+The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server, checks that every page's props bind, and sends one GET per route without a parameter (open `/blog/:slug` yourself). Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
+
+To see the app yourself: `cargo run` at the app root, in the background, then open the address on its `FORMA_LISTENING` line. `FORMA_PORT` sets the port (`0` picks a free one). Without it the port is 3000; where another app holds that, yours stops ("Address already in use") and the page you see is the other one's.
 
 ## 3. Rust unit tests: `cargo test --locked`
 
@@ -53,5 +55,7 @@ test('reports page lists the API rows', async ({ page }) => {
 ```
 
 minimal and native-router ship no browser tests. Their SSR HTML is in the response, so a server smoke test covers it: at the app root, `FORMA_PORT=0 cargo run` prints `FORMA_LISTENING http://127.0.0.1:<port>` once bound (a BIND or LOAD line before it is a failure); `curl -i http://127.0.0.1:<port>/` answers 200. Stop the server afterwards.
+
+The router adds a `role="status"` element of its own, beside the page: look for yours inside the page, `page.getByRole('main').getByRole('status')`.
 
 If the app has tests (`npm test`, `cargo test`), they pass too before you call the work done.

@@ -2,11 +2,12 @@
 // own fail/pass pair for it, from the version-matched knowledge bundle (plan §5,
 // §6, step 1.6), or its documented example (the FORMA_E_* runtime codes,
 // FORMA-388, D52). Every answer, JSON or text, is at most 1,500 characters: the
-// excerpts give way first, then the related codes. A documented example gives
-// way on whole lines, down to its first line, then after the related codes down
-// to none; a cut example ends with a pointer to the whole one in the docs. A
-// code the bundle does not know refuses with the nearest known code as the next
-// line.
+// excerpts give way first, down to two lines a side, then the related codes,
+// then the rest of the excerpts. The line that the fail fixture marks with
+// `expect: CODE` is kept (BB-136). A documented example gives way on whole
+// lines, down to its first line, then after the related codes down to none; a
+// cut example ends with a pointer to the whole one in the docs. A code the
+// bundle does not know refuses with the nearest known code as the next line.
 //
 // The excerpts are the lines of the fail file that the pass file does not have,
 // and the other way round, so they show the fault and its fix. `doc` points at the
@@ -243,22 +244,24 @@ function lines(text: string): string[] {
 }
 
 /**
- * The lines of `mine` that `other` lacks, dedented and clipped; the first lines
+ * The lines of `mine` that `other` lacks, dedented; the first lines
  * when none differ. A top-level line among them does not pin the dedent to 0:
  * the indented lines lose their smallest indent, so a `const` line and the JSX
  * lines after it line up.
  */
-export function excerptLines(mine: string, other: string): string[] {
+function differingLines(mine: string, other: string): string[] {
   const theirs = new Set(lines(other).map((l) => l.trim()));
   let picked = lines(mine).filter((l) => l.trim() !== '' && !theirs.has(l.trim()));
   if (picked.length === 0) picked = lines(mine).filter((l) => l.trim() !== '');
   const indentOf = (l: string) => /^\s*/.exec(l)![0].length;
   const indented = picked.map(indentOf).filter((n) => n > 0);
   const cut = indented.length ? Math.min(...indented) : 0;
-  return picked.map((l) => {
-    const s = l.slice(Math.min(cut, indentOf(l)));
-    return s.length > MAX_LINE ? `${s.slice(0, MAX_LINE - 1)}…` : s;
-  });
+  return picked.map((l) => l.slice(Math.min(cut, indentOf(l))));
+}
+
+/** differingLines, each clipped to MAX_LINE. */
+export function excerptLines(mine: string, other: string): string[] {
+  return differingLines(mine, other).map((l) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE - 1)}…` : l));
 }
 
 interface Candidate {
@@ -267,6 +270,8 @@ interface Candidate {
   file: string;
   files: string[];
   lines: string[];
+  /** The excerpt line that shows the fault, which is kept (BB-136): the fail side's `expect: CODE` line, and the pass side's line in its place. */
+  mark: number;
 }
 
 function pairCandidates(bundle: Bundle, code: string): { fail: Candidate; pass: Candidate } | null {
@@ -284,15 +289,21 @@ function pairCandidates(bundle: Bundle, code: string): { fail: Candidate; pass: 
   const passFile = passFiles.includes(main) ? main : passFiles[0];
   const failText = read(failDir, failFile, failFiles) ?? '';
   const passText = read(passDir, passFile, passFiles) ?? '';
+  const mark = Math.max(0, differingLines(failText, passText).findIndex((l) => l.includes(`expect: ${code}`)));
   return {
-    fail: { dir: `${bundle.rel}/pairs/${code}/fail`, file: failFile, files: failFiles, lines: excerptLines(failText, passText) },
-    pass: { dir: `${bundle.rel}/pairs/${code}/pass`, file: passFile, files: passFiles, lines: excerptLines(passText, failText) },
+    fail: { dir: `${bundle.rel}/pairs/${code}/fail`, file: failFile, files: failFiles, lines: excerptLines(failText, passText), mark },
+    pass: { dir: `${bundle.rel}/pairs/${code}/pass`, file: passFile, files: passFiles, lines: excerptLines(passText, failText), mark },
   };
 }
 
-/** The side with its first `keep` excerpt lines, the last of them cut to `clip` characters. */
+/** The side with `keep` excerpt lines, the one that shows the fault and those nearest to it, the last of them cut to `clip` characters. */
 function side(c: Candidate, keep: number, clip = MAX_LINE): ExampleSide {
-  const kept = c.lines.slice(0, keep);
+  const kept = [...c.lines];
+  let mark = Math.min(c.mark, kept.length - 1);
+  while (kept.length > keep) {
+    if (mark > 0 && mark >= kept.length - 1 - mark) mark--, kept.shift();
+    else kept.pop();
+  }
   const last = kept.length - 1;
   if (last >= 0 && kept[last].length > clip) kept[last] = `${kept[last].slice(0, clip - 1)}…`;
   return { path: `${c.dir}/${c.file}`, files: c.files, excerpt: kept.join('\n') };
@@ -303,9 +314,11 @@ export function explainText(data: ExplainAnswer): string {
   if (data.example !== null) out.push('example:', ...data.example.split('\n').map((l) => `  | ${l}`));
   else if (data.examples === null) out.push('example: none yet');
   if (data.examples !== null) {
+    // Two sides cut to one text show no fault (BB-136): their paths do.
+    const same = data.examples.fail.excerpt === data.examples.pass.excerpt;
     for (const [label, s] of [['fail', data.examples.fail], ['pass', data.examples.pass]] as const) {
       out.push(`${label}: ${s.path}`);
-      if (s.excerpt) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
+      if (s.excerpt && !same) out.push(...s.excerpt.split('\n').map((l) => `  | ${l}`));
     }
   }
   if (data.doc) out.push(data.doc.path === null ? `doc: ${data.doc.see}` : `doc: ${data.doc.see} (${data.doc.path}:${data.doc.lines[0]}-${data.doc.lines[1]})`);
@@ -385,17 +398,23 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
     related: relatedCodes(row, codes),
   };
   if (pair) {
-    // Give way one excerpt line at a time, from the longer side, down to one
-    // line a side; then shorten those two lines.
+    // Give way one excerpt line at a time, from the longer side, down to two
+    // lines a side (the fault is seldom in one); then the related codes; then
+    // down to one line a side; then shorten those two lines.
     let [keepFail, keepPass] = [pair.fail.lines.length, pair.pass.lines.length];
     let clip = MAX_LINE;
     const fill = () => (data.examples = { fail: side(pair.fail, keepFail, clip), pass: side(pair.pass, keepPass, clip) });
     fill();
-    while (size(data) > EXPLAIN_MAX_CHARS && keepFail + keepPass > 2) {
-      if (keepFail >= keepPass) keepFail--;
-      else keepPass--;
-      fill();
-    }
+    const shrinkTo = (least: number) => {
+      while (size(data) > EXPLAIN_MAX_CHARS && keepFail + keepPass > 2 * least) {
+        if (keepFail >= keepPass) keepFail--;
+        else keepPass--;
+        fill();
+      }
+    };
+    shrinkTo(2);
+    while (size(data) > EXPLAIN_MAX_CHARS && data.related.length) data.related.pop();
+    shrinkTo(1);
     while (size(data) > EXPLAIN_MAX_CHARS && clip > MIN_CLIP) {
       clip -= 4;
       fill();

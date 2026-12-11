@@ -53,6 +53,9 @@ into `AGENTS.md`, then read it.
    add-layout (a page in a router layout), form-post, browser-page, testing,
    deploy.
 4. `forma verify full`: the done command (section 5).
+5. To see the app: `cargo run` at the app root, in the background, then the
+   address on its `FORMA_LISTENING` line. `FORMA_PORT` sets the port (else 3000,
+   which another app may hold).
 
 ## 4. Essential contracts (the block has the full list)
 
@@ -63,26 +66,29 @@ into `AGENTS.md`, then read it.
 3. Each SSR page file ends with one `mount(() => Page(props), '#app')` and is
    listed in build.ts `entryPoints`, `routes` and `ssrEntryPoints` (router: also
    `navigationGroups`).
-4. Register islands with an object literal: `activateIslands({ Counter })`.
+4. Register islands with an object literal: `activateIslands({ Counter })`. A
+   component with handlers left out of it renders dead HTML, and nothing reports it.
 5. TS page props equal the Rust `#[derive(PageProps)]` struct. Wire names are
    camelCase; every TS field must exist in Rust (else BIND-101).
-6. No arithmetic, filtering or formatting of server data in JSX: compute it in
-   the Rust handler and pass it as a prop (BUILD-610).
+6. No arithmetic, filtering or formatting of server data in JSX, nor a
+   conditional attribute (`class={props.on ? 'a' : 'b'}`): compute it in the Rust
+   handler and pass it as a prop (BUILD-610).
 7. Forma is not React: React or Vue component libraries do not work. Wrap a
    framework-free npm widget, `browserOnly(Impl) as (props: Props) => HTMLElement`,
    and register it as an island (BUILD-401). Pages run under a strict CSP with
    Trusted Types: no HTML strings, inline scripts or injected `<style>`.
-8. Never edit `admin/dist/`, `.ir` files or lockfiles. Rust embeds
-   `admin/dist/`, so build the frontend before the first `cargo build`.
+8. Never hand-edit `admin/dist/`, `.ir` files or lockfiles (`cargo add` and
+   `npm i -E` update those). Rust embeds `admin/dist/`, so build the frontend
+   before the first `cargo build`.
 
 ## 5. Done rule
 
 Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in
 `admin/`: the frontend build, `cargo build --locked`, startup binding every
-page's props, and one GET per route. The first run compiles Rust: give the
-command a 10-minute timeout or run it in the background and read its result. A
-clean `forma check`, or MCP `check` (from @getforma/cli 3.2.2), is not done. If
-the app has tests (`npm test`, `cargo test`), they pass too.
+page's props, and one GET per route without a parameter. The first run compiles
+Rust: give the command a 10-minute timeout or run it in the background and read
+its result. A clean `forma check`, or MCP `check` (from @getforma/cli 3.2.2), is
+not done. If the app has tests (`npm test`, `cargo test`), they pass too.
 
 Without the tool (it cannot be installed), done means: the frontend build exits
 0 in `admin/` (minimal: `npm run build:ssr`; others: `npm run build`);
