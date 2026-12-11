@@ -171,6 +171,50 @@ describe('an ERROR line that holds a server code is never "no findings" (BB-100)
     for (const level of ['WARN', 'INFO', 'DEBUG', 'TRACE']) expect(parseServerLog(`${text(level, `page failed error=${BUDGET}`)}\n`, ctx), level).toEqual([]);
   });
 
+  // `tracing::error!(error = %e, "page failed")`: e's Display after `error=`, where `"page failed: {e}"` has it after `: `.
+  const ONE = 'RENDER-402 /: RENDER-402 route / props label: expected a string, got "x" (a=b); TypeScript app.tsx:4:39; Rust src/main.rs:20:8';
+  const ERRORS: Array<[string, string, number]> = [
+    ['a RenderError that holds a PropsError', ONE, 1],
+    ['a PropsError', PROPS, 1],
+    ['a PropsError with one place', 'BIND-102 route /about props <root>: wrong; Rust src/main.rs:24:8', 1],
+    ['a PropsError with no place', 'BIND-110 route /about props <root>: SSR module about.ir has no verified handler', 1],
+    ['the errors of a reload', `RENDER-405 /; ${PROPS}; BIND-102 route /about props x: wrong; Rust src/main.rs:24:8`, 2],
+  ];
+  it.each(ERRORS)('an error logged as a field gives what it gives after ": ": %s', (_name, error, count) => {
+    const ctx = context();
+    const want = parseServerLog(`${text('ERROR', `page failed: ${error}`)}\n`, ctx);
+    expect(want).toHaveLength(count);
+    for (const d of want) expect(d).toMatchObject({ route: expect.any(String), prop_path: expect.any(String) });
+    const lines = [
+      text('ERROR', `page failed error=${error}`),
+      text('ERROR', `error=${error}`),
+      text('ERROR', `page failed path="/" error=${error}`),
+      // A String (`error = e.to_string()`): its Debug form.
+      text('ERROR', `page failed error=${JSON.stringify(error)} path="/"`),
+      json('ERROR', 'page failed', { error }),
+      json('ERROR', undefined, { error }),
+      flat('ERROR', 'page failed', { path: '/', error }),
+      `app-1  | ${json('ERROR', 'page failed', { error })}`,
+    ];
+    // Fields after the error: its places say where it ends.
+    if (want[0].file) lines.push(text('ERROR', `page failed error=${error} path="/about us" status=500`), json('ERROR', 'page failed', { error, path: '/', status: 500 }));
+    for (const line of lines) expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
+  });
+
+  it('linear time (D60): an error field, and fields after a place', () => {
+    const ctx = context();
+    for (const unit of ['error=RENDER-402 /: ', `x=BIND-101 route / props x: y; Rust a:1:1 `, ':1:1 a=b ', ':1:1  ', '1:1']) {
+      const log = `${text('ERROR', unit.repeat(Math.floor(500_000 / unit.length)))}\n`;
+      let best = Infinity;
+      for (let k = 0; k < 3 && best >= 2000; k++) {
+        const t0 = performance.now();
+        parseServerLog(log, ctx);
+        best = Math.min(best, performance.now() - t0);
+      }
+      expect(best, unit).toBeLessThan(2000);
+    }
+  });
+
   it('the same failure logged twice is one finding', () => {
     const ctx = context();
     const line = (time: string) => `${time} ERROR minimal: page failed error=${BUDGET}\n`;

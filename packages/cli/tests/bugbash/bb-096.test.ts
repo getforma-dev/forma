@@ -53,6 +53,21 @@ describe('BB-096: VERIFY-001 says what the build script said', () => {
     expect(r.data.diagnostics.map((d) => d.message)).toEqual(['npm error Missing script: "typecheck"']);
   }, 60_000);
 
+  // What ran before a command npm could not run says nothing of the failure.
+  it("npm's error comes before the last line of what ran before it, and after a line that names an error", async () => {
+    const missing = 'npm error Missing script: "postcheck"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\n';
+    expect((await failed(missing, 'SW generated: 3 files\n', 1)).message).toBe('npm error Missing script: "postcheck"');
+    expect((await failed(`3 warnings\n${missing}`, '', 1)).message).toBe('npm error Missing script: "postcheck"');
+    expect((await failed(`TypeError: x is not a function\n${missing}`, '', 1)).message).toBe('x is not a function');
+  }, 60_000);
+
+  it('a nested npm script that failed without an error of its own: its last line, as npm says nothing of it but that it failed', async () => {
+    const root = stackApp("console.log('home.js is 300 kB, over 250 kB');\nprocess.exit(1);\n");
+    write(path.join(root, 'admin', 'package.json'), JSON.stringify({ name: 'admin', version: '1.0.0', private: true, scripts: { 'build:ssr': 'npm run size', size: 'node build-fake.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
+    const r = await verify(root, 'build');
+    expect(r.data.diagnostics.map((d) => d.message)).toEqual(['home.js is 300 kB, over 250 kB']);
+  }, 60_000);
+
   it('a script that printed nothing is said to have', async () => {
     expect((await failed('', '', 7)).message).toBe('the build script exited with 7 and printed nothing');
   }, 60_000);
