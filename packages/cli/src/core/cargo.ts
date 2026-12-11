@@ -269,6 +269,44 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
+/**
+ * Whether a unit of a crate under `<debugDir>/deps` (`<name>-<hash>.d`, its
+ * names as Rust writes them) was built in another folder (BB-193). A path
+ * crate that is no package cargo was asked to build has no dep-info of its
+ * own in debugDir, only in deps/. Asked only once builtElsewhere found the
+ * target built elsewhere (the caller): a stale unit there cleans nothing on
+ * a run that was built here.
+ */
+export function depsBuiltElsewhere(debugDir: string): (names: readonly string[]) => boolean {
+  const deps = path.join(debugDir, 'deps');
+  let here: string;
+  let entries: string[];
+  try {
+    here = realpathSync.native(deps);
+    entries = readdirSync(deps);
+  } catch {
+    return () => false;
+  }
+  return (names) => {
+    const stems = new Set(names.map((n) => n.replace(/-/g, '_')));
+    for (const entry of entries) {
+      const m = /^(.+)-[0-9a-f]{1,64}\.d$/.exec(entry);
+      if (m === null || !stems.has(m[1])) continue;
+      const read = readRegular(path.join(deps, entry), DEP_INFO_CAP);
+      const target = read.ok ? depInfoTarget(read.text) : null;
+      if (target === null || !path.isAbsolute(target)) continue;
+      let real = path.dirname(target);
+      try {
+        real = realpathSync.native(real);
+      } catch {
+        // The folder it was built in is gone: its own spelling stands.
+      }
+      if (!sameFile(real, here)) return true;
+    }
+    return false;
+  };
+}
+
 // ── The TOML of a Cargo.toml and of a cargo config ──────────────────────────
 
 /** A TOML value as far as verify reads one: a string, a boolean, an array, a table; any other scalar (a number, a date) is null. */

@@ -21,7 +21,9 @@
   folder, `forma verify` also cleans every crate of the build inside the app
   root (a path crate at any depth, with no embed or [workspace] table); a
   crate that `cargo vendor` copied into the root is the registry's, and is not
-  cleaned.
+  cleaned. When target/ itself was built in another folder (its dep-info,
+  before cargo runs), each crate inside the root whose build there names that
+  folder is cleaned too, not only the app crate and the embed crates.
 
 - Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
   outside the app root that esbuild or TypeScript quoted (a link, an `extends`):

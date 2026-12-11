@@ -62,8 +62,9 @@ import {
   type Manifest,
 } from '../core/build-report.js';
 import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
-import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
+import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, depsBuiltElsewhere, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
+import { appCrates } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
@@ -571,8 +572,10 @@ const UNREAD_SHOWN = 5;
  * Before cargo runs (BB-034): a target/ that was built in another folder (the
  * app was copied with its file times, or moved) holds a binary cargo calls
  * fresh and that reads the OTHER folder's dist. verify cleans the app crate's
- * own artifacts and those of each crate in the root that holds an embed
- * struct (`cargo clean -p <crate> ...`, under target/ only, where verify
+ * own artifacts, those of each crate in the root that holds an embed struct,
+ * and those of every other crate inside the root whose units under
+ * target/debug/deps name another folder too, at any depth (BB-193)
+ * (`cargo clean -p <crate> ...`, under target/ only, where verify
  * already writes: plan §10 A2, D65a), so the cargo step rebuilds them here
  * and the bind and pages steps meet this folder's dist. Only the dep-info of
  * those crates' targets is read: the clean removes it and the build writes it
@@ -674,7 +677,22 @@ function depInfoPlan(project: Project, env: NodeJS.ProcessEnv, st: RunState, ski
   }
   if (plan.kind === 'unread') return skipped(plan.why);
   if (plan.kind === 'here') return true;
-  return plan;
+  // BB-193: and every other crate inside the root (a path dependency at any depth, embed or not, by real
+  // path) whose units under target/ name another folder too; one outside the root is no other checkout's (D68a).
+  const realRoot = realDir(project.root);
+  const elsewhere = depsBuiltElsewhere(debug.dir);
+  const crates = [...plan.crates];
+  for (const c of appCrates(realRoot).crates) {
+    if (c.dir === realRoot) continue;
+    try {
+      const toml = readRegular(path.join(c.dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const name = toml.ok ? crateName(toml.text) : null;
+      if (name !== null && PACKAGE_NAME.test(name) && !crates.includes(name) && elsewhere([name, ...c.names])) crates.push(name);
+    } catch {
+      // Not read: the others are cleaned.
+    }
+  }
+  return { ...plan, crates: crates.slice(0, CLEAN_PACKAGES) };
 }
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
