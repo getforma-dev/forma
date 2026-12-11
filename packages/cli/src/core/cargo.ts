@@ -798,6 +798,8 @@ export interface CleanFailure {
   environment: { code: 'CLI-010' | 'CLI-011'; message: string } | null;
   /** cargo knows no package by a name the clean gave: the one failure a clean of the whole target answers. */
   unknownPackage: boolean;
+  /** cargo's own first error line (its last line when none starts with "error"); null when the clean said nothing. */
+  firstError: string | null;
 }
 
 /**
@@ -808,7 +810,7 @@ export interface CleanFailure {
 export function parseCleanFailure(stderr: string): CleanFailure {
   const failure = stderrFailure(stderr, 'cargo clean failed');
   const environment = failure.environment as CleanFailure['environment'];
-  return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all) };
+  return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 
 /** Parses cargo's JSON stdout and its stderr into the verify outcome. */

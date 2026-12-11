@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Bug bash round 2, last fixes (BB-034): when `forma verify full` has to clean
+  a `target/` that was built in another folder and `cargo clean` fails for a
+  reason other than the lock file, the network or a permission, the
+  `VERIFY-002` message carries cargo's own first error line (`cargo clean -p
+  app failed (error: failed to parse manifest at ...)`), and the next line is
+  `Fix the error cargo reports, then run forma verify full again`. Before, the
+  message named no reason and the next line was `cargo clean in the app root,
+  ...`, which fails the same way.
+
 - Bug bash round 2, last fixes (BB-043): `forma agents`' `CLI-001` for a
   declared `@getforma/core` range that cannot resolve to this CLI's minor
   echoes the range as `admin/package.json` holds it, the way every other echo
