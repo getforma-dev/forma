@@ -11,13 +11,13 @@
 // that process does, well after the children verify stops.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { pidAlive } from '../../src/core/exec.js';
 import { tempDir, write } from '../fixtures.js';
-import { stackApp, verifyEnv } from './r3-verify-app.js';
+import { stackApp, stubCargo, verifyEnv, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 const POSIX = process.platform !== 'win32';
@@ -53,17 +53,26 @@ interface Run {
   release(): void;
   /** Starts to read verify's stdout. */
   read(): void;
+  /** The first bytes of verify's answer (a pipe that takes none: at once). */
+  answered: Promise<void>;
   /** What verify printed, and the signal it died of. */
   ended: Promise<{ out: string; signal: NodeJS.Signals | null }>;
 }
 
-/** Runs `body` beside a forma verify build whose build script is running. `fullPipe`: verify's stdout takes no byte until read() is called. */
-async function running(build: string, form: 'json' | 'text', body: (run: Run) => Promise<void>, fullPipe = false): Promise<void> {
+/** Runs `body` beside a forma verify whose build script (or server, in verify full) is running. `fullPipe`: verify's stdout takes no byte until read() is called. */
+async function running(build: string, form: 'json' | 'text', body: (run: Run) => Promise<void>, { fullPipe = false, server }: { fullPipe?: boolean; server?: string } = {}): Promise<void> {
   const root = stackApp(build);
+  let bin: string | undefined;
+  if (server !== undefined) {
+    const executable = path.join(root, 'target', 'debug', 'app');
+    write(executable, server);
+    chmodSync(executable, 0o755);
+    bin = stubCargo(`printf '%s\\n' '${JSON.stringify({ reason: 'compiler-artifact', manifest_path: path.join(root, 'Cargo.toml'), target: { kind: ['bin'], name: 'app' }, executable, fresh: true })}'\nexit 0`);
+  }
   const marker = path.join(tempDir(), 'started');
   const release = path.join(tempDir(), 'release');
-  const env = { ...verifyEnv(), FORMA_CLI_REEXEC: '1', MARKER: marker, RELEASE: release };
-  const argv = [BIN, 'verify', 'build', ...(form === 'json' ? ['--json'] : [])];
+  const env = { ...verifyEnv(bin), FORMA_CLI_REEXEC: '1', MARKER: marker, RELEASE: release };
+  const argv = [BIN, 'verify', server === undefined ? 'build' : 'full', ...(form === 'json' ? ['--json'] : [])];
   // Writes more than a pipe holds, and is killed with what the pipe did not take; then the same process is verify.
   const fill = "process.stdout.write('~'.repeat(4194304)); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 500);";
   const child = fullPipe
@@ -72,10 +81,11 @@ async function running(build: string, form: 'json' | 'text', body: (run: Run) =>
   let out = '';
   const read = () => void child.stdout.on('data', (chunk) => (out += chunk));
   if (!fullPipe) read();
+  const answered = fullPipe ? Promise.resolve() : new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
   const ended = new Promise<{ out: string; signal: NodeJS.Signals | null }>((resolve) => child.on('close', (_code, signal) => resolve({ out: out.replace(/^~+/, ''), signal })));
   try {
     await until(() => existsSync(marker));
-    await body({ root, marker, kill: (sig) => void child.kill(sig), release: () => write(release, ''), read, ended });
+    await body({ root, marker, kill: (sig) => void child.kill(sig), release: () => write(release, ''), read, answered, ended });
   } finally {
     write(release, '');
     child.kill('SIGKILL');
@@ -113,6 +123,18 @@ describe.skipIf(!POSIX)('BB-122: a stopped verify writes its answer before it di
     });
   }, 60_000);
 
+  it('and dies as soon as the answer is out, in the server step too', async () => {
+    await running(WRITES_MANIFEST(), 'json', async (run) => {
+      run.kill('SIGTERM');
+      await run.answered;
+      const answered = Date.now();
+      const end = await run.ended;
+      expect(end.signal).toBe('SIGTERM');
+      expect(answerOf(end.out).steps).toMatchObject({ cargo: 'ok', bind: 'stopped' });
+      expect(Date.now() - answered).toBeLessThan(2_500);
+    }, { server: '#!/bin/sh\n: > "$MARKER"\nsleep 120\n' });
+  }, 60_000);
+
   it('a pipe whose reader is slow gets all of it', async () => {
     await running(BUILD, 'json', async (run) => {
       run.kill('SIGTERM');
@@ -122,7 +144,7 @@ describe.skipIf(!POSIX)('BB-122: a stopped verify writes its answer before it di
       const end = await run.ended;
       expect(end.signal).toBe('SIGTERM');
       expect(answerOf(end.out).steps).toEqual({ build: 'stopped' });
-    }, true);
+    }, { fullPipe: true });
   }, 60_000);
 
   it('every process of the children is gone before the lock is, and the answer comes after', async () => {
