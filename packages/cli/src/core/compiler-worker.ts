@@ -14,10 +14,15 @@
 // after build() threw. This thread holds it: checkEntry reads its errno to
 // tell the machine's state (EMFILE, ENFILE) from a broken install, and the
 // main thread is told, so this worker is replaced once its calls are answered.
+//
+// Failed loads (BB-113): Node keeps a module that failed as it ran, so this
+// thread would give the same error again once the install is repaired. The
+// answer says the load failed, and the main thread's next call has a fresh
+// worker.
 
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
-import { checkEntry, errnoOf, noHandleLeft, transformVerdict } from './compiler.js';
+import { checkEntry, errnoOf, noHandleLeft, transformVerdict, type LoadedCompiler } from './compiler.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { OddWhy } from './source-guard.js';
 import { sessionToolchain } from './toolchain.js';
@@ -46,10 +51,35 @@ function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/** A load of the compiler or esbuild that failed, with the refusal it failed with. */
+class LoadFailure {
+  constructor(readonly cause: unknown) {}
+}
+
+async function load<T>(pending: Promise<T>): Promise<T> {
+  try {
+    return await pending;
+  } catch (err) {
+    throw new LoadFailure(err);
+  }
+}
+
+/** The app's compiler, as this thread loaded it: its toolchain has no worker of its own. */
+function loadedCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
+  return load(toolchain.compiler(npmDir) as Promise<{ compiler: LoadedCompiler | null; reason?: string }>);
+}
+
+async function compilerFacts(req: Extract<WorkerRequest, { kind: 'compiler' }>): Promise<WorkerReply> {
+  const { compiler, reason } = await loadedCompiler(req.npmDir);
+  if (!compiler) return { id: req.id, kind: 'compiler', compiler: null, ...(reason !== undefined ? { reason } : {}) };
+  const { version, file, reportsReactiveReads, rows } = compiler;
+  return { id: req.id, kind: 'compiler', compiler: { version, file, reportsReactiveReads, rows: [...(rows ?? [])] } };
+}
+
 async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<WorkerReply> {
-  const { compiler, reason } = await toolchain.compiler(req.npmDir);
+  const { compiler, reason } = await loadedCompiler(req.npmDir);
   if (!compiler) return { id: req.id, kind: 'failed', message: `the compiler worker has no compiler: ${reason}` };
-  const esbuild = await toolchain.esbuild(req.npmDir);
+  const esbuild = await load(toolchain.esbuild(req.npmDir));
   const unread: Array<{ file: string; why: OddWhy }> = [];
   let stalledMs: number | undefined;
   let machine: string | undefined;
@@ -75,7 +105,7 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
 }
 
 async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Promise<WorkerReply> {
-  const esbuild = await toolchain.esbuild(req.npmDir);
+  const esbuild = await load(toolchain.esbuild(req.npmDir));
   try {
     return { id: req.id, kind: 'transform', answer: await transformVerdict(esbuild, req.file, req.deadlineMs) };
   } finally {
@@ -85,13 +115,16 @@ async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Pr
 
 async function answer(req: WorkerRequest): Promise<WorkerReply> {
   try {
+    if (req.kind === 'compiler') return await compilerFacts(req);
     if (req.kind === 'entry') return await entry(req);
     if (req.kind === 'transform') return await transform(req);
     await toolchain.close?.();
     return { id: req.id, kind: 'closed' };
-  } catch (err) {
+  } catch (thrown) {
+    const err = thrown instanceof LoadFailure ? thrown.cause : thrown;
     if (err instanceof CliRefusal) {
-      return { id: req.id, kind: 'refusal', code: err.code, message: err.message, next: [...err.next], ...(err.detail ? { detail: plain(err.detail) } : {}) };
+      const load = thrown instanceof LoadFailure;
+      return { id: req.id, kind: 'refusal', code: err.code, message: err.message, next: [...err.next], ...(err.detail ? { detail: plain(err.detail) } : {}), ...(load ? { load } : {}) };
     }
     return { id: req.id, kind: 'failed', message: err instanceof Error ? err.message : String(err) };
   }

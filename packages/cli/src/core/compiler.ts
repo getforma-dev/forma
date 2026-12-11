@@ -64,9 +64,14 @@ export interface LoadedCompiler {
   file: string;
   formaSsrPlugin: SsrPluginFactory;
   catalogue: CatalogueLookup;
+  /** The catalogue's rows by code, for the worker's answer (compiler-host.ts): plain data, as a lookup is not. */
+  rows?: ReadonlyMap<string, CatalogueEntry>;
   /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
   reportsReactiveReads: boolean;
 }
+
+/** What a run needs of a compiler that is loaded on another thread. */
+export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows'>;
 
 export interface LoadedEsbuild {
   version: string;
@@ -161,7 +166,7 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
   return { file, version: typeof pkg.version === 'string' ? shownVersion(pkg.version) : '' };
 }
 
-function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
+function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry> {
   const rows = new Map<string, CatalogueEntry>();
   const table = mod.DIAGNOSTIC_CATALOGUE;
   if (Array.isArray(table)) {
@@ -176,6 +181,11 @@ function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
       });
     }
   }
+  return rows;
+}
+
+/** The lookup over a compiler's rows and the CLI's own. */
+export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): CatalogueLookup {
   return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
 }
 
@@ -220,12 +230,14 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
+  const rows = catalogueRows(mod);
   return {
     compiler: {
       version: found.version,
       file: found.file,
       formaSsrPlugin: mod.formaSsrPlugin as SsrPluginFactory,
-      catalogue: catalogueFrom(mod),
+      catalogue: catalogueOf(rows),
+      rows,
       reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
     },
   };

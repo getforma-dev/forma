@@ -33,6 +33,7 @@ import {
   MAX_STALLED_ENTRIES,
   NOT_INSTALLED,
   transformVerdict,
+  type LoadedCompiler,
   type OnUnread,
   type RunBounds,
   type TransformVerdict,
@@ -238,7 +239,8 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     } else {
       const esbuild = await toolchain.esbuild(project.npmDir);
       try {
-        checked = await checkEntries(compiler, esbuild, entries, project.npmDir, onUnread, bounds);
+        // With no worker, the toolchain loaded the compiler itself.
+        checked = await checkEntries(compiler as LoadedCompiler, esbuild, entries, project.npmDir, onUnread, bounds);
       } finally {
         await esbuild.stop?.();
       }

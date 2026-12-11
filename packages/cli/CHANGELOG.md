@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
+  esbuild failed to load, the next call loads it in a fresh worker, so
+  `check` answers once `npm ci` has repaired the install, with no restart.
+
 - Bug bash round 4 (BB-112): `forma check` prints at most 16 info lines, as
   `forma info` does; past that, the last one counts the rest, so an app that
   imports a shared folder no longer has its findings cut to one a page.
