@@ -164,6 +164,7 @@ export function instructionsFor(tools: readonly string[], docsOnly = false): str
       ]
     : [
         "They write no files and never run npm, cargo, the build or the server; check runs the app's own compiler and esbuild.",
+        ...(tools.includes('scaffold') ? ['scaffold gives the diff of a new page or island, for you to apply.'] : []),
         'Call info once. After each edit under admin/src or admin/build.ts, call check and fix every finding at its file:line; explain CODE gives why, the fix and a fail/pass pair.',
       ];
   return [
@@ -180,7 +181,7 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
   return new CliRefusal(
     'CLI-005',
     `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. Run the next line in your shell in admin/, or restart forma mcp without --docs-only`,
-    [shellLineFor(spec.name)],
+    [shellLineFor(spec.shellCommand ?? spec.name)],
   );
 }
 

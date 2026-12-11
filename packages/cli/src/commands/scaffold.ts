@@ -14,7 +14,7 @@ import { failureJson, failureMessage, refusalJson } from '../core/refusal.js';
 import { ANSWER_CAP, CHECK_NEXT, CHECK_UNTRUSTED_FIELDS, displayPath, findingLines, projectText, quote, toJson, UNTRUSTED_BANNER, type CheckData } from '../core/render.js';
 import { writeAllSafe } from '../core/safe-write.js';
 import type { FileChange } from '../gen/diff.js';
-import { planAdd, type Added } from '../gen/plan.js';
+import { planAdd, type AddPlan, type Added } from '../gen/plan.js';
 import { checkCommand } from './check.js';
 
 const what = {
@@ -27,6 +27,7 @@ const what = {
   page: z.string().optional().describe('The page an island goes in, as forma info names it (home)'),
 };
 
+const toolInput = z.object(what).strict();
 const input = z.object({ ...what, write: z.boolean().optional().describe('Apply the diff; without it nothing is written') }).strict();
 
 /** A refusal of the check that ran after a write, in the form every door gives one. */
@@ -119,6 +120,23 @@ async function checkNow(ctx: CommandContext): Promise<{ exit: ExitCode; check: C
   }
 }
 
+/** What both doors answer before anything is written. */
+function planned(request: z.infer<typeof toolInput>, ctx: CommandContext): { plan: AddPlan; data: AddData } {
+  const plan = planAdd(request, ctx.cwd, ctx.cliVersion);
+  const data: AddData = {
+    schema: 'forma-add/1',
+    ok: true,
+    ...plan.added,
+    written: false,
+    files: plan.changes.map((c) => ({ path: displayPath(c.path, { root: plan.project.root }), action: c.before === null ? 'create' : 'edit' })),
+    diff: plan.diff,
+    info: plan.info,
+    next: [plan.command],
+    untrusted_fields: ['diff', 'files[].path'],
+  };
+  return { plan, data };
+}
+
 export const addCommand: CommandSpec<typeof input, AddData> = {
   name: 'add',
   summary: 'Add a page that Rust renders (the TS page, three build.ts keys, the Rust struct, bind, route and handler) or an island in one: a diff; --write applies it',
@@ -126,24 +144,32 @@ export const addCommand: CommandSpec<typeof input, AddData> = {
   input,
   caps: { writes: true, execs: false },
   async run({ write = false, ...request }, ctx) {
-    const plan = planAdd(request, ctx.cwd, ctx.cliVersion);
-    const data: AddData = {
-      schema: 'forma-add/1',
-      ok: true,
-      ...plan.added,
-      written: write,
-      files: plan.changes.map((c) => ({ path: displayPath(c.path, { root: plan.project.root }), action: c.before === null ? 'create' : 'edit' })),
-      diff: plan.diff,
-      info: plan.info,
-      next: [plan.command],
-      untrusted_fields: ['diff', 'files[].path'],
-    };
+    const { plan, data } = planned(request, ctx);
+    data.written = write;
     if (!write) return { exit: EXIT.ok, data: fit(data) };
     writeAllSafe(plan.project.root, inWriteOrder(plan.changes).map((c) => ({ rel: c.path, text: c.after })));
     const { exit, check } = await checkNow(ctx);
     Object.assign(data, { ok: check.ok, check, next: check.next });
     data.untrusted_fields.push(...CHECK_UNTRUSTED_FIELDS.map((field) => `check.${field}`));
     return { exit, data: fit(data) };
+  },
+  text: addText,
+};
+
+/**
+ * The MCP tool scaffold (step 6.3): forma add's diff, from the same planner.
+ * It writes nothing and has no argument that asks it to.
+ */
+export const scaffoldTool: CommandSpec<typeof toolInput, AddData> = {
+  name: 'scaffold',
+  summary: 'The diff that adds a page Rust renders (its TypeScript, build.ts and Rust lines), or an island in one. It writes nothing: apply the diff with your own edit tool, then call check',
+  mcpTool: 'scaffold',
+  shellCommand: 'add --help',
+  input: toolInput,
+  caps: { writes: false, execs: false },
+  run(request, ctx) {
+    const { data } = planned(request, ctx);
+    return { exit: EXIT.ok, data: fit({ ...data, next: ['Apply the diff with your own edit tool, then call check'] }) };
   },
   text: addText,
 };

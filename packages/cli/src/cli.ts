@@ -5,7 +5,7 @@
 // diagnostics or refusal (including an unknown command or flag); 3 environment.
 
 import { CliRefusal, CODES, EXIT, StoppedError, UsageError } from './core/codes.js';
-import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { COMMANDS, findCommand, SHELL_COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
 import { quietWhenReaderGoes, statusWritten, writeAnswer } from './core/reader-gone.js';
@@ -14,10 +14,11 @@ import { failureJson, failureMessage, failureText, refusalJson, refusalText } fr
 import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
-// The built command table, for scripts/e2e.mjs's coverage guard: every command
-// in this build needs a scenario there. The code table, so its MCP client gives
-// a refusal its code's exit status, as the CLI door does.
-export { CODES, COMMANDS };
+// The shell door's commands, and the whole built table with the tools that
+// only MCP has, for scripts/e2e.mjs's coverage guard: everything in this build
+// needs a scenario there. The code table, so its MCP client gives a refusal
+// its code's exit status, as the CLI door does.
+export { CODES, SHELL_COMMANDS as COMMANDS, COMMANDS as TABLE };
 
 export interface Writer {
   write(chunk: string): unknown;
@@ -228,12 +229,12 @@ export function parseCommandFlags(
 
 function helpText(spec?: AnyCommandSpec): string {
   if (!spec) {
-    const width = Math.max(...COMMANDS.map((c) => c.name.length));
+    const width = Math.max(...SHELL_COMMANDS.map((c) => c.name.length));
     return [
       'Usage: forma [--json] <command> [flags]',
       '',
       'Commands:',
-      ...COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
+      ...SHELL_COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
       '',
       'Global flags: --json (machine output), --help, --version',
       'Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal, 3 environment',
