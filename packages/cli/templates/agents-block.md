@@ -1,12 +1,12 @@
 <!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->
 # Forma 3.2.0 rules for coding agents
 This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your training data: read the docs below first, and trust `forma` output over memory. Never change Forma versions.
-`admin/` holds the TypeScript pages and `build.ts`; `src/main.rs`, the Axum server, binds each SSR page's props. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, run `npm ci` there. Never run `npx forma` or install `forma`: that npm package is not Forma.
+`admin/` holds the TypeScript pages and `build.ts`; `src/main.rs` is the Axum server. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, run `npm ci` there. Never run `npx forma` or install `forma`: that npm package is not Forma.
 
 ## 1. Pick the mode first
 | Need | Mode | Template |
 |---|---|---|
-| A page (default) | Native SSR: Rust renders it from typed props. A shared header or footer is a component file each page imports | minimal |
+| A page (default) | Native SSR: Rust renders it from typed props. A shared header or footer: a component file each page imports | minimal |
 | Interactive part of an SSR page | Island in `activateIslands({ Name })` | any SSR |
 | Layout that stays, client navigation | Native router (`navigationGroups`) | native-router |
 | Browser-only app, npm UI widget | `ssr: false` entry, or a `browserOnly` island | dashboard |
@@ -17,19 +17,19 @@ This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your trainin
 2. Lists: `createList(() => props.rows, r => r.id, r => (<li>{r.label}</li>) as HTMLElement)`, never `.map()` in JSX (BUILD-701).
 3. Each SSR page file ends with one `mount(() => Page(props), '#app')` and appears in build.ts `entryPoints`, `routes` and `ssrEntryPoints` (router: also `navigationGroups`).
 4. Register islands with an object literal, `activateIslands({ Counter })`. A component with handlers left out of it renders dead HTML, and nothing reports it. Signal defaults are literals or props (BUILD-501).
-5. Every TS page prop is a field of the Rust `#[derive(PageProps)]` struct (else BIND-101), camelCase on the wire: TS `doneCount: number` = Rust `done_count: u32`; `Option<T>` cannot back a required field; integers stay within 2^53-1.
-6. No arithmetic, filtering or formatting of server data in JSX, nor a conditional attribute (`class={props.on ? 'a' : 'b'}`): compute it in Rust and pass it as its own prop (BUILD-610).
+5. Every TS page prop is a field of the Rust `#[derive(PageProps)]` struct (else BIND-101), camelCase on the wire: TS `doneCount: number` = Rust `done_count: u32` (or keep `done_count` in TS with `#[props(rename = "done_count")]`); `Option<T>` cannot back a required field; integers stay within 2^53-1.
+6. No arithmetic, filtering or formatting of server data in JSX, nor a conditional attribute (`class={props.on ? 'a' : 'b'}`): compute it in Rust, as its own prop (BUILD-610).
 7. React or Vue component libraries do not work. Framework-free npm widgets never render on the server (BUILD-401): register `browserOnly(Impl) as (props: Props) => HTMLElement` as an island. Never use `browserOnly` or `ssr: false` just to silence a BUILD code. Pages run under a strict CSP with Trusted Types: no HTML strings, inline scripts or injected `<style>`.
 8. Never hand-edit `admin/dist/`, `.ir` files or lockfiles (`cargo add` and `npm i -E` update those). Rust embeds `admin/dist/`: run `npm run build:ssr` (dashboard: `build`) before the first `cargo build`.
 
 ## 3. Loop
 1. `forma info` once: pages, routes, Rust structs.
-2. Edit, then `forma check` (seconds; runs nothing). Fix each finding at its file:line; `forma explain CODE` shows a fail/pass pair. Repeat until clean.
+2. Edit, then `forma check` (seconds; runs nothing). Fix each finding; `forma explain CODE` shows a fail/pass pair.
 3. Recipes: `forma docs recipes/<name>`: add-page add-island add-prop-field add-layout form-post browser-page testing deploy.
-4. To see the app: `cargo run` at the app root, in the background, then the address on its FORMA_LISTENING line. FORMA_PORT sets the port (else 3000, which another app may hold).
+4. To see the app: `cargo run` at the app root, in the background, then the address on its FORMA_LISTENING line. FORMA_PORT sets the port (else 3000, which may be taken).
 
 ## 4. Done rule
-Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter. The first run compiles Rust: allow 10 minutes, or run it in the background. A clean `forma check` is not done. The app's tests, if any, pass too.
+Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter. The first run compiles Rust: allow 10 minutes, or run it in the background. A clean `forma check`, or MCP `check`, is not done. The app's tests, if any, pass too.
 
 ## 5. Docs: `forma docs <slug>` (files: node_modules/@getforma/cli/knowledge/3.2.0/docs/)
 start: minimal-template rendering-modes

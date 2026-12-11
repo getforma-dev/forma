@@ -57,7 +57,7 @@ mount(() => Settings({ theme: '' }), '#app');
        NavigationBranch::new(path, vec![shell, owner])
    }
    ```
-   Keep the shell's props and reuse key the same on every route: that is what keeps the layout alive.
+   Keep the shell's props and reuse key the same on every route: they keep the layout alive.
 3. `render` takes `leaf: Leaf` instead of `about: bool` and calls `branch(&state, leaf)`; `home` and `about` pass `Leaf::Home` and `Leaf::About`. Add the handler and route:
    ```rust
    async fn settings(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -68,10 +68,10 @@ mount(() => Settings({ theme: '' }), '#app');
 
 ## 4. Check, then done
 
-1. In `admin/`, `forma check` (`forma info` shows the navigation group and its owners).
+1. In `admin/`, `forma check` (`forma info` shows the navigation group).
 2. In `admin/`, `forma verify full` must exit 0 (both `build` and `build:ssr` compile native owners here).
 
-A GET of `/settings` returns the whole document; with `Accept: application/vnd.forma.navigation+json`, the navigation response the router uses. More: [routing](routing) and [router-readme](router-readme#native-rust-pages).
+A GET of `/settings` returns the whole document; with `Accept: application/vnd.forma.navigation+json`, the router's navigation response. More: [routing](routing) and [router-readme](router-readme#native-rust-pages).
 
 ## 5. A page with a parameter
 
@@ -79,6 +79,7 @@ A GET of `/settings` returns the whole document; with `Accept: application/vnd.f
 
 ```rust
 enum Leaf<'a> { Home, About, Settings, Post(&'a str, Option<&'a PostProps>) }
+// render now takes leaf: Leaf<'_>
 // in branch, one arm in each match, then its last lines:
 Leaf::Post(path, _) => ("Post", path),
 Leaf::Post(_, post) => state.post.render_owner(post.unwrap_or(&missing), &ctx, "post-v1")?,

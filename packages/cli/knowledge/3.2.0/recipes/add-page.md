@@ -72,7 +72,7 @@ If startup prints BIND-101, a TS field has no Rust field: see [declared-props](d
 
 ## 6. A not-found page
 
-Add the page with the steps above, at `/_not-found`: `'/_not-found': { js: ['not-found'], css: ['app'] }` in `routes` (with `js: []` the server refuses to start). Its own handler answers 200, which `forma verify full` needs; the fallback shows the same page with 404 at every unknown address:
+Add the page with the steps above, at `/_not-found`: `'/_not-found': { js: ['not-found'], css: ['app'] }` in `routes` (with `js: []` it is a browser route: a blank page here, BIND-107 in a native-router app). Its own handler answers 200, which `forma verify full` needs; the fallback shows the same page with 404 at every unknown address:
 
 ```rust
 .route("/_not-found", get(not_found))
@@ -83,7 +83,7 @@ async fn missing(state: State<Arc<AppState>>) -> Response {
 }
 ```
 
-In a native-router app too, with the page left out of `navigationGroups` and navigation.ts.
+In a native-router app, leave the page out of `navigationGroups` and navigation.ts, bind it like `about_page`, and answer `state.not_found.render(&NotFoundProps {}, &ctx)`, not `render_owner`.
 
 ## 7. A header or footer on every page
 
@@ -97,4 +97,4 @@ export function Header(props: { title: string }) {
 }
 ```
 
-In each page file, `import { Header } from '../layout';` and `<Header title="Settings" />`. If it has handlers, register it in every page: `await activateIslands({ Header });`.
+In each page file, `import { Header } from '../layout';` and `<Header title="Settings" />`. If it has handlers, register it in every page, in the page's one call: `await activateIslands({ Counter, Header });`.
