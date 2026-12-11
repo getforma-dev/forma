@@ -83,6 +83,11 @@ describe("tracing's JSON lines are read as the same event in the default format 
   });
 });
 
+it('a JSON line nested past what JSON.stringify prints is no crash (BB-100)', () => {
+  const deep = `{"level":"ERROR","fields":{"message":"x","a":${'['.repeat(200_000)}${']'.repeat(200_000)}}}`;
+  expect(parseServerLog(`${deep}\nBIND-101 x\n`, context())).toMatchObject([{ code: 'BIND-101' }]);
+});
+
 describe('an ERROR line that holds a server code is never "no findings" (BB-100)', () => {
   it('the error as a field, in either format: the code, the text of the line, no place', () => {
     const ctx = context();

@@ -28,7 +28,10 @@
 // A tracing line is known by one recognizer, tracingHead, whatever settings
 // tracing-subscriber wrote its head with (BB-075): its level decides the
 // severity and the quiet rule, and its message is read without tracing's
-// fields. Every place that knows a tracing line asks tracingHead. A level
+// fields. Every place that knows a tracing line asks tracingHead. A line that
+// is one JSON object (tracing's .json()) is the same event, read by its level
+// (BB-100, jsonEvent), and an ERROR event that holds a server code is always
+// a finding. A level
 // word counts only where a head can stand (the line's start, after a timer,
 // after a capture prefix): any other line that holds one is no tracing line
 // and is read as it was before there was a recognizer.
@@ -37,6 +40,7 @@ import path from 'node:path';
 import type { Manifest } from './build-report.js';
 import { routePages } from './build-report.js';
 import type { BuildConfig } from './entries.js';
+import { parseJson } from './json.js';
 import { rustFile } from './project.js';
 import type { RawVerifyDiagnostic, SourceLocation } from './render.js';
 
@@ -380,20 +384,77 @@ function cutFixedForm(line: string): string {
   return line.slice(at);
 }
 
+/** A tracing event as either format writes it. */
+interface TracingEvent {
+  level: TracingHead['level'];
+  /** The message without tracing's fields. */
+  message: string;
+  /** The message with its fields, as the default format writes them after it. */
+  whole: string;
+  /** The default format's plain head (TracingHead.plain). */
+  plain: boolean;
+  /** The event of a JSON line. */
+  json: boolean;
+}
+
+/** The keys of a JSON event that are its head, not its fields, when the fields stand beside them (flatten_event). */
+const JSON_HEAD = new Set(['timestamp', 'level', 'message', 'target', 'filename', 'line_number', 'threadName', 'threadId', 'span', 'spans']);
+
+/** A field's value as one line of text. */
+const fieldText = (v: unknown): string => (typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).replace(ANSI, '').replace(/[\r\n]+/g, ' ').trim();
+
+/**
+ * The event of a line (ANSI stripped, trimmed) that is one JSON object with a
+ * tracing level, as tracing-subscriber's .json() writes it, behind a capture
+ * prefix or not; null for any other line (BB-100). The fields are the object's
+ * `fields`, or the object's own with flatten_event. A code that only another
+ * part of the object holds (a span) makes `whole` the line itself.
+ */
+function jsonEvent(line: string): TracingEvent | null {
+  const at = line.indexOf('{');
+  if (at < 0 || !line.endsWith('}')) return null;
+  const prefix = line.slice(0, at);
+  // Text that names a level or a code is no capture prefix: the line is that tracing line, or that refusal.
+  if (LEVEL.test(prefix) || SERVER_CODE.test(prefix)) return null;
+  try {
+    const event = parseJson(line.slice(at)) as Record<string, unknown>;
+    const level = event.level;
+    if (typeof level !== 'string' || !/^(?:TRACE|DEBUG|INFO|WARN|ERROR)$/.test(level)) return null;
+    const nested = event.fields !== null && typeof event.fields === 'object';
+    const fields = nested ? (event.fields as Record<string, unknown>) : event;
+    const message = fields.message === undefined ? '' : fieldText(fields.message);
+    const rest = Object.entries(fields).filter(([key]) => (nested ? key !== 'message' : !JSON_HEAD.has(key)));
+    const whole = [message, ...rest.map(([key, value]) => `${key}=${fieldText(value)}`)].join(' ').trim();
+    return { level: level as TracingHead['level'], message, whole: SERVER_CODE.test(whole) ? whole : line, plain: false, json: true };
+  } catch {
+    // No JSON, or a value nested too deep to print: a plain line.
+    return null;
+  }
+}
+
+/** The event of a line (ANSI stripped, trimmed) in either format; null when it is no tracing line. */
+function tracingEvent(line: string): TracingEvent | null {
+  const json = jsonEvent(line);
+  if (json) return json;
+  const head = tracingHead(line);
+  if (!head) return null;
+  const whole = line.slice(head.message);
+  return { level: head.level, message: stripFields(whole), whole, plain: head.plain, json: false };
+}
+
 /** A line of the server's output as the two passes read it. */
 interface LogLine {
-  /** The level, the message (tracing's fields stripped) and whether the head is the plain one, of a tracing line; null for any other line. */
-  tracing: { level: TracingHead['level']; message: string; plain: boolean } | null;
-  /** The line without a capture prefix. */
+  /** The event of a tracing line; null for any other line. */
+  tracing: TracingEvent | null;
+  /** Any other line, without a capture prefix. */
   text: string;
 }
 
 /** A line of the server's output as the patterns read it: ANSI stripped, trimmed, known as a tracing line or cut at its fixed form. */
 function logLine(raw: string): LogLine {
   const line = raw.replace(ANSI, '').trim();
-  const head = tracingHead(line);
-  if (!head) return { tracing: null, text: cutFixedForm(line) };
-  return { tracing: { level: head.level, message: stripFields(line.slice(head.message)), plain: head.plain }, text: line.slice(head.start) };
+  const tracing = tracingEvent(line);
+  return tracing ? { tracing, text: '' } : { tracing: null, text: cutFixedForm(line) };
 }
 
 /** Parses one line in the PropsError Display form; null when it is not one. */
@@ -469,11 +530,13 @@ function severityOf(code: string, severity: 'error' | 'warning'): 'error' | 'war
  */
 export function parseCodedLine(line: string, severity: 'error' | 'warning'): RawVerifyDiagnostic | null {
   const m = CODED_LINE.exec(line.replace(ANSI, '').trim());
-  if (!m) return null;
-  const code = m[1];
-  const rest = m[2].replace(CODED_SEPARATOR, '').trim();
+  return m && codedFinding(m[1], severity, m[2].replace(CODED_SEPARATOR, '').trim() || m[1]);
+}
+
+/** The finding of a code in no fixed form: no route, no place. */
+function codedFinding(code: string, severity: 'error' | 'warning', message: string): RawVerifyDiagnostic {
   const startup = code.startsWith('BIND-') || code.startsWith('MANIFEST-') || code.startsWith('LOAD-') || /^FRAME-1\d\d$/.test(code);
-  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message: rest || code };
+  return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message };
 }
 
 /** How the finding's TypeScript basename becomes a path: the route's pages, then their entries. */
@@ -586,11 +649,18 @@ function messageFindings(message: string, severity: 'error' | 'warning', ctx: Re
 /**
  * The findings of a tracing line, by its level: a WARN line's are warnings, an
  * ERROR line's errors, any other level's none. Its message is read in the
- * forms a bare line has, so a line keeps its route whatever head it has.
+ * forms a bare line has, so a line keeps its route whatever head it has; a
+ * JSON line's fields, too, where the default format would have written them.
+ * An ERROR line that holds a server code and gave nothing is a finding with
+ * that code and the line's text, so no answer is "no findings" (BB-100).
  */
-function tracingFindings(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic[] {
+function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnostic[] {
   if (t.level !== 'WARN' && t.level !== 'ERROR') return [];
-  return messageFindings(t.message, t.level === 'WARN' ? 'warning' : 'error', ctx, false);
+  const severity = t.level === 'WARN' ? 'warning' : 'error';
+  const found = messageFindings(t.message, severity, ctx, false);
+  if (!found.length && t.json) found.push(...messageFindings(t.whole, severity, ctx, false));
+  const code = !found.length && t.level === 'ERROR' ? SERVER_CODE.exec(t.whole)?.[0] : undefined;
+  return code ? [codedFinding(code, severity, t.whole)] : found;
 }
 
 /**
@@ -664,17 +734,17 @@ export function codePlaces(text: string): number[] {
 /**
  * How many of the codes `text` spells (codePlaces) stand in a place the
  * parser reads (BB-076, D69(b)): anywhere in a tracing line, whatever its
- * level (tracingHead: its message is read, and a quiet level gives no
+ * level (tracingEvent: its message is read, and a quiet level gives no
  * finding by choice), and in any other line at its start, or after a space
  * or a colon (the coded fallback's places, which hold every fixed form's
  * code too). A code anywhere else (after a character that another
  * encoding's bytes decoded to, or a NUL) is one the parser cannot give.
- * Linear: each line is read once by tracingHead and once by one pattern.
+ * Linear: each line is read once by tracingEvent and once by one pattern.
  */
 export function codesShown(text: string): number {
   let shown = 0;
   for (const raw of text.split(/\r?\n/)) {
-    const places = tracingHead(raw.replace(ANSI, '').trim()) ? CODE_LETTERS : CODED_PLACES;
+    const places = tracingEvent(raw.replace(ANSI, '').trim()) ? CODE_LETTERS : CODED_PLACES;
     shown += blankAnsi(raw).match(places)?.length ?? 0;
   }
   return shown;
