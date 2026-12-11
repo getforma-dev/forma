@@ -3,19 +3,33 @@
 // Node stack, an empty stdout and exit 1.
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { mcpCommand } from '../../src/commands/mcp.js';
+import { newCommand } from '../../src/commands/new.js';
 import { CliRefusal } from '../../src/core/codes.js';
+import { findProject } from '../../src/core/project.js';
 import { refusalJson, refusalText } from '../../src/core/refusal.js';
 import { toJson } from '../../src/core/render.js';
-import { tempDir, write } from '../fixtures.js';
+import { typesWorker } from '../../src/core/types-host.js';
+import { makeTsOnly, tempDir, write } from '../fixtures.js';
 
 // The chunk that only forma mcp loads.
 vi.mock('../../src/mcp.js', () => {
   throw new Error('a chunk that cannot be loaded');
+});
+
+// What npm ci had not yet put in node_modules.
+vi.mock('node:module', async (original) => {
+  const real = await original<typeof import('node:module')>();
+  const createRequire = (from: string | URL) => {
+    const require = real.createRequire(from);
+    const resolve = (id: string) => require.resolve(id === '@getforma/create-app/package.json' ? '@getforma/no-such-package/package.json' : id);
+    return Object.assign((id: string) => require(id) as unknown, require, { resolve });
+  };
+  return { ...real, createRequire, default: { ...real, createRequire } };
 });
 
 const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
@@ -55,6 +69,19 @@ describe('BB-158: the launcher of an install that is missing a part', () => {
 
   it('the chunk that only forma mcp loads: the same refusal', async () => {
     await expect(mcpCommand.run({}, { cwd: tempDir(), cliVersion: '3.2.1' })).rejects.toMatchObject({ code: 'CLI-003', message: REAL.message, next: REAL.next });
+  });
+
+  it('the package that only forma new runs: the same refusal, and no folder made', async () => {
+    const cwd = tempDir();
+    const refused = Promise.resolve(newCommand.run({ name: 'my-app', template: 'minimal' }, { cwd, cliVersion: '3.2.1', env: {} }));
+    await expect(refused).rejects.toMatchObject({ code: 'CLI-003', message: REAL.message, next: REAL.next });
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+
+  it('the file that only the types layer of forma check runs: the same refusal, not a line about the TypeScript of the app', async () => {
+    const worker = typesWorker({ file: pathToFileURL(path.join(tempDir(), 'types-worker.js')) });
+    await expect(worker.layer(findProject(makeTsOnly(tempDir())))).rejects.toMatchObject({ code: 'CLI-003', message: REAL.message, next: REAL.next });
+    await worker.close();
   });
 
   it('guard: what the CLI itself does stays as it was', () => {
