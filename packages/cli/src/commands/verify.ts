@@ -394,7 +394,7 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
  * When the Rust sources name no folder the scan can tie to the build, one
  * info line says so and the run goes on as before.
  */
-function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
+export function embedLevel(project: Project, config: BuildConfig | null, st: RunState): boolean {
   const link = distLink(project, config);
   const ctx = { root: project.root };
   // A Rust file whose scan stopped at its work budget (D69(a)): what the dist step says rests on the part that was read.
