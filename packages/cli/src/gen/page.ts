@@ -212,8 +212,11 @@ function rustParts(shape: MainShape, name: string, route: string, fields: readon
   };
 }
 
+/** A miss, and what to say of it where the anchor's own words would not be true. */
+type Miss = AnchorMiss & { say?: string };
+
 class Sites {
-  readonly misses: AnchorMiss[] = [];
+  readonly misses: Miss[] = [];
   constructor(private readonly source: Source) {}
 
   /** The one line the anchor matches, or -1 (recorded as a miss). */
@@ -250,14 +253,14 @@ interface Part {
  * every part of the page, since none was written. `command` prints all of it,
  * for an answer that cuts it.
  */
-function anchorRefusal(misses: readonly AnchorMiss[], parts: readonly Part[], door: Door, why: string | null, command: () => string): CliRefusal {
+function anchorRefusal(misses: readonly Miss[], parts: readonly Part[], door: Door, why: string | null, command: () => string): CliRefusal {
   const first = misses[0]!;
   const others = misses.length > 1 ? ` (and ${misses.length - 1} more site${misses.length > 2 ? 's' : ''})` : '';
   const how = first.found === 0 ? 'matches no line' : first.found === 1 ? 'has no closing line at its indentation' : `matches ${first.found} lines`;
   const imported = /^use (.*);$/.exec(first.anchor)?.[1];
-  const what = why ?? `${imported === undefined ? `${first.file}: the anchor "${first.anchor}" ${how}` : `${first.file} does not import ${imported}, which the code of the page stands on`}${others}`;
+  const what = why ?? `${first.say ?? (imported === undefined ? `${first.file}: the anchor "${first.anchor}" ${how}` : `${first.file} does not import ${imported}, which the code of the page stands on`)}${others}`;
   const err = new CliRefusal('CLI-004', `${what}; the generator wrote nothing`, [door.place], {
-    sites: misses,
+    sites: misses.map(({ say: _say, ...site }) => site),
     snippet: parts.map((p) => [`// ${p.file}, ${p.where}:`, ...(p.note ? [`// ${p.note}`] : []), ...p.lines].join('\n')).join('\n\n'),
   });
   err.cutNext = [door.whole(command())];
@@ -306,7 +309,9 @@ const ROUTE_MODE_MARKS: readonly { shown: string; where: string; test: RegExp; i
  */
 function mainShape(source: RustSource, config: BuildConfig): { shape: MainShape; missing: typeof ROUTE_MODE_MARKS; why: string | null } {
   const code = source.code.join('\n');
-  const body = finalizeFn(source);
+  const fn = finalizeFn(source);
+  // No such fn is its own miss (planPage).
+  const body = fn === null ? code : source.code.slice(fn.start, fn.end + 1).join('\n');
   const missing = ROUTE_MODE_MARKS.filter((mark) => !mark.test.test(mark.inFinalize ? body : code));
   if (missing.length === 0) return { shape: 'route-mode', missing, why: null };
   if (config.ssrMode === 'on' && !config.unread.includes('build call')) return { shape: 'bound', missing: [], why: null };
@@ -318,23 +323,42 @@ function mainShape(source: RustSource, config: BuildConfig): { shape: MainShape;
   return { shape: 'route-mode', missing, why };
 }
 
+/** A line of code that starts a fn item, its attributes on the same line or not. */
+const FN_LINE = /^\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s/;
+
 /**
- * The code of the fn that holds the one pages.finalize() line, which the bind
- * goes before: the nearest fn line above it, less indented, whose block reaches
- * it. The whole file where there is no one such line (that miss is CLI-004).
+ * The fn that holds the one pages.finalize() line, which the bind goes before:
+ * the nearest fn line above it, less indented, whose block reaches it. Null
+ * where there is no one such line (that miss is CLI-004) or no such fn.
  */
-function finalizeFn(source: RustSource): string {
+function finalizeFn(source: RustSource): Block | null {
   const found = matches(source, ANCHORS.finalize);
-  if (found.length !== 1) return source.code.join('\n');
+  if (found.length !== 1) return null;
   const at = found[0]!;
   const indent = indentOf(source.code[at]!).length;
   for (let i = at - 1; i >= 0; i--) {
     const line = source.code[i]!;
-    if (indentOf(line).length >= indent || !/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s/.test(line)) continue;
+    if (indentOf(line).length >= indent || !FN_LINE.test(line)) continue;
     const end = blockEnd(source, i);
-    if (end >= at) return source.code.slice(i, end + 1).join('\n');
+    if (end >= at) return { start: i, end };
   }
-  return source.code.join('\n');
+  return null;
+}
+
+/**
+ * Whether the bind, put in before pages.finalize(), is in scope at a line: one
+ * below it, in the block that holds it, and not inside a fn item of that block,
+ * which sees no local of the fn around it.
+ */
+function inBindScope(source: RustSource, finalize: number, line: number): boolean {
+  if (line <= finalize) return false;
+  const indent = indentOf(source.code[finalize]!).length;
+  for (let i = finalize + 1; i <= line; i++) {
+    const code = source.code[i]!;
+    if (code.trim() === '') continue;
+    if (indentOf(code).length < indent || (i < line && FN_LINE.test(code))) return false;
+  }
+  return true;
 }
 
 /** What the code of a page stands on, by the path that src/main.rs imports it by; and what that of a page whose mode is the manifest's does too. */
@@ -447,6 +471,19 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
   const state = m.block(ANCHORS.appState, WHERE.field);
   const finalize = m.one(ANCHORS.finalize, WHERE.bind);
   const literal = m.block(ANCHORS.stateLiteral, WHERE.literal);
+  // The bind declares <name>_page before pages.finalize(), and the literal reads it.
+  if (finalize !== -1 && finalizeFn(mainSource) === null) {
+    m.misses.push({ file: mainRel, anchor: `fn that holds ${ANCHORS.finalize.shown}`, found: 0, where: WHERE.bind, say: `${mainRel}: forma finds no fn line above ${ANCHORS.finalize.shown} whose block holds it` });
+  }
+  if (finalize !== -1 && literal !== null && !inBindScope(mainSource, finalize, literal.start)) {
+    m.misses.push({
+      file: mainRel,
+      anchor: ANCHORS.stateLiteral.shown,
+      found: 1,
+      where: WHERE.literal,
+      say: `${mainRel}: the anchor "${ANCHORS.stateLiteral.shown}" is not below ${ANCHORS.finalize.shown} in the same block, where ${req.name}_page is in scope`,
+    });
+  }
   const favicon = m.one(ANCHORS.favicon, WHERE.route);
   const faviconFn = m.one(ANCHORS.faviconFn, WHERE.handler);
   // build.ts sites.
