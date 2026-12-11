@@ -41,7 +41,7 @@ describe('the forma-stack skill', () => {
 
   it('gives MCP as here, with its clients, and no release it arrives in (D56)', () => {
     expect(skill).toContain('MCP clients: `forma agents --client claude` (or `cursor`, `vscode`)');
-    expect(skill).toContain('A clean `forma check`, or MCP `check`, is not done.');
+    expect(skill.replace(/\s+/g, ' ')).toContain('A clean `forma check`, or MCP `check`, is not done.');
     expect(skill).not.toMatch(/\bfrom @getforma\/cli 3\.2\.2/);
   });
 });
