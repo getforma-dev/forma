@@ -38,7 +38,7 @@ Open the app's `AGENTS.md` and read the section between
 `<!-- BEGIN:forma-agent-rules` and `<!-- END:forma-agent-rules -->`. It holds the
 mode table, the contracts, the loop and the done rule for that app's pinned
 version. If the block is missing, `forma agents --client claude` writes it; with
-no tool installed, copy the v0 block from `https://getforma.dev/docs/3.2/agents/`
+no tool installed, copy the rules block from `https://getforma.dev/docs/3.2/agents/`
 into `AGENTS.md`, then read it.
 
 ## 3. Loop
