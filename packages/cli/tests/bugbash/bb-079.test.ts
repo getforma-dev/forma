@@ -147,7 +147,7 @@ async function withUnwritable(cwd: string, argv: string[], stream: 'stdout' | 's
 // into BB-069's guard, which drops what arrives after the answer: forma
 // printed nothing and exited 0.
 describe.runIf(POSIX)('BB-079: an answer that cannot be written is never a success', () => {
-  for (const argv of [['docs', 'core-api'], ['--version'], ['--help'], ['--json', 'explain', 'BUILD-610']]) {
+  for (const argv of [['docs', 'core-api'], ['--version'], ['--help'], ['mcp', '--help'], ['--json', 'explain', 'BUILD-610']]) {
     it(`forma ${argv.join(' ')}, stdout not writable: one line on stderr, exit 1`, async () => {
       const r = await withUnwritable(tempDir(), argv, 'stdout');
       expect(r.signal).toBeNull();
