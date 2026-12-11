@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
+  route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.
+  Before, info said `rust none`.
+
 - Bug bash round 4, the Rust scan (BB-103): it starts from `src/main.rs` and
   `src/lib.rs`. Where it did not read every source or `#[folder]` (a `$` in one, a
   module not found), verify gives no CLI-007 and no "no #[folder]" line.

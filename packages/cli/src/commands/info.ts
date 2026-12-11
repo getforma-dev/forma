@@ -218,9 +218,13 @@ export function ssrBuildLine(project: Project, cwd: string): string {
   return CODES['CLI-007'].next ?? 'Run the SSR build';
 }
 
-function structFor(scan: RustScan | null, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
+function structFor(scan: RustScan | null, config: BuildConfig, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
   if (!scan) return null;
-  const found = pageStruct(scan, page);
+  // A bind at a route binds the route's page: the first its js names (BB-104; packages/build manifest.ts).
+  const found = pageStruct(scan, page, Object.keys(config.routes).filter((route) => config.routes[route][0] === page));
+  // One at a route that build.ts may hold, but that was not read there, may be this page's.
+  const routesUnread = config.unread.includes('routes') || config.unread.includes('build call');
+  if (found === null && routesUnread && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
   if (found === null || found === 'unknown') return found;
   if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
     cut.push(`page ${name(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${name(found.name)} were left out (at most ${INFO_CAPS.fields})`);
@@ -317,7 +321,7 @@ export function appShape(
       mode_declared: declared,
       mode_built: built,
       entry: displayPath(path.resolve(base, e.entry), ctx),
-      rust_struct: structFor(scan, e.page, ctx, cut),
+      rust_struct: structFor(scan, config, e.page, ctx, cut),
       rust_route: rustRoute,
       flag: declared === 'ssr' && built === 'browser' ? 'CLI-007' : null,
       ...(layout ? { layout_owner: true as const } : {}),

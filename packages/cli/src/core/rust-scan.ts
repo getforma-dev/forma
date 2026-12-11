@@ -34,7 +34,7 @@ export interface RustStruct {
 }
 
 export interface RustBind {
-  /** The page name: a string literal argument, or null when it is not one. */
+  /** The page name, or the page's route: a string literal argument, or null when it is not one. */
   page: string | null;
   /** The struct name (last path segment), or null when the type is not a plain path or is not written. */
   type: string | null;
@@ -924,8 +924,8 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): boolean
     out.structs.push({ name: struct.name, file, line: struct.line, fields: struct.fields });
   }
 
-  // .bind::<T>("page") and .bind("page")
-  for (const m of all(/\.\s*bind\s*(::\s*<|\()/g)) {
+  // .bind::<T>("page") and .bind("page"); .bind_with takes its limits as well (forma-server's Pages)
+  for (const m of all(/\.\s*bind(_with)?\s*(::\s*<|\()/g)) {
     work.spend(m[0].length);
     let i = m.index + m[0].length - 1;
     let type: string | null = null;
@@ -952,7 +952,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): boolean
     const close = matchClose(ix, i);
     if (close < 0) continue;
     const args = splitTop(ix, i + 1, close, work);
-    const page = args.length === 1 ? literal(src.slice(args[0][0], args[0][1]), work) : null;
+    const page = args.length === (m[1] ? 2 : 1) ? literal(src.slice(args[0][0], args[0][1]), work) : null;
     // A bind without a turbofish is a page bind only with a literal page name
     // (a socket's `.bind(addr)` is not one).
     if (!turbofish && page === null) continue;
@@ -1210,10 +1210,10 @@ export function embedFolders(scan: RustScan): RustEmbedFolder[] {
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
 export type PageStruct = { name: string; file: string | null; line: number | null; fields: RustField[] | 'unknown' } | null | 'unknown';
 
-/** The struct a page binds: matched by the page name in `bind::<T>("page")`. */
-export function pageStruct(scan: RustScan, page: string): PageStruct {
+/** The struct a page binds: matched by the page name in `bind::<T>("page")`, or by one of its `routes` (BB-104). */
+export function pageStruct(scan: RustScan, page: string, routes: readonly string[] = []): PageStruct {
   if (!scan.read) return 'unknown';
-  const binds = scan.binds.filter((b) => b.page === page);
+  const binds = scan.binds.filter((b) => b.page !== null && (b.page === page || routes.includes(b.page)));
   if (binds.length === 0) return scan.bindsComplete ? null : 'unknown';
   const types = new Set(binds.map((b) => b.type));
   if (types.size !== 1) return 'unknown';
