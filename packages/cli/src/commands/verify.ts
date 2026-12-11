@@ -125,6 +125,8 @@ export const VERIFY_NEXT = Object.freeze({
   cargoLock: CODES['CLI-011'].next as string,
   npmCi: npmCiIn('in admin/'),
   npmCiIn,
+  /** npm or cargo is there and could not be started (BB-092). */
+  notStarted: (program: 'npm' | 'cargo') => `Run forma verify again where ${program} can be run: check its permissions, or ask for approval outside the sandbox`,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
@@ -199,6 +201,19 @@ export function stoppedFromOutside(r: { signal: NodeJS.Signals | null }, session
 
 function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: Partial<RawVerifyDiagnostic> = {}): RawVerifyDiagnostic {
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
+}
+
+/** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
+function cargoMissing(): CliRefusal {
+  return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
+}
+
+/** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
+function notStarted(program: 'npm' | 'cargo', error: NodeJS.ErrnoException, st: RunState): false {
+  st.steps[program === 'npm' ? 'build' : 'cargo'] = 'failed';
+  st.diagnostics.push(cliFinding('CLI-010', program === 'npm' ? 'build' : 'rust', `${program} could not be started (${error.code ?? error.message})`));
+  st.next.push(VERIFY_NEXT.notStarted(program));
+  return false;
 }
 
 /** What tells one write of a file from another: its mtime, its size and a hash of its bytes. */
@@ -309,7 +324,7 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   const reportBefore = reportPath ? fileStamp(reportPath) : null;
   const started = Date.now();
   const r = await session.run(`npm run ${script}`, process.execPath, [npm, 'run', script], { cwd: project.npmDir, env });
-  if (r.error) throw r.error;
+  if (r.error) return notStarted('npm', r.error, st);
   if (stoppedFromOutside(r, session)) {
     st.steps.build = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'build', `npm run ${script} was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
@@ -468,20 +483,19 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   const from = plan.from;
   const clean = async (args: string[]) => {
     const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
-    if (r.error) {
-      if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-      throw r.error;
-    }
+    if (r.error?.code === 'ENOENT') throw cargoMissing();
     return r;
   };
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
+  if (r.error) return notStarted('cargo', r.error, st);
   let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
+    if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
   }
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
@@ -699,9 +713,10 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     },
   });
   await reaping;
+  if (r.error?.code === 'ENOENT') throw cargoMissing();
   if (r.error) {
-    if (r.error.code === 'ENOENT') throw new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
-    throw r.error;
+    notStarted('cargo', r.error, st);
+    return null;
   }
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
@@ -795,7 +810,10 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.bind = 'failed';
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
-    else {
+    else if (r.startError) {
+      const message = `the app's binary could not be started (${r.startError}): it was built for another platform, or this folder does not allow running programs`;
+      st.diagnostics.push({ layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message });
+    } else {
       st.diagnostics.push(serverExited(r, `${r.exitCode ?? 'a signal'} before it listened`));
       if (ctx.manifest !== null && NO_FRONTEND.test(r.stderr)) {
         st.info.push(`the server found no frontend, though ${ctx.manifestFile ?? DEFAULT_MANIFEST} is there: its binary was built in another folder (an app folder renamed or moved since), or before the frontend was`);

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-092): a program `forma verify` cannot start is no
+  internal error: CLI-010, exit 3, with the errno for npm and cargo, VERIFY-003
+  for the app's binary. The steps that passed stay in the answer.
+
 - Bug bash round 4 (BB-091): `forma verify full` starts the app with the `[env]`
   of its own `.cargo/config.toml`, as `cargo run` does; one info line names what
   it could not read there. Configs in parent folders and CARGO_HOME, and the

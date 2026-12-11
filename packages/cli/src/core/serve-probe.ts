@@ -156,6 +156,8 @@ export interface ServeResult {
   /** The process exited before it listened. */
   exitedEarly: boolean;
   exitCode: number | null;
+  /** Why the process could not be started at all (ENOEXEC); `exitedEarly` then (BB-092). */
+  startError?: string;
   /** The process exited after it listened and before verify stopped it: its code or signal, and the route verify was requesting (BB-090). */
   died?: { with: string; route: string | null };
   stdout: string;
@@ -204,7 +206,7 @@ export async function serveAndProbe(
       const info = await proc.exited;
       result.exitedEarly = true;
       result.exitCode = info.code;
-      if (info.error) throw info.error;
+      if (info.error) result.startError = info.error.code ?? info.error.message;
       return result;
     }
     if (first === 'slow') {
