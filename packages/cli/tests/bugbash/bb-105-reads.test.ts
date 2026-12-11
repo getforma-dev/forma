@@ -143,3 +143,32 @@ describe('BB-105: a change by a way round is a change', () => {
     expect(read(deep).unread).toEqual(['build call']);
   });
 });
+
+describe('BB-105: a call that may change what it is given', () => {
+  const WHICH = 'the call at line 10 of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read';
+
+  it('check and info name its line, and the copy it can be given', async () => {
+    const root = makeCheckApp(tempDir(), {}, source('sent(entryPoints);'));
+    const check = ((await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: CLI })) as { data: CheckData }).data;
+    expect(check.diagnostics.map((d) => d.code)).toEqual(['CHECK-103']);
+    expect(check.info).toContain(WHICH);
+    expect((infoCommand.run({}, { cwd: root, cliVersion: CLI }) as { data: InfoData }).data.info).toContain(WHICH);
+  });
+
+  it('a call through a name, and one that is given only the routes', () => {
+    for (const [line, unread] of [
+      ['const pages = entryPoints; await sent({ pages });', ['entryPoints']],
+      ['sent(routes);', ['routes']],
+      ['sent(entryPoints[0]);', ['entryPoints[]']],
+    ] as Array<[string, string[]]>) {
+      const config = read(line);
+      expect(config.unread, line).toEqual(unread);
+      expect(config.givenAt, line).toBe(10);
+    }
+  });
+
+  it('a copy is read, and neither it nor a change that is no call is named', () => {
+    expect(read('sent(structuredClone(entryPoints));')).toMatchObject({ unread: [], entryPoints: [{ page: 'home' }, { page: 'about' }] });
+    for (const line of ['sent(structuredClone(entryPoints));', 'entryPoints.push(home);', 'sent(entryPoints.length);']) expect(read(line).givenAt, line).toBeUndefined();
+  });
+});
