@@ -41,9 +41,9 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
-import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, readRegular, type Project } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
-import { isInsideRel, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import { displayPath, isInsideRel, lintBoundInfo, notRegularEntryInfo, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
@@ -107,6 +107,8 @@ interface FileAnalysis {
   imports: string[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
+  /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
+  parseError?: { line: number; column: number };
 }
 
 function isFunction(node: Node): boolean {
@@ -448,9 +450,12 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: parserPlugins(filename), errorRecovery: false });
-  } catch {
-    // A syntax error is the compiler's or TypeScript's to report, with its own position.
-    return { findings: [], imports: [], mount: null };
+  } catch (err) {
+    // A syntax error is the compiler's or TypeScript's to report, with its own
+    // position. Where neither reads the file (a browser entry, BB-073), the
+    // layer's caller needs to know this one was not read: findings stay empty.
+    const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
+    return { findings: [], imports: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
   }
   const scope = new FileScope(ast.program);
   const findings: ReactiveReadFinding[] = [];
@@ -510,16 +515,22 @@ const fileCache = new Map<string, { source: string; analysis: FileAnalysis }>();
 /** The most of one source file the lint pass reads (BB-002). */
 export const LINT_FILE_CAP = 4 * 1024 * 1024;
 
-function analyzeCached(file: string): FileAnalysis | null {
+/** One file's analysis, or why the bounded read gave no text. */
+function readAnalysis(file: string): FileAnalysis | { why: NotRead } {
   // Regular files only, capped: a FIFO or device never blocks or fills memory (BB-002).
   const read = readRegular(file, LINT_FILE_CAP);
-  if (!read.ok) return null;
+  if (!read.ok) return { why: read.why };
   const source = read.text;
   const cached = fileCache.get(file);
   if (cached && cached.source === source) return cached.analysis;
   const analysis = analyzeFile(source, file);
   fileCache.set(file, { source, analysis });
   return analysis;
+}
+
+function analyzeCached(file: string): FileAnalysis | null {
+  const read = readAnalysis(file);
+  return 'why' in read ? null : read;
 }
 
 function isFile(p: string): boolean {
@@ -545,18 +556,34 @@ function insideRoot(root: string, file: string): boolean {
   }
 }
 
+/**
+ * What a walk tells of the files it did not check (BB-073): one this parser
+ * could not read, with the place it stopped; one the bounded read refused (not
+ * a regular file, over the cap, unreadable); and the bound itself, when
+ * modules were left unvisited past it.
+ */
+export interface WalkHooks {
+  onUnparsed?: (file: string, at: { line: number; column: number }) => void;
+  onUnread?: (file: string, why: NotRead) => void;
+  onBound?: (max: number) => void;
+}
+
 /** Every module an entry reaches through relative imports inside the app root, with its findings. */
-export function reactiveReadsFrom(entry: string, root: string): Array<{ file: string; findings: ReactiveReadFinding[] }> {
+export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks = {}, max: number = MAX_GRAPH_FILES): Array<{ file: string; findings: ReactiveReadFinding[] }> {
   const seen = new Set<string>();
   const queue = [entry];
   const results: Array<{ file: string; findings: ReactiveReadFinding[] }> = [];
-  while (queue.length > 0 && seen.size < MAX_GRAPH_FILES) {
+  while (queue.length > 0 && seen.size < max) {
     const file = queue.shift()!;
     if (seen.has(file)) continue;
     seen.add(file);
     if (!insideRoot(root, file)) continue;
-    const analysis = analyzeCached(file);
-    if (!analysis) continue;
+    const analysis = readAnalysis(file);
+    if ('why' in analysis) {
+      hooks.onUnread?.(file, analysis.why);
+      continue;
+    }
+    if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
     for (const specifier of analysis.imports) {
       const resolved = resolveRelative(path.dirname(file), specifier);
@@ -565,6 +592,8 @@ export function reactiveReadsFrom(entry: string, root: string): Array<{ file: st
       queue.push(resolved);
     }
   }
+  // Stopped at the bound with modules still to visit: they were not checked.
+  if (queue.some((file) => !seen.has(file))) hooks.onBound?.(max);
   return results;
 }
 
@@ -572,10 +601,24 @@ export function reactiveReadsFrom(entry: string, root: string): Array<{ file: st
 // The layer
 // ---------------------------------------------------------------------------
 
+/** A file of a browser page that the lint layer's parser could not read (BB-073). */
+export interface UnparsedFile {
+  page: string;
+  file: string;
+  line: number;
+  column: number;
+}
+
 export interface LintLayer {
   state: LayerState;
   info: string[];
   diagnostics: RawDiagnostic[];
+  /**
+   * The browser entries (not server-rendered, so the compiler layer never
+   * reads them) and the modules they import that this parser rejected, each
+   * once. The command asks the installed esbuild about each (D68c).
+   */
+  unparsed: UnparsedFile[];
 }
 
 export interface LintOptions {
@@ -600,7 +643,7 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
 
 /** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
 export function lintLayer(project: Project, config: BuildConfig | null, ctx: PathContext, options: LintOptions = {}): LintLayer {
-  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [] };
+  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], unparsed: [] };
   if (!config) {
     layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
     return layer;
@@ -626,7 +669,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   };
   const ssrBuild = config.ssrMode !== 'off';
   // Every entry file and SSR entry file build.ts declares, with its page.
-  const files: Array<{ page: string; file: string }> = [];
+  // `browser`: the page is not server-rendered, so only this layer reads it.
+  const files: Array<{ page: string; file: string; browser: boolean }> = [];
   const seenFiles = new Set<string>();
   for (const e of config.entryPoints) {
     const own = [path.resolve(base, e.entry)];
@@ -635,7 +679,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const file of own) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
-      if (contained(e.page, file)) files.push({ page: e.page, file });
+      if (contained(e.page, file)) files.push({ page: e.page, file, browser: !(ssrBuild && e.ssr) });
     }
   }
 
@@ -668,8 +712,26 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       `CHECK-101 skipped: the installed @getforma/compiler ${versionInText(options.compilerReportsReactiveReads)} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
     );
   } else {
-    for (const { page, file } of files) {
-      for (const result of reactiveReadsFrom(file, project.root)) {
+    const unparsed = new Set<string>();
+    for (const { page, file, browser } of files) {
+      const hooks: WalkHooks = {
+        onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
+        // A browser page's files are read by this layer alone: each one it
+        // could not check is said (a server-rendered page's are the compiler layer's).
+        ...(browser
+          ? {
+              onUnparsed: (unread, at) => {
+                if (unparsed.has(unread)) return;
+                unparsed.add(unread);
+                layer.unparsed.push({ page, file: unread, ...at });
+              },
+              onUnread: (unread, why) => {
+                if (why !== 'missing') layer.info.push(notReadInfo(displayPath(unread, ctx), why));
+              },
+            }
+          : {}),
+      };
+      for (const result of reactiveReadsFrom(file, project.root, hooks)) {
         for (const f of result.findings) {
           add({
             layer: 'lint',

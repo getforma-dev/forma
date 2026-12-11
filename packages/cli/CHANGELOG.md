@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-073): `forma check` no longer says `no findings` for a
+  browser page (`ssr: false`) that does not parse. For such an entry and the
+  modules it imports that forma's own parser cannot read, the installed
+  esbuild's transform is asked. When esbuild rejects the file too, it is
+  `CHECK-001` at that file, line and column, exit 2: the app's build fails the
+  same way. When esbuild accepts it, an info line says so (`admin/src/widget.ts
+  was not checked: forma's parser could not read it at 2:1`). A file another
+  layer already reports gets neither. The lint layer also names a module of a
+  browser page it could not read (`... was not read: it is larger than the CLI
+  reads`) and a page whose imports pass the 5,000 modules it visits. Before, a
+  syntax error added to a page with a `CHECK-101` finding turned the check
+  green.
+
 - Bug bash round 3 (BB-069): when esbuild's service cannot be started because
   the machine has no file handle left (EMFILE, ENFILE), `forma check` skips
   the pages with the machine-state line (`page home skipped: the machine had

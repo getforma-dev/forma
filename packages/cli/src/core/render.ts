@@ -304,6 +304,16 @@ export function machinePageInfo(page: string, errno: string): string {
   return `page ${shown} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
 }
 
+/** The info line for a page whose lint walk stopped at its bound with modules left unvisited (BB-073). */
+export function lintBoundInfo(page: string, max: number): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
+}
+
+/** The info line for a file of a browser page that forma's parser could not read and esbuild did not reject (BB-073, D68c). */
+export function uncheckedFileInfo(file: string, line: number, column: number, ctx: PathContext): string {
+  return `${displayPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
+}
+
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
 export function unbuiltPageInfo(page: string, stalled: number): string {
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;

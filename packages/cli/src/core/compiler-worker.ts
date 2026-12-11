@@ -17,7 +17,7 @@
 
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
-import { checkEntry, errnoOf, noHandleLeft } from './compiler.js';
+import { checkEntry, errnoOf, noHandleLeft, transformVerdict } from './compiler.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { OddWhy } from './source-guard.js';
 import { sessionToolchain } from './toolchain.js';
@@ -74,9 +74,19 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
   }
 }
 
+async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Promise<WorkerReply> {
+  const esbuild = await toolchain.esbuild(req.npmDir);
+  try {
+    return { id: req.id, kind: 'transform', answer: await transformVerdict(esbuild, req.file, req.deadlineMs) };
+  } finally {
+    await esbuild.stop?.();
+  }
+}
+
 async function answer(req: WorkerRequest): Promise<WorkerReply> {
   try {
     if (req.kind === 'entry') return await entry(req);
+    if (req.kind === 'transform') return await transform(req);
     await toolchain.close?.();
     return { id: req.id, kind: 'closed' };
   } catch (err) {

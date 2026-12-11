@@ -24,14 +24,27 @@ import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { BUNDLE_FAILURE, checkEntries, checkEntriesWith, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED, type OnUnread, type RunBounds } from '../core/compiler.js';
+import {
+  BUNDLE_FAILURE,
+  checkEntries,
+  checkEntriesWith,
+  CLI_CATALOGUE,
+  compilerInstalled,
+  MAX_STALLED_ENTRIES,
+  NOT_INSTALLED,
+  transformVerdict,
+  type OnUnread,
+  type RunBounds,
+  type TransformVerdict,
+} from '../core/compiler.js';
+import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
 import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
+import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -55,6 +68,7 @@ import {
   stalledPageInfo,
   machinePageInfo,
   unbuiltPageInfo,
+  uncheckedFileInfo,
   unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
@@ -244,6 +258,47 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   return layer;
 }
 
+/** How many unparsed files of one run esbuild is asked about; the ones past it get the 'not checked' line unasked. */
+const MAX_TRANSFORM_ASKS = 20;
+
+/** The installed esbuild's verdict on one file: through the toolchain's worker, else on this thread. */
+async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string): Promise<TransformVerdict> {
+  if (toolchain.worker) return toolchain.worker.transform(npmDir, file);
+  let esbuild;
+  try {
+    esbuild = await toolchain.esbuild(npmDir);
+  } catch (err) {
+    // No esbuild to ask: the file's line says it was not checked.
+    if (err instanceof CliRefusal) return { verdict: 'unknown' };
+    throw err;
+  }
+  try {
+    return await transformVerdict(esbuild, file);
+  } finally {
+    await esbuild.stop?.();
+  }
+}
+
+/**
+ * The files of browser pages that forma's parser could not read (BB-073,
+ * D68c), each answered: CHECK-001 at the file when the installed esbuild's
+ * own transform rejects it too (the app's build fails the same way, D62b),
+ * else an info line that says it was not checked. A file another layer
+ * already reports (`reported`) gets neither.
+ */
+export async function unparsedFiles(lint: LintLayer, reported: ReadonlySet<string>, npmDir: string, ctx: PathContext, toolchain: Toolchain): Promise<void> {
+  let asked = 0;
+  for (const u of lint.unparsed) {
+    if (reported.has(u.file)) continue;
+    const answer: TransformVerdict = asked++ < MAX_TRANSFORM_ASKS ? await askEsbuild(toolchain, npmDir, u.file) : { verdict: 'unknown' };
+    if (answer.verdict === 'rejected') {
+      lint.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: u.page, file: u.file, line: answer.line, column: answer.column, message: answer.text });
+    } else {
+      lint.info.push(uncheckedFileInfo(u.file, u.line, u.column, ctx));
+    }
+  }
+}
+
 function bundleFor(coreVersion: string): Bundle | null {
   try {
     return loadBundle(coreVersion);
@@ -324,6 +379,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const types = args.noTypes
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
         : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+      // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
+      await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
       const log = logText ? logLayer(project, config, logText) : null;
       const bundle = bundleFor(report.versions.core);
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.

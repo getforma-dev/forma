@@ -31,7 +31,7 @@
 import { closeSync, openSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { CliRefusal, type CliCode } from './codes.js';
-import { ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type EntryBounds, type OnUnread } from './compiler.js';
+import { ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
 import type { SsrEntry } from './entries.js';
 import type { RawDiagnostic } from './render.js';
 import type { OddWhy } from './source-guard.js';
@@ -43,6 +43,7 @@ const CLOSE_MS = 2_000;
 
 export type WorkerRequest =
   | { id: number; kind: 'entry'; npmDir: string; entry: SsrEntry; deadlineMs: number }
+  | { id: number; kind: 'transform'; npmDir: string; file: string; deadlineMs: number }
   | { id: number; kind: 'close' };
 
 export type WorkerReply =
@@ -56,6 +57,7 @@ export type WorkerReply =
       /** The errno of the machine's state the bundle stopped on (BB-031). */
       machine?: string;
     }
+  | { id: number; kind: 'transform'; answer: TransformVerdict }
   | { id: number; kind: 'refusal'; code: CliCode; message: string; next: string[]; detail?: Record<string, unknown> }
   | { id: number; kind: 'failed'; message: string }
   | { id: number; kind: 'closed' }
@@ -68,6 +70,8 @@ type Lost = { kind: 'stalled' } | { kind: 'died'; error: unknown };
 export interface CompilerWorker {
   /** One SSR entry, as checkEntry: its findings, with `onUnread` and `bounds`' callbacks told on this thread. */
   entry(npmDir: string, entry: SsrEntry, onUnread?: OnUnread, bounds?: EntryBounds): Promise<RawDiagnostic[]>;
+  /** What the installed esbuild's transform says of one source file, as transformVerdict (BB-073); 'unknown' when the worker could not say. */
+  transform(npmDir: string, file: string): Promise<TransformVerdict>;
   /** Ends the session: the worker stops its esbuild service and goes, once no call holds it. */
   close(): Promise<void>;
 }
@@ -188,6 +192,13 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
     stop(live);
   }
 
+  /** After a call's request: D65d's rule for the worker, at once when this call was the only holder, else when the last holder lets go. */
+  async function release(live: Live): Promise<void> {
+    live.held--;
+    if (live.held === 0 && live.abandoned) stop(live);
+    else if (live.held === 0 && closing) await shut(live);
+  }
+
   return {
     async entry(npmDir, entry, onUnread, bounds = {}) {
       const deadlineMs = bounds.deadlineMs ?? ENTRY_DEADLINE_MS;
@@ -235,11 +246,25 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWor
             throw new Error('the compiler worker gave an answer forma does not know');
         }
       } finally {
-        live.held--;
-        // D65d's rule, for the worker: at once when this call was the only
-        // holder, else when the last holder lets go.
-        if (live.held === 0 && live.abandoned) stop(live);
-        else if (live.held === 0 && closing) await shut(live);
+        await release(live);
+      }
+    },
+    async transform(npmDir, file) {
+      let live: Live;
+      try {
+        live = current ??= start();
+      } catch {
+        return { verdict: 'unknown' };
+      }
+      live.held++;
+      try {
+        const answer = await request(live, { id: nextId++, kind: 'transform', npmDir, file, deadlineMs: ENTRY_DEADLINE_MS }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
+        if (answer.kind === 'transform') return answer.answer;
+        // No esbuild to ask (a refusal), or a worker that stalled or died: the file's line says it was not checked.
+        if (answer.kind === 'stalled' || answer.kind === 'died') live.abandoned = true;
+        return { verdict: 'unknown' };
+      } finally {
+        await release(live);
       }
     },
     async close() {
