@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-181): `check --log` reads a log collector's one-line JSON
+  record (Docker's, journald's) as the server lines its values hold, so a
+  finding keeps both places and a wrapped tracing ERROR line is a finding.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.
