@@ -2,8 +2,9 @@
 // every directory on the way to a target and the target itself are checked
 // with lstat, a symlink anywhere or a target with more than one hard link is
 // refused with CLI-017 (as is a target that is not a regular file, or a file
-// where a folder is needed, each in its own words: BB-081), and a write is a temp file in the same directory plus
-// a rename, which replaces the directory entry and never writes through it.
+// where a folder is needed, each in its own words: BB-081), and a write is a
+// temp file in the same directory plus a rename, which replaces the directory
+// entry and never writes through it.
 // Several files are staged first and renamed only when every one of them is
 // staged (writeAllSafe, BB-035), so a refusal leaves each as it was.
 

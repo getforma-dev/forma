@@ -181,7 +181,9 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   let from = project.root;
   try {
     const real = realpathSync.native(cwd);
-    if (real === project.root || real.startsWith(project.root + path.sep)) from = real;
+    // Inside the app (the root itself included), whatever the root is: `/` has no separator to add.
+    const within = path.relative(project.root, real);
+    if (within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within)) from = real;
   } catch {
     // The app root.
   }

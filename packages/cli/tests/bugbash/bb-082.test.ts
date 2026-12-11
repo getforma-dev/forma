@@ -132,6 +132,16 @@ describe('BB-082: npmLine, for every folder of an app', () => {
     }
   });
 
+  it('a sibling whose name starts with the app\'s, or with two dots inside the app, is told apart from the app', () => {
+    const parent = tempDir();
+    const root = makeStack(path.join(parent, 'app'));
+    const project = findProject(root);
+    mkdirSync(path.join(parent, 'app-twin', 'admin'), { recursive: true });
+    expect(npmLine(project, path.join(parent, 'app-twin', 'admin'), 'run x')).toBe('npm --prefix admin run x');
+    mkdirSync(path.join(root, '..cache'));
+    expect(npmLine(project, path.join(root, '..cache'), 'run x')).toBe('npm --prefix ../admin run x');
+  });
+
   it.skipIf(process.platform === 'win32')('a working folder reached through a link is resolved first', () => {
     const root = makeStack(tempDir());
     const link = path.join(tempDir(), 'via');
