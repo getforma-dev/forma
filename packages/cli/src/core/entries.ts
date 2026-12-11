@@ -118,6 +118,12 @@ function propertyKey(prop: Node): string | null {
   return null;
 }
 
+/** `__proto__: value` or `"__proto__": value`: not computed, not shorthand, not a method. JavaScript makes `value` the prototype. */
+function namesPrototype(prop: Node): boolean {
+  if (prop.type !== 'ObjectProperty' || prop.computed || prop.shorthand) return false;
+  return (prop.key?.type === 'Identifier' && prop.key.name === '__proto__') || (prop.key?.type === 'StringLiteral' && prop.key.value === '__proto__');
+}
+
 /** Evaluates a literal-shaped expression; anything else is UNKNOWN. */
 function evaluate(node: Node, scope: Scope): Value {
   if (!node) return UNKNOWN;
@@ -163,6 +169,7 @@ function evaluate(node: Node, scope: Scope): Value {
       const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
       let sure: Set<string> | null = null;
+      let inherits = false;
       const set = (key: string, value: Value) => {
         out[key] = value;
         sure?.add(key);
@@ -183,11 +190,21 @@ function evaluate(node: Node, scope: Scope): Value {
           }
           continue;
         }
+        // Written plainly, `__proto__: base` names the object's prototype in
+        // JavaScript and is no key of it. The reader sets no prototype and
+        // follows none (BB-070): unless it is null, what the object inherits
+        // is a member the reader dropped.
+        if (namesPrototype(prop)) {
+          if (evaluate(prop.value, scope) !== null) inherits = true;
+          continue;
+        }
         const key = propertyKey(prop);
         if (key === null) sure = new Set();
         // A method or accessor has a value the reader cannot read; its key is known.
         else set(key, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope) : UNKNOWN);
       }
+      // An inherited member never stands in for a key the object has: every key read stays known.
+      if (inherits && !sure) sure = new Set(Object.keys(out));
       if (sure) OPEN.set(out, sure);
       return out;
     }

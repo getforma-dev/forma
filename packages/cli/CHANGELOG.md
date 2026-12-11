@@ -57,7 +57,12 @@
   the CLI builds from `build.ts` (`routes`, `ssrEntryPoints`, every object it
   reads there) and from `dist/manifest.json` (`routes`, `aliases`) now have no
   prototype, so no lookup by project or log text can find an inherited member,
-  and a `__proto__` key is a key.
+  and a computed or shorthand `__proto__` key is a key. Written plainly in
+  `build.ts`, `__proto__: base` names the object's prototype in JavaScript and
+  is no key of it: the CLI lists no route or page of that name, sets no
+  prototype and follows none, and says the object was not wholly read (the
+  `unread` list: `routes`, `ssrEntryPoints` or `build call`), unless the
+  prototype is `null`.
 
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
