@@ -29,7 +29,7 @@ export interface RustStruct {
   /** Absolute path of the file that declares it. */
   file: string;
   line: number;
-  /** 'unknown' for a tuple struct or a body the scan cannot split. */
+  /** 'unknown' for a tuple struct, a body the scan cannot split, or a field type longer than FIELD_TYPE_CAP. */
   fields: RustField[] | 'unknown';
 }
 
@@ -69,6 +69,8 @@ export interface RustScan {
 export const RUST_FILE_CAP = 1_048_576;
 /** Most files read through `mod` declarations. */
 export const RUST_FILES_CAP = 64;
+/** Longest field type read, in characters of source; a struct with a longer one has fields 'unknown'. */
+export const FIELD_TYPE_CAP = 4096;
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** The run of characters a path of identifiers is written in, from lastIndex on. */
@@ -191,6 +193,8 @@ interface Brackets {
   depth: Int32Array;
   /** For each offset (0..length): the first `{`, `;` or `(` at or after it, or the text's length. */
   bodyAt: Int32Array;
+  /** For each offset skipAttrsAndVis has passed through (0..length): where the skip from there ends; -1 when not yet asked. */
+  skipTo: Int32Array;
 }
 
 function indexBrackets(blank: string): Brackets {
@@ -246,7 +250,7 @@ function indexBrackets(blank: string): Brackets {
   const bodyAt = new Int32Array(n + 1);
   bodyAt[n] = n;
   for (let i = n - 1; i >= 0; i--) bodyAt[i] = blank[i] === '{' || blank[i] === ';' || blank[i] === '(' ? i : bodyAt[i + 1];
-  return { blank, closeOf, deadAt, spent, depth, bodyAt };
+  return { blank, closeOf, deadAt, spent, depth, bodyAt, skipTo: new Int32Array(n + 1).fill(-1) };
 }
 
 /** Index of the bracket that closes the one at `open`, in blanked text; -1 when unbalanced. */
@@ -368,25 +372,36 @@ function braceDepth(ix: Brackets, offset: number): number {
 
 /** Skips whitespace, outer attributes and a visibility from `i`; returns the next offset. */
 function skipAttrsAndVis(ix: Brackets, i: number): number {
-  const blank = ix.blank;
+  const { blank, skipTo } = ix;
+  // Where the skip ends depends only on where it stands, so every place it
+  // passes through ends where this call ends. They are remembered: a run of
+  // attributes is stepped over once, not once more from each attribute in it
+  // (BB-071).
+  const passed: number[] = [];
+  let end: number;
   for (;;) {
+    if (skipTo[i] >= 0) {
+      end = skipTo[i];
+      break;
+    }
+    passed.push(i);
     while (i < blank.length && /\s/.test(blank[i])) i++;
+    end = i;
     if (blank[i] === '#') {
       let j = i + 1;
       while (/\s/.test(blank[j] ?? '')) j++;
-      if (blank[j] !== '[') return i;
+      if (blank[j] !== '[') break;
       const close = matchClose(ix, j);
-      if (close < 0) return i;
+      if (close < 0) break;
       i = close + 1;
       continue;
     }
     const vis = /^pub\b\s*(\((?:crate|self|super|in [^)]*)\))?/.exec(blank.slice(i, i + 200));
-    if (vis) {
-      i += vis[0].length;
-      continue;
-    }
-    return i;
+    if (!vis) break;
+    i += vis[0].length;
   }
+  for (const p of passed) skipTo[p] = end;
+  return end;
 }
 
 export interface FileScan {
@@ -470,6 +485,14 @@ export function scanRustSource(src: string, file: string): FileScan {
       if (vis) k += vis[0].length;
       const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(blank.slice(k, b));
       if (!decl) {
+        readable = false;
+        break;
+      }
+      // A field whose type runs on past the cap is not read: it holds other
+      // items (a struct inside a struct inside a struct), and folding each
+      // one's text again for every struct around it grows with the square of
+      // the file, in time and in the answer (BB-071).
+      if (b - (k + decl[0].length) > FIELD_TYPE_CAP) {
         readable = false;
         break;
       }

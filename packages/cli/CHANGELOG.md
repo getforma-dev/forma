@@ -11,7 +11,15 @@
   milliseconds. One pass over the file gives every bracket's closer and the
   brace depth at every offset; before, each match walked from its bracket to
   the end of the file, and each `mod` counted braces from the start. What the
-  scan reads is unchanged.
+  scan reads is unchanged, with one exception below.
+  Two more shapes are linear too. A run of attributes before a struct is
+  stepped over once, not once more from each `#[derive(PageProps)]` in it
+  (40,000 derives before one struct: 37 s, now under 0.2 s). And a field whose
+  type is longer than 4,096 characters of source is not read: its struct has
+  `fields: "unknown"`. Such a field holds other items (a PageProps struct
+  inside a struct inside a struct), and each struct kept the text of
+  everything inside it: 10,000 levels took 7 s and 1.8 billion characters of
+  type text, and 20,000 levels (728 KB) ended `forma info` with a heap abort.
 
 - Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
   pager closed early, a harness that dropped the pipe, `forma docs core-api |
