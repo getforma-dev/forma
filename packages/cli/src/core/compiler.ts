@@ -189,9 +189,25 @@ function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry
   return rows;
 }
 
+/**
+ * Compiler findings whose message names a rule a recipe states: their fix line
+ * gives that rule first, then the catalogue's own fix (DOC-23).
+ */
+const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] = [
+  {
+    code: 'BUILD-610',
+    message: 'unsupported pre-return expression or mutation',
+    fix: "Code that runs in the browser on load (a timer, onMount, localStorage, a createEffect that sets something) goes in an element's `ref`, not before return (`forma docs recipes/add-island`).",
+  },
+];
+
 /** The lookup over a compiler's rows and the CLI's own. */
 export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): CatalogueLookup {
-  return (code) => rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
+  return (code, message = '') => {
+    const entry = rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
+    const known = entry && MESSAGE_FIXES.find((f) => f.code === code && message.includes(f.message));
+    return known ? { ...entry, fix: entry.fix ? `${known.fix} ${entry.fix}` : known.fix } : entry;
+  };
 }
 
 export const NOT_INSTALLED = '@getforma/compiler is not installed';
