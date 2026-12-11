@@ -28,7 +28,7 @@ const WORKER = pathToFileURL(path.resolve(import.meta.dirname, '..', '..', 'dist
 
 const open: CompilerWorker[] = [];
 function worker(): CompilerWorker {
-  const w = compilerWorker(WORKER);
+  const w = compilerWorker({ file: WORKER });
   open.push(w);
   return w;
 }

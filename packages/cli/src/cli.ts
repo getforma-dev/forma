@@ -209,8 +209,34 @@ function helpText(spec?: AnyCommandSpec): string {
 /**
  * Runs the CLI and returns its exit status. bin/forma.js calls this with
  * process.argv; tests call it with their own streams.
+ *
+ * A run that is the process (no folder and no stream handed in) holds the
+ * process's uncaught exceptions from here on (BB-069). A dependency can leave
+ * an 'error' event nobody listens to, and it arrives when it likes: after the
+ * answer is printed it changes nothing, so the exit code is the answer's and
+ * no Node stack follows it; before the answer it is the tool's failure, in
+ * the door's own words, exit 1. The MCP door is left as it is: its session
+ * builds in a worker, whose errors never reach the process.
  */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
+  const ownsProcess = opts.cwd === undefined && opts.stdout === undefined && opts.stderr === undefined;
+  if (!ownsProcess || firstOperand(argv) === 'mcp') return runCommand(argv, opts);
+  let answered = false;
+  process.on('uncaughtException', (err) => {
+    if (answered) return;
+    const message = failureMessage(err);
+    if (argv.includes('--json')) process.stdout.write(`${toJson(failureJson(message))}\n`);
+    else process.stderr.write(`${failureText(message)}\n`);
+    process.exit(EXIT.failure);
+  });
+  try {
+    return await runCommand(argv, opts);
+  } finally {
+    answered = true;
+  }
+}
+
+async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
   // A deleted working folder makes process.cwd() throw; MISSING_CWD stands in
   // and the commands that need a folder refuse it with CLI-003 (BB-001).
   const cwd = opts.cwd ?? currentDir();

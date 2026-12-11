@@ -392,10 +392,39 @@ function serviceFailure(err: unknown): boolean {
   return !(typeof code === 'string' && /^BUILD-\d{3}$/.test(code));
 }
 
-/** The refusal for a build service that failed; names an errno when the error has one, never a path. */
-export function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
-  const text = err instanceof Error ? err.message : String(err);
-  const errno = /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+/** An errno as Node names it (EMFILE, ENOENT, EPIPE): no Node error code such as ERR_WORKER_INIT_FAILED. */
+const ERRNO = /^E[A-Z0-9]{2,14}$/;
+
+/**
+ * The errno of a failure outside the page: the error's own `code` field when
+ * it has one (BB-069: a spawn that failed carries it there), else the errno
+ * its message names, as esbuild words a service that died ('write EPIPE').
+ */
+export function errnoOf(err: unknown): string | undefined {
+  const code = err !== null && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && ERRNO.test(code)) return code;
+  const text = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  return /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+}
+
+/** Whether an errno is the machine's state, not the install's: no file handle left, here or system-wide (D66f). */
+export function noHandleLeft(errno: string | undefined): errno is 'EMFILE' | 'ENFILE' {
+  return errno === 'EMFILE' || errno === 'ENFILE';
+}
+
+/**
+ * The errno of a service failure: the machine's state wherever it shows, in
+ * the rejection or in what the thread caught after it, then the rejection's
+ * own errno, then the late error's.
+ */
+function serviceErrno(thrown: unknown, late: unknown): string | undefined {
+  const own = errnoOf(thrown);
+  const after = late === undefined || late === null ? undefined : errnoOf(late);
+  return [own, after].find(noHandleLeft) ?? own ?? after;
+}
+
+/** The refusal for a build service that failed; names an errno when there is one, never a path. */
+export function serviceRefusal(errno: string | undefined, npmDir: string): CliRefusal {
   return new CliRefusal(
     'CLI-003',
     `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
@@ -437,9 +466,11 @@ export const MAX_STALLED_ENTRIES = 3;
 /**
  * Told of a page whose bundle was abandoned. `ms` is the deadline it passed,
  * or null for a page that was not built because MAX_STALLED_ENTRIES earlier
- * bundles of the run had passed theirs.
+ * bundles of the run had passed theirs. `errno` is set when the process was
+ * found out of file handles as the deadline passed (EMFILE, ENFILE; BB-068):
+ * the stall is then the machine's state, and the page's line says so.
  */
-export type OnStalled = (page: string, ms: number | null) => void;
+export type OnStalled = (page: string, ms: number | null, errno?: string) => void;
 
 /** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG); BB-031. */
 export type OnMachine = (page: string, errno: string) => void;
@@ -449,6 +480,14 @@ export interface EntryBounds {
   deadlineMs?: number;
   onStalled?: OnStalled;
   onMachine?: OnMachine;
+  /**
+   * What this thread caught as an uncaught exception, once the ticks pending
+   * now have run (BB-069). A spawn that failed tells its errno there, as an
+   * 'error' event on a child esbuild does not listen to, a tick after build()
+   * threw without one. Given by a thread that holds such a guard (the
+   * worker); absent, the rejection's own text is all there is.
+   */
+  lateError?: () => Promise<unknown>;
 }
 
 export interface RunBounds {
@@ -457,6 +496,7 @@ export interface RunBounds {
   maxStalled?: number;
   onStalled?: OnStalled;
   onMachine?: OnMachine;
+  lateError?: () => Promise<unknown>;
 }
 
 /** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
@@ -553,10 +593,18 @@ export async function checkEntry(
   }
   if (thrown !== null && serviceFailure(thrown)) {
     // The service is dead: every later build would get the same answer, so it
-    // is given up (a session starts a new one on its next call) and the
-    // command refuses. Nothing here is a finding against the page.
+    // is given up (a session starts a new one on its next call). Nothing here
+    // is a finding against the page.
+    const errno = serviceErrno(thrown, await bounds.lateError?.());
     await (esbuild.abandon ?? esbuild.stop)?.();
-    throw serviceRefusal(thrown, npmDir);
+    if (noHandleLeft(errno)) {
+      // The machine's state, not the install's (D66f): the page is skipped
+      // with BB-031's line, and nothing says npm ci.
+      bounds.onMachine?.(entry.page, errno);
+      return [];
+    }
+    // The environment: the command refuses.
+    throw serviceRefusal(errno, npmDir);
   }
   if (thrown !== null) {
     // The machine's state, not the page's: the page is skipped with an info
@@ -607,11 +655,12 @@ export async function checkEntriesWith(run: RunEntry, entries: SsrEntry[], bound
     }
     const entryBounds: EntryBounds = {
       deadlineMs: stalled === 0 ? (bounds.deadlineMs ?? ENTRY_DEADLINE_MS) : (bounds.afterStallMs ?? ENTRY_DEADLINE_AFTER_STALL_MS),
-      onStalled: (page, ms) => {
+      onStalled: (page, ms, errno) => {
         stalled++;
-        bounds.onStalled?.(page, ms);
+        bounds.onStalled?.(page, ms, errno);
       },
       ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
+      ...(bounds.lateError ? { lateError: bounds.lateError } : {}),
     };
     for (const d of await run(entry, entryBounds)) {
       const k = key(d);

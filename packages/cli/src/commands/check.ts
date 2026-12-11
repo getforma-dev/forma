@@ -206,9 +206,10 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   if (entries.length > 0) {
     const onUnread: OnUnread = (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
     const bounds: RunBounds = {
-      onStalled: (page, ms) => {
+      onStalled: (page, ms, errno) => {
         stalled++;
-        layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
+        // A stall with the process out of file handles is the machine's state (D66f), in BB-031's line.
+        layer.info.push(errno !== undefined ? machinePageInfo(page, errno) : ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
       },
       onMachine: (page, errno) => {
         stalled++;

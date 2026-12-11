@@ -21,10 +21,17 @@
 // answers carry findings, the files left unread and the reason a page was
 // skipped. The worker's stdout and stderr are not forwarded (plan section 10;
 // in an MCP session stdout is the JSON-RPC channel).
+//
+// Errors (BB-069): an uncaught exception in the worker never reaches this
+// thread's process, so it cannot replace the exit code of an answer. The
+// worker holds it and says so; a worker that could not start, or died, is
+// read by its errno: EMFILE and ENFILE are the machine's state (the page is
+// skipped with BB-031's line, D66f), anything else is CLI-003 as before.
 
+import { closeSync, openSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { CliRefusal, type CliCode } from './codes.js';
-import { ENTRY_DEADLINE_MS, serviceRefusal, type EntryBounds, type OnUnread } from './compiler.js';
+import { ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type EntryBounds, type OnUnread } from './compiler.js';
 import type { SsrEntry } from './entries.js';
 import type { RawDiagnostic } from './render.js';
 import type { OddWhy } from './source-guard.js';
@@ -51,7 +58,9 @@ export type WorkerReply =
     }
   | { id: number; kind: 'refusal'; code: CliCode; message: string; next: string[]; detail?: Record<string, unknown> }
   | { id: number; kind: 'failed'; message: string }
-  | { id: number; kind: 'closed' };
+  | { id: number; kind: 'closed' }
+  /** Not an answer (id 0): the worker's thread caught an uncaught exception (BB-069). */
+  | { id: 0; kind: 'caught'; errno?: string };
 
 /** What a request ends with when the worker did not answer it. */
 type Lost = { kind: 'stalled' } | { kind: 'died'; error: unknown };
@@ -61,6 +70,42 @@ export interface CompilerWorker {
   entry(npmDir: string, entry: SsrEntry, onUnread?: OnUnread, bounds?: EntryBounds): Promise<RawDiagnostic[]>;
   /** Ends the session: the worker stops its esbuild service and goes, once no call holds it. */
   close(): Promise<void>;
+}
+
+/** How many file handles a stalled run tries to open, to tell a machine out of handles from any other stall. */
+const HANDLE_PROBE = 16;
+
+/**
+ * Whether the process is out of file handles: EMFILE or ENFILE when it cannot
+ * open HANDLE_PROBE more, else undefined. Asked only after a worker's thread
+ * passed its deadline. The triage's stall is this state (esbuild's sync
+ * service waits for good for a child that cannot start), and D66(f) rules it
+ * the machine's, so the page's line names it and not a file of the page.
+ */
+export function handleProbe(): string | undefined {
+  const fds: number[] = [];
+  try {
+    for (let i = 0; i < HANDLE_PROBE; i++) fds.push(openSync(process.execPath, 'r'));
+    return undefined;
+  } catch (err) {
+    const errno = errnoOf(err);
+    return noHandleLeft(errno) ? errno : undefined;
+  } finally {
+    for (const fd of fds) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Nothing to give back.
+      }
+    }
+  }
+}
+
+export interface CompilerWorkerOptions {
+  /** The worker's entry file; tests pass the built one. */
+  file?: URL;
+  /** handleProbe; tests pass their own. */
+  probe?: () => string | undefined;
 }
 
 /** The worker's entry file, beside this module in dist/ (tsup.config.ts). */
@@ -76,8 +121,10 @@ interface Live {
   gone: boolean;
 }
 
-/** A compiler worker, started on first use. `file` is the worker's entry; tests pass the built one. */
-export function compilerWorker(file: URL = WORKER_FILE): CompilerWorker {
+/** A compiler worker, started on first use. */
+export function compilerWorker(options: CompilerWorkerOptions = {}): CompilerWorker {
+  const file = options.file ?? WORKER_FILE;
+  const probe = options.probe ?? handleProbe;
   let current: Live | null = null;
   let closing = false;
   let nextId = 1;
@@ -96,7 +143,13 @@ export function compilerWorker(file: URL = WORKER_FILE): CompilerWorker {
       if (current === live) current = null;
       for (const settle of [...live.pending.values()]) settle(lost);
     };
-    worker.on('message', (reply: WorkerReply) => live.pending.get(reply.id)?.(reply));
+    worker.on('message', (reply: WorkerReply) => {
+      if (reply.kind !== 'caught') return void live.pending.get(reply.id)?.(reply);
+      // Its thread caught an error of the toolchain's: it answers what it
+      // holds, then goes (now, when nothing holds it).
+      live.abandoned = true;
+      if (live.held === 0) stop(live);
+    });
     worker.on('error', (error) => lose({ kind: 'died', error }));
     worker.on('exit', () => lose({ kind: 'died', error: null }));
     return live;
@@ -138,12 +191,18 @@ export function compilerWorker(file: URL = WORKER_FILE): CompilerWorker {
   return {
     async entry(npmDir, entry, onUnread, bounds = {}) {
       const deadlineMs = bounds.deadlineMs ?? ENTRY_DEADLINE_MS;
+      /** A worker that could not start, or died: the machine's state by its errno, else the environment's refusal. */
+      const lost = (error: unknown): RawDiagnostic[] => {
+        const errno = errnoOf(error);
+        if (!noHandleLeft(errno)) throw serviceRefusal(errno, npmDir);
+        bounds.onMachine?.(entry.page, errno);
+        return [];
+      };
       let live: Live;
       try {
         live = current ??= start();
       } catch (error) {
-        // The thread could not start: the same answer as one that died.
-        throw serviceRefusal(error, npmDir);
+        return lost(error);
       }
       live.held++;
       try {
@@ -163,11 +222,11 @@ export function compilerWorker(file: URL = WORKER_FILE): CompilerWorker {
           case 'stalled':
             // The worker's thread is blocked: nothing it holds is trusted any more.
             live.abandoned = true;
-            bounds.onStalled?.(entry.page, deadlineMs);
+            bounds.onStalled?.(entry.page, deadlineMs, probe());
             return [];
           case 'died':
             live.abandoned = true;
-            throw serviceRefusal(answer.error, npmDir);
+            return lost(answer.error);
           case 'refusal':
             throw new CliRefusal(answer.code, answer.message, answer.next, answer.detail);
           case 'failed':

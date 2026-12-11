@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-069): when esbuild's service cannot be started because
+  the machine has no file handle left (EMFILE, ENFILE), `forma check` skips
+  the pages with the machine-state line (`page home skipped: the machine had
+  no file handle left for its bundle (EMFILE); run forma check again`) and
+  exits with the answer's code. Before, it printed a false `CLI-003` (`run npm
+  ci`, on a healthy install), then Node's `Unhandled 'error' event` stack, and
+  exited 1. The errno is read from the error's own code, not from its text; a
+  page whose bundle stalls while the process is out of file handles gets the
+  same line. `ENOENT` and `EPIPE` keep `CLI-003` with `npm ci`. A run of the
+  `forma` command now holds the process's uncaught exceptions: one that
+  arrives after the answer is printed no longer changes the exit code, and one
+  before it is the tool's failure in the command's own words (exit 1), not a
+  Node stack.
+
 - Bug bash round 3 (BB-068): `forma check` answers when the installed
   compiler or esbuild blocks the thread it runs on. With few file handles
   left, the compiler's synchronous esbuild call waits for a service that
