@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-185): a logger's next field after an absolute path
+  (`route=/company/about ir_file=about.ir`) is no part of it, so the route is
+  shown as printed.
+
 - Bug bash round 7 (BB-184): `forma check` reports CHECK-001 where a browser
   page's module imports a file esbuild has no loader for (`.svg`), in esbuild's
   words, as the build fails on it.
