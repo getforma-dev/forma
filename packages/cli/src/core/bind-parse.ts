@@ -57,8 +57,8 @@ const PROPS_LINE =
 const RENDER_PREFIX = String.raw`RENDER-\d{3} \S+[:;] `;
 /** A RenderError that holds PropsErrors: its code, the `:` or `;` after its route, their text. */
 const RENDER_LINE = /^(RENDER-\d{3}) \S+([:;]) (?=(?:BIND|RENDER)-\d{3} route )/;
-/** Between the errors of a RENDER-405, or of a list a server joined with `; `. */
-const BIND_ERRORS = /; (?=(?:BIND|RENDER)-\d{3} route )/;
+/** Between the errors of a RENDER-405, or of a list a server joined with `; ` or `, `. */
+const BIND_ERRORS = /[;,] (?=(?:BIND|RENDER)-\d{3} route )/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
 // The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
 // prints crates/forma-ir/src/props/mod.rs and crates/forma-server/src/ir.rs.
@@ -500,7 +500,7 @@ function afterText(message: string): string {
 
 /**
  * The PropsErrors of a message: its own (parseBindLine) or each of several
- * joined with `; `, the one of a RenderError::Props (its code is that
+ * joined with `; ` or `, `, the one of a RenderError::Props (its code is that
  * error's), or each of a RENDER-405's bind errors, as a RENDER-405 whose
  * message starts with the error's own code.
  */
