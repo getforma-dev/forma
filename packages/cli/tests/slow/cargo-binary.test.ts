@@ -86,7 +86,7 @@ const elsewhere = (data: VerifyData) => data.info.filter((l) => l.includes('buil
 beforeAll(async () => {
   if (!POSIX) return;
   mkdirSync(work, { recursive: true });
-  for (const name of ['app', 'copy', 'copy3', 'embed', 'b', 'bins']) rmSync(path.join(work, name), { recursive: true, force: true });
+  for (const name of ['app', 'copy', 'copy3', 'embed', 'b', 'bins', 'ws']) rmSync(path.join(work, name), { recursive: true, force: true });
   npm(['exec', '--yes', '--', '@getforma/create-app@3.2.0', 'app', '--template', 'minimal'], work);
   npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], path.join(work, 'app', 'admin'));
   app = realpathSync.native(path.join(work, 'app'));
@@ -170,6 +170,42 @@ describe.skipIf(!POSIX)('verify full reads the binary it is about to run for the
     expect(reads(binaryOf(app), b)).toBe(true);
     expect(codes(r.data)).toEqual([]);
     expect(r.data.done).toBe(true);
+  }, 1_800_000);
+});
+
+// The review of PR 270: the app as the root package and one member from the
+// same template, so two crates of one build hold #[folder = "admin/dist/"].
+// The binary holds the app's own path and does not link the member; the
+// member's folder was looked for, the app's path was read as another
+// checkout's, and verify cleaned, rebuilt and gave VERIFY-002 on every run.
+describe.skipIf(!POSIX)('a crate of this build is never another checkout (BB-060)', () => {
+  it('two crates of one workspace with the same #[folder] text: done on every run, and nothing is cleaned once built here', async () => {
+    const ws = copyOf(app, 'ws');
+    const toml = path.join(ws, 'Cargo.toml');
+    const own = readFileSync(toml, 'utf8');
+    mkdirSync(path.join(ws, 'demo'));
+    const cp = spawnSync('cp', ['-Rp', path.join(ws, 'src'), path.join(ws, 'demo', 'src')], { encoding: 'utf8' });
+    expect(cp.status).toBe(0);
+    expect(readFileSync(path.join(ws, 'demo', 'src', 'main.rs'), 'utf8')).toContain('#[folder = "admin/dist/"]');
+    writeFileSync(path.join(ws, 'demo', 'Cargo.toml'), own.replace(/^name = "app"$/m, 'name = "demo"').replace(/^\[workspace\]$/m, ''));
+    writeFileSync(toml, /^\[workspace\]$/m.test(own) ? own.replace(/^\[workspace\]$/m, '[workspace]\nmembers = ["demo"]') : `${own}\n[workspace]\nmembers = ["demo"]\n`);
+    // Cargo.lock names the new member.
+    const lock = spawnSync('cargo', ['metadata', '--offline', '--format-version', '1'], { cwd: ws, env: baseEnv(), encoding: 'utf8', timeout: 300_000 });
+    expect(lock.status, lock.stderr).toBe(0);
+
+    // The copy's binary was built in the app's folder: the first run rebuilds it here, once.
+    const first = await verifyFull(ws);
+    expect(codes(first.data)).toEqual([]);
+    expect(first.data.done).toBe(true);
+    expect(reads(binaryOf(ws), ws)).toBe(true);
+
+    for (let n = 0; n < 2; n++) {
+      const r = await verifyFull(ws);
+      expect(elsewhere(r.data), `run ${n}`).toEqual([]);
+      expect(codes(r.data), `run ${n}`).toEqual([]);
+      expect(r.data.done, `run ${n}`).toBe(true);
+      expect(r.exit, `run ${n}`).toBe(0);
+    }
   }, 1_800_000);
 });
 
