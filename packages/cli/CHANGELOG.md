@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-143): verify's headline counts the errors over all
+  findings, not over those a cut answer shows; its JSON has the count as
+  `errors`.
+
 - Bug bash round 5 (BB-132): a page that verify gave up on is 'gave no answer
   within 10 s', no longer 'no response', and VERIFY-004 names the bound.
 

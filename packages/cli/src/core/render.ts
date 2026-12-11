@@ -867,6 +867,8 @@ export interface VerifyData {
   steps: Partial<Record<VerifyStep, StepState>>;
   info: string[];
   total: number;
+  /** The errors among the total (BB-143): a cut answer may not show them all. */
+  errors: number;
   diagnostics: VerifyDiagnostic[];
   truncated: boolean;
   untrusted_fields: string[];
@@ -934,11 +936,12 @@ export interface VerifyInput {
 }
 
 function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: VerifyDiagnostic[]): VerifyData {
+  const errors = all.filter((d) => d.severity === 'error').length;
   return {
     done: input.done,
     next: input.next.map((line) => cap(stripUnsafe(line), CATALOGUE_CAP)),
     schema: 'forma-verify/1',
-    ok: !input.stopped && !all.some((d) => d.severity === 'error'),
+    ok: !input.stopped && errors === 0,
     level: input.level,
     dist_mode: input.dist_mode,
     stale: input.stale,
@@ -946,6 +949,7 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
     steps: input.steps,
     info: input.info.map((line) => cap(stripUnsafe(line), MESSAGE_CAP)),
     total: all.length,
+    errors,
     diagnostics: page,
     truncated: page.length < all.length,
     untrusted_fields: [...VERIFY_UNTRUSTED_FIELDS],
@@ -983,11 +987,10 @@ const loc = (l: SourceLocation) => `${quote(l.file)}:${l.line}:${l.col}`;
 /** The text form of a forma-verify/1 answer; the untrusted banner is its first line. */
 export function verifyText(data: VerifyData): string {
   const lines = [UNTRUSTED_BANNER];
-  const errors = data.diagnostics.filter((d) => d.severity === 'error').length;
-  const n = data.total;
+  const { total: n, errors } = data;
   const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
   const warned = n ? ` (${plural(n, 'warning')})` : '';
-  // Not ok, and no error: a signal stopped the run (BB-064). Errors sort first, so a page with none has none after it.
+  // Not ok, and no error: a signal stopped the run (BB-064).
   const head = data.done ? 'done' : data.ok ? `${data.steps.dist === 'skipped' ? 'dist not checked' : 'passed'}${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
   lines.push(`forma verify ${data.level}: ${head}`);
   for (const d of data.diagnostics) {
