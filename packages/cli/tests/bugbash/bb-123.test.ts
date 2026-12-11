@@ -11,7 +11,7 @@ import { serveOutcome, VERIFY_CATALOGUE, type RunState } from '../../src/command
 import { probePages } from '../../src/core/serve-probe.js';
 import { listens, verifyServer } from './r4-verify-app.js';
 
-const TAIL = 'verify asks as a visitor who is not signed in, so it did not see';
+const TAIL = 'verify follows no redirect and is not signed in, so it did not see';
 /** Node source: answers `status`, with a Location when one is given, at `url`. */
 const at = (url: string, status: number, location?: string) => `if (req.url === '${url}') return res.writeHead(${status}${location ? `, { location: '${location}' }` : ''}).end();\n`;
 const pageLines = (info: string[]) => info.filter((l) => l.startsWith('pages: '));
@@ -48,7 +48,7 @@ async function probed(answers: Record<string, [status: number, location?: string
   const manifest = { routes: Object.fromEntries(Object.keys(answers).map((r) => [r, { mode: 'ssr' }])), aliases: {} } as never;
   const server = createServer((req, res) => {
     const [status, location] = answers[req.url ?? ''] ?? [200];
-    res.writeHead(status, location === undefined ? {} : { location }).end();
+    res.writeHead(status, location === undefined ? {} : { location: location.replace('PORT', String(req.socket.localPort)) }).end();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -70,6 +70,17 @@ describe('BB-123: which answers are the app’s choice', () => {
     expect(st.steps.pages).toBe('failed');
   });
 
+  it('a redirect to itself under another name of this machine, or with a #fragment, stays an error', async () => {
+    const own = { '/a': '/a#top', '/b': 'http://localhost:PORT/b', '/c': 'http://[::1]:PORT/c', '/d': 'http://LOCALHOST:PORT/d#top' };
+    const st = await probed(Object.fromEntries(Object.entries(own).map(([route, to]) => [route, [302, to] as [number, string]])));
+    expect(st.diagnostics.map((d) => `${d.code} ${d.route}`)).toEqual(Object.keys(own).map((r) => `VERIFY-004 ${r}`));
+    expect(pageLines(st.info)).toEqual([]);
+    // Another page or another port of this machine is elsewhere.
+    const others = await probed({ '/a': [302, '/b#top'], '/c': [302, 'http://localhost:9/c'], '/d': [302, 'http://example.com:PORT/d'] });
+    expect(others.diagnostics).toEqual([]);
+    expect(pageLines(others.info)).toHaveLength(1);
+  });
+
   it('at most five are named, and the rest are counted', async () => {
     const st = await probed(Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`/p${n}`, [401] as [number]])));
     expect(pageLines(st.info)).toEqual([`pages: ${[1, 2, 3, 4, 5].map((n) => `/p${n} answered 401`).join(', ')} and 2 more; ${TAIL} those pages`]);
@@ -81,7 +92,7 @@ describe('BB-123: which answers are the app’s choice', () => {
     const long = await probed(Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`/p${n}`, [302, `https://accounts.example.com/${'authorize'.repeat(30)}`] as [number, string]])));
     const [line] = pageLines(long.info);
     expect(line.length).toBeLessThanOrEqual(300);
-    expect(line).toMatch(/ and \d more; verify asks as .* those pages$/);
+    expect(line).toMatch(/ and \d more; verify follows no redirect .* those pages$/);
   });
 
   it('VERIFY-004 says what a not-found page needs', () => {

@@ -41,6 +41,7 @@ describe('BB-130: CLI-007 names the app’s own build script', () => {
 
   it('the build leaves a browser shell for a page that build.ts server-renders', async () => {
     const shell = WRITES_MANIFEST().replace(JSON.stringify(MANIFEST), JSON.stringify(MANIFEST.replace('ssr', 'browser')));
-    expect(await staleDist(buildOnly(shell))).toEqual([OWN]);
+    // Not the command verify has just run: it would leave the same shell.
+    expect(await staleDist(buildOnly(shell))).toEqual(["Make npm run build in admin/ build with ssr on (the templates' build.ts turns it on with --ssr), then run forma verify full"]);
   }, 60_000);
 });

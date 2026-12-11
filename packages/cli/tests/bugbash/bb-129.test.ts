@@ -145,9 +145,16 @@ describe('BB-129: the last lines of a frontend build', () => {
   it("what the script printed, without npm's own lines", async () => {
     const r = await verify(stackApp("console.error('TypeError: x is not a function');\nconsole.error('    at f (a.js:1:1)');\nconsole.log('one');\nprocess.exit(1);\n"), 'build');
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['VERIFY-001']);
-    expect(r.data.output).toEqual({ step: 'build', lines: ['one', 'TypeError: x is not a function', 'at f (a.js:1:1)'] });
+    expect(r.data.output).toEqual({ step: 'build', lines: ['one', 'TypeError: x is not a function'] });
     expect(verifyText(r.data)).toContain('the build printed last:\n');
     expect(acts(r)).not.toContain('file:line');
+  }, 60_000);
+
+  it("the cause, not the stack, the brackets and the version that Node.js prints after it", async () => {
+    const deep = `const deep = (n) => { if (n) return deep(n - 1); throw Object.assign(new Error('the theme was not found'), { errors: [{ a: [{ b: { c: 1 } }] }], warnings: [] }); };\ndeep(12);\n`;
+    const r = await verify(stackApp(deep), 'build');
+    expect(r.data.output!.lines).toContain('Error: the theme was not found');
+    expect(r.data.output!.lines.filter((l) => /^(?:at |Node\.js v|[[\](){},; ]*$)/.test(l))).toEqual([]);
   }, 60_000);
 
   it('nothing when it named the place, and nothing when it passed', async () => {
