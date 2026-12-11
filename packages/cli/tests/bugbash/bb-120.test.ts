@@ -15,13 +15,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
 import { infoCommand, type InfoData } from '../../src/commands/info.js';
-import { embedLevel, manifestShown, startupNext, type RunState } from '../../src/commands/verify.js';
+import { embedLevel, manifestShown, serveOutcome, startupNext, type RunState } from '../../src/commands/verify.js';
+import { cargoConfigEnv } from '../../src/core/cargo.js';
 import { readBuildConfig } from '../../src/core/entries.js';
 import { lintLayer, LINT_FILE_CAP } from '../../src/core/lint.js';
 import { findProject } from '../../src/core/project.js';
 import * as render from '../../src/core/render.js';
 import type { CheckData } from '../../src/core/render.js';
-import { probePages } from '../../src/core/serve-probe.js';
+import { probePages, type ServeResult } from '../../src/core/serve-probe.js';
 import { typesLayer } from '../../src/core/types.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
@@ -248,6 +249,38 @@ describe('BB-120: verify', () => {
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  const served = (r: Partial<ServeResult>) => {
+    const st = run();
+    serveOutcome({ url: null, loopback: false, exitedEarly: false, exitCode: null, stdout: '', stderr: '', findings: [], pages: 0, ...r }, { manifest: null, config: null, root: '/r' }, () => null, st);
+    return st.diagnostics.map((d) => d.message);
+  };
+
+  it('the route a server died on, and why a binary could not be started', () => {
+    const died = served({ url: 'http://127.0.0.1:1', loopback: true, died: { with: 'SIGKILL', route: `/${TEXT}` } });
+    expect(quoted(died)).toEqual([expect.stringMatching(/^the server exited with SIGKILL while verify requested "\/a/)]);
+    expect(served({ url: 'http://127.0.0.1:1', loopback: true, died: { with: 'SIGKILL', route: '/about' } })).toEqual(['the server exited with SIGKILL while verify requested /about']);
+    expect(quoted(served({ exitedEarly: true, startError: TEXT }))).toEqual([expect.stringMatching(/^the app's binary could not be started \("a/)]);
+  });
+
+  it('the names [env] of .cargo/config.toml gives that it could not read', () => {
+    const unread = (name: string) => {
+      const root = tempDir();
+      write(path.join(root, '.cargo', 'config.toml'), `[env]\n${lit(name)} = 5\n`);
+      return cargoConfigEnv(root, {}).unread;
+    };
+    expect(unread(TEXT)).toBe('[env] of .cargo/config.toml: "a\\u0024(id)\\u0060id\\u0060; b c" could not be read, so the app was started without');
+    expect(unread('MY NAME')).toBe('[env] of .cargo/config.toml: MY NAME could not be read, so the app was started without');
+  });
+
+  it("control: a sandbox's refusal and a missing toolchain, whose lines of forma's own take no text but the plain", async () => {
+    const refused = await verify(stackApp(`console.error(${lit(`Error: listen EPERM: operation not permitted ${NAME}`)});\nprocess.exit(1);\n`), 'build');
+    expect(quoted([...refused.data.diagnostics.map((d) => d.message), ...refused.data.info, ...refused.data.next])).toEqual([]);
+    expect(refused.data.diagnostics.map((d) => d.code)).toEqual(['CLI-010']);
+    if (!POSIX) return;
+    const missing = await verify(stackApp(WRITES_MANIFEST()), 'full', stubCargo(`cat >&2 <<'X'\nerror: toolchain '${NAME.replace('\n', ' ')}' is not installed\nX\nexit 1`));
+    expect(missing.data.next).toEqual(['rustup default stable']);
+  }, 60_000);
 
   it.skipIf(!POSIX)('the lock cargo says it waits for', async () => {
     const cargo = stubCargo(`echo '    Blocking waiting for file lock on ${TEXT.replace('\n', ' ')}' >&2\nexit 101`);
