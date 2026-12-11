@@ -45,7 +45,8 @@
 
 - Bug bash round 5 (BB-144): `info` and `verify` read the crates inside the app
   that Cargo.toml names by path too. Before: a false CLI-007, `rust none` and
-  `no #[folder]` for what such a crate holds. One not read leaves it unknown.
+  `no #[folder]` for what such a crate holds. One not read, as one outside the
+  app, leaves it unknown.
 
 - Bug bash round 5 (BB-143): verify's headline counts the errors over all
   findings, not over those a cut answer shows; its JSON has the count as
@@ -103,6 +104,8 @@
 - Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
   gives when rustc gives none, and where a failed step has a finding with no
   place, `forma verify` shows the last lines of its tool (`output` in --json).
+  The next line of `check` and `verify` says "at its file:line" only where a
+  finding has one.
 
 - Bug bash round 5 (BB-128): without `@getforma/compiler`, `forma check` no
   longer says that no page is server-rendered when `build.ts` declares one, or

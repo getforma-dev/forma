@@ -150,6 +150,19 @@ describe('BB-129: the last lines of a frontend build', () => {
     expect(acts(r)).not.toContain('file:line');
   }, 60_000);
 
+  it("the cause, not the stack, the brackets and the version that Node.js prints after it", async () => {
+    const deep = `const deep = (n) => { if (n) return deep(n - 1); throw Object.assign(new Error('the theme was not found'), { errors: [{ a: [{ b: { c: 1 } }] }], warnings: [] }); };\ndeep(12);\n`;
+    const r = await verify(stackApp(deep), 'build');
+    expect(r.data.output!.lines).toContain('Error: the theme was not found');
+    expect(r.data.output!.lines.filter((l) => /^(?:at |Node\.js v|[[\](){},; ]*$)/.test(l))).toEqual([]);
+  }, 60_000);
+
+  it('a sentence that starts with "at" is no line of the stack', async () => {
+    const lines = Array.from({ length: 9 }, (_, i) => `step ${i}`);
+    const r = await verify(stackApp(`console.error(${JSON.stringify([...lines, 'Invalid config:', '  at least one page must have a title'].join('\n'))}); process.exit(1);`), 'build');
+    expect(r.data.output!.lines.slice(-2)).toEqual(['Invalid config:', 'at least one page must have a title']);
+  }, 60_000);
+
   it('nothing when it named the place, and nothing when it passed', async () => {
     const placed = await verify(stackApp("console.error('src/home/app.tsx:3:11: ERROR: Could not resolve \"./gone\"');\nprocess.exit(1);\n"), 'build');
     expect(placed.data).not.toHaveProperty('output');

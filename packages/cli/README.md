@@ -313,8 +313,10 @@ pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 is the done command: the app's `build:ssr` (else `build`) script through npm,
 then `cargo build --locked`, then the app binary on a free loopback port and
 one GET per route without a parameter. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
-RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
-leaves and `stale:true` when an input changed mid-run. Every child runs in its
+RENDER and rustc findings come back in `forma-verify/1`, with the count of errors as
+`errors`, the `dist` mode it leaves, `stale:true` when an input changed mid-run,
+and, where a failed step has a finding with no place, the last lines its tool
+printed as `output` (its `step` and `lines`). Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a
 stdin-EOF watchdog, so killing the CLI leaves no process behind. One verify
 runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive

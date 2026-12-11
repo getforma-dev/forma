@@ -30,6 +30,11 @@ describe("BB-147: Cargo.toml pins a Forma crate to a version that is not npm's",
     expect(next('[workspace.dependencies]\nforma-ir = "3.1.0, <3.2"\n\n[dependencies]\nforma-ir = { workspace = true }\nforma-server = "3.1.0"\n')[0]).toBe('Set forma-ir to 3.2.0 in Cargo.toml (in the app root)');
   });
 
+  it('one under another key, by the name of its package', () => {
+    expect(next('[dependencies]\nfir = { package = "forma-ir", version = "=3.1.0" }\n')[0]).toBe('Set forma-ir to 3.2.0 in Cargo.toml (in the app root)');
+    expect(next('[dependencies]\nforma-ir = { package = "another", version = "=1.0.0" }\n')).toEqual([UPGRADE_GUIDE_LINE, ...CARGO]);
+  });
+
   it("guard: a requirement that admits npm's version, as cargo reads it, gets no such line", () => {
     for (const req of ['^3.1.0', '3.1.0', '3', '*', '>=3.1, <4']) {
       expect(next(`[dependencies]\nforma-ir = "${req}"\nforma-server = { version = "${req}" }\n`), req).toEqual([UPGRADE_GUIDE_LINE, ...CARGO]);
