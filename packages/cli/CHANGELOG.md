@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (DOC-23): check's fix line for BUILD-610 "unsupported pre-return expression
+  or mutation" first says that code run in the browser on load goes in an element's `ref`.
+
 - Bug bash round 8 (BB-201): `forma docs --search shared signal` searches "shared signal":
   the bare words after --search's value, up to the next flag, are more words of the query.
 
