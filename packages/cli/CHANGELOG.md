@@ -27,6 +27,12 @@
   closed one inside the other were each cut at every comma once per list
   around them: 18,000 levels (260 KB) took 16 s and now take 0.1 s. A shorter
   list is read as before.
+  A struct is read once however many `#[derive(PageProps)]` stand before it:
+  each derive of the run read the whole body again and kept its own list of
+  the fields, so 3,000 derives before a struct of 9,000 fields took 18 s, and
+  5,952 before 17,857 (258 KB) ended `forma info` with a heap abort. The
+  derives now share the one list read; the scan still lists the struct once
+  for each derive.
 
 - Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
   pager closed early, a harness that dropped the pipe, `forma docs core-api |

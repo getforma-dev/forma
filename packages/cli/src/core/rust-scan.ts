@@ -461,6 +461,66 @@ export function scanRustSource(src: string, file: string): FileScan {
   const out: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
   const where = (offset: number) => `${file}:${line(offset)}`;
 
+  // The struct whose head (`struct Name`) stands at `at`, or null when none
+  // does. It is read once: every derive of a run of attributes arrives at the
+  // same head, and each reading the whole body again, with a field list of its
+  // own, grew with derives times fields, in time and in memory (BB-071). What
+  // is read depends only on where the head stands, so the derives share it.
+  const readAt = new Map<number, Pick<RustStruct, 'name' | 'line' | 'fields'> | null>();
+  const structAt = (at: number): Pick<RustStruct, 'name' | 'line' | 'fields'> | null => {
+    const known = readAt.get(at);
+    if (known !== undefined) return known;
+    const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(at, at + 200));
+    const struct = head ? { name: head[1], line: line(at), fields: readFields(at + head[0].length) } : null;
+    readAt.set(at, struct);
+    return struct;
+  };
+  // The fields of the struct whose name ends at `i`.
+  const readFields = (i: number): RustField[] | 'unknown' => {
+    while (/\s/.test(blank[i] ?? '')) i++;
+    if (blank[i] === '<') {
+      const close = matchClose(ix, i);
+      if (close < 0) return 'unknown';
+      i = close + 1;
+    }
+    // A where clause runs to the body's brace.
+    const body = ix.bodyAt[Math.min(i, blank.length)];
+    if (blank[body] === ';') return [];
+    if (blank[body] !== '{') return 'unknown';
+    const close = matchClose(ix, body);
+    if (close < 0) return 'unknown';
+    const fields: RustField[] = [];
+    for (const [a, b] of splitTop(ix, body + 1, close)) {
+      let k = a;
+      let rename: string | undefined;
+      for (;;) {
+        while (k < b && /\s/.test(blank[k])) k++;
+        if (blank[k] !== '#') break;
+        const open = blank.indexOf('[', k);
+        const end = open < 0 || open >= b ? -1 : matchClose(ix, open);
+        if (end < 0 || end >= b) return 'unknown';
+        const attr = /^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$/.exec(src.slice(open + 1, end));
+        if (attr) rename = stringLiteral(attr[1]) ?? undefined;
+        k = end + 1;
+      }
+      const vis = /^pub\b\s*(\([^)]*\))?\s*/.exec(blank.slice(k, b));
+      if (vis) k += vis[0].length;
+      const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(blank.slice(k, b));
+      if (!decl) return 'unknown';
+      // A field whose type runs on past the cap is not read: it holds other
+      // items (a struct inside a struct inside a struct), and folding each
+      // one's text again for every struct around it grows with the square of
+      // the file, in time and in the answer (BB-071).
+      if (b - (k + decl[0].length) > FIELD_TYPE_CAP) return 'unknown';
+      const type = fold(src.slice(k + decl[0].length, b));
+      if (!type) return 'unknown';
+      const field: RustField = { name: decl[1], type };
+      if (rename !== undefined) field.rename = rename;
+      fields.push(field);
+    }
+    return fields;
+  };
+
   // #[derive(..., PageProps, ...)] struct Name { field: Type, ... }
   for (const m of blank.matchAll(/#\s*\[\s*derive\s*\(/g)) {
     const attrOpen = blank.indexOf('[', m.index);
@@ -476,74 +536,13 @@ export function scanRustSource(src: string, file: string): FileScan {
       continue;
     }
     if (!derivesPageProps(blank.slice(listOpen + 1, listClose))) continue;
-    let i = skipAttrsAndVis(ix, attrClose + 1);
-    const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(i, i + 200));
-    if (!head) {
+    const struct = structAt(skipAttrsAndVis(ix, attrClose + 1));
+    if (!struct) {
       out.unknown.push(`a #[derive(PageProps)] at ${where(m.index)} is not on a struct the scan can read`);
       continue;
     }
-    const struct: RustStruct = { name: head[1], file, line: line(i), fields: 'unknown' };
-    out.structs.push(struct);
-    i += head[0].length;
-    while (/\s/.test(blank[i] ?? '')) i++;
-    if (blank[i] === '<') {
-      const close = matchClose(ix, i);
-      if (close < 0) continue;
-      i = close + 1;
-    }
-    // A where clause runs to the body's brace.
-    const body = ix.bodyAt[Math.min(i, blank.length)];
-    if (blank[body] === ';') {
-      struct.fields = [];
-      continue;
-    }
-    if (blank[body] !== '{') continue;
-    const close = matchClose(ix, body);
-    if (close < 0) continue;
-    const fields: RustField[] = [];
-    let readable = true;
-    for (const [a, b] of splitTop(ix, body + 1, close)) {
-      let k = a;
-      let rename: string | undefined;
-      for (;;) {
-        while (k < b && /\s/.test(blank[k])) k++;
-        if (blank[k] !== '#') break;
-        const open = blank.indexOf('[', k);
-        const end = open < 0 || open >= b ? -1 : matchClose(ix, open);
-        if (end < 0 || end >= b) {
-          readable = false;
-          break;
-        }
-        const attr = /^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$/.exec(src.slice(open + 1, end));
-        if (attr) rename = stringLiteral(attr[1]) ?? undefined;
-        k = end + 1;
-      }
-      if (!readable) break;
-      const vis = /^pub\b\s*(\([^)]*\))?\s*/.exec(blank.slice(k, b));
-      if (vis) k += vis[0].length;
-      const decl = /^(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(blank.slice(k, b));
-      if (!decl) {
-        readable = false;
-        break;
-      }
-      // A field whose type runs on past the cap is not read: it holds other
-      // items (a struct inside a struct inside a struct), and folding each
-      // one's text again for every struct around it grows with the square of
-      // the file, in time and in the answer (BB-071).
-      if (b - (k + decl[0].length) > FIELD_TYPE_CAP) {
-        readable = false;
-        break;
-      }
-      const type = fold(src.slice(k + decl[0].length, b));
-      if (!type) {
-        readable = false;
-        break;
-      }
-      const field: RustField = { name: decl[1], type };
-      if (rename !== undefined) field.rename = rename;
-      fields.push(field);
-    }
-    if (readable) struct.fields = fields;
+    // One entry for each derive, as before; the field list is the one list read at the head.
+    out.structs.push({ name: struct.name, file, line: struct.line, fields: struct.fields });
   }
 
   // .bind::<T>("page") and .bind("page")
