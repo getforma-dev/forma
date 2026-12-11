@@ -115,7 +115,8 @@
   anywhere (`error=RENDER-301 /: ..`) is a finding with that code. Before,
   `check --log` answered "no findings" for such a log of a failed page. A
   JSON message of several lines gives each line its own finding, and a props
-  error logged as a field (`error=RENDER-402 ..`) keeps its route and places.
+  error logged as a field (`error=RENDER-402 ..`) keeps its route and places,
+  also after a field that holds its code.
 
 - Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
   `.unwrap()`, `.expect()` and the startup code in `forma docs server` print

@@ -126,6 +126,8 @@ const PROPS_HEAD = new RegExp(String.raw`(?<![\w-])${PROPS_START}`);
 const PROPS_AFTER_TEXT = new RegExp(String.raw`: (?=${PROPS_START})|\w=(?="?${PROPS_START})`);
 /** The fields of a tracing line after an error's last place. */
 const FIELDS_AFTER_PLACE = /(?<=:\d{1,9}:\d{1,9})(?=\s+\w+=)/g;
+/** Each of the fields of a tracing line. */
+const BEFORE_FIELD = /(?<!\s)(?=\s+\w+=)/g;
 /** A field's value that is a String. */
 const QUOTED_VALUE = new RegExp(`^${DEBUG_STRING}`);
 const LOAD_HEAD = /(?<![\w-])route \S+: IR file /;
@@ -496,11 +498,20 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
-/** A message from its props form on, where text that ends in a colon or a field's name, and names no server code, stands before it. */
+/**
+ * A message from its props form on, where text that ends in a colon or a
+ * field's name, and names no server code, stands before it. Tracing's fields
+ * just before that field are not the message's text: one of them may hold the
+ * code (`code = error.code(), error = %error`).
+ */
 function afterText(message: string): string {
   const m = PROPS_AFTER_TEXT.exec(message);
-  if (!m || SERVER_CODE.test(message.slice(0, m.index))) return message;
-  const text = message.slice(m.index + m[0].length);
+  if (!m) return message;
+  const end = m.index + m[0].length;
+  // The spaces and the `x` make the first field and the error's own whole ones; after `: ` there is no field to take off.
+  const words = stripFields(` ${message.slice(0, end)}x`, BEFORE_FIELD).slice(0, m.index + 1);
+  if (SERVER_CODE.test(words)) return message;
+  const text = message.slice(end);
   const quoted = QUOTED_VALUE.exec(text);
   return quoted ? unescapeRust(quoted[1]) : text;
 }
@@ -723,7 +734,8 @@ function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnos
   if (t.level !== 'WARN' && t.level !== 'ERROR') return [];
   const severity = t.level === 'WARN' ? 'warning' : 'error';
   const found = messageFindings(t.message, severity, ctx, false);
-  if (!found.length && t.json) found.push(...messageFindings(t.whole, severity, ctx, false));
+  // In the default format the error may stand among the fields that the message is read without.
+  if (!found.length) found.push(...(t.json ? messageFindings(t.whole, severity, ctx, false) : propsErrors(t.whole).map((f) => toFinding(f, severity, ctx))));
   const later = t.later.flatMap((l) => bareFindings(logLine(l), severity, ctx));
   if (!found.length && t.level === 'ERROR') {
     // The first line's own code, unless a later line gives it; with no later finding, a code of any line.
