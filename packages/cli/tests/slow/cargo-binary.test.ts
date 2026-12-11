@@ -74,6 +74,19 @@ function cargoBuild(root: string): string {
   return r.stderr;
 }
 
+/**
+ * Writes the crates a Cargo.toml newly names into Cargo.lock, so that --locked
+ * builds. `cargo update --workspace --offline` adds them and changes nothing
+ * else, from the registry index the first build left. (`cargo metadata` with
+ * dependencies would do it too, and downloads every package of the lock for
+ * every platform: a clean machine holds only what the host's build needed,
+ * and --offline then fails on the first Windows-only crate.)
+ */
+function lockNewCrates(root: string): void {
+  const r = spawnSync('cargo', ['update', '--workspace', '--offline'], { cwd: root, env: baseEnv(), encoding: 'utf8', timeout: 300_000 });
+  if (r.status !== 0) throw new Error(`cargo update --workspace --offline failed in ${root}: ${r.error ?? ''}\n${r.stderr}`);
+}
+
 /** Whether the binary's bytes hold the admin/dist of the app in `root`: the folder a debug build of rust-embed reads. */
 function reads(binary: string, root: string): boolean {
   return readFileSync(binary).includes(Buffer.from(path.join(realpathSync.native(root), 'admin', 'dist')));
@@ -190,8 +203,8 @@ describe.skipIf(!POSIX)('a crate of this build is never another checkout (BB-060
     writeFileSync(path.join(ws, 'demo', 'Cargo.toml'), own.replace(/^name = "app"$/m, 'name = "demo"').replace(/^\[workspace\]$/m, ''));
     writeFileSync(toml, /^\[workspace\]$/m.test(own) ? own.replace(/^\[workspace\]$/m, '[workspace]\nmembers = ["demo"]') : `${own}\n[workspace]\nmembers = ["demo"]\n`);
     // Cargo.lock names the new member.
-    const lock = spawnSync('cargo', ['metadata', '--offline', '--format-version', '1'], { cwd: ws, env: baseEnv(), encoding: 'utf8', timeout: 300_000 });
-    expect(lock.status, lock.stderr).toBe(0);
+    lockNewCrates(ws);
+    expect(readFileSync(path.join(ws, 'Cargo.lock'), 'utf8')).toContain('name = "demo"');
 
     // The copy's binary was built in the app's folder: the first run rebuilds it here, once.
     const first = await verifyFull(ws);
