@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-141): for a bind of `models::AboutProps`, `forma info`
+  no longer shows the fields and the place of another struct AboutProps: a path
+  from a crate or module that was not read gives the name alone.
+
 - Bug bash round 5 (BB-144): `info` and `verify` read the crates inside the app
   that Cargo.toml names by path too. Before: a false CLI-007, `rust none` and
   `no #[folder]` for what such a crate holds. One not read leaves it unknown.

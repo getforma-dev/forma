@@ -36,6 +36,16 @@ describe("a bind's type names a scanned struct only when its path can be one (BB
     expect(bound('app::AboutProps', '', { 'src/lib.rs': STRUCT })).toMatchObject(FOUND);
   });
 
+  it('a path from a crate of the app that was read: its struct; the name alone when main.rs has one of that name too', () => {
+    const files = {
+      'Cargo.toml': '[package]\nname = "app"\nversion = "0.1.0"\n[dependencies]\nmy-models = { path = "crates/models" }\n',
+      'crates/models/Cargo.toml': '[package]\nname = "my-models"\nversion = "0.1.0"\n',
+      'crates/models/src/lib.rs': STRUCT,
+    };
+    expect(bound('my_models::AboutProps', '', files)).toMatchObject(FOUND);
+    expect(bound('my_models::AboutProps', STRUCT, files)).toEqual(NAME_ALONE);
+  });
+
   it('a path from a module that was not read: the name alone', () => {
     expect(bound('pages::AboutProps', `mod pages;\n${STRUCT}`)).toEqual(NAME_ALONE);
     expect(bound('pages::AboutProps', `// mod pages { }\n${STRUCT}`)).toEqual(NAME_ALONE);

@@ -40,6 +40,8 @@ export interface RustBind {
   page: string | null;
   /** The struct name (last path segment), or null when the type is not a plain path or is not written. */
   type: string | null;
+  /** The first segment of the type's path, when it is written with one (`crate::AboutProps`). */
+  from?: string;
   file: string;
   line: number;
 }
@@ -58,6 +60,8 @@ export interface RustScan {
   files: string[];
   /** For each of them that is of a crate other than the root's: that crate's folder (BB-144). */
   crateOf: Map<string, string>;
+  /** The names of the modules and the crates read, as a Rust path starts with them (BB-141). */
+  modules: Set<string>;
   structs: RustStruct[];
   binds: RustBind[];
   routes: RustRoute[];
@@ -675,6 +679,14 @@ export interface FileScan {
   partial?: true;
 }
 
+/** What tells which struct a path in the file names (BB-141). */
+interface PathFacts {
+  /** The modules whose body is in the file, `mod name { .. }`. */
+  inlineMods: string[];
+  /** The first segment of a bind's type, when it is written with a path. */
+  from: Map<RustBind, string>;
+}
+
 /** What `^pub\b\s*(\([^)]*\))?\s*` took from blank[k, b): the offset after it, or k when no visibility stands there. Read by hand, counted. */
 function skipFieldVis(blank: string, k: number, b: number, work: Work): number {
   if (k + 3 > b || !blank.startsWith('pub', k)) return k;
@@ -790,12 +802,13 @@ export function scanRustSourceCounted(src: string, file: string): { scan: FileSc
 }
 
 /** One file of a run: what its scan keeps and spends is counted in `run`. `whole` is RustScan's, of this file; `shown` is how a line of `unknown` names it. */
-function scanSource(src: string, file: string, run: Run, shown = file): { scan: FileScan; budget: number; whole: boolean } {
+function scanSource(src: string, file: string, run: Run, shown = file): { scan: FileScan; paths: PathFacts; budget: number; whole: boolean } {
   const work = new Work(scanBudget(src.length), run);
   const scan: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
+  const paths: PathFacts = { inlineMods: [], from: new Map() };
   let whole = false;
   try {
-    whole = scanInto(scan, src, file, shown, work);
+    whole = scanInto(scan, paths, src, file, shown, work);
   } catch (e) {
     if (e !== SPENT) throw e;
     // The lists hold what was found by then; the text the scan did not reach may hold more of each.
@@ -805,11 +818,11 @@ function scanSource(src: string, file: string, run: Run, shown = file): { scan: 
   } finally {
     run.spend(work.used);
   }
-  return { scan, budget: work.budget, whole };
+  return { scan, paths, budget: work.budget, whole };
 }
 
 /** Fills `out`; false when the file pulls in source the scan does not follow. */
-function scanInto(out: FileScan, src: string, file: string, shown: string, work: Work): boolean {
+function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, shown: string, work: Work): boolean {
   let whole = true;
   // Four passes over the whole text: the blanking, the brackets (there and back) and the line starts.
   work.spend(4 * src.length);
@@ -933,6 +946,7 @@ function scanInto(out: FileScan, src: string, file: string, shown: string, work:
     work.spend(m[0].length);
     let i = m.index + m[0].length - 1;
     let type: string | null = null;
+    let from: string | undefined;
     let turbofish = false;
     if (blank[i] === '<') {
       turbofish = true;
@@ -945,8 +959,9 @@ function scanInto(out: FileScan, src: string, file: string, shown: string, work:
       PATH_CHARS.exec(src);
       work.spend(PATH_CHARS.lastIndex - i);
       if (PATH_CHARS.lastIndex >= close) work.spend(2 * (close - i));
-      const plain = PATH_CHARS.lastIndex >= close ? /^(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(fold(src.slice(i + 1, close))) : null;
-      type = plain ? plain[1] : null;
+      const plain = PATH_CHARS.lastIndex >= close ? /^(?:([A-Za-z_][A-Za-z0-9_]*)\s*::\s*)?(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(fold(src.slice(i + 1, close))) : null;
+      type = plain ? plain[2] : null;
+      from = plain?.[1];
       i = close + 1;
       const space = i;
       while (/\s/.test(blank[i] ?? '')) i++;
@@ -964,8 +979,10 @@ function scanInto(out: FileScan, src: string, file: string, shown: string, work:
       out.bindsComplete = false;
       note(`a page bind at ${where(m.index)} does not name its page with a string literal`);
     }
-    work.keep((page?.length ?? 0) + (type?.length ?? 0));
-    out.binds.push({ page, type, file, line: line(m.index) });
+    work.keep((page?.length ?? 0) + (type?.length ?? 0) + (from?.length ?? 0));
+    const bind: RustBind = { page, type, file, line: line(m.index) };
+    out.binds.push(bind);
+    if (from !== undefined) paths.from.set(bind, from);
   }
 
   // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
@@ -999,8 +1016,13 @@ function scanInto(out: FileScan, src: string, file: string, shown: string, work:
   }
 
   // mod name;  (inline `mod name { .. }` bodies are already in this file)
-  for (const m of all(/(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*;/g)) {
+  for (const m of all(/(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*([;{])/g)) {
     work.spend(m[0].length);
+    if (m[2] === '{') {
+      work.keep(m[1].length);
+      paths.inlineMods.push(m[1]);
+      continue;
+    }
     // Its attributes: the run of #[...] right before it, past any visibility.
     const a = m.index;
     const lo = Math.max(0, a - MOD_WINDOW);
@@ -1061,7 +1083,7 @@ function modFile(root: string, from: string, name: string): string | null {
  */
 export function scanRust(root: string): RustScan {
   const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
-  const scan: RustScan = { read: false, files: [], crateOf: new Map(), structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, whole: true, unknown: [], partial: [] };
+  const scan: RustScan = { read: false, files: [], crateOf: new Map(), modules: new Set(), structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, whole: true, unknown: [], partial: [] };
   /** Some source was not read: no list is complete any more, and `line` says why. */
   const missed = (line: string) => {
     scan.bindsComplete = false;
@@ -1083,6 +1105,7 @@ export function scanRust(root: string): RustScan {
     return true;
   };
   const crates = appCrates(root);
+  for (const name of crates.names) scan.modules.add(name);
   for (const crate of crates.dirs) {
     const queue: string[] = [];
     const there = ['main.rs', 'lib.rs'].filter((name) => isThere(path.join(crate, 'src', name)));
@@ -1119,9 +1142,11 @@ export function scanRust(root: string): RustScan {
       scan.files.push(file);
       if (crate !== root) scan.crateOf.set(file, crate);
       let result: FileScan;
+      let paths: PathFacts;
       try {
         const read = scanSource(src, file, run, shown(file));
         result = read.scan;
+        paths = read.paths;
         scan.whole &&= read.whole;
       } catch {
         missed(`${shown(file)} could not be scanned`);
@@ -1129,7 +1154,8 @@ export function scanRust(root: string): RustScan {
       }
       // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
       for (const struct of result.structs) scan.structs.push(struct);
-      for (const bind of result.binds) scan.binds.push(bind);
+      for (const bind of result.binds) scan.binds.push(paths.from.has(bind) ? { ...bind, from: paths.from.get(bind) } : bind);
+      for (const name of paths.inlineMods) scan.modules.add(name);
       for (const route of result.routes) scan.routes.push(route);
       for (const line of result.unknown) scan.unknown.push(line);
       if (result.partial) scan.partial.push(file);
@@ -1150,6 +1176,7 @@ export function scanRust(root: string): RustScan {
         // Not counted again: the name was, when the file's scan kept it.
         if (!next) missed(`module ${name} declared in ${shown(file)} was not found inside the app root`);
         else if (!enqueue(queue, next)) break;
+        else scan.modules.add(name);
       }
     }
   }
@@ -1255,6 +1282,9 @@ export function routeShape(route: string): string {
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
 export type PageStruct = { name: string; file: string | null; line: number | null; fields: RustField[] | 'unknown' } | null | 'unknown';
 
+/** How a Rust path starts that stays in its own crate. */
+const OWN_PATH = /^(?:crate|self|super)$/;
+
 /** The struct a page binds: matched by the page name in `bind::<T>("page")`, or by one of its `routes` (BB-104). */
 export function pageStruct(scan: RustScan, page: string, routes: readonly string[] = []): PageStruct {
   if (!scan.read) return 'unknown';
@@ -1265,7 +1295,9 @@ export function pageStruct(scan: RustScan, page: string, routes: readonly string
   if (types.size !== 1) return 'unknown';
   const type = binds[0].type;
   if (type === null || !IDENT.test(type)) return 'unknown';
-  const found = scan.structs.filter((s) => s.name === type);
+  // A path that starts anywhere else (another crate's, a name of a `use`) may be another struct of the same name (BB-141).
+  const ours = binds.every((b) => b.from === undefined || OWN_PATH.test(b.from) || scan.modules.has(b.from));
+  const found = ours ? scan.structs.filter((s) => s.name === type) : [];
   if (found.length === 1) return { name: found[0].name, file: found[0].file, line: found[0].line, fields: found[0].fields };
   return { name: type, file: null, line: null, fields: 'unknown' };
 }
