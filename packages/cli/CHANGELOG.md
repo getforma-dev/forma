@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-194): run in an admin/ that is a link, forma takes the
+  folder whose admin/ it is as the app root; with two such folders, verify full
+  is CLI-003, never done.
+
 - Bug bash round 7 (BB-193): when the binary cargo reused was built in another
   folder, `forma verify` also cleans every crate of the build inside the app
   root (a path crate at any depth, with no embed or [workspace] table).
