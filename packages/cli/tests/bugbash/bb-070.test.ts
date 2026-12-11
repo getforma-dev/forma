@@ -117,6 +117,51 @@ await build({
     expect(config.unread).toEqual([]);
   });
 
+  // Added after the review of PR #272. Written plainly (`__proto__: base` or
+  // `"__proto__": base`; not computed, not shorthand), the key names the
+  // object's prototype in JavaScript: the object has no key of that name. The
+  // reader sets no prototype and follows none, so it must not list the key as
+  // a route or a page, and must say the object has members it did not read.
+  const PLAIN_HEAD = `import { build } from '@getforma/build';
+const base = { '/about': { js: ['about'] } };
+const pages = { about: 'src/about/app.tsx' };
+const all = { ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], ssrEntryPoints: { home: 'src/home/ssr.tsx' } };
+`;
+  const ENTRIES = "ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }]";
+
+  it('a plain __proto__: base in a table of build.ts is no key, and the table is said to be not wholly read', () => {
+    const config = parseBuildConfig(`${PLAIN_HEAD}await build({ ${ENTRIES}, ssrEntryPoints: { __proto__: pages, home: 'src/home/ssr.tsx' }, routes: { "__proto__": base, '/': { js: ['home'] } } });\n`, FILE);
+    expect(Object.getPrototypeOf(config.routes)).toBeNull();
+    expect(Object.keys(config.routes)).toEqual(['/']);
+    expect(config.routes['/']).toEqual(['home']);
+    expect(Object.getPrototypeOf(config.ssrEntryPoints)).toBeNull();
+    expect(Object.keys(config.ssrEntryPoints)).toEqual(['home']);
+    expect(config.unread).toEqual(['ssrEntryPoints', 'routes']);
+  });
+
+  it('build({ __proto__: base }) is a build call the reader did not read whole, not one with no server-rendered entry', () => {
+    const config = parseBuildConfig(`${PLAIN_HEAD}await build({ __proto__: all });\n`, FILE);
+    expect(config.unread).toEqual(['build call']);
+    expect(config.ssrMode).not.toBe('off');
+    // The keys the call does write stay read; the ones it does not write may be inherited.
+    const mixed = parseBuildConfig(`${PLAIN_HEAD}await build({ __proto__: all, ${ENTRIES}, ssrEntryPoints: { home: 'src/home/ssr.tsx' } });\n`, FILE);
+    expect(mixed.unread).toEqual(['navigationGroups', 'routes']);
+    expect(mixed.ssrMode).toBe('on');
+    expect(mixed.entryPoints.map((e) => e.outfile)).toEqual(['home.js']);
+    expect(Object.keys(mixed.ssrEntryPoints)).toEqual(['home']);
+  });
+
+  it('a plain __proto__: null is no key and leaves nothing unread; a shorthand __proto__ is a key', () => {
+    const none = parseBuildConfig(`${PLAIN_HEAD}await build({ ${ENTRIES}, ssrEntryPoints: { __proto__: null, home: 'src/home/ssr.tsx' }, routes: { __proto__: null, '/': { js: ['home'] } } });\n`, FILE);
+    expect(Object.keys(none.routes)).toEqual(['/']);
+    expect(Object.keys(none.ssrEntryPoints)).toEqual(['home']);
+    expect(none.unread).toEqual([]);
+    const short = parseBuildConfig(`${PLAIN_HEAD}const __proto__ = { js: ['home'] };\nawait build({ ${ENTRIES}, routes: { __proto__, '/': { js: ['home'] } } });\n`, FILE);
+    expect(Object.getPrototypeOf(short.routes)).toBeNull();
+    expect(Object.keys(short.routes).sort()).toEqual(['/', '__proto__']);
+    expect(short.unread).toEqual([]);
+  });
+
   it('a spread of an object with a __proto__ key keeps the key and sets no prototype', () => {
     const config = parseBuildConfig(
       `import { build } from '@getforma/build';
