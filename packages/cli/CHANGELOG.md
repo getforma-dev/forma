@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-117, BB-118): the `AGENTS.md` block and the skill show
+  the list row and the `browserOnly` component in the form Forma 3.2's types
+  take, and `forma check`'s fix line for the TS2322 and the TS2786 they gave
+  names that form.
+
+- Bug bash round 4 (BB-119): the block and the skill say the lockfiles pin
+  Forma 3.2.0. They said npm and Cargo pin `=3.2.0`; new apps have `^3.2.0`.
+
 - Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
   minors, CLI-001 says which side is at which version, and the next lines bring
   them together (`cargo update -p <crate> --precise <npm's version>`, or
