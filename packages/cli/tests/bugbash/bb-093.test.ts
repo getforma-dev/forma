@@ -21,6 +21,9 @@ describe('BB-093: VERIFY-003 gives what stopped the server', () => {
   for (const [what, stderr, cause] of [
     ['the last panic, with its text, after log lines', `${INFO}\nthread 'w' panicked at src/old.rs:1:1:\nold\n${PANIC}`, 'panicked at src/main.rs:102:45: DATABASE_URL must be set: NotPresent'],
     ['a panic text of several lines, up to a blank line', "thread 'main' panicked at src/main.rs:2:5:\nassertion failed\n  left: 1\n right: 2\n\nmore", 'panicked at src/main.rs:2:5: assertion failed left: 1 right: 2'],
+    ['a panic text ends at a log line', `thread 'w' panicked at src/main.rs:2:5:\nsecond\n${INFO}\nbye`, 'panicked at src/main.rs:2:5: second'],
+    ['a panic text ends at an Error line', "thread 'w' panicked at src/main.rs:2:5:\nsecond\nError: real cause", 'panicked at src/main.rs:2:5: second'],
+    ['a panic text that starts with Error', "thread 'w' panicked at src/main.rs:2:5:\nerror: no database\nError: real cause", 'panicked at src/main.rs:2:5: error: no database'],
     ['the last Error line', `Error: first\n${INFO}\nError: address in use (os error 48)\nbye`, 'Error: address in use (os error 48)'],
     ['the last ERROR log line', `${INFO}\n2026-12-11T06:19:36.0Z ERROR app: no database\n${INFO}\nbye`, '2026-12-11T06:19:36.0Z ERROR app: no database'],
     ['the last line that is no log line', `first\nfatal runtime error: stack overflow\n${INFO}\n${INFO.replace('INFO', 'WARN')}`, 'fatal runtime error: stack overflow'],

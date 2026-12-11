@@ -13,10 +13,16 @@ describe.skipIf(process.platform === 'win32')('BB-095: a Rust toolchain that is 
     [NOT_INSTALLED('1.79.0-aarch64-apple-darwin'), 'rustup toolchain install 1.79.0-aarch64-apple-darwin'],
     [NOT_INSTALLED('my tools; x'), 'rustup default stable'],
     [NONE, 'rustup default stable'],
+    // The words for a toolchain that rust-toolchain.toml or RUSTUP_TOOLCHAIN names; one of the user's own is linked, not installed.
+    ["error: custom toolchain 'mytool' specified in override file 'rust-toolchain.toml' is not installed", 'rustup toolchain link mytool <path>'],
+    ["error: custom toolchain 'my tools; x' specified in override file 'rust-toolchain.toml' is not installed", 'rustup default stable'],
+    ["error: override toolchain '1.79.0' is not installed: the RUSTUP_TOOLCHAIN environment variable specifies an uninstalled toolchain", 'rustup toolchain install 1.79.0'],
   ]) {
-    it(`${stderr.slice(0, 50)}: CLI-003, exit 3, next ${next}`, async () => {
+    it(`${stderr.slice(0, 60)}: CLI-003, exit 3, next ${next}`, async () => {
       const r = await verify(stackApp(WRITES_MANIFEST()), 'full', stubCargo(`cat >&2 <<'X'\n${stderr}\nhelp: run something\nX\nexit 1`));
       expect(r.data.diagnostics.map((d) => [d.code, d.message])).toEqual([['CLI-003', stderr]]);
+      expect(r.data.diagnostics[0].title).toBeTruthy();
+      expect(r.data.diagnostics[0].fix).toBeTruthy();
       expect(r.data.next).toEqual([next]);
       expect(r.data.steps).toEqual({ build: 'ok', dist: 'ok', cargo: 'failed' });
       expect(r.exit).toBe(3);
