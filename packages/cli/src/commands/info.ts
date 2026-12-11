@@ -15,7 +15,7 @@ import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
-import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
+import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
@@ -23,7 +23,7 @@ import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/v
 import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
-export type BuiltMode = 'ssr' | 'browser' | 'missing';
+export type BuiltMode = 'ssr' | 'browser' | 'missing' | 'unknown';
 
 export interface InfoRustStruct {
   name: string;
@@ -36,17 +36,17 @@ export interface InfoRustStruct {
 export interface InfoPage {
   /** The page name: the entry's outfile without `.js`. */
   name: string;
-  /** The first build.ts route that serves the page, or null. */
+  /** The first build.ts route that serves the page, or null; of routes that could not be read, the built manifest's, or 'unknown'. */
   route: string | null;
   /** From build.ts: ssr for an SSR build's entry without `ssr: false`. */
   mode_declared: DeclaredMode;
-  /** From admin/dist/manifest.json: its route's mode (browser when it has no IR), or missing. */
+  /** From admin/dist/manifest.json: its route's mode (browser when it has no IR), or missing; unknown when the route is. */
   mode_built: BuiltMode;
   /** The browser entry, root-relative. */
   entry: string;
   /** The `#[derive(PageProps)]` struct the page binds; null when none is bound; 'unknown' when the scan cannot tell. */
   rust_struct: InfoRustStruct | null | 'unknown';
-  /** Whether src/main.rs registers the route; null when the page has no route. */
+  /** Whether the Rust sources register the route; null when the page has no route. */
   rust_route: boolean | null | 'unknown';
   /** CLI-007 when declared ssr and built browser. */
   flag: 'CLI-007' | null;
@@ -90,6 +90,8 @@ export interface InfoData {
   pages?: InfoPage[];
   /** How many pages build.ts declares; `pages` holds at most INFO_CAPS.pages of them from `cursor`. */
   pages_total?: number;
+  /** Present (true) when build.ts may declare pages that info could not read without running it (BB-105). */
+  pages_unread?: true;
   /** True when anything was left out: pages past this answer, groups, outlets, owners, fields or info lines. */
   truncated?: boolean;
   /** Present when more pages follow: run `forma info --cursor <cursor>`. */
@@ -142,6 +144,8 @@ const value = (text: string) => cap(stripUnsafe(text), MESSAGE_CAP);
 interface ManifestRoute {
   mode: BuiltMode;
   navigation: { group: string; owner: string; outlet: string | null } | null;
+  /** The page it serves, as far as the manifest says. */
+  page: string | null;
 }
 
 interface Manifest {
@@ -187,6 +191,9 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
   }
   if (!isRecord(json) || !isRecord(json.routes)) return { routes: null, info: [`${shown} has no routes object; built modes were not read`] };
   const routes = new Map<string, ManifestRoute>();
+  /** A built file -> its name before the hash, `home.js` or `home.ir`. */
+  const names = new Map(isRecord(json.aliases) ? Object.entries(json.aliases).map(([alias, built]) => [built, alias]) : []);
+  const pageOf = (built: unknown): string | null => (typeof built === 'string' ? path.posix.basename(names.get(built) ?? built).replace(/\.(js|ir)$/, '') : null);
   for (const [route, r] of Object.entries(json.routes)) {
     if (!isRecord(r)) continue;
     // A route is server-rendered only with mode "ssr" and its IR (REPORT-0.2 §4).
@@ -196,7 +203,9 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
       isRecord(nav) && typeof nav.group === 'string' && typeof nav.owner === 'string'
         ? { group: nav.group, owner: nav.owner, outlet: typeof nav.outlet === 'string' ? nav.outlet : null }
         : null;
-    routes.set(route, { mode, navigation });
+    // A route serves the page its first script names; a static page has its IR alone (packages/build manifest.ts).
+    const page = navigation?.owner ?? pageOf(r.ir) ?? pageOf(Array.isArray(r.js) ? r.js[0] : null);
+    routes.set(route, { mode, navigation, page });
   }
   return { routes, info: [] };
 }
@@ -218,9 +227,17 @@ export function ssrBuildLine(project: Project, cwd: string): string {
   return CODES['CLI-007'].next ?? 'Run the SSR build';
 }
 
-function structFor(scan: RustScan | null, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
+/** Whether build.ts may hold routes that were not read. */
+function routesUnread(config: BuildConfig): boolean {
+  return config.unread.includes('routes') || config.unread.includes('build call');
+}
+
+function structFor(scan: RustScan | null, config: BuildConfig, page: string, ctx: PathContext, cut: string[]): InfoPage['rust_struct'] {
   if (!scan) return null;
-  const found = pageStruct(scan, page);
+  // A bind at a route binds the route's page: the first its js names (BB-104; packages/build manifest.ts).
+  const found = pageStruct(scan, page, Object.keys(config.routes).filter((route) => config.routes[route][0] === page));
+  // One at a route that build.ts may hold, but that was not read there, may be this page's.
+  if (found === null && routesUnread(config) && scan.binds.some((b) => b.page?.startsWith('/') && !(b.page in config.routes))) return 'unknown';
   if (found === null || found === 'unknown') return found;
   if (found.fields !== 'unknown' && found.fields.length > INFO_CAPS.fields) {
     cut.push(`page ${name(page)}: ${found.fields.length - INFO_CAPS.fields} of ${found.fields.length} Rust fields of ${name(found.name)} were left out (at most ${INFO_CAPS.fields})`);
@@ -271,7 +288,9 @@ export function appShape(
   const base = path.dirname(config.file);
   const routeOf = (page: string): string | null => {
     for (const [route, pagesOfRoute] of Object.entries(config.routes)) if (pagesOfRoute.includes(page)) return route;
-    return null;
+    if (!routesUnread(config)) return null;
+    for (const [route, r] of manifest.routes ?? []) if (r.page === page) return route;
+    return 'unknown';
   };
   const listedGroups = new Set<string>();
   const outletOwners = new Set<string>();
@@ -296,7 +315,7 @@ export function appShape(
   };
   const pages: InfoPage[] = config.entryPoints.map((e) => {
     const route = routeOf(e.page);
-    const rustRoute = !scan || route === null ? null : routeRegistered(scan, route);
+    const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
     // its outlet. Before a build the same fact is in the owner's entry: an
@@ -310,14 +329,14 @@ export function appShape(
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
       (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || groups.every((g) => layoutsIn(g).size === 0)));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
-    const built: BuiltMode = manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
+    const built: BuiltMode = route === 'unknown' ? 'unknown' : manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
       name: name(e.page),
       route: route === null ? null : value(route),
       mode_declared: declared,
       mode_built: built,
       entry: displayPath(path.resolve(base, e.entry), ctx),
-      rust_struct: structFor(scan, e.page, ctx, cut),
+      rust_struct: structFor(scan, config, e.page, ctx, cut),
       rust_route: rustRoute,
       flag: declared === 'ssr' && built === 'browser' ? 'CLI-007' : null,
       ...(layout ? { layout_owner: true as const } : {}),
@@ -374,7 +393,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const pathCtx: PathContext = { root: project.root };
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
-      info.push(...unreadInfo(config, 'info'));
+      info.push(...callsInfo(config, project.root), ...unreadInfo(config, 'info'));
       const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
@@ -389,6 +408,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
       const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project, ctx.cwd)] : [];
+      if (config.notRead || config.parseError || pagesUnread(config).length) data.pages_unread = true;
       fitInfo(data, shape, info.map((line) => renderMessage(line, pathCtx)), next, args.cursor ?? 0);
     }
     return { exit: report.match ? EXIT.ok : CODES['CLI-001'].exit, data };
@@ -469,7 +489,8 @@ export function infoText(data: InfoData): string {
   }
   if (data.pages) {
     const total = data.pages_total ?? data.pages.length;
-    lines.push(`pages: ${total}${data.pages.length < total ? ` (showing ${data.pages.length})` : ''}`);
+    const read = !data.pages_unread ? `${total}` : total === 0 ? 'unknown' : `${total} read; build.ts may declare more`;
+    lines.push(`pages: ${read}${data.pages.length < total ? ` (showing ${data.pages.length})` : ''}`);
     for (const p of data.pages) {
       const rust =
         p.rust_struct === null

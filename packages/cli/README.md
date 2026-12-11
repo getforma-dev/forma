@@ -283,8 +283,8 @@ are listed, but the check exits 0 with `ok: true` (`done` stays false).
 `forma info` lists each page `admin/build.ts` declares: its route, the mode
 build.ts declares (`ssr` or `browser`), the mode the last build left in
 `admin/dist/manifest.json` (`ssr`, `browser` or `missing`), its entry and the
-`#[derive(PageProps)]` struct it binds in `src/main.rs` (a read-only text scan,
-`src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
+`#[derive(PageProps)]` struct it binds in `src/main.rs` or `src/lib.rs` (a read-only
+text scan, `src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
 from the manifest, their outlets. A page declared `ssr` that the last build left
 in browser mode is flagged `CLI-007` with the SSR build as the next line,
 written for the folder the command ran in (`npm run build:ssr` in `admin/`,

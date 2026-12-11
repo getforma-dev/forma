@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+- Bug bash round 4, build.ts (BB-107): of several build() calls forma reads the one
+  whose output folder the server embeds, else the first with server-rendered pages,
+  and one info line says which. A call it could not read whole is named, not
+  passed over. Before, it read the first, in silence.
+
+- Bug bash round 4, build.ts (BB-106): of a conditional (`...(x ? {} : { ssr:
+  true })`) forma reads the branch that makes pages server-rendered, on either
+  side. Where both or neither do, the options that differ are named as not read.
+
+- Bug bash round 4, build.ts (BB-105): a list or object that build.ts changes
+  after it declares it (a push in a loop, an assignment, Object.assign) is named
+  as not read: CHECK-103 in check, `pages: unknown` in info. Before: `pages: 0`.
+  A list that is only read stays read; where a call may change it, info and check
+  name the call's line. Where the routes were not read, info takes
+  a page's route from the built manifest, else says `route unknown`, `built
+  unknown`; where the output folder was not, verify looks in the folder the
+  server embeds. A run that did not write that folder is CLI-007; where that
+  folder is not known either, verify says `dist not checked`, and verify full
+  exits 2.
+
+- Bug bash round 4, info (BB-104): `bind::<T>("/about")` gives the page of that
+  route its Rust struct, as `bind::<T>("about")` does, and `bind_with` too.
+  Before, info said `rust none`.
+
+- Bug bash round 4, the Rust scan (BB-103): it starts from `src/main.rs` and
+  `src/lib.rs`. Where it did not read every source or `#[folder]` (a `$` in one, a
+  module not found), verify gives no CLI-007 and no "no #[folder]" line.
+
 - Bug bash round 4 (BB-102): a BIND or RENDER finding whose props type is
   declared in another file (`types.ts`, `../shared/types.ts`) names that file,
   found from the page's entry: `admin/src/shared/types.ts`. Before, it named

@@ -2,18 +2,22 @@
 // file is parsed with @babel/parser and read statically; it is never run, so
 // nothing in it executes (plan §10 A1, A2).
 //
-// What is read: the first `build({...})` call (the one imported from
-// @getforma/build), its `ssr`, `entryPoints`, `ssrEntryPoints`,
+// What is read: the `build({...})` call (the one imported from
+// @getforma/build; of several, see pickCall), its `ssr`, `entryPoints`, `ssrEntryPoints`,
 // `navigationGroups` and `routes`, and a literal `outputDir` and
 // `diagnosticsJson`. Values may be literals, top-level `const` bindings to
-// literals, and spreads; a conditional spread (`...(isSsr ? { ssrEntryPoints:
-// {...} } : {})`, minimal's shape) is read as its first branch, the
-// server-rendered build. What cannot be read statically
-// is named in `unread`.
+// literals, and spreads; a conditional (`...(isSsr ? { ssrEntryPoints: {...} }
+// : {})`, minimal's shape) is read as the branch that makes pages
+// server-rendered, the build `verify full` runs (BB-106). A list or object that the file changes after it is
+// declared is no literal (BB-105). What cannot be read statically is named in
+// `unread`.
 
 import path from 'node:path';
 import { parse } from '@babel/parser';
+import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
 import { notReadInfo, readContained, type Project } from './project.js';
+import { displayPath, isInsideRel } from './render.js';
+import { embedDirs, embedReport, scanRust } from './rust-scan.js';
 import { table } from './table.js';
 
 export interface BuildEntryPoint {
@@ -44,10 +48,18 @@ export interface BuildConfig {
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
+  /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
+  givenAt?: number;
   /** `outputDir` when it is a literal string (the build's default is `dist`). */
   outputDir?: string;
+  /** Set when build.ts does not say for certain which folder it writes: `outputDir`, or its default, is then a guess. */
+  outputUnknown?: true;
+  /** With outputUnknown, the one folder in the npm directory that the server embeds (absolute), when there is one: the better guess. */
+  embeddedOutput?: string;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
+  /** With diagnosticsJson unread, the files it may be: each literal string in its value. */
+  diagnosticsMaybe?: string[];
   /**
    * Set when build.ts exists but was not read (BB-002): its real path is
    * outside the root, it is not a regular file, or it is larger than
@@ -56,6 +68,8 @@ export interface BuildConfig {
   notRead?: string;
   /** Where and why build.ts does not parse (then `unread` holds PARSE_FAILURE). */
   parseError?: { line: number; column: number; message: string };
+  /** Set when build.ts calls build() more than once (BB-107): how often, the line of the call this is, and the folders the other calls write. */
+  calls?: { count: number; line: number; others: string[] };
   /** Where build.ts names its entries: the `entryPoints` key, else the build call (for CHECK-103). */
   entriesAt?: { line: number; column: number };
 }
@@ -82,13 +96,13 @@ export interface SsrEntry {
 const UNKNOWN: unique symbol = Symbol('unknown');
 type Value = string | number | boolean | null | Value[] | { [key: string]: Value } | typeof UNKNOWN;
 
-// Babel's node types are not a dependency here; the walker reads plain objects.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Node = any;
-
 interface Scope {
   consts: Map<string, Node>;
+  /** The literals the file changes (build-changes.ts): what they say is not what they hold. */
+  changes: Changes;
   resolving: Set<string>;
+  /** The calls that may have changed a literal which was therefore not read. */
+  calls: Set<Node>;
 }
 
 function isObject(v: Value): v is { [key: string]: Value } {
@@ -110,22 +124,49 @@ function known(obj: { [key: string]: Value }, key: string): boolean {
   return sure === undefined || sure.has(key);
 }
 
-function propertyKey(prop: Node): string | null {
-  if (prop.computed) return prop.key?.type === 'StringLiteral' ? prop.key.value : null;
-  if (prop.key?.type === 'Identifier') return prop.key.name;
-  if (prop.key?.type === 'StringLiteral') return prop.key.value;
-  if (prop.key?.type === 'NumericLiteral') return String(prop.key.value);
-  return null;
-}
-
 /** `__proto__: value` or `"__proto__": value`: not computed, not shorthand, not a method. JavaScript makes `value` the prototype. */
 function namesPrototype(prop: Node): boolean {
   if (prop.type !== 'ObjectProperty' || prop.computed || prop.shorthand) return false;
   return (prop.key?.type === 'Identifier' && prop.key.name === '__proto__') || (prop.key?.type === 'StringLiteral' && prop.key.value === '__proto__');
 }
 
-/** Evaluates a literal-shaped expression; anything else is UNKNOWN. */
-function evaluate(node: Node, scope: Scope): Value {
+/** Whether a value gives pages server rendering: build options that turn it on, or the entries themselves (`key` is ssrEntryPoints). */
+function rendersPages(v: Value, key: string | undefined): boolean {
+  if (!isObject(v)) return false;
+  if (key === 'ssrEntryPoints') return Object.keys(v).length > 0;
+  return ('ssr' in v && v.ssr !== false && v.ssr !== null) || (v.ssrEntryPoints !== undefined && rendersPages(v.ssrEntryPoints, 'ssrEntryPoints'));
+}
+
+/** Whether two values are the same, for certain. */
+function same(a: Value, b: Value): boolean {
+  if (a === UNKNOWN || b === UNKNOWN) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => same(v, b[i]));
+  if (!isObject(a) || !isObject(b)) return a === b;
+  const keys = Object.keys(a);
+  return !OPEN.has(a) && !OPEN.has(b) && keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+}
+
+/**
+ * What a conditional gives whichever branch build.ts takes, as far as that is
+ * known (BB-106): the one branch that makes pages server-rendered, the build
+ * `verify full` runs; else what the two have in common.
+ */
+function either(a: Value, b: Value, key: string | undefined): Value {
+  if (a === UNKNOWN || b === UNKNOWN) return UNKNOWN;
+  const pages = rendersPages(a, key);
+  if (pages !== rendersPages(b, key)) return pages ? a : b;
+  return same(a, b) ? a : UNKNOWN;
+}
+
+/** A literal that is not read, because build.ts may change it. */
+function notRead(literal: Node, scope: Scope): Value {
+  const call = scope.changes.givenTo.get(literal);
+  if (call) scope.calls.add(call);
+  return UNKNOWN;
+}
+
+/** Evaluates a literal-shaped expression; anything else is UNKNOWN. `key` is the option it is the value of, when there is one. */
+function evaluate(node: Node, scope: Scope, key?: string): Value {
   if (!node) return UNKNOWN;
   switch (node.type) {
     case 'StringLiteral':
@@ -141,18 +182,23 @@ function evaluate(node: Node, scope: Scope): Value {
     case 'TSNonNullExpression':
     case 'TSTypeAssertion':
     case 'ParenthesizedExpression':
-      return evaluate(node.expression, scope);
+      return evaluate(node.expression, scope, key);
+    case 'ConditionalExpression':
+      return either(evaluate(node.consequent, scope, key), evaluate(node.alternate, scope, key), key);
     case 'Identifier': {
       const init = scope.consts.get(node.name);
+      // Nothing, as null is: nothing is spread, and no option is given.
+      if (!init && node.name === 'undefined') return null;
       if (!init || scope.resolving.has(node.name)) return UNKNOWN;
       scope.resolving.add(node.name);
       try {
-        return evaluate(init, scope);
+        return evaluate(init, scope, key);
       } finally {
         scope.resolving.delete(node.name);
       }
     }
     case 'ArrayExpression': {
+      if (scope.changes.changed.has(node)) return notRead(node, scope);
       const out: Value[] = [];
       for (const el of node.elements) {
         if (!el) continue;
@@ -165,18 +211,21 @@ function evaluate(node: Node, scope: Scope): Value {
       return out;
     }
     case 'ObjectExpression': {
+      // Of the build's options, the keys that build.ts changes are not known; any other object it changes is not read (BB-105).
+      const changed = scope.changes.changed.get(node);
+      if (changed === null || (changed && !scope.changes.options.has(node))) return notRead(node, scope);
       // Keyed by build.ts's own text: no prototype, so a key named `__proto__` is a key (BB-070).
       const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
       let sure: Set<string> | null = null;
       let inherits = false;
-      const set = (key: string, value: Value) => {
-        out[key] = value;
-        sure?.add(key);
+      const set = (name: string, value: Value) => {
+        out[name] = value;
+        sure?.add(name);
       };
       for (const prop of node.properties) {
         if (prop.type === 'SpreadElement') {
-          const spread = evaluateSpread(prop.argument, scope);
+          const spread = evaluateSpread(prop.argument, scope, out);
           if (spread === null) continue; // `...null` adds nothing
           if (!isObject(spread)) {
             sure = new Set();
@@ -198,11 +247,12 @@ function evaluate(node: Node, scope: Scope): Value {
           if (evaluate(prop.value, scope) !== null) inherits = true;
           continue;
         }
-        const key = propertyKey(prop);
-        if (key === null) sure = new Set();
+        const name = propertyKey(prop);
+        if (name === null) sure = new Set();
         // A method or accessor has a value the reader cannot read; its key is known.
-        else set(key, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope) : UNKNOWN);
+        else set(name, prop.type === 'ObjectProperty' ? evaluate(prop.value, scope, name) : UNKNOWN);
       }
+      for (const name of changed ?? []) set(name, UNKNOWN);
       // An inherited member never stands in for a key the object has: every key read stays known.
       if (inherits && !sure) sure = new Set(Object.keys(out));
       if (sure) OPEN.set(out, sure);
@@ -214,17 +264,35 @@ function evaluate(node: Node, scope: Scope): Value {
 }
 
 /**
- * A spread inside the build call's options. `cond ? {...} : {...}` reads the
- * first branch and `cond && {...}` the right side: the server-rendered build,
- * the one `verify full` runs. Any other form (`a || b`, `a ?? b`, a call, an
- * import) is UNKNOWN, and the object that spreads it is marked in OPEN.
+ * A spread inside the build call's options. `cond ? {...} : {...}`, and `cond
+ * && {...}`, which spreads the right side or nothing, are read as `either`
+ * reads a conditional; where both or neither branch makes pages
+ * server-rendered, by itself or over the options `before` it, each option
+ * that differs is UNKNOWN, and the rest is read.
+ * Any other form (`a || b`, `a ?? b`, a call, an import) is UNKNOWN, and the
+ * object that spreads it is marked in OPEN.
  */
-function evaluateSpread(node: Node, scope: Scope): Value {
+function evaluateSpread(node: Node, scope: Scope, before: { [key: string]: Value }): Value {
   let n = node;
   while (n && (n.type === 'ParenthesizedExpression' || n.type === 'TSAsExpression')) n = n.expression;
-  if (n?.type === 'ConditionalExpression') return evaluate(n.consequent, scope);
-  if (n?.type === 'LogicalExpression' && n.operator === '&&') return evaluate(n.right, scope);
+  if (n?.type === 'ConditionalExpression') return spreadEither(evaluateSpread(n.consequent, scope, before), evaluateSpread(n.alternate, scope, before), before);
+  if (n?.type === 'LogicalExpression' && n.operator === '&&') return spreadEither(evaluateSpread(n.right, scope, before), null, before);
   return evaluate(n, scope);
+}
+
+/** The spread of one of two values: `either` of them, or an object of every option of both, with those that differ UNKNOWN. */
+function spreadEither(a: Value, b: Value, before: { [key: string]: Value }): Value {
+  const x: Value = a ?? table<Value>();
+  const y: Value = b ?? table<Value>();
+  if (!isObject(x) || !isObject(y) || OPEN.has(x) || OPEN.has(y)) return UNKNOWN;
+  const one = either(x, y, undefined);
+  if (one !== UNKNOWN) return one;
+  // By themselves both do, or neither: over the options before the spread, one may (an empty branch after `ssr: true`).
+  const pages = (v: Value) => rendersPages({ ...before, ...(v as object) }, undefined);
+  if (pages(x) !== pages(y)) return pages(x) ? x : y;
+  const out: { [key: string]: Value } = table<Value>();
+  for (const name of Object.keys(x).concat(Object.keys(y))) out[name] = name in x && name in y && same(x[name], y[name]) ? x[name] : UNKNOWN;
+  return out;
 }
 
 /** Every node below `root`, depth first, without Babel's traverse. */
@@ -274,9 +342,8 @@ function entryPointsKey(options: Node, scope: Scope): Node {
   return prop?.key ?? null;
 }
 
-/** Reads a build.ts source. `file` is used only to report where it came from. */
-export function parseBuildConfig(source: string, file: string): BuildConfig {
-  const config: BuildConfig = {
+function emptyConfig(file: string): BuildConfig {
+  return {
     file,
     ssrMode: 'off',
     entryPoints: [],
@@ -285,11 +352,54 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     routes: table<string[]>(),
     unread: [],
   };
+}
+
+/** The folder a call writes (build.ts stands in the npm directory), or null when its outputDir was not read. */
+function writes(config: BuildConfig): string | null {
+  if (config.outputUnknown) return null;
+  return path.resolve(path.dirname(config.file), config.outputDir ?? 'dist');
+}
+
+/**
+ * The one of several build() calls the CLI reads (BB-107): the one whose
+ * output folder the server embeds; when none or several are, the first (of
+ * those) that has server-rendered pages, else the first.
+ *
+ * Until a call is known to be the one embedded, one that was not read whole
+ * may be it. It is the one read when the server embeds a folder of the
+ * frontend that no other call writes; else its pages are named as not read.
+ */
+function pickCall(calls: BuildConfig[], embedded: string[]): BuildConfig {
+  const first = (of: BuildConfig[]) => of.find((c) => ssrEntries(c).length > 0) ?? of.find((c) => pagesUnread(c).length > 0) ?? of[0];
+  const served = calls.filter((c) => {
+    const dir = writes(c);
+    return dir !== null && embedded.some((e) => path.relative(e, dir) === '');
+  });
+  if (served.length) return first(served);
+  const base = path.dirname(calls[0].file);
+  const unknown = calls.filter((c) => c.outputUnknown);
+  const picked = first(unknown.length && embedded.some((e) => isInsideRel(path.relative(base, e))) ? unknown : calls);
+  const unread = calls.find((c) => pagesUnread(c).length > 0);
+  if (unread && unread !== picked && !picked.unread.includes('build call')) {
+    picked.unread.push('build call');
+    picked.entriesAt = unread.entriesAt;
+  }
+  return picked;
+}
+
+/**
+ * Reads a build.ts source. `file` is used only to say where it came from.
+ * `embedded` gives the folders the app's server embeds (absolute); it is
+ * asked only when build.ts calls build() more than once.
+ */
+export function parseBuildConfig(source: string, file: string, embedded: () => string[] = () => []): BuildConfig {
+  const config = emptyConfig(file);
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
   } catch (err) {
     config.unread.push(PARSE_FAILURE);
+    config.outputUnknown = true;
     const loc = (err as { loc?: { line?: unknown; column?: unknown } }).loc;
     const raw = err instanceof Error ? err.message : String(err);
     config.parseError = {
@@ -299,7 +409,7 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     };
     return config;
   }
-  const scope: Scope = { consts: new Map(), resolving: new Set() };
+  const consts = new Map<string, Node>();
   const buildNames = new Set<string>();
   const namespaces = new Set<string>();
   for (const stmt of ast.program.body) {
@@ -311,14 +421,13 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     }
     const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
     if (decl?.type === 'VariableDeclaration' && decl.kind === 'const') {
-      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init) scope.consts.set(d.id.name, d.init);
+      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init) consts.set(d.id.name, d.init);
     }
   }
   if (buildNames.size === 0 && namespaces.size === 0) buildNames.add('build');
 
-  let options: Node = null;
-  for (const node of walk(ast.program)) {
-    if (node.type !== 'CallExpression') continue;
+  const isBuild = (node: Node): boolean => {
+    if (node.type !== 'CallExpression') return false;
     const callee = node.callee;
     const named = callee.type === 'Identifier' && buildNames.has(callee.name);
     const member =
@@ -327,21 +436,41 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
       namespaces.has(callee.object.name) &&
       callee.property.type === 'Identifier' &&
       callee.property.name === 'build';
-    if ((named || member) && node.arguments[0]) {
-      options = node.arguments[0];
-      config.entriesAt = startOf(node);
-      break;
-    }
+    return (named || member) && Boolean(node.arguments[0]);
+  };
+  const calls: Node[] = [];
+  const reports: string[] = [];
+  for (const node of walk(ast.program)) {
+    if (isBuild(node)) calls.push(node);
+    if (node.type === 'ObjectProperty' && propertyKey(node) === 'diagnosticsJson') for (const v of walk(node.value)) if (v.type === 'StringLiteral') reports.push(v.value);
   }
-  const entriesKey = entryPointsKey(options, scope);
-  if (entriesKey) config.entriesAt = startOf(entriesKey);
-  if (!options) {
+  if (calls.length === 0) {
     config.unread.push('build call');
+    config.outputUnknown = true;
     return config;
   }
-  const value = evaluate(options, scope);
+  // In the order of the file.
+  calls.sort((a, b) => a.start - b.start);
+  const changes = changesIn(ast.program, isBuild);
+  const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set(), calls: new Set() }, file));
+  for (const c of read) if (c.unread.includes('diagnosticsJson')) c.diagnosticsMaybe = reports;
+  if (read.length === 1) return read[0];
+  const picked = pickCall(read, embedded());
+  const others = read.filter((c) => c !== picked).flatMap((c) => writes(c) ?? []);
+  picked.calls = { count: read.length, line: startOf(calls[read.indexOf(picked)])?.line ?? 0, others };
+  return picked;
+}
+
+/** One build() call, as a config; without a scope (what build.ts changes was not worked out), nothing of it is read. */
+function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
+  const config = emptyConfig(file);
+  const options = call.arguments[0];
+  config.entriesAt = startOf((scope && entryPointsKey(options, scope)) ?? call);
+  const value = scope ? evaluate(options, scope) : UNKNOWN;
+  for (const given of scope?.calls ?? []) config.givenAt = Math.min(config.givenAt ?? Infinity, startOf(given)?.line ?? Infinity);
   if (!isObject(value)) {
     config.unread.push('build call');
+    config.outputUnknown = true;
     return config;
   }
 
@@ -402,9 +531,11 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
   if (dropped('navigationGroups')) unreadOnce('navigationGroups');
 
   if (typeof value.outputDir === 'string') config.outputDir = value.outputDir;
-  // Not a literal: the commands fall back to dist, and say so (BB-033).
+  // Not a literal: the commands fall back to a guess, and say so (BB-033).
   else if (value.outputDir !== undefined) config.unread.push('outputDir');
+  if (!known(value, 'outputDir') || value.outputDir === UNKNOWN) config.outputUnknown = true;
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
+  else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
   const routes = value.routes;
   if (isObject(routes)) {
@@ -439,19 +570,24 @@ export const BUILD_FILE_CAP = 1_048_576;
 export function readBuildConfig(project: Project): BuildConfig | null {
   const file = buildFilePath(project);
   const read = readContained(project.root, file, BUILD_FILE_CAP);
-  if (read.ok) return parseBuildConfig(read.text, file);
-  if (read.why === 'missing') return null;
-  const label = project.mode === 'stack' ? 'admin/build.ts' : 'build.ts';
-  return {
-    file,
-    ssrMode: 'off',
-    entryPoints: [],
-    ssrEntryPoints: table<string>(),
-    navigationGroups: [],
-    routes: table<string[]>(),
-    unread: [],
-    notRead: notReadInfo(label, read.why),
-  };
+  let config: BuildConfig;
+  if (read.ok) config = parseBuildConfig(read.text, file, () => embeddedFolders(project));
+  else if (read.why === 'missing') return null;
+  else config = { ...emptyConfig(file), outputUnknown: true, notRead: notReadInfo(project.mode === 'stack' ? 'admin/build.ts' : 'build.ts', read.why) };
+  const folders = config.outputUnknown ? frontendEmbeds(project) : [];
+  if (folders.length === 1) config.embeddedOutput = folders[0];
+  return config;
+}
+
+/** The folders that the app's server embeds (absolute, each once), as far as the Rust sources say: one outside the npm directory counts too. */
+function embeddedFolders(project: Project): string[] {
+  if (project.mode !== 'stack') return [];
+  return [...new Set(embedDirs(project.root, embedReport(scanRust(project.root)).folders).map((e) => path.resolve(e.dir)))];
+}
+
+/** Those inside the npm directory, the frontend's own. */
+function frontendEmbeds(project: Project): string[] {
+  return embeddedFolders(project).filter((dir) => dir !== project.npmDir && isInsideRel(path.relative(project.npmDir, dir)));
 }
 
 /**
@@ -478,7 +614,8 @@ export function ssrEntries(config: BuildConfig): SsrEntry[] {
  * statically; a parse failure names Babel's line:col and message.
  */
 export function unreadInfo(config: BuildConfig, who: string): string[] {
-  return config.unread.map((key) => {
+  const given = config.unread.length && config.givenAt ? [`the call at line ${config.givenAt} of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read`] : [];
+  const lines = config.unread.map((key) => {
     if (key === PARSE_FAILURE) {
       const e = config.parseError;
       const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
@@ -486,6 +623,15 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
     }
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
+  return [...lines, ...given];
+}
+
+/** The info line that says which of several build() calls was read (BB-107), for info, check and verify; none for one call. */
+export function callsInfo(config: BuildConfig, root: string): string[] {
+  if (!config.calls) return [];
+  const dir = writes(config);
+  const which = dir === null ? `at line ${config.calls.line}` : `that writes ${displayPath(dir, { root })}`;
+  return [`build.ts calls build() ${config.calls.count} times; forma reads the one ${which}`];
 }
 
 /**

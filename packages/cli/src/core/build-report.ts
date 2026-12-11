@@ -24,7 +24,7 @@ import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, stripUnsafe } from './render.js';
-import { embedReport, scanRust, type RustScan } from './rust-scan.js';
+import { embedDirs, embedReport, scanRust, type RustScan } from './rust-scan.js';
 import { table } from './table.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
@@ -181,8 +181,9 @@ export interface Manifest {
   aliases: Record<string, string>;
 }
 
-/** The folder the frontend build writes: <npm dir>/<outputDir or dist>. One place, for verify, check --log and info. */
+/** The folder the frontend build writes: <npm dir>/<outputDir or dist>; a guess when build.ts does not say (outputUnknown). One place, for verify, check --log and info. */
 export function outputFolder(project: Project, config: BuildConfig | null): string {
+  if (config?.embeddedOutput !== undefined) return config.embeddedOutput;
   return path.resolve(project.npmDir, config?.outputDir ?? 'dist');
 }
 
@@ -200,12 +201,13 @@ export function manifestFile(project: Project, config: BuildConfig | null): stri
  * - differs: none does, and one names another folder under the npm directory
  *   (the frontend's own), so the server would serve what an earlier build
  *   left there;
- * - unknown: the Rust sources name no such folder the scan can read (no
- *   attribute, a non-literal one, an embed of something else only), or a
- *   Rust file was read only in part and what was read names no such folder.
+ * - unknown: the Rust sources name no such folder (no attribute, or an embed
+ *   of something else only), or they were not read whole (embedReport's
+ *   `whole`: a module not found, a `$` in an attribute, a file read in part).
+ *   What was not read may name the build's folder, so 'differs' is never said
+ *   then (BB-103); nor when build.ts does not say which folder it writes.
  * `partial` is there when the scan of some file stopped at its work budget
- * (D69(a)): the files read only in part. 'differs' is never said then, since
- * the text the scan did not reach may name the build's folder.
+ * (D69(a)): the files read only in part.
  */
 export type DistLink =
   | { state: 'same'; partial?: string[] }
@@ -218,12 +220,9 @@ export function distLink(project: Project, config: BuildConfig | null, scanned?:
   const built = outputFolder(project, config);
   const read = embedReport(scan);
   const partial = read.partial.length ? { partial: read.partial } : {};
-  const embeds = read.folders.flatMap((e) =>
-    // rust-embed resolves a relative folder against Cargo.toml's folder; a `$VAR` in it is expanded at build time.
-    e.folder !== null && e.folder !== '' && !e.folder.includes('$') ? [{ ...e, dir: path.resolve(project.root, e.folder) }] : [],
-  );
+  const embeds = embedDirs(project.root, read.folders);
   if (embeds.some((e) => path.relative(built, e.dir) === '')) return { state: 'same', ...partial };
-  if (read.partial.length) return { state: 'unknown', ...partial };
+  if (!read.whole || config?.outputUnknown) return { state: 'unknown', ...partial };
   const frontend = embeds.find((e) => {
     const rel = path.relative(project.npmDir, e.dir);
     return rel === '' || isInsideRel(rel);
