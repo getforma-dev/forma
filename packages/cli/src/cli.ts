@@ -246,7 +246,8 @@ function helpText(spec?: AnyCommandSpec): string {
   if (flags.length) {
     lines.push('', 'Flags:');
     for (const f of flags) {
-      const value = f.kind === 'boolean' ? '' : f.values ? ` <${f.values.join('|')}>` : ` <${f.kind === 'number' ? 'n' : 'value'}>`;
+      // A `words` flag takes the bare words after it too (BB-201): its value is <words>.
+      const value = f.kind === 'boolean' ? '' : f.values ? ` <${f.values.join('|')}>` : ` <${f.kind === 'number' ? 'n' : f.key === spec.words ? 'words' : 'value'}>`;
       lines.push(`  ${f.flag}${value}${f.description ? `  ${f.description}` : ''}`);
     }
   }
