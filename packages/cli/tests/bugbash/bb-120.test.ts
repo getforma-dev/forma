@@ -16,7 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
 import { infoCommand, type InfoData } from '../../src/commands/info.js';
 import { embedLevel, manifestShown, serveOutcome, startupNext, type RunState } from '../../src/commands/verify.js';
-import { cargoConfigEnv } from '../../src/core/cargo.js';
+import { cargoConfigEnv, cleanPlan, parseCargo } from '../../src/core/cargo.js';
+import { resolveInstalled } from '../../src/core/compiler.js';
 import { readBuildConfig } from '../../src/core/entries.js';
 import { lintLayer, LINT_FILE_CAP } from '../../src/core/lint.js';
 import { findProject } from '../../src/core/project.js';
@@ -27,7 +28,7 @@ import { typesLayer } from '../../src/core/types.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
-import { stackApp, stubCargo, verify, WRITES_MANIFEST } from './r3-verify-app.js';
+import { stackApp, stubCargo, tsOnlyApp, verify, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const CLI = ownVersion();
 const POSIX = process.platform !== 'win32';
@@ -171,6 +172,26 @@ describe('BB-120: check', () => {
     const found = lintLayer(project, readBuildConfig(project), { root }).diagnostics;
     expect(found.map((d) => d.code).sort()).toEqual(['CHECK-101', 'CHECK-102']);
     expect(quoted(found.map((d) => d.message))).toHaveLength(2);
+    // projectText's own quotes are the only ones; a plain name keeps the message's.
+    const message = found.find((d) => d.code === 'CHECK-102')!.message;
+    expect(message).toMatch(/^page "a[^"]*" \("/);
+    expect(message).toMatch(/lists only "ka[^"]*"$/);
+    expect(message).not.toContain("'");
+  });
+
+  it("the entry of an installed package that does not resolve", () => {
+    const message = (entry: string) => {
+      const npmDir = tempDir();
+      write(path.join(npmDir, 'node_modules', '@getforma', 'compiler', 'package.json'), JSON.stringify({ name: '@getforma/compiler', version: '3.2.0', exports: { '.': { import: `./${entry}` } } }));
+      try {
+        resolveInstalled(npmDir, '@getforma/compiler', false);
+      } catch (err) {
+        return (err as Error).message;
+      }
+      return '';
+    };
+    expect(quoted([message(NAME)])).toEqual([expect.stringMatching(/^@getforma\/compiler's entry "\.\/a/)]);
+    expect(message('my dist/a.js')).toBe("@getforma/compiler's entry ./my dist/a.js is missing from node_modules; run npm ci");
   });
 
   it("the entry that typescript's package.json names", async () => {
@@ -280,6 +301,47 @@ describe('BB-120: verify', () => {
     if (!POSIX) return;
     const missing = await verify(stackApp(WRITES_MANIFEST()), 'full', stubCargo(`cat >&2 <<'X'\nerror: toolchain '${NAME.replace('\n', ' ')}' is not installed\nX\nexit 1`));
     expect(missing.data.next).toEqual(['rustup default stable']);
+  }, 60_000);
+
+  it('the names and folders of Cargo.toml', () => {
+    const plan = (cargoToml: string, crate?: string) => {
+      const root = tempDir();
+      write(path.join(root, 'src', 'main.rs'), 'fn main() {}\n');
+      if (crate) write(path.join(root, crate, 'Cargo.toml'), 'not toml');
+      return cleanPlan(root, cargoToml, path.join(root, 'target', 'debug'));
+    };
+    const pkg = (name: string, members: string) => `[package]\nname = ${lit(name)}\nversion = "0.1.0"\n[workspace]\nmembers = [${lit(members)}]\n`;
+    const why = (name: string) => (plan(pkg(name, 'a')) as { why: string }).why;
+    expect(quoted([why(TEXT)])).toHaveLength(1);
+    expect(why('my app')).toBe('the package name my app in Cargo.toml is not a name cargo takes');
+    expect(quoted(plan(pkg('app', `${TEXT}/**`)).notes!)).toEqual([expect.stringMatching(/^the workspace members pattern ".*\/\*\*" was not read /)]);
+    const folder = NAME.replace('\n', ' ');
+    expect(quoted(plan(pkg('app', folder), folder).notes!)).toEqual([expect.stringMatching(/^the crate in "a.*" was not read /)]);
+    expect(plan(pkg('app', 'my crates/x'), 'my crates/x').notes).toEqual([expect.stringMatching(/^the crate in my crates\/x was not read /)]);
+  });
+
+  it('the bins of which none is the default', () => {
+    const root = path.resolve('/work/app');
+    const manifest = path.join(root, 'Cargo.toml');
+    const message = (...bins: string[]) => {
+      const built = bins.map((name) => JSON.stringify({ reason: 'compiler-artifact', manifest_path: manifest, target: { kind: ['bin'], name }, executable: path.join(root, 'target', 'debug', name), fresh: false })).join('\n');
+      const meta = { packages: [{ name: 'app', id: 'app', manifest, defaultRun: null, bins }], defaultMembers: ['app'] };
+      return (parseCargo as (...args: unknown[]) => ReturnType<typeof parseCargo>)(built, '', 0, root, 'app', null, meta).findings[0].message;
+    };
+    expect(quoted([message('server', TEXT)])).toEqual([expect.stringMatching(/^cargo names 2 bin targets \(server, "a/)]);
+    expect(message('server', 'my tool')).toContain('2 bin targets (server, my tool)');
+  });
+
+  it("a path whose first folder's name starts with a $ or a backtick is inside the root", async () => {
+    const root = tsOnlyApp('', '$out');
+    const r = await verify(root, 'build');
+    expect(r.data.diagnostics.map((d) => d.message)).toEqual(['npm run build passed but did not write "\\u0024out/manifest.json" in this run; there is no "\\u0024out/manifest.json"']);
+    for (const name of ['$out', '`out', 'my $out', '(`out']) {
+      const shown = render.projectPath(`/r/${name}/x.ts`, { root: '/r' });
+      expect(render.renderMessage(`no ${shown} (${shown})`, { root: '/r' })).toBe(`no ${shown} (${shown})`);
+    }
+    // A path outside it is still named so, whatever its folders are.
+    for (const outside of ['/etc/$x/a.ts', '\\srv\\$x\\a.ts', 'C:\\$x\\a.ts']) expect(render.renderMessage(`no ${outside}`, { root: '/r' }), outside).toBe('no <outside-root>/a.ts');
   }, 60_000);
 
   it.skipIf(!POSIX)('the lock cargo says it waits for', async () => {

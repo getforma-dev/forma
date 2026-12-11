@@ -170,6 +170,45 @@ describe.skipIf(process.platform === 'win32')('BB-105: verify, on a build whose 
     expect(r?.data.next.join('\n')).toContain('Write outputDir as a literal string');
   }, 60_000);
 
+  // With no server, no embed says which folder it is: the one that is written in options which a call may change.
+  describe('a TypeScript-only app whose options are handed to another function', () => {
+    const tsOnly = (buildTs: string, script: string) => {
+      const root = makeTsOnly(tempDir());
+      write(path.join(root, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { 'build:ssr': 'node build-fake.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
+      write(path.join(root, 'build-fake.cjs'), script);
+      write(path.join(root, 'build.ts'), HEAD + buildTs);
+      return root;
+    };
+    const HANDED = [`${OPTIONS}shared(options);\n${CALL}`, `${OPTIONS}shared(options);\nawait build({ ...options, strict: true });\n`];
+
+    it('the folder is the literal, and a manifest this run wrote there is the dist', async () => {
+      for (const buildTs of HANDED) {
+        const root = tsOnly(buildTs, `const fs = require('fs');\nfs.mkdirSync('build', { recursive: true });\nfs.writeFileSync('build/manifest.json', ${JSON.stringify(MANIFEST)});\n`);
+        const r = await verify(root, 'full');
+        expect(r?.data, buildTs).toMatchObject({ done: true, dist_mode: 'ssr', stale: false, steps: { build: 'ok', dist: 'ok' }, diagnostics: [] });
+        expect(r?.exit, buildTs).toBe(0);
+      }
+    }, 60_000);
+
+    it('not there: the line check and info print for that call, and no word of a literal', async () => {
+      for (const buildTs of HANDED) {
+        const r = await verify(tsOnly(buildTs, ''), 'full');
+        expect(r?.data, buildTs).toMatchObject({ done: false, dist_mode: 'unknown', steps: { build: 'ok', dist: 'skipped' }, diagnostics: [] });
+        expect(r?.exit, buildTs).toBe(2);
+        expect(r?.data.info, buildTs).toContain('the call at line 4 of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read');
+        expect(r?.data.info.join('\n'), buildTs).toContain('this run wrote no build/manifest.json');
+        expect(r?.data.next, buildTs).toEqual(['Give the call at line 4 of build.ts a copy of its list or object (structuredClone), then run forma verify full']);
+      }
+    }, 60_000);
+
+    it('an outputDir that is no literal, or that build.ts assigns, is still asked for', async () => {
+      for (const buildTs of [UNKNOWN[3], `${OPTIONS.replace("'build'", 'process.env.OUT')}shared(options);\n${CALL}`]) {
+        const r = await verify(tsOnly(buildTs, ''), 'full');
+        expect(r?.data.next.join('\n'), buildTs).toContain('Write outputDir as a literal string');
+      }
+    }, 60_000);
+  });
+
   it('control: a folder that build.ts names is still held to', async () => {
     const r = await verify(app(`${OPTIONS.replace("'build'", "'dist'")}${CALL}`, ['admin/dist/']), 'full');
     expect(r?.data.diagnostics.map((d) => d.code)).toEqual(['CLI-007']);

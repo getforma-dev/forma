@@ -105,18 +105,22 @@ describe("the Debug form of Forma's server errors gives its Display form's findi
     }
   });
 
-  it('errors joined with "; " in their Display form are one finding each, with its own places', () => {
+  it('errors joined with "; " or ", " in their Display form are one finding each, with its own places', () => {
     const ctx = context();
     const second = 'BIND-102 route /about props x: wrong; Rust src/main.rs:30:8';
     const joined = `${PROPS_DISPLAY}; ${second}; ${ROOT_DISPLAY}`;
     const want = parseServerLog([PROPS_DISPLAY, second, ROOT_DISPLAY].map((l) => `${l}\n`).join(''), ctx);
     expect(want.map((d) => [d.code, d.line])).toEqual([['BIND-101', 3], ['BIND-102', 30], ['BIND-110', 0]]);
-    for (const line of [joined, `Error: ${rust(joined)}`, `app-1  | ${joined}`, `2026-12-10T04:00:00.000000Z ERROR app: ${joined}`]) {
+    const commas = `${PROPS_DISPLAY}, ${second}, ${ROOT_DISPLAY}`;
+    for (const line of [joined, commas, `${PROPS_DISPLAY}, ${second}; ${ROOT_DISPLAY}`].flatMap((l) => [l, `Error: ${rust(l)}`, `app-1  | ${l}`, `2026-12-10T04:00:00.000000Z ERROR app: ${l}`])) {
       expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
     }
     // Text that only starts as another error is its error's own message.
     expect(parseServerLog('BIND-101 route / props count: gone; BIND-102 route was read; Rust src/main.rs:20:8\n', ctx)).toMatchObject([
       { code: 'BIND-101', message: 'gone; BIND-102 route was read', line: 20 },
+    ]);
+    expect(parseServerLog('BIND-101 route / props count: gone, BIND-102 route was read; Rust src/main.rs:20:8\n', ctx)).toMatchObject([
+      { code: 'BIND-101', message: 'gone, BIND-102 route was read', line: 20 },
     ]);
   });
 

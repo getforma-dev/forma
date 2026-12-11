@@ -547,7 +547,8 @@ const BIN_TARGETS = 1024;
  * What the built-elsewhere check could not read, as the end of an info line
  * (BB-034's class, never in silence): the crate, pattern or target, the
  * reason in brackets, and what verify therefore did not check. A name or a
- * path from Cargo.toml is shown as every echo shows one (quoteArg).
+ * path from Cargo.toml is shown as projectText shows it (BB-120), but for a
+ * members pattern and the name in nameWhy, whose form tests pin (quoteArg).
  */
 function unreadNote(what: string, why: string, subject: 'it was' | 'they were' | 'the crates it names were' = 'it was'): string {
   return `${what} ${subject === 'they were' ? 'were' : 'was'} not read (${why}), so verify did not check whether ${subject} built in another folder`;
@@ -745,7 +746,7 @@ function pathCrates(root: string, doc: TomlTable, notes: string[] = []): EmbedCr
     const inRoot = path.relative(realRoot, dir);
     if (inRoot === '' || !isInsideRel(inRoot) || seen.has(dir)) continue;
     seen.add(dir);
-    const crate = `the crate in ${quoteArg(rel)}`;
+    const crate = `the crate in ${projectText(rel, 80)}`;
     const toml = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
     if (!toml.ok) {
       // No Cargo.toml there: no crate (a target's source file, a folder that is gone). Any other reason is said.
@@ -814,7 +815,7 @@ export function cleanPlan(root: string, cargoToml: string | null, debugDir: stri
   if (doc.package !== undefined && rootName === null) {
     // The name itself, when it is one cargo's rule rejects (cargo refuses it too).
     const declared = tableOf(doc.package)?.name;
-    return { kind: 'unread', why: typeof declared === 'string' ? `the package name ${quoteArg(declared)} in Cargo.toml is not a name cargo takes` : 'the package name in Cargo.toml could not be read' };
+    return { kind: 'unread', why: typeof declared === 'string' ? `the package name ${projectText(declared, 80)} in Cargo.toml is not a name cargo takes` : 'the package name in Cargo.toml could not be read' };
   }
   if (rootName === null && tableOf(doc.workspace) === null) return { kind: 'unread', why: 'Cargo.toml names no package and no workspace' };
   const notes: string[] = [];
@@ -1109,7 +1110,7 @@ export function parseCargo(
   }
   if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
     // Several bins and no default: any one of them may be a tool, so none is run (BB-061).
-    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => quoteArg(b, 80)).join(', ');
+    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => projectText(b, 80)).join(', ');
     const more = choice.bins.length > BINS_SHOWN ? ` and ${choice.bins.length - BINS_SHOWN} more` : '';
     out.undecided = [...choice.bins];
     out.findings.push({

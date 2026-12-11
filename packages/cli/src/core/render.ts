@@ -248,10 +248,12 @@ function outsideRootText(text: string): string {
   // path (`at:/home/u/x.ts`) but not a URL's `//`. At most 64 directories: `=`
   // both leads a path and may sit in a segment, so a path that ends in no file
   // name was tried again from each `=/` in it, to its end (quadratic on a log
-  // line, D60); bounded, each try reads at most 65 segments.
+  // line, D60); bounded, each try reads at most 65 segments. A `\` that starts
+  // toJson's `\u0024` or `\u0060` leads no path: it is a `$` or a backtick of
+  // a name in quotes (BB-120).
   const seg = String.raw`[^\s'"\x60:;,()<>\[\]{}|\\/]+`;
   const other = new RegExp(
-    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
+    String.raw`(^|[\s'"\x60(\[{<=,]|:(?![\\/]{2}))((?!\\u00(?:24|60))(?:[A-Za-z]:[\\/]|[\\/]{1,2})(?:${seg}(?: ${seg})*[\\/]){1,64}(${seg}(?: ${seg})*?\.[A-Za-z0-9]{1,8})(?![^\s'"\x60:;,()<>\[\]{}|\\/]))`,
     'g',
   );
   return text.replace(other, (_m, lead: string, _full: string, base: string) => `${lead}${OUTSIDE_ROOT}/${base}`);
@@ -825,6 +827,8 @@ export interface RawVerifyDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** A constant of this CLI, where the code's own fix is not the one. */
+  fix?: string;
   page?: string;
   route?: string;
   prop_path?: string;
@@ -899,7 +903,7 @@ export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContex
     title: renderCatalogue(entry?.title),
     message: renderMessage(raw.message, ctx),
     why: renderCatalogue(entry?.why),
-    fix: renderCatalogue(entry?.fix),
+    fix: renderCatalogue(raw.fix ?? entry?.fix),
     doc: null,
   };
   if (raw.page !== undefined) out.page = cap(stripUnsafe(raw.page), 80);
