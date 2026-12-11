@@ -14,6 +14,7 @@
 
 import path from 'node:path';
 import { parse } from '@babel/parser';
+import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
 import { notReadInfo, readContained, type Project } from './project.js';
 import { displayPath } from './render.js';
 import { embedDirs, embedReport, scanRust } from './rust-scan.js';
@@ -87,14 +88,10 @@ export interface SsrEntry {
 const UNKNOWN: unique symbol = Symbol('unknown');
 type Value = string | number | boolean | null | Value[] | { [key: string]: Value } | typeof UNKNOWN;
 
-// Babel's node types are not a dependency here; the walker reads plain objects.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Node = any;
-
 interface Scope {
   consts: Map<string, Node>;
-  /** The names whose list or object the file changes (changedNames): what their declaration says is not what they hold. */
-  changed: Set<string>;
+  /** The literals the file changes (build-changes.ts): what they say is not what they hold. */
+  changes: Changes;
   resolving: Set<string>;
 }
 
@@ -115,14 +112,6 @@ const OPEN = new WeakMap<object, Set<string>>();
 function known(obj: { [key: string]: Value }, key: string): boolean {
   const sure = OPEN.get(obj);
   return sure === undefined || sure.has(key);
-}
-
-function propertyKey(prop: Node): string | null {
-  if (prop.computed) return prop.key?.type === 'StringLiteral' ? prop.key.value : null;
-  if (prop.key?.type === 'Identifier') return prop.key.name;
-  if (prop.key?.type === 'StringLiteral') return prop.key.value;
-  if (prop.key?.type === 'NumericLiteral') return String(prop.key.value);
-  return null;
 }
 
 /** `__proto__: value` or `"__proto__": value`: not computed, not shorthand, not a method. JavaScript makes `value` the prototype. */
@@ -186,13 +175,13 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       if (!init || scope.resolving.has(node.name)) return UNKNOWN;
       scope.resolving.add(node.name);
       try {
-        const value = evaluate(init, scope, key);
-        return typeof value === 'object' && value !== null && scope.changed.has(node.name) ? UNKNOWN : value;
+        return evaluate(init, scope, key);
       } finally {
         scope.resolving.delete(node.name);
       }
     }
     case 'ArrayExpression': {
+      if (scope.changes.changed.has(node)) return UNKNOWN;
       const out: Value[] = [];
       for (const el of node.elements) {
         if (!el) continue;
@@ -205,6 +194,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       return out;
     }
     case 'ObjectExpression': {
+      if (scope.changes.changed.has(node)) return UNKNOWN;
       // Keyed by build.ts's own text: no prototype, so a key named `__proto__` is a key (BB-070).
       const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
@@ -298,123 +288,6 @@ function* walk(root: Node): Generator<Node> {
   }
 }
 
-/** The array methods that change the array they are called on. */
-const CHANGES_ARRAY = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin']);
-/** The globals whose functions only read what they are given, but for the Object functions below. */
-const READS_ONLY = new Set(['console', 'JSON', 'Object', 'Array']);
-const CHANGES_OBJECT = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
-/** How far a chain (`a.b().c[0]`) is followed back to the name it starts from. */
-const CHAIN_CAP = 64;
-
-/**
- * The name an expression reaches into: `routes` for `routes['/'].js`, and, with
- * `calls`, for `routes.map(..)` and `Object.entries(routes)[0]` too. Null for
- * any other expression.
- */
-function rootName(node: Node, calls: boolean): string | null {
-  let n = node;
-  for (let hops = 0; n && hops < CHAIN_CAP; hops++) {
-    if (n.type === 'Identifier') return n.name;
-    if (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') n = n.object;
-    else if (n.type === 'ParenthesizedExpression' || n.type.startsWith('TS')) n = n.expression;
-    else if (calls && (n.type === 'CallExpression' || n.type === 'OptionalCallExpression')) {
-      const of = n.callee.object;
-      n = of?.type === 'Identifier' && READS_ONLY.has(of.name) ? n.arguments[0] : of;
-    } else return null;
-  }
-  return null;
-}
-
-/** The names a pattern binds, and a literal's own values name: every identifier in it, but for its keys and what its functions hold. */
-function* namesIn(node: Node): Generator<string> {
-  const stack: Node[] = [node];
-  while (stack.length) {
-    const n = stack.pop();
-    if (n?.type === 'Identifier') yield n.name;
-    else if (n?.type === 'ObjectExpression' || n?.type === 'ObjectPattern') stack.push(...n.properties);
-    else if (n?.type === 'ArrayExpression' || n?.type === 'ArrayPattern') stack.push(...n.elements);
-    else if (n?.type === 'ObjectProperty') stack.push(n.value);
-    else if (n?.type === 'SpreadElement' || n?.type === 'RestElement') stack.push(n.argument);
-    else if (n?.type === 'AssignmentPattern') stack.push(n.left);
-    else if (n) {
-      const name = rootName(n, true);
-      if (name !== null) yield name;
-    }
-  }
-}
-
-/**
- * The names whose list or object the file changes, anywhere in it (BB-105):
- * an assignment to a member, an update or a delete of one, a method that
- * changes an array, or a call that is given the value and may change it. A
- * name that stands for a part of another's value (`const list = entryPoints`,
- * `for (const e of entryPoints)`, `entryPoints.forEach((e) => ..)`) changes
- * that one too. Names are not told apart by scope: one more name read as
- * changed costs a page that is named as not read, one fewer a false answer.
- */
-function changedNames(program: Node, isBuild: (call: Node) => boolean): Set<string> {
-  const changed = new Set<string>();
-  /** name -> the lists of names whose values it may be a part of. */
-  const parts = new Map<string, Array<string[]>>();
-  const change = (node: Node) => {
-    const name = rootName(node, true);
-    if (name !== null) changed.add(name);
-  };
-  const part = (pattern: Node, of: Iterable<string>) => {
-    const wholes = [...of];
-    if (!wholes.length) return;
-    for (const name of namesIn(pattern)) {
-      const known = parts.get(name);
-      if (known) known.push(wholes);
-      else parts.set(name, [wholes]);
-    }
-  };
-  const member = (node: Node) => {
-    let n = node;
-    while (n && (n.type === 'ParenthesizedExpression' || n.type.startsWith('TS'))) n = n.expression;
-    if (n?.type === 'MemberExpression' || n?.type === 'OptionalMemberExpression') change(n.object);
-  };
-  for (const node of walk(program)) {
-    if (node.type === 'AssignmentExpression') {
-      member(node.left);
-      if (node.left.type === 'Identifier') part(node.left, namesIn(node.right));
-    } else if (node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')) member(node.argument);
-    else if (node.type === 'VariableDeclarator') part(node.id, namesIn(node.init));
-    else if (node.type === 'ForOfStatement') {
-      const left = node.left.type === 'VariableDeclaration' ? node.left.declarations[0]?.id : node.left;
-      part(left, namesIn(node.right));
-    } else if ((node.type === 'CallExpression' || node.type === 'OptionalCallExpression') && !isBuild(node)) {
-      const of = node.callee.object;
-      const method = of ? (node.callee.property?.name ?? node.callee.property?.value) : undefined;
-      const global = of?.type === 'Identifier' && READS_ONLY.has(of.name);
-      if (CHANGES_ARRAY.has(method)) change(of);
-      // What it is given: a name, or a part of one's value. console.log and JSON.stringify only read it.
-      if (!global || CHANGES_OBJECT.has(method)) {
-        for (const arg of node.arguments) {
-          const name = rootName(arg, false);
-          if (name !== null) changed.add(name);
-        }
-      }
-      // A callback's parameters are parts of what the method is called on.
-      if (of) {
-        for (const arg of node.arguments) {
-          if (arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression') for (const param of arg.params) part(param, namesIn(of));
-        }
-      }
-    }
-  }
-  // A Set is walked with what is added to it on the way.
-  const taken = new Set<string[]>();
-  for (const name of changed) {
-    for (const wholes of parts.get(name) ?? []) {
-      if (taken.has(wholes)) continue;
-      taken.add(wholes);
-      for (const whole of wholes) changed.add(whole);
-    }
-  }
-  return changed;
-}
-
 /** The string values of an object, and whether that is all of it (no other value, no member the reader dropped). */
 function stringRecord(v: Value): { record: Record<string, string>; whole: boolean } | null {
   if (!isObject(v)) return null;
@@ -498,7 +371,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
     };
     return config;
   }
-  const scope: Scope = { consts: new Map(), changed: new Set(), resolving: new Set() };
+  const consts = new Map<string, Node>();
   const buildNames = new Set<string>();
   const namespaces = new Set<string>();
   for (const stmt of ast.program.body) {
@@ -510,7 +383,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
     }
     const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
     if (decl?.type === 'VariableDeclaration' && decl.kind === 'const') {
-      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init) scope.consts.set(d.id.name, d.init);
+      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init) consts.set(d.id.name, d.init);
     }
   }
   if (buildNames.size === 0 && namespaces.size === 0) buildNames.add('build');
@@ -527,8 +400,6 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
       callee.property.name === 'build';
     return (named || member) && Boolean(node.arguments[0]);
   };
-  scope.changed = changedNames(ast.program, isBuild);
-
   const calls: Node[] = [];
   for (const node of walk(ast.program)) if (isBuild(node)) calls.push(node);
   if (calls.length === 0) {
@@ -537,7 +408,8 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   }
   // In the order of the file.
   calls.sort((a, b) => a.start - b.start);
-  const read = calls.map((call) => readCall(call, scope, file));
+  const changes = changesIn(ast.program, isBuild);
+  const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set() }, file));
   if (read.length === 1) return read[0];
   const picked = pickCall(read, embedded());
   const others = read.filter((c) => c !== picked).flatMap((c) => writes(c) ?? []);
@@ -545,12 +417,12 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   return picked;
 }
 
-/** One build() call, as a config. */
-function readCall(call: Node, scope: Scope, file: string): BuildConfig {
+/** One build() call, as a config; without a scope (what build.ts changes was not worked out), nothing of it is read. */
+function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   const config = emptyConfig(file);
   const options = call.arguments[0];
-  config.entriesAt = startOf(entryPointsKey(options, scope) ?? call);
-  const value = evaluate(options, scope);
+  config.entriesAt = startOf((scope && entryPointsKey(options, scope)) ?? call);
+  const value = scope ? evaluate(options, scope) : UNKNOWN;
   if (!isObject(value)) {
     config.unread.push('build call');
     return config;
