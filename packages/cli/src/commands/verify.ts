@@ -87,7 +87,7 @@ import {
   type VerifyStep,
 } from '../core/render.js';
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
-import { exitCause, localRefusalFinding, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -924,6 +924,11 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   if (elsewhere.length) {
     const it = elsewhere.length === 1 ? 'that page' : 'those pages';
     st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify asks as a visitor who is not signed in, so it did not see ${it}`));
+  }
+  const unasked = ctx.manifest ? parameterRoutes(ctx.manifest).map((route) => projectText(route, 80)) : [];
+  if (unasked.length) {
+    const [has, it, one] = unasked.length === 1 ? ['has', 'it', 'one'] : ['have', 'them', 'one of each'];
+    st.info.push(pagesLine(unasked, (names) => `pages: ${names} ${has} a parameter, so verify did not request ${it}; open ${one} yourself`));
   }
 }
 

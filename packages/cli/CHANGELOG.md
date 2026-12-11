@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-124): `forma verify full` names the routes it does not
+  request, because they have a parameter, in an info line.
+
 - Bug bash round 5 (BB-123): a page that answers `forma verify full` with a
   redirect elsewhere, a 401 or a 403 is an info line, no longer a VERIFY-004:
   an app with a page behind a sign-in can be done.

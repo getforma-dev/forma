@@ -138,12 +138,22 @@ export function probeUrl(base: string, route: string): URL | null {
   return url.origin === new URL(base).origin ? url : null;
 }
 
+/** A route with a parameter: no one address to request. */
+const PARAMETER = /[{}:*]/;
+
+/** A layout owner, native-router's /_layout: no address of the app. */
+const layoutOwner = (r: Manifest['routes'][string] | undefined): boolean => r?.navigation != null && r.navigation.outlet != null;
+
+/** The routes verify does not request, because they have a parameter (BB-124). */
+export function parameterRoutes(manifest: Manifest): string[] {
+  return Object.entries(manifest.routes).flatMap(([route, r]) => (isLocalRoute(route) && PARAMETER.test(route) && !layoutOwner(r) ? [route] : []));
+}
+
 /** The routes to GET: local, parameterless, not a layout owner; navigation entries flagged. */
 export function probeRoutes(manifest: Manifest): ProbeRoute[] {
   const out: ProbeRoute[] = [];
   for (const [route, r] of Object.entries(manifest.routes)) {
-    if (!isLocalRoute(route) || /[{}:*]/.test(route)) continue;
-    if (r?.navigation && r.navigation.outlet !== null && r.navigation.outlet !== undefined) continue;
+    if (!isLocalRoute(route) || PARAMETER.test(route) || layoutOwner(r)) continue;
     out.push({ route, navigation: !!r?.navigation });
   }
   return out;
