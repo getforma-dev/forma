@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- `forma info` gives a native-router page one label whether or not
+  `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
+  by explicit routes, with no fallback, so a page `main.rs` does not route is
+  `route not in main.rs` before the build as it is after it, and a page it
+  routes has no route note in either state. Before, every navigation owner
+  `main.rs` did not route was `layout (not a route)` until the build. Before a
+  build the layout is the owner whose own entry declares the outlet
+  (`data-forma-outlet`), the fact the build writes into the manifest; only
+  when no entry of the group shows an outlet is an unrouted owner still taken
+  for the layout.
+
 - Bug bash round 2, last fixes (BB-034, never in silence): before the cargo
   step, `forma verify full` names what it could not read while it checks
   whether `target/` was built in another folder, one info line each: a crate

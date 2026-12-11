@@ -52,9 +52,13 @@ export interface InfoPage {
   flag: 'CLI-007' | null;
   /**
    * Present (true) when the page is a navigation layout owner, which is never an
-   * HTTP route (REPORT-0.2 §4): the manifest lists it as the owner of an outlet,
-   * or, when no manifest lists its group, build.ts names it a navigation owner
-   * and src/main.rs does not route it. Absent otherwise.
+   * HTTP route (REPORT-0.2 §4): the manifest lists it as the owner of an outlet.
+   * When no manifest lists its group (before a build), it is the owner
+   * src/main.rs does not route whose own entry declares the outlet
+   * (`data-forma-outlet`), the fact the build writes into the manifest; an
+   * owner without one is a page, as it is after the build (FORMA-397). Only
+   * when no owner's entry of the group shows an outlet is every owner main.rs
+   * does not route called one. Absent otherwise.
    */
   layout_owner?: true;
 }
@@ -233,6 +237,26 @@ function structFor(scan: RustScan | null, page: string, ctx: PathContext, cut: s
   };
 }
 
+/** The most of an entry read for its outlet. */
+const ENTRY_CAP = 1_048_576;
+/** An outlet as an owner declares it: one literal `data-forma-outlet="name"` (the compiler takes no other form). */
+const OUTLET = /\bdata-forma-outlet\s*=\s*(?:"[^"\n]+"|'[^'\n]+')/;
+
+/**
+ * Whether the entry file itself declares a navigation outlet (FORMA-397):
+ * what makes its page a layout owner once built, read before the build. False
+ * when the file is not inside the root, is not a regular file under the cap,
+ * or holds no outlet (one in a module it imports is not looked for).
+ */
+function declaresOutlet(entry: string, root: string): boolean {
+  try {
+    const read = readRegular(containedPath(root, entry), ENTRY_CAP);
+    return read.ok && OUTLET.test(read.text);
+  } catch {
+    return false;
+  }
+}
+
 /** The pages and navigation groups of a build.ts, with built modes and Rust facts. */
 export function appShape(
   config: BuildConfig,
@@ -255,15 +279,33 @@ export function appShape(
       if (r.navigation.outlet !== null) outletOwners.add(`${r.navigation.owner}\u0000${route}`);
     }
   }
+  // Before a build (FORMA-397): the owners of a group whose own entry declares
+  // an outlet, read once per group and only when a page needs it.
+  const entryOf = new Map(config.entryPoints.map((e) => [e.page, path.resolve(base, e.entry)]));
+  const sourceLayouts = new Map<string, Set<string>>();
+  const layoutsIn = (g: BuildConfig['navigationGroups'][number]): Set<string> => {
+    let found = sourceLayouts.get(g.id);
+    if (!found) {
+      found = new Set(g.owners.filter((owner) => entryOf.has(owner) && declaresOutlet(entryOf.get(owner) as string, ctx.root)));
+      sourceLayouts.set(g.id, found);
+    }
+    return found;
+  };
   const pages: InfoPage[] = config.entryPoints.map((e) => {
     const route = routeOf(e.page);
     const rustRoute = !scan || route === null ? null : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
-    // its outlet; before a build, a navigation owner main.rs does not route is one.
+    // its outlet. Before a build the same fact is in the owner's entry: an
+    // owner main.rs does not route is the layout when it declares the outlet,
+    // and a page whose route is missing when another owner of its group does.
+    // Only when no entry of the group shows an outlet (it is in a module an
+    // entry imports, or the entries cannot be read) is the unrouted owner
+    // still taken for the layout.
+    const unbuilt = rustRoute === false && groups.length > 0 && groups.every((g) => !listedGroups.has(g.id));
     const layout =
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
-      (rustRoute === false && groups.length > 0 && groups.every((g) => !listedGroups.has(g.id)));
+      (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || groups.every((g) => layoutsIn(g).size === 0)));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
     const built: BuiltMode = manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
