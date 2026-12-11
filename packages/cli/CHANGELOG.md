@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-102): a BIND or RENDER finding whose props type is
+  declared in another file (`types.ts`, `../shared/types.ts`) names that file,
+  found from the page's entry: `admin/src/shared/types.ts`. Before, it named
+  a file that does not exist, or `<outside-root>/types.ts`.
+
 - Bug bash round 4 (BB-101): a props failure at request time, as forma-server
   prints it (`RENDER-402 /: RENDER-402 route / props ..`; `RENDER-405 /; ..`),
   has its route, its prop path and both locations, in `verify full` and

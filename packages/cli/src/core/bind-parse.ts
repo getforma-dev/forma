@@ -4,8 +4,8 @@
 // (`mono:crates/forma-ir/src/props/mod.rs:70-94`), before FORMA_LISTENING, and
 // the binary exits 1 (spike 0.2):
 //   BIND-101 route / props label: TypeScript declares "label", but Rust has no such field (Rust fields: ["count"]); TypeScript app.tsx:4:39; Rust src/main.rs:20:8
-// The TypeScript file is a basename only; resolveTsFile finds the page's entry
-// through the route, the manifest and build.ts. Rust paths are relative to the
+// The TypeScript file is relative to the folder of the page's entry, so an
+// entry is a basename only; resolveTsFile finds it through the route, the manifest and build.ts. Rust paths are relative to the
 // cargo workspace root (rustFile).
 // The Debug form of the same errors (`PropsError { code: "BIND-101", .. }`,
 // `IrLoadError { .. }`), as unwrap, expect and `{e:?}` print it, bare or
@@ -44,7 +44,7 @@ import type { Manifest } from './build-report.js';
 import { routePages } from './build-report.js';
 import type { BuildConfig } from './entries.js';
 import { parseJson } from './json.js';
-import { rustFile } from './project.js';
+import { fileInside, rustFile } from './project.js';
 import type { RawVerifyDiagnostic, SourceLocation } from './render.js';
 
 /** Spike 0.2's parser for one stderr line, verbatim. */
@@ -566,7 +566,7 @@ function codedFinding(code: string, severity: 'error' | 'warning', message: stri
   return { layer: startup ? 'bind' : 'serve', code, severity: severityOf(code, severity), file: '', line: 0, column: 0, message };
 }
 
-/** How the finding's TypeScript basename becomes a path: the route's pages, then their entries. */
+/** How the finding's TypeScript file becomes a path: the route's pages, then their entries. */
 export interface ResolveContext {
   manifest: Manifest | null;
   config: BuildConfig | null;
@@ -575,26 +575,27 @@ export interface ResolveContext {
 }
 
 /**
- * The page entry a basename (`app.tsx`) names for a route: the manifest's
- * route gives its pages (navigation owner, IR module), build.ts's route the
- * rest, and each page's ssrEntryPoints entry (else its entry) whose basename
- * matches wins. Absolute; null when no entry matches.
+ * The file the compiler's name for it (`app.tsx`, `../shared/types.ts`) is
+ * for a route: the manifest's route gives its pages (navigation owner, IR
+ * module), build.ts's route the rest. A page's ssrEntryPoints entry (else its
+ * entry) whose basename matches wins; else the file that name leads to from
+ * the folder of such an entry, when it is there inside the root (BB-102).
+ * Absolute; null when there is neither.
  */
-export function resolveTsFile(basename: string, route: string, ctx: ResolveContext): string | null {
+export function resolveTsFile(file: string, route: string, ctx: ResolveContext): string | null {
   const config = ctx.config;
   if (!config) return null;
   const pages = [...(ctx.manifest ? routePages(ctx.manifest, route) : []), ...(config.routes[route] ?? [])];
   const base = path.dirname(config.file);
-  const want = basename.replace(/\\/g, '/');
-  for (const page of pages) {
-    const entry = config.entryPoints.find((e) => e.page === page);
-    const candidates = [config.ssrEntryPoints[page], entry?.entry].filter((c): c is string => typeof c === 'string');
-    for (const c of candidates) {
-      const rel = c.replace(/\\/g, '/');
-      if (rel === want || rel.endsWith(`/${want}`)) return path.resolve(base, c);
-    }
+  const want = file.replace(/\\/g, '/');
+  const entries = pages
+    .flatMap((page) => [config.ssrEntryPoints[page], config.entryPoints.find((e) => e.page === page)?.entry])
+    .filter((e) => typeof e === 'string');
+  for (const e of entries) {
+    const rel = e.replace(/\\/g, '/');
+    if (rel === want || rel.endsWith(`/${want}`)) return path.resolve(base, e);
   }
-  return null;
+  return fileInside(ctx.root, entries.map((e) => path.dirname(path.resolve(base, e))), want);
 }
 
 function located(f: BindFinding, ctx: ResolveContext): { ts: SourceLocation | null; rust: SourceLocation | null } {
