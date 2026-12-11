@@ -23,7 +23,8 @@ describe('the forma-stack skill', () => {
       expect(skill, step).toContain(step);
     }
     for (const name of RECIPES) expect(skill, name).toContain(name);
-    expect(skill).not.toMatch(/forma add\b/);
+    expect(skill).toMatch(/forma add page <name>/);
+    expect(skill).toMatch(/forma add island <Name>/);
   });
 
   it('carries the install and launch lines of plan §7 for this version', () => {

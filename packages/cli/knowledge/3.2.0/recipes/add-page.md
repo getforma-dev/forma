@@ -2,7 +2,7 @@
 
 Template: minimal. A page inside the native router's layout: [add-layout](recipes/add-layout). A dashboard page: [browser-page](recipes/browser-page).
 
-Example: `/settings` with props `theme: string` and `count: number`. Run `forma info` first.
+Example: `/settings`, with two props. `forma add page settings --route /settings --props "theme:String,count:u32" --write` does steps 1 to 3 (else it prints the diff); then give the handler real props. By hand:
 
 ## 1. The page file
 
@@ -26,11 +26,11 @@ function Settings(props: SettingsProps) {
 mount(() => Settings({ theme: '', count: 0 }), '#app');
 ```
 
-The file ends with one `mount(...)`. Its values are only the browser build's defaults; on the server, Rust supplies the props.
+It ends with one `mount(...)`, whose values are the browser build's defaults; on the server, Rust supplies the props.
 
 ## 2. build.ts: three keys
 
-In `admin/build.ts`, add the page to all three:
+In `admin/build.ts`, add the page to each:
 
 ```ts
 entryPoints: [/* ... */ { entry: 'src/settings/app.tsx', outfile: 'settings.js' }],
@@ -51,20 +51,20 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
    ```
    Rust `snake_case` fields are `camelCase` on the wire (`user_name` is TS `userName`).
 2. `AppState` gets `settings: Option<PageHandle<SettingsProps>>,`.
-3. Copy the `let about_page = match manifest.route("/about") ... };` statement to just before `pages.finalize()`. In the copy, rename `about_page` to `settings_page`, `"/about"` to `"/settings"`, `AboutProps` to `SettingsProps` and `("about")` to `("settings")`. Add `settings: settings_page,` to the `AppState { ... }` literal.
+3. Copy the `let about_page = match manifest.route("/about") ... };` statement to just before `pages.finalize()`; in the copy use `settings_page`, `"/settings"`, `SettingsProps` and `("settings")`. Add `settings: settings_page,` to the `AppState { ... }` literal.
 4. Add `.route("/settings", get(settings))` after the `/about` route.
-5. Copy `async fn about` to `async fn settings`. In the copy use `"/settings"`, the title `"Settings"`, `&state.settings`, and real props:
+5. Copy `async fn about` to `async fn settings`, with `"/settings"`, the title `"Settings"`, `&state.settings`, and real props:
    ```rust
    Some(page) => page.render(&SettingsProps { theme: "dark".to_string(), count: 3 }, &ctx),
    ```
-   Compute values in Rust, never in JSX (BUILD-610).
+   Compute in Rust, never in JSX (BUILD-610).
 
 The title is `RenderCtx::new().with_title(..)` in the handler. Forma 3.2 has no API for a meta description or Open Graph tags: tell the user so, do not rewrite the response.
 
 ## 4. Check, then done
 
-1. In `admin/`: `forma check`; fix each finding at its file:line (`forma explain <CODE>`).
-2. `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter in build.ts.
+1. In `admin/`: `forma check`; fix each finding (`forma explain <CODE>`).
+2. `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, one GET per route without a parameter in build.ts.
 
 If startup prints BIND-101, a TS field has no Rust field: see [declared-props](declared-props). `missing declared route /settings` means `routes` in build.ts lacks the path.
 
@@ -89,7 +89,7 @@ In a native-router app, leave it out of `navigationGroups` and navigation.ts, bi
 
 ## 7. A header or footer on every page
 
-No router needed: put the component in a file of its own, `admin/src/layout.tsx`, with no `mount` and no line in build.ts:
+No router needed: put the component in its own file, `admin/src/layout.tsx`, with no `mount` and no line in build.ts:
 
 ```tsx
 import { h } from '@getforma/core';

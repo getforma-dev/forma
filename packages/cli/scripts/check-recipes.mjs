@@ -12,7 +12,7 @@
 //     templates/docs-slugs.json "site") or a monorepo file at the tag
 //     (https://github.com/getforma-dev/forma/blob/v<version>/<path>); every
 //     `forma docs <slug>` it names resolves too;
-//   - name no command outside CLI_COMMANDS, the commands of @getforma/cli 3.2.1;
+//   - name no command outside CLI_COMMANDS, the commands of @getforma/cli;
 //   - name its target template on a `Template: <name>` line (code recipes), or
 //     every template on a `Templates:` line (testing, deploy).
 //
@@ -27,8 +27,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fencedLines, RECIPE_PREFIX, RECIPES } from './docs-bundle.mjs';
 
 export const RECIPE_MAX_TOKENS = 1200;
-/** The commands of @getforma/cli 3.2.1 (plan §9); `forma add` is 3.2.3 and is never named. */
-export const CLI_COMMANDS = Object.freeze(['check', 'verify', 'explain', 'docs', 'info', 'agents', 'new']);
+/** The commands of @getforma/cli that a recipe may name. */
+export const CLI_COMMANDS = Object.freeze(['check', 'verify', 'explain', 'docs', 'info', 'agents', 'new', 'add']);
 export const TEMPLATES = Object.freeze(['minimal', 'native-router', 'dashboard']);
 /** The template each code recipe targets; the others (testing, deploy) cover all three. */
 export const RECIPE_TEMPLATE = Object.freeze({
@@ -107,7 +107,7 @@ export function checkRecipe(name, text, ctx) {
     const at = `${name}:${i + 1}`;
     for (const re of [COMMAND, PACKAGE_COMMAND]) {
       for (const m of line.matchAll(re)) {
-        if (!CLI_COMMANDS.includes(m[1])) problems.push(`${at}: names \`forma ${m[1]}\`, not a command of @getforma/cli 3.2.1 (${CLI_COMMANDS.join(', ')})`);
+        if (!CLI_COMMANDS.includes(m[1])) problems.push(`${at}: names \`forma ${m[1]}\`, not a command of @getforma/cli (${CLI_COMMANDS.join(', ')})`);
       }
     }
     for (const m of line.matchAll(DOCS_MENTION)) {
