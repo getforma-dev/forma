@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-189): when cargo names only other packages as needing a
+  newer Rust, CLI-003 says a crate the app uses asks for it, without quoting the
+  app's rust-version.
+
+- Bug bash round 7 (BB-188): a linker, Xcode's tools or a program cargo could
+  not find is CLI-003, exit 3, naming what to install; before, VERIFY-002, exit 2.
+
+- Bug bash round 7 (BB-187): `rustup target add`, and raising a channel pinned
+  in a rust-toolchain file, are given only when rustup is on the PATH cargo
+  runs with; without it the next line is to install Rust with rustup (naming
+  the target). `rustup update` keeps its line.
+
+- Bug bash round 7 (BB-186): a Rust target that is not installed is CLI-003,
+  exit 3, next `rustup target add`; its E0463 copies are left out.
+
+- Bug bash round 7 (BB-182): a navigation owner `main.rs` does not route, in a
+  group with no outlet in the built manifest, is the layout: `verify full` does
+  not request it and `forma info` says layout (not a route).
+
+- Bug bash round 7 (BB-180): on a Node older than 22 that cannot load the CLI,
+  the launcher says Node.js 22 or later is needed, not `npm ci`.
+
+- Bug bash round 7 (BB-179): after a MANIFEST code, `verify full`'s next line
+  points at `admin/build.ts`, not at the rebuild the run has just done.
+
+- Bug bash round 7 (BB-178): a browser route with no script beside a
+  server-rendered page no route carries is CLI-007, next `routes` in `build.ts`.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.

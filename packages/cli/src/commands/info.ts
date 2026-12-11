@@ -59,7 +59,8 @@ export interface InfoPage {
    * own entry declares the outlet (`data-forma-outlet`), the fact the build
    * writes into the manifest, whatever src/main.rs routes (BB-170); an owner
    * without one is a page, as it is after the build (FORMA-397). Only
-   * when no owner's entry of the group shows an outlet is every owner main.rs
+   * when no owner's entry of the group shows an outlet (after a build: no
+   * owner of the group has one in the manifest, BB-182) is every owner main.rs
    * does not route called one. Absent otherwise.
    */
   layout_owner?: true;
@@ -302,11 +303,15 @@ export function appShape(
   };
   const listedGroups = new Set<string>();
   const outletOwners = new Set<string>();
+  const outletGroups = new Set<string>();
   if (manifest.routes) {
     for (const [route, r] of manifest.routes) {
       if (!r.navigation) continue;
       listedGroups.add(r.navigation.group);
-      if (r.navigation.outlet !== null) outletOwners.add(`${r.navigation.owner}\u0000${route}`);
+      if (r.navigation.outlet !== null) {
+        outletOwners.add(`${r.navigation.owner}\u0000${route}`);
+        outletGroups.add(r.navigation.group);
+      }
     }
   }
   // Two entries with one outfile are no two pages (BB-127): the first is listed.
@@ -336,10 +341,13 @@ export function appShape(
     // missing when another owner of its group declares it. Only when no entry
     // of the group shows an outlet (it is in a module an entry imports, or the
     // entries cannot be read) is the unrouted owner still taken for the layout.
+    // After a build, a group whose owners have no outlet in the manifest is one whose layout lost it (BB-182).
     const unbuilt = groups.length > 0 && groups.every((g) => !listedGroups.has(g.id));
+    const noOutlet = (g: BuildConfig['navigationGroups'][number]): boolean => (listedGroups.has(g.id) ? !outletGroups.has(g.id) : layoutsIn(g).size === 0);
     const layout =
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
-      (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || (rustRoute === false && groups.every((g) => layoutsIn(g).size === 0))));
+      (unbuilt && groups.some((g) => layoutsIn(g).has(e.page))) ||
+      (groups.length > 0 && rustRoute === false && groups.every(noOutlet));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
     const built: BuiltMode = route === 'unknown' ? 'unknown' : manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
