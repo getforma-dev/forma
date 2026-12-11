@@ -225,7 +225,7 @@ function cargoMissing(): CliRefusal {
 /** npm or cargo could not be started (BB-092): its step is failed with CLI-010, and what ran before it stays in the answer. */
 function notStarted(program: 'npm' | 'cargo', error: NodeJS.ErrnoException, st: RunState): false {
   st.steps[program === 'npm' ? 'build' : 'cargo'] = 'failed';
-  st.diagnostics.push(cliFinding('CLI-010', program === 'npm' ? 'build' : 'rust', `${program} could not be started (${error.code ?? error.message})`));
+  st.diagnostics.push(cliFinding('CLI-010', program === 'npm' ? 'build' : 'rust', `${program} could not be started (${projectText(error.code ?? error.message)})`));
   st.next.push(VERIFY_NEXT.notStarted(program));
   return false;
 }
@@ -868,7 +868,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     if (bindErrors.length) st.next.push(...startupNext(bindErrors, catalogue, ctx.manifestFile));
     else if (r.startError) {
-      const message = `the app's binary could not be started (${r.startError}): it was built for another platform, or this folder does not allow running programs`;
+      const message = `the app's binary could not be started (${projectText(r.startError)}): it was built for another platform, or this folder does not allow running programs`;
       st.diagnostics.push({ layer: 'serve', code: VERIFY_SERVER_EXITED, severity: 'error', file: '', line: 0, column: 0, message });
     } else {
       st.diagnostics.push(serverExited(r, `${r.exitCode ?? 'a signal'} before it listened`));
@@ -889,7 +889,7 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
     st.steps.pages = 'skipped';
     return;
   }
-  if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${r.died.route}`}`));
+  if (r.died) st.diagnostics.push(serverExited(r, `${r.died.with} ${r.died.route === null ? 'after it listened' : `while verify requested ${projectText(r.died.route)}`}`));
   if (r.findings.some((d) => d.code === 'CLI-010')) st.next.push(VERIFY_NEXT.sandbox('full'));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
   st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';

@@ -27,7 +27,7 @@ import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
 import { readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
+import { isInsideRel, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 import { chooseBin, type CargoMeta } from './cargo-binary.js';
@@ -939,7 +939,7 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
       const given = isTable(v) ? v : { value: v };
       const { value, force = false, relative = false } = given;
       if (typeof value !== 'string' || typeof force !== 'boolean' || typeof relative !== 'boolean' || !/^[^=\0]+$/.test(name) || value.includes('\0')) {
-        skipped.push(quoteArg(name));
+        skipped.push(projectText(name, 80));
       } else if (force || env[name] === undefined) {
         out[name] = relative ? path.resolve(root, value) : value;
       }
@@ -967,7 +967,7 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   if (noToolchain) {
     const [, custom, name = ''] = noToolchain;
     // A custom toolchain is one the user built: rustup links it and has none to install.
-    const install = custom ? `rustup toolchain link ${name} <path>` : `rustup toolchain install ${name}`;
+    const install = custom ? `rustup toolchain link ${projectText(name)} <path>` : `rustup toolchain install ${projectText(name)}`;
     const next = /^[A-Za-z0-9._-]+$/.test(name) ? install : 'rustup default stable';
     return { environment: { code: 'CLI-003', message: firstError, next }, firstError, all };
   }
