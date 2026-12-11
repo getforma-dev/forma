@@ -771,6 +771,19 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
     st.next.push(VERIFY_NEXT.otherFolder);
     return null;
   }
+  // BB-193: and every other package of this build whose Cargo.toml is inside the root, by real path
+  // (a path dependency at any depth, embed or not); one outside it is no other checkout's (D68a).
+  const realRoot = realDir(project.root);
+  for (const dir of built) {
+    if (!isInsideRel(path.relative(realRoot, realDir(dir)))) continue;
+    try {
+      const toml = readRegular(path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const name = toml.ok ? crateName(toml.text) : null;
+      if (name !== null && !crates.has(name)) crates.set(name, dir);
+    } catch {
+      // Not read: the others are cleaned.
+    }
+  }
   const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n)).slice(0, CLEAN_PACKAGES);
   if (names.length === 0) return executable;
   if (!(await ownTarget(project, session, env, st, { crates: names, from: evidence.otherCrate }))) return null;

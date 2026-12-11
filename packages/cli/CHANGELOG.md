@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-193): when the binary cargo reused was built in another
+  folder, `forma verify` also cleans every crate of the build inside the app
+  root (a path crate at any depth, with no embed or [workspace] table).
+
 - Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
   outside the app root that esbuild or TypeScript quoted (a link, an `extends`):
   the finding keeps its code and place, with forma's own message.
