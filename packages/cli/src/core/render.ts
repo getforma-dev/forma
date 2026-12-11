@@ -769,6 +769,29 @@ export function renderCheck(input: CheckInput): CheckData {
   }
 }
 
+/** One finding of a check, as its text form. */
+export function findingLines(d: CheckDiagnostic): string[] {
+  const lines: string[] = [];
+  // A finding with no file is page-level; one with neither (a global TS
+  // diagnostic) is project-level and never prints an empty page.
+  const where = d.file
+    ? d.line > 0
+      ? `${quote(d.file)}:${d.line}:${d.column}`
+      : quote(d.file)
+    : d.page
+      ? `page ${quote(d.page)}`
+      : '(project)';
+  lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
+  lines.push(`  message: ${toJson(d.message)}`);
+  if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
+  if (d.route !== undefined) lines.push(`  route: ${quote(d.route)}${d.prop_path !== undefined ? ` props ${quote(d.prop_path)}` : ''}`);
+  if (d.ts) lines.push(`  ts: ${quote(d.ts.file)}:${d.ts.line}:${d.ts.col}`);
+  if (d.rust) lines.push(`  rust: ${quote(d.rust.file)}:${d.rust.line}:${d.rust.col}`);
+  if (d.fix) lines.push(`  fix: ${d.fix}`);
+  if (d.doc) lines.push(`  doc: ${d.doc.path}:${d.doc.lines[0]}-${d.doc.lines[1]}`);
+  return lines;
+}
+
 /** The text form of a forma-check/1 answer; the untrusted banner is its first line. */
 export function checkText(data: CheckData): string {
   const lines = [UNTRUSTED_BANNER];
@@ -777,25 +800,7 @@ export function checkText(data: CheckData): string {
   lines.push(
     `forma check (fast, static): ${n === 0 ? 'no findings' : `${n} finding${n === 1 ? '' : 's'}`}${ran.length ? ` (layers run: ${ran.join(', ')})` : ' (no layer ran)'}`,
   );
-  for (const d of data.diagnostics) {
-    // A finding with no file is page-level; one with neither (a global TS
-    // diagnostic) is project-level and never prints an empty page.
-    const where = d.file
-      ? d.line > 0
-        ? `${quote(d.file)}:${d.line}:${d.column}`
-        : quote(d.file)
-      : d.page
-        ? `page ${quote(d.page)}`
-        : '(project)';
-    lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
-    lines.push(`  message: ${toJson(d.message)}`);
-    if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
-    if (d.route !== undefined) lines.push(`  route: ${quote(d.route)}${d.prop_path !== undefined ? ` props ${quote(d.prop_path)}` : ''}`);
-    if (d.ts) lines.push(`  ts: ${quote(d.ts.file)}:${d.ts.line}:${d.ts.col}`);
-    if (d.rust) lines.push(`  rust: ${quote(d.rust.file)}:${d.rust.line}:${d.rust.col}`);
-    if (d.fix) lines.push(`  fix: ${d.fix}`);
-    if (d.doc) lines.push(`  doc: ${d.doc.path}:${d.doc.lines[0]}-${d.doc.lines[1]}`);
-  }
+  for (const d of data.diagnostics) lines.push(...findingLines(d));
   if (data.truncated) lines.push(`(showing ${data.diagnostics.length} of ${n}; more with the cursor below)`);
   for (const line of data.info) lines.push(`info: ${line}`);
   lines.push('done: no (a static check; it does not build, bind or serve)');

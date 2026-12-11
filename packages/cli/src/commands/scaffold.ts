@@ -3,16 +3,19 @@
 // P6). Without --write it prints the unified diff of what
 // it would add and writes nothing; the same app and arguments give the same
 // bytes. With --write it writes the files, all of them or none (writeAllSafe:
-// CLI-017 on a link, CLI-019 where it may not write). The plan is
-// src/gen/plan.ts's.
+// CLI-017 on a link, CLI-019 where it may not write), then runs forma check on
+// the app (it runs nothing of the app's): its answer is in this one's, and its
+// exit status is this one's. The plan is src/gen/plan.ts's.
 
 import { z } from 'zod';
-import { EXIT } from '../core/codes.js';
-import type { CommandSpec } from '../core/commands.js';
-import { displayPath, projectText, UNTRUSTED_BANNER } from '../core/render.js';
+import { CliRefusal, EXIT, type ExitCode } from '../core/codes.js';
+import type { CommandContext, CommandSpec } from '../core/commands.js';
+import { failureJson, failureMessage, refusalJson } from '../core/refusal.js';
+import { ANSWER_CAP, CHECK_NEXT, CHECK_UNTRUSTED_FIELDS, displayPath, findingLines, projectText, quote, toJson, UNTRUSTED_BANNER, type CheckData } from '../core/render.js';
 import { writeAllSafe } from '../core/safe-write.js';
 import type { FileChange } from '../gen/diff.js';
 import { planAdd, type Added } from '../gen/plan.js';
+import { checkCommand } from './check.js';
 
 const what = {
   kind: z.enum(['page', 'island']).describe('What to add: page or island'),
@@ -26,18 +29,47 @@ const what = {
 
 const input = z.object({ ...what, write: z.boolean().optional().describe('Apply the diff; without it nothing is written') }).strict();
 
+/** A refusal of the check that ran after a write, in the form every door gives one. */
+interface CheckRefused {
+  schema: 'forma-refusal/1';
+  ok: false;
+  code: string | null;
+  meaning?: string;
+  message: string;
+  next: string[];
+}
+
 export type AddData = {
   schema: 'forma-add/1';
-  ok: true;
+  /** False when the check after a write found an error, or refused: the files are written all the same. */
+  ok: boolean;
   written: boolean;
   files: { path: string; action: 'create' | 'edit' }[];
   /** The diff as shown: a character of a project line that a terminal acts on or a reader cannot see stands as its name (see info). */
   diff: string;
   info: string[];
+  /** With written: forma check's answer about the app as it is now. */
+  check?: CheckData | CheckRefused;
   next: string[];
   /** The fields that hold project text. */
   untrusted_fields: string[];
 } & Added;
+
+/** Findings of the check that the text form shows. */
+const SHOWN_FINDINGS = 3;
+
+function checkLines(check: CheckData | CheckRefused): string[] {
+  if (check.schema === 'forma-refusal/1') return [`check: ${check.code === null ? `internal error: ${quote(check.message)}` : `${check.code} ${check.meaning}: ${check.message}`}`];
+  const shown = check.diagnostics.slice(0, SHOWN_FINDINGS);
+  const ran = Object.entries(check.layers).flatMap(([layer, state]) => (state === 'ran' ? [layer] : []));
+  return [
+    `check: ${check.total === 0 ? 'no findings' : `${check.total} finding${check.total === 1 ? '' : 's'}`} (${ran.length ? `layers run: ${ran.join(', ')}` : 'no layer ran'})`,
+    ...shown.flatMap(findingLines),
+    ...(shown.length < check.total ? [`(showing ${shown.length} of ${check.total}; forma check shows the rest)`] : []),
+    ...check.info.map((line) => `info: ${line}`),
+    'done: no (a static check; it does not build, bind or serve)',
+  ];
+}
 
 export function addText(data: AddData): string {
   const head = data.kind === 'page' ? `forma add page: added ${data.route} (${data.name})` : `forma add island: added ${data.name} to the page ${projectText(data.page, 80)}`;
@@ -45,8 +77,46 @@ export function addText(data: AddData): string {
     UNTRUSTED_BANNER,
     ...(data.written ? [head, ...data.files.map((f) => `${f.action === 'create' ? 'created' : 'edited'} ${projectText(f.path)}`)] : [data.diff.replace(/\n$/, '')]),
     ...data.info.map((line) => `info: ${line}`),
+    ...(data.check ? checkLines(data.check) : []),
     ...data.next.map((line) => `next: ${line}`),
   ].join('\n');
+}
+
+/**
+ * The answer within ANSWER_CAP (plan §10): fewer of the check's findings
+ * first, which forma check lists, then fewer lines of the diff.
+ */
+function fit(data: AddData): AddData {
+  const over = () => toJson(data).length - ANSWER_CAP;
+  const { check } = data;
+  while (check?.schema === 'forma-check/1' && check.diagnostics.length > 0 && over() > 0) {
+    check.diagnostics.pop();
+    check.truncated = true;
+    check.cursor = check.diagnostics.length;
+    check.next = [CHECK_NEXT.more(check.cursor), ...check.next.filter((line) => !/--cursor \d+$/.test(line))];
+    data.next = check.next;
+  }
+  if (over() <= 0) return data;
+  const lines = data.diff.split('\n');
+  const total = lines.length;
+  data.info.push('');
+  do {
+    lines.length -= Math.max(1, Math.min(lines.length - 1, Math.ceil(over() / 200)));
+    data.diff = `${lines.join('\n')}\n`;
+    data.info[data.info.length - 1] = `the diff is cut to ${lines.length} of its ${total} lines, so it cannot be applied; forma add --write writes all of it`;
+  } while (over() > 0 && lines.length > 1);
+  return data;
+}
+
+/** forma check on the app as it now is. The files are written, so a refusal of the check is its answer. */
+async function checkNow(ctx: CommandContext): Promise<{ exit: ExitCode; check: CheckData | CheckRefused }> {
+  try {
+    const { exit, data } = await checkCommand.run({}, ctx);
+    return { exit, check: data };
+  } catch (err) {
+    if (err instanceof CliRefusal) return { exit: err.exit, check: refusalJson(err) as unknown as CheckRefused };
+    return { exit: EXIT.failure, check: { ...failureJson(failureMessage(err)), next: ['forma check'] } as unknown as CheckRefused };
+  }
 }
 
 export const addCommand: CommandSpec<typeof input, AddData> = {
@@ -55,10 +125,8 @@ export const addCommand: CommandSpec<typeof input, AddData> = {
   positionals: ['kind', 'name'],
   input,
   caps: { writes: true, execs: false },
-  run({ write = false, ...request }, ctx) {
+  async run({ write = false, ...request }, ctx) {
     const plan = planAdd(request, ctx.cwd, ctx.cliVersion);
-    // The page file last, as it was planned: a folder of its own is what a second run refuses (CLI-018).
-    if (write) writeAllSafe(plan.project.root, inWriteOrder(plan.changes).map((c) => ({ rel: c.path, text: c.after })));
     const data: AddData = {
       schema: 'forma-add/1',
       ok: true,
@@ -67,10 +135,15 @@ export const addCommand: CommandSpec<typeof input, AddData> = {
       files: plan.changes.map((c) => ({ path: displayPath(c.path, { root: plan.project.root }), action: c.before === null ? 'create' : 'edit' })),
       diff: plan.diff,
       info: plan.info,
-      next: write ? ['forma check', 'forma verify full'] : [plan.command],
+      next: [plan.command],
       untrusted_fields: ['diff', 'files[].path'],
     };
-    return { exit: EXIT.ok, data };
+    if (!write) return { exit: EXIT.ok, data: fit(data) };
+    writeAllSafe(plan.project.root, inWriteOrder(plan.changes).map((c) => ({ rel: c.path, text: c.after })));
+    const { exit, check } = await checkNow(ctx);
+    Object.assign(data, { ok: check.ok, check, next: check.next });
+    data.untrusted_fields.push(...CHECK_UNTRUSTED_FIELDS.map((field) => `check.${field}`));
+    return { exit, data: fit(data) };
   },
   text: addText,
 };
