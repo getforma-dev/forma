@@ -655,6 +655,7 @@ export interface WalkHooks {
 /** Every module an entry reaches through relative imports inside the app root, with its findings. */
 export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks = {}, max: number = MAX_GRAPH_FILES): Array<{ file: string; findings: ReactiveReadFinding[] }> {
   const seen = new Set<string>();
+  const modules = new Set<string>();
   const queue = [entry];
   const results: Array<{ file: string; findings: ReactiveReadFinding[] }> = [];
   while (queue.length > 0 && seen.size < max) {
@@ -672,6 +673,10 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
       if (!NODE_MODULES.test(real)) hooks.onOutside?.(real);
       continue;
     }
+    // As the build has it: one module however it is reached, and its imports are from where it really is.
+    if (modules.has(real)) continue;
+    modules.add(real);
+    const dir = path.dirname(real);
     const analysis = readAnalysis(file);
     if ('why' in analysis) {
       hooks.onUnread?.(file, analysis.why);
@@ -679,9 +684,9 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     }
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
-    if (hooks.onUnresolved) for (const at of analysis.required ?? []) if (!buildResolves(path.dirname(file), at.specifier)) hooks.onUnresolved(file, at);
+    if (hooks.onUnresolved) for (const at of analysis.required ?? []) if (!buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
     for (const specifier of analysis.imports) {
-      const resolved = resolveRelative(path.dirname(file), specifier);
+      const resolved = resolveRelative(dir, specifier);
       if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
       if (!SOURCE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) continue;
       queue.push(resolved);
