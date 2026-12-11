@@ -207,6 +207,11 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
+/** The next line for a cargo command the environment refused. */
+function cargoNext({ code, next }: NonNullable<CargoOutcome['environment']>): string {
+  return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+}
+
 /** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
 function cargoMissing(): CliRefusal {
   return new CliRefusal('CLI-003', 'cargo was not found on PATH', ['Install Rust with rustup, then run forma verify full again']);
@@ -517,7 +522,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(failure.environment.code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : VERIFY_NEXT.cargoLock);
+    st.next.push(cargoNext(failure.environment));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
@@ -739,8 +744,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message));
-    const code = outcome.environment.code;
-    st.next.push(code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+    st.next.push(cargoNext(outcome.environment));
     return null;
   }
   st.diagnostics.push(...outcome.findings);

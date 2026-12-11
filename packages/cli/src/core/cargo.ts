@@ -43,8 +43,8 @@ export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
   executable: string | null;
   findings: RawVerifyDiagnostic[];
-  /** CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's. */
-  environment: { code: 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string } | null;
+  /** CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one. */
+  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
   /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
@@ -86,6 +86,8 @@ const LOCK_MISSING = /cannot create the lock file .* because --locked was passed
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
 const ENVIRONMENT =
   /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response)|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|Permission denied|os error 13\b|Operation not permitted|Access is denied|--offline was passed|unable to get packages from source/i;
+/** rustup's own error when there is no toolchain to run cargo with (BB-095); the toolchain it names, when it names one. */
+const NO_TOOLCHAIN = /^error: (?:toolchain '(.*)' is not installed|rustup could not choose a version of cargo to run)/;
 /** A build script or a crate of the build failed: the code's failure, whatever words its output holds. */
 const CODE_FAILURE = /failed to run custom build command|build-script-build|could not compile `/i;
 
@@ -951,8 +953,9 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
 
 /**
  * What the stderr of a cargo command that failed without a compiler message
- * says: the environment's failure (CLI-011 for a Cargo.lock that is missing
- * or out of date, CLI-010 for the network or a permission), or none, and the
+ * says: the environment's failure (CLI-003 for a Rust toolchain that is not
+ * there, CLI-011 for a Cargo.lock that is missing or out of date, CLI-010 for
+ * the network or a permission), or none, and the
  * line to show. One set of rules for `cargo build` and `cargo clean`.
  */
 function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
@@ -960,6 +963,12 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
   const plain = cargoOwnLines(stderr).map((l) => stripUnsafe(l)).filter(Boolean);
   const all = plain.join(' ');
   const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
+  const noToolchain = NO_TOOLCHAIN.exec(firstError);
+  if (noToolchain) {
+    const name = noToolchain[1] ?? '';
+    const next = /^[A-Za-z0-9._-]+$/.test(name) ? `rustup toolchain install ${name}` : 'rustup default stable';
+    return { environment: { code: 'CLI-003', message: firstError, next }, firstError, all };
+  }
   const lockMissing = LOCK_MISSING.test(all);
   if (lockMissing || LOCK_STALE.test(all)) {
     return { environment: { code: 'CLI-011', message: lockMissing ? `Cargo.lock is missing, and verify builds with --locked (${firstError})` : firstError }, firstError, all };
@@ -975,8 +984,8 @@ function stderrFailure(stderr: string, fallback: string): { environment: CargoOu
 const UNKNOWN_PACKAGE = /\bdid not match any packages\b|\bmatched no packages\b/i;
 
 export interface CleanFailure {
-  /** CLI-011 or CLI-010 when the clean failed for the lock file, the network or a permission. */
-  environment: { code: 'CLI-010' | 'CLI-011'; message: string } | null;
+  /** CLI-003, CLI-011 or CLI-010 when the clean failed for the toolchain, the lock file, the network or a permission. */
+  environment: CargoOutcome['environment'];
   /** cargo knows no package by a name the clean gave: the one failure a clean of the whole target answers. */
   unknownPackage: boolean;
   /** cargo's own first error line (its last line when none starts with "error"); null when the clean said nothing. */
@@ -990,7 +999,7 @@ export interface CleanFailure {
  */
 export function parseCleanFailure(stderr: string): CleanFailure {
   const failure = stderrFailure(stderr, 'cargo clean failed');
-  const environment = failure.environment as CleanFailure['environment'];
+  const environment = failure.environment;
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 

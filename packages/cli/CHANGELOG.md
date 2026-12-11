@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
+  rustup cannot choose, is CLI-003, exit 3, with the `rustup` line that installs
+  one. Before, VERIFY-002, exit 2: `Fix the Rust error at its file:line`.
+
 - Bug bash round 4 (BB-094): in a sandbox that refuses local connections (tsx's
   `listen EPERM`, or verify's own requests) `forma verify` answers CLI-010,
   exit 3, and asks for a run outside it. Before, it blamed the build or pages.
