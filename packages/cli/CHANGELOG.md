@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (BB-199): a cargo workspace member with no Cargo.lock of its own, below a
+  workspace that has one, gets info's line that the crate versions were not compared.
+
 - Bug bash round 8 (BB-200): Forma packages installed below the minor that the npm folder's
   package-lock.json gives are a stale install: CLI-001's next line is `npm ci`, with no upgrade line.
 
