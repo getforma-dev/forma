@@ -130,6 +130,38 @@ describe('BB-050: forma agents keeps every byte outside its region', () => {
 });
 
 describe('BB-050 class: the other files forma agents reads and writes back', () => {
+  // D67 (FORMA-400 item 2): --check mirrors the write door for CLI-021 and
+  // names the first file it cannot edit safely, in the order agents checks
+  // its targets: AGENTS.md, CLAUDE.md, then the client's configs.
+  it('--check names the first unsafe target in order: a UTF-16 CLAUDE.md before an over-cap .mcp.json, then the .mcp.json alone (the MCP door on)', () => {
+    door.on = true;
+    try {
+      const big = Buffer.alloc(4 * 1024 * 1024 + 1, 0x20);
+      const root = app();
+      put(root, 'CLAUDE.md', UTF16);
+      put(root, '.mcp.json', big);
+      for (const check of [true, false]) {
+        const err = refusal(() => syncAgents(root, { cliVersion: CLI, client: 'claude', check }));
+        expect(err.code).toBe('CLI-021');
+        expect(err.message).toMatch(/^CLAUDE\.md is not UTF-8 text/);
+      }
+      const only = app();
+      syncAgents(only, { cliVersion: CLI });
+      put(only, '.mcp.json', big);
+      const messages = [true, false].map((check) => {
+        const err = refusal(() => syncAgents(only, { cliVersion: CLI, client: 'claude', check }));
+        expect(err.code).toBe('CLI-021');
+        expect(err.exit).toBe(2);
+        return err.message;
+      });
+      expect(messages[0]).toBe('.mcp.json is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing');
+      expect(messages[1]).toBe(messages[0]);
+      expect(bytes(only, '.mcp.json').length).toBe(big.length);
+    } finally {
+      door.on = false;
+    }
+  });
+
   it('.mcp.json that is not valid UTF-8 is refused CLI-009 and stays byte for byte (the MCP door on)', () => {
     door.on = true;
     try {

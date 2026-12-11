@@ -769,15 +769,17 @@ main.push(
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
-  // BB-032: an AGENTS.md over the read cap. --check answers it as stale
-  // without reading it; the write door refuses before it writes anything.
+  // BB-032, D67: an AGENTS.md over the read cap is never read. --check mirrors
+  // the write door: the same CLI-021 refusal, and no 'stale' answer.
   {
     id: 'minimal/agents/check/oversized',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.detail': 'larger than forma reads', 'files.0.written': false } },
+      codes: ['CLI-021'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-021' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
       files: { absent: ['CLAUDE.md'] },
+      forbid: [NO_ABS_PATH, 'stale'],
     },
   },
   {
