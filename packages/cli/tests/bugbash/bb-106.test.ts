@@ -5,13 +5,15 @@
 // page. The branch that makes pages server-rendered is the one read; where
 // both or neither do, what differs is named as not read.
 
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
+import { verifyCommand } from '../../src/commands/verify.js';
 import { parseBuildConfig, ssrEntries } from '../../src/core/entries.js';
-import type { CheckData } from '../../src/core/render.js';
+import type { CheckData, VerifyData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeCheckApp } from '../check-fixtures.js';
-import { tempDir } from '../fixtures.js';
+import { tempDir, write } from '../fixtures.js';
 
 const HEAD = "import { build } from '@getforma/build';\nconst on = process.argv.includes('--x');\n";
 const ENTRIES = "entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }]";
@@ -29,6 +31,8 @@ describe('BB-106: the branch that makes pages server-rendered is read', () => {
     ['a branch of a branch', "...(on ? {} : process.env.B ? { strict: true } : { ssr: true })"],
     ['the right side of &&', '...(!on && { ssr: true })'],
     ['a value', 'ssr: on ? false : true'],
+    ['an empty branch that leaves ssr on, beside one that turns it off', 'ssr: true, ...(on ? { ssr: false, entryPoints: [] } : {})'],
+    ['the same after &&', 'ssr: true, ...(on && { ssr: false, entryPoints: [] })'],
   ];
   for (const [name, option] of SSR) {
     it(`${name}: ${option}`, () => {
@@ -87,4 +91,19 @@ describe('BB-106: where both or neither do, what differs is named as not read', 
   it('control: an option the CLI does not read (strict, watch) is no reason to name anything', () => {
     expect(read('ssr: true, ...(on ? { strict: true } : {}), ...(on && { watch: true })').unread).toEqual([]);
   });
+});
+
+describe('BB-106: the diagnostics report of a branch is what the build writes, not an input', () => {
+  it('verify is not stale when the build writes it', async () => {
+    for (const option of ["...(on ? { diagnosticsJson: 'report.json' } : {})", "diagnosticsJson: on ? 'other.json' : 'report.json'"]) {
+      const root = makeCheckApp(tempDir(), {}, source(`ssr: true, ${option}`));
+      const admin = path.join(root, 'admin');
+      write(path.join(admin, 'package.json'), JSON.stringify({ name: 'admin', private: true, scripts: { 'build:ssr': 'node build-fake.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
+      write(path.join(admin, 'build-fake.cjs'), "const fs = require('fs');\nfs.mkdirSync('dist', { recursive: true });\nfs.writeFileSync('dist/manifest.json', JSON.stringify({ routes: {}, aliases: {} }));\nfs.writeFileSync('report.json', '{}');\n");
+      const env = { ...process.env };
+      delete env.FORMA_CLI_NO_EXEC;
+      const { data } = (await verifyCommand.run({ level: 'build' }, { cwd: root, cliVersion: ownVersion(), env })) as { data: VerifyData };
+      expect(data.stale, option).toBe(false);
+    }
+  }, 60_000);
 });
