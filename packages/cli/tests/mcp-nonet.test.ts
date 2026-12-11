@@ -35,7 +35,7 @@ const TSCONFIG = JSON.stringify({
 
 /** The served tools, in table order, with arguments each accepts. */
 const TOOLS = COMMANDS.filter((c) => c.mcpTool).map((c) => c.mcpTool as string);
-const ARGS: Record<string, Record<string, unknown>> = { explain: { code: 'BUILD-601' } };
+const ARGS: Record<string, Record<string, unknown>> = { explain: { code: 'BUILD-601' }, scaffold: { kind: 'island', name: 'Clock', page: 'about' } };
 const KNOWLEDGE_ONLY = new Set(COMMANDS.filter((c) => c.knowledgeOnly).map((c) => c.mcpTool));
 
 let shared: string;
@@ -49,7 +49,7 @@ let app: string;
  */
 beforeAll(() => {
   shared = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-nonet-')));
-  app = makeCheckApp(path.join(shared, 'app'));
+  app = makeCheckApp(path.join(shared, 'app'), { about: "import { h, mount } from '@getforma/core';\nfunction About() { return <main></main>; }\nmount(() => About(), '#app');\n" });
   const nm = path.join(app, 'admin', 'node_modules');
   cpSync(OWN_TS, path.join(nm, 'typescript'), { recursive: true });
   write(path.join(app, 'admin', 'tsconfig.json'), TSCONFIG);

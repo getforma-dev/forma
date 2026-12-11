@@ -67,7 +67,7 @@ describe('e2e coverage guard', () => {
   });
 
   it('asks for agents\' clean rows on the Stack apps only, and new\'s in the cli-host (COMMAND_APPS)', () => {
-    expect(COMMAND_APPS).toEqual({ agents: ['minimal', 'native-router', 'dashboard'], new: ['cli-host'] });
+    expect(COMMAND_APPS).toEqual({ agents: ['minimal', 'native-router', 'dashboard'], new: ['cli-host'], add: ['minimal', 'native-router'] });
     expect(rows.some((r) => r.command === 'agents' && r.app === 'ts-only' && r.expect.exit === 3 && r.expect.codes?.includes('CLI-003'))).toBe(true);
     const noDashboard = rows.filter((r) => r.id !== 'dashboard/agents/clean');
     expect(coverageProblems(table, noDashboard)).toEqual(['agents: no clean scenario on dashboard (a main-group row with exit 0)']);

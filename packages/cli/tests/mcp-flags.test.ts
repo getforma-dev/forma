@@ -370,7 +370,7 @@ describe('mcp-flags: --docs-only', () => {
   it('its instructions name every tool, the shell check line and the done command, within 900 chars', async () => {
     const client = await connect(app, undefined, { docsOnly: true });
     const instructions = client.getInstructions() ?? '';
-    expect(instructions).toBe(instructionsFor(['info', 'check', 'explain', 'docs'], true));
+    expect(instructions).toBe(instructionsFor(['info', 'check', 'explain', 'docs', 'scaffold'], true));
     expect(instructions.length).toBeLessThanOrEqual(900);
     for (const tool of (await client.listTools()).tools) expect(instructions).toContain(tool.name);
     expect(instructions).toContain('--docs-only');

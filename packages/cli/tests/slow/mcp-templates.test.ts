@@ -204,7 +204,7 @@ describe('mcp-templates: no network on the minimal template (step 5.2)', () => {
   const PRELOAD = pathToFileURL(path.join(PKG, 'tests', 'nonet-preload.mjs')).href;
   const TOOLS = COMMANDS.filter((c) => c.mcpTool).map((c) => c.mcpTool as string);
   const KNOWLEDGE_ONLY = new Set(COMMANDS.filter((c) => c.knowledgeOnly).map((c) => c.mcpTool));
-  const ARGS: Record<string, Record<string, unknown>> = { explain: { code: 'BUILD-601' } };
+  const ARGS: Record<string, Record<string, unknown>> = { explain: { code: 'BUILD-601' }, scaffold: { kind: 'island', name: 'Clock', page: 'about' } };
 
   for (const docsOnly of [false, true]) {
     it(`${docsOnly ? '--docs-only' : 'full'}: every tool answers with the network off and nothing listens`, async () => {
