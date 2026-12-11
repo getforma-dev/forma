@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7: with TypeScript 7 installed, the types layer's n/a line says
+  it has no JavaScript API and that TypeScript 5 or 6 has; a TS2322 for an
+  attribute Forma 3.2's JSX types lack gets a fix line that names jsx.d.ts.
+
 - Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
   no line holds them as typed, finds the sections that hold every word
   (`tailwind css`); a query with hits today keeps them.

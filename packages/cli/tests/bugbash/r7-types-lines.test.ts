@@ -13,14 +13,15 @@ import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
 
 describe('the types layer with TypeScript 7', () => {
+  // TypeScript 7.0.2's package.json names no main entry. One that names an entry
+  // without the API keeps its line (tests/types.test.ts, a typescript that noApi).
   it.each([
-    ['no main entry', { name: 'typescript', version: '7.0.2' }],
-    ['a main entry', { name: 'typescript', version: '7.1.0', main: 'lib/typescript.js' }],
+    ['7.0.2', { name: 'typescript', version: '7.0.2' }],
+    ['10.1.0', { name: 'typescript', version: '10.1.0' }],
   ])('%s: the info line names the version, and TypeScript 5 or 6', async (_what, pkg) => {
     resetTypesSessions();
     const root = makeCheckApp(tempDir());
     write(path.join(root, 'admin', 'node_modules', 'typescript', 'package.json'), JSON.stringify(pkg));
-    write(path.join(root, 'admin', 'node_modules', 'typescript', 'lib', 'typescript.js'), 'module.exports = {};\n');
     write(path.join(root, 'admin', 'tsconfig.json'), '{}');
     const { exit, data } = await checkCommand.run({}, { cwd: root, cliVersion: ownVersion() });
     const line = data.info.find((l) => l.startsWith('types layer n/a'));
