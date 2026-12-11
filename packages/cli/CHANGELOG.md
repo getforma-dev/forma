@@ -16,7 +16,9 @@
 
 - Bug bash round 7 (BB-193): when the binary cargo reused was built in another
   folder, `forma verify` also cleans every crate of the build inside the app
-  root (a path crate at any depth, with no embed or [workspace] table).
+  root (a path crate at any depth, with no embed or [workspace] table); a
+  crate that `cargo vendor` copied into the root is the registry's, and is not
+  cleaned.
 
 - Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
   outside the app root that esbuild or TypeScript quoted (a link, an `extends`):

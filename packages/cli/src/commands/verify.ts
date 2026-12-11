@@ -771,10 +771,11 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
     st.next.push(VERIFY_NEXT.otherFolder);
     return null;
   }
-  // BB-193: and every other package of this build whose Cargo.toml is inside the root, by real path
-  // (a path dependency at any depth, embed or not); one outside it is no other checkout's (D68a).
+  // BB-193: and every other path package of this build whose Cargo.toml is inside the root, by real
+  // path (a path dependency at any depth, embed or not); one outside it is no other checkout's (D68a),
+  // and a crate vendored into the root is the registry's.
   const realRoot = realDir(project.root);
-  for (const dir of built) {
+  for (const dir of (outcome.pathManifests ?? []).map((manifest) => path.dirname(manifest))) {
     if (!isInsideRel(path.relative(realRoot, realDir(dir)))) continue;
     try {
       const toml = readRegular(path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);

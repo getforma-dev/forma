@@ -59,6 +59,12 @@ export interface CargoOutcome {
    * also when the target directory was filled by another folder's build.
    */
   builtManifests?: string[];
+  /**
+   * Those of `builtManifests` whose package cargo took from a path (its
+   * package id is `path+file:`), never from a registry or git: a crate that
+   * `cargo vendor` copied into the checkout keeps its registry id (BB-193).
+   */
+  pathManifests?: string[];
   /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
   undecided?: string[];
   /** What rustc printed of each error that points at no source (a link that failed): cargo gives it in its JSON only. */
@@ -1170,6 +1176,7 @@ export function parseCargo(
   const uncoded: Array<{ text: string; rendered: string[] }> = [];
   const reusedManifests = new Set<string>();
   const builtManifests = new Set<string>();
+  const pathManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -1181,7 +1188,11 @@ export function parseCargo(
     if (msg.reason === 'compiler-artifact') {
       if (msg.fresh === false) out.rebuilt++;
       else if (msg.fresh === true && typeof msg.manifest_path === 'string') reusedManifests.add(msg.manifest_path);
-      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) builtManifests.add(msg.manifest_path);
+      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) {
+        builtManifests.add(msg.manifest_path);
+        // `path+file:///…#name@1.0.0` since cargo 1.77, `name 1.0.0 (path+file:///…)` before.
+        if (/(?:^|\()path\+file:/.test(msg.package_id ?? '')) pathManifests.add(msg.manifest_path);
+      }
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
@@ -1218,6 +1229,7 @@ export function parseCargo(
   if (out.executable !== null) out.reused = pick?.fresh === true;
   if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
   if (builtManifests.size) out.builtManifests = [...builtManifests];
+  if (pathManifests.size) out.pathManifests = [...pathManifests];
 
   if (exitCode === null) {
     // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.
