@@ -218,7 +218,7 @@ describe('forma add page: props mapping (D31, F9 emitter)', () => {
     expect((await refusal(() => planProps('theme', 'P', 's'))).message).toMatch(/is not name:Type/);
   });
 
-  it('the vendored emitter and schema types are the compiler’s own (F9), byte for byte', async () => {
+  it('the vendored emitter and schema types are the compiler\'s own (F9), byte for byte', async () => {
     // A Windows checkout may give either file CRLF; the bytes compared are the LF text.
     const compiler = readFileSync(path.join(COMPILER, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
     const vendored = readFileSync(path.join(GEN, 'props-rust.ts'), 'utf8').replace(/\r\n/g, '\n');
@@ -294,7 +294,7 @@ describe('forma add page: --write order, shown diff, line endings and read caps 
     expect(json.info).toEqual([info[0]!.slice('info: '.length)]);
     const wet = await add(root, { write: true });
     expect(wet.data.written).toBe(true);
-    expect(read(root, 'src/main.rs')).toContain(`${odd}\npub struct SettingsProps {}`.replace('pub struct', '/// TypeScript: admin/src/settings/app.tsx SettingsProps\n#[derive(Debug, Clone, PartialEq, PageProps)]\npub struct'));
+    expect(read(root, 'src/main.rs')).toContain(`pub struct SettingsProps {}\n\n${odd}\nstruct AppState {`);
   });
 
   it('a clean diff has no info line', async () => {
@@ -393,6 +393,18 @@ describe('forma add page: the lines it edits', () => {
     const config = parseBuildConfig(read(root, 'admin/build.ts'), path.join(root, 'admin/build.ts'));
     expect(config.unread).toEqual([]);
     expect(config.entryPoints.map((e) => e.page)).toEqual(['settings', 'home', 'about']);
+  });
+
+  it('what it adds before an item goes before its attributes and comments too, and a name in a comment is free', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs')
+      .replace('struct AppState {', '/// What the handlers share;\n#[derive(Clone)]\n// type settings\nstruct AppState {')
+      .replace('async fn favicon()', '/// No icon.\n#[allow(\n    dead_code,\n)]\nasync fn favicon()');
+    writeFileSync(path.join(root, 'src/main.rs'), main);
+    await add(root, { write: true });
+    const after = read(root, 'src/main.rs');
+    expect(after).toContain('pub struct SettingsProps {}\n\n/// What the handlers share;\n#[derive(Clone)]\n// type settings\nstruct AppState {');
+    expect(after).toMatch(/\n}\n\n\/\/\/ No icon\.\n#\[allow\(\n    dead_code,\n\)\]\nasync fn favicon\(\)/);
   });
 
   it('a file with no line feed at its end keeps it so, and the diff says it', async () => {
