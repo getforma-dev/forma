@@ -68,7 +68,7 @@ export interface RustScan {
   routes: RustRoute[];
   /** False when some bind may hide from the scan (a non-literal page, an unread module, a macro include). */
   bindsComplete: boolean;
-  /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`). */
+  /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`, `.typed_get`). */
   routesComplete: boolean;
   /** False when some of the app's source may not be in `files` (a module not found, an `include!`, no main.rs, a crate that could not be read): what no file holds is then unknown (BB-103). */
   whole: boolean;
@@ -1002,7 +1002,8 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
     work.keep(p?.length ?? 0);
     out.routes.push({ path: p, file, line: line(m.index) });
   }
-  for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
+  // The others' ways in, given something to add (BB-163): axum-extra's typed routes (a header is read with a bare `.typed_get()`) and route_with_tsr, utoipa's .routes, aide's .api_route.
+  for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service|(?:typed_(?:get|post|put|patch|delete|head|options|trace|connect)|route_with_tsr|routes|api_route)(?=\s*\(\s*[^\s)]))\s*\(/g)) {
     work.spend(m[0].length);
     out.routesComplete = false;
     note(`.${m[1]}( at ${where(m.index)} may serve routes the scan does not list`);

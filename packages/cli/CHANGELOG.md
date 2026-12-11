@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-163): with `.typed_get(…)`, `.routes(…)`, `.api_route(…)`
+  or `.route_with_tsr(…)` in the Rust sources, `forma info` says "route in
+  main.rs unknown". Before: "route not in main.rs", for a page that is served.
+
 - Bug bash round 6 (BB-162): `forma info` names a Rust source that is not valid
   UTF-8 (PowerShell's `>` writes UTF-16) and says "unknown" of what it may hold.
   Before: "rust none" and "route not in main.rs" for every page.
