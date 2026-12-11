@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-170): `forma info` calls a navigation layout one whatever
+  `main.rs` says. Before, with a `.fallback` or `.merge` there, the native-router
+  shell read "route in main.rs unknown".
+
 - Bug bash round 6 (BB-169): a relative import that resolves to no file, in a
   browser page or a module it imports, is CHECK-001 in `forma check`, exit 2,
   where it is written. Before: "no findings", and the build failed.

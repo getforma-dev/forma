@@ -55,10 +55,10 @@ export interface InfoPage {
   /**
    * Present (true) when the page is a navigation layout owner, which is never an
    * HTTP route (REPORT-0.2 §4): the manifest lists it as the owner of an outlet.
-   * When no manifest lists its group (before a build), it is the owner
-   * src/main.rs does not route whose own entry declares the outlet
-   * (`data-forma-outlet`), the fact the build writes into the manifest; an
-   * owner without one is a page, as it is after the build (FORMA-397). Only
+   * When no manifest lists its group (before a build), it is the owner whose
+   * own entry declares the outlet (`data-forma-outlet`), the fact the build
+   * writes into the manifest, whatever src/main.rs routes (BB-170); an owner
+   * without one is a page, as it is after the build (FORMA-397). Only
    * when no owner's entry of the group shows an outlet is every owner main.rs
    * does not route called one. Absent otherwise.
    */
@@ -330,16 +330,16 @@ export function appShape(
     const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
-    // its outlet. Before a build the same fact is in the owner's entry: an
-    // owner main.rs does not route is the layout when it declares the outlet,
-    // and a page whose route is missing when another owner of its group does.
-    // Only when no entry of the group shows an outlet (it is in a module an
-    // entry imports, or the entries cannot be read) is the unrouted owner
-    // still taken for the layout.
-    const unbuilt = rustRoute === false && groups.length > 0 && groups.every((g) => !listedGroups.has(g.id));
+    // its outlet. Before a build the same fact is in the owner's entry: one
+    // that declares the outlet is the layout, whatever the scan says of main.rs
+    // (BB-170), and an owner main.rs does not route is a page whose route is
+    // missing when another owner of its group declares it. Only when no entry
+    // of the group shows an outlet (it is in a module an entry imports, or the
+    // entries cannot be read) is the unrouted owner still taken for the layout.
+    const unbuilt = groups.length > 0 && groups.every((g) => !listedGroups.has(g.id));
     const layout =
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
-      (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || groups.every((g) => layoutsIn(g).size === 0)));
+      (unbuilt && (groups.some((g) => layoutsIn(g).has(e.page)) || (rustRoute === false && groups.every((g) => layoutsIn(g).size === 0))));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
     const built: BuiltMode = route === 'unknown' ? 'unknown' : manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
@@ -530,16 +530,14 @@ export function infoText(data: InfoData): string {
       // The one main.rs was asked about, where there are several.
       const asked = p.routes && p.route !== null ? `route ${quote(p.route)}` : 'route';
       const built = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
-      const served =
-        p.rust_route === null || p.rust_route === true
-          ? ''
-          : p.rust_route === 'unknown'
-            ? `, ${asked} in main.rs unknown`
-            : built
-              ? ', a layout owner (not an HTTP route)'
-              : p.layout_owner
-                ? ', layout (not a route): a navigation owner main.rs does not route'
-                : `, ${asked} not in main.rs`;
+      // What is known to be a layout is said first: the note on the route is for pages (BB-170).
+      const served = built
+        ? ', a layout owner (not an HTTP route)'
+        : p.layout_owner
+          ? `, layout (not a route): ${p.rust_route === false ? 'a navigation owner main.rs does not route' : 'its entry declares the navigation outlet'}`
+          : p.rust_route === null || p.rust_route === true
+            ? ''
+            : `, ${asked} ${p.rust_route === 'unknown' ? 'in main.rs unknown' : 'not in main.rs'}`;
       lines.push(
         `  ${quote(p.name)}: ${route}, declared ${p.mode_declared}, built ${p.mode_built}, entry ${quote(p.entry)}, rust ${rust}${served}`,
       );
