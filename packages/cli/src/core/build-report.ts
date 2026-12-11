@@ -58,8 +58,12 @@ const NAMES_ERROR = /Error(?: \[\w+\])?:|\berror TS\d+: |\[ERROR\]|command not f
 const TSC_ERROR = /^(\S.*?)\((\d+),(\d+)\): (error TS\d+: .*)$/;
 /** A line that goes on with the error above it: indented or a list item, and no line of a stack. */
 const GOES_ON = /^(?!\s+at )(?:\s+\S|- )/;
-/** npm's own lines: its error report, and the script and command it echoes. */
-const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)\b|> )/;
+/** The script and the command npm echoes before it runs one. */
+const NPM_ECHO = /^> /;
+/** npm's own lines: its error report, and what it echoes. */
+const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
+/** A line of npm's error report that says what went wrong: none of its fields, its heading for the script that failed or its log's path. */
+const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
 
 /** What a build script printed, by stream, and the code it exited with. */
 export interface ScriptOutput {
@@ -71,10 +75,12 @@ export interface ScriptOutput {
 /**
  * What a failed build script said (BB-096), from its stderr, then its stdout:
  * the first line that names an error, with the lines under it that go on with
- * it; else the last line that is not npm's own. A tsc error has its place.
+ * it; else the last line that is not npm's own; else the error npm itself
+ * gives (a nested npm or npx that failed). A tsc error has its place.
  */
 function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
-  const streams = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')).filter((l) => !NPM_LINE.test(l)));
+  const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
+  const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
     const at = lines.findIndex((l) => NAMES_ERROR.test(l));
     if (at < 0) continue;
@@ -87,7 +93,9 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
     return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
   }
   const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
-  return { file: '', line: 0, column: 0, message: last?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and printed nothing` };
+  const own = printed.flat().filter((l) => l.trim() !== '' && !NPM_ECHO.test(l));
+  const message = last ?? own.find((l) => NPM_SAYS.test(l)) ?? `the build script exited with ${script.code ?? 'an error'} and printed ${own.length ? "only npm's own lines" : 'nothing'}`;
+  return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
 /** Whether a finding's message is tsc's: its column is 1-based as printed, where esbuild's is not. */
