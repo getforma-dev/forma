@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-067): the line of a failed `forma verify` build names
+  the folder the build writes and speaks of a previous build only when there
+  was one. Before it was always `a failed build leaves the previous admin/dist
+  in place`, also in a TypeScript-only app, which has no `admin/`, and in an
+  app that was never built, beside `dist: absent` in the same answer. Now it
+  is `a failed build wrote no dist; nothing after the build ran` when no
+  earlier manifest was there, and the folder is the configured `outputDir`
+  from the app root (`admin/dist` in the templates, where the line is
+  unchanged after an earlier build). The other lines that held `admin/` or
+  `admin/dist` as constants follow the app too: the next lines `npm run
+  build:ssr in admin/` and `npm ci in admin/` say `in the app root` in a
+  TypeScript-only app (and name the script verify ran when it wrote no
+  manifest), the browser-mode info line and the CLI-007 message name the real
+  output folder, and `forma explain VERIFY-001` and `CLI-007` no longer name
+  a folder.
+
 - Bug bash round 3 (BB-066): `forma verify full` words a lock wait by the lock
   cargo names. Before, any `Blocking waiting for file lock` was reported as
   `cargo is waiting for the target lock, which another process holds (an

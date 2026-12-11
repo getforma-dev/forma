@@ -96,6 +96,10 @@ const input = z
 // explain reads it without reaching exec.ts (D50).
 export { VERIFY_CATALOGUE };
 
+/** The SSR build as a next line gives it: the script, and where npm runs (`in admin/`, `in the app root`). */
+const ssrBuildIn = (where: string, script: 'build:ssr' | 'build' = 'build:ssr') => `npm run ${script} ${where}, then forma verify full`;
+const npmCiIn = (where: string) => `npm ci ${where} (with network approval), then forma verify again`;
+
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
   fixThenVerify: (level: 'build' | 'full') => `Fix each finding at its file:line, then run forma verify ${level} again`,
@@ -108,14 +112,17 @@ export const VERIFY_NEXT = Object.freeze({
   frame: (fix: string) => `${fix.replace(/\.$/, '')}; then run forma verify full again`,
   frameUnknown: 'Fix the preview frame setup the FRAME finding names, then run forma verify full again',
   background: 'Re-run forma verify full in the background, or with a longer --timeout',
-  ssrBuild: 'npm run build:ssr in admin/, then forma verify full',
+  /** The line for the templates' layout (the npm folder is admin/); ssrBuildIn is the same line for any app (BB-067). */
+  ssrBuild: ssrBuildIn('in admin/'),
+  ssrBuildIn,
   /** The build writes one folder and the binary embeds another (BB-033): the two places that name it, then the SSR build line. */
   oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] in src/main.rs name the same folder; then npm run build:ssr in admin/, then forma verify full',
   /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
   stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
   cargoLock: CODES['CLI-011'].next as string,
-  npmCi: 'npm ci in admin/ (with network approval), then forma verify again',
+  npmCi: npmCiIn('in admin/'),
+  npmCiIn,
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
@@ -253,6 +260,20 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
   });
 }
 
+/**
+ * Where npm runs, as a next line says it (BB-067): `in admin/` in an app with
+ * a server, `in the app root` in a TypeScript-only one, which has no admin/.
+ */
+export function inNpmFolder(project: Project): string {
+  const shown = displayPath(project.npmDir, { root: project.root });
+  return shown === '.' ? 'in the app root' : `in ${shown}/`;
+}
+
+/** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
+export function outputShown(project: Project, config: BuildConfig | null): string {
+  return displayPath(outputFolder(project, config), { root: project.root });
+}
+
 async function buildLevel(project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
   const script = buildScript(pkg.value);
@@ -293,34 +314,40 @@ async function buildLevel(project: Project, config: BuildConfig | null, manifest
   if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file) && npmEnvironmentFailure(r.stderr)) {
     st.steps.build = 'failed';
     st.diagnostics.push(cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-    st.next.push(VERIFY_NEXT.npmCi);
+    st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
     return false;
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);
   st.steps.build = failed ? 'failed' : 'ok';
-  if (failed) st.info.push('a failed build leaves the previous admin/dist in place; nothing after the build ran');
+  const manifestAfter = fileStamp(manifestPath);
+  if (failed) {
+    // What the failed build left, by the folder it writes; "previous" only when an earlier build's manifest was there (BB-067).
+    const folder = outputShown(project, config);
+    const left = manifestBefore ? `leaves the previous ${folder} in place` : manifestAfter ? `left a ${folder} that is not a whole build` : `wrote no ${folder}`;
+    st.info.push(`a failed build ${left}; nothing after the build ran`);
+  }
   if (!failed) {
-    const manifestAfter = fileStamp(manifestPath);
     if (!writtenInRun(manifestBefore, manifestAfter, started)) {
       // The script passed but wrote no manifest in this run (BB-015): what
-      // admin/dist holds, if anything, is an earlier build's, and the binary
-      // would embed it.
+      // the output folder holds, if anything, is an earlier build's, and the
+      // binary would embed it.
       const rel = path.relative(project.root, manifestPath).split(path.sep).join('/');
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
       st.steps.dist = 'failed';
       st.diagnostics.push(cliFinding('CLI-007', 'build', `npm run ${script} passed but did not write ${rel} in this run; ${left}`));
-      st.next.push(VERIFY_NEXT.ssrBuild);
+      // The script verify ran, where it ran: an app without build:ssr has no other to name.
+      st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), script));
       return false;
     }
   }
   return !failed;
 }
 
-function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
+function distLevel(project: Project, manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
   if (!manifest) {
     st.steps.dist = 'failed';
-    st.diagnostics.push(cliFinding('CLI-007', 'build', 'the build wrote no readable dist/manifest.json'));
+    st.diagnostics.push(cliFinding('CLI-007', 'build', `the build wrote no readable ${manifestShown(project, config)}`));
     return false;
   }
   const browser = config ? browserRoutesForSsrPages(manifest, config) : [];
@@ -328,7 +355,7 @@ function distLevel(manifest: Manifest | null, config: BuildConfig | null, st: Ru
     st.diagnostics.push(cliFinding('CLI-007', 'build', `route ${route} is a browser shell, but build.ts declares its page ${page} server-rendered`, { route, page }));
   }
   st.steps.dist = browser.length ? 'failed' : 'ok';
-  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuild);
+  if (browser.length) st.next.push(VERIFY_NEXT.ssrBuildIn(inNpmFolder(project)));
   return browser.length === 0;
 }
 
@@ -695,7 +722,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           manifest = readManifest(manifestPath);
           return built;
         },
-        dist: () => distLevel(manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
+        dist: () => distLevel(project, manifest, config, st) && (project.mode !== 'stack' || embedLevel(project, config, st)),
         tsOnly: () => {
           st.steps.cargo = st.steps.bind = st.steps.pages = 'n/a';
           st.info.push('TypeScript-only app: cargo, the props bind and the server are not applicable');
@@ -725,7 +752,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const stale = changed.length > 0;
     const dist = distMode(manifest);
     if (dist === 'browser' && config && manifest && browserRoutesForSsrPages(manifest, config).length) {
-      st.info.push('admin/dist holds browser-mode routes for server-rendered pages (as npm run build leaves them)');
+      st.info.push(`${outputShown(project, config)} holds browser-mode routes for server-rendered pages (as npm run build leaves them)`);
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
     const done = level === 'full' && complete && errors.length === 0 && !stale;

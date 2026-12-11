@@ -16,7 +16,7 @@ export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
 export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [VERIFY_BUILD_FAILED]: {
     title: 'The build failed without a Forma code',
-    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. The previous admin/dist stays in place.',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. Whatever an earlier build left in the output folder stays in place.',
     fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
   },
   [VERIFY_CARGO_FAILED]: {
@@ -46,8 +46,8 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   'CLI-007': {
     title: CODES['CLI-007'].meaning,
-    why: 'build.ts declares this page server-rendered, but admin/dist serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing admin/dist/manifest.json in this run, so the dist is an earlier build\'s and the binary would embed it.',
-    fix: 'Build with the SSR script (npm run build:ssr in admin/, which passes --ssr to build.ts and writes admin/dist), then run forma verify full again.',
+    why: 'build.ts declares this page server-rendered, but the build\'s output folder serves it as a browser shell (mode browser, no IR module): the server starts silently and answers 200 with no server rendering. `npm run build` leaves this dist in templates with a build:ssr script. Or the build script passed without writing manifest.json in its output folder in this run, so the dist is an earlier build\'s and the binary would embed it.',
+    fix: 'Build with the SSR script (npm run build:ssr where the app\'s package.json is, which passes --ssr to build.ts and writes the output folder), then run forma verify full again.',
   },
   'CLI-008': {
     title: CODES['CLI-008'].meaning,
