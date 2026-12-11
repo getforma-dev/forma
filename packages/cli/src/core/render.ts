@@ -626,6 +626,8 @@ function checkFirstPage(flags: CheckFlags | undefined): string | undefined {
 /** The next lines a check answer may carry: constants, and validated tokens. */
 export const CHECK_NEXT = Object.freeze({
   fixThenRecheck: 'Fix each finding at its file:line, then run forma check again',
+  /** Where no error has a file and line (BB-129). */
+  fixUnplaced: 'Fix each finding, then run forma check again',
   verifyFull: 'forma verify full (the done command: the real build, the server and its pages)',
   oneAtATime:
     'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix',
@@ -706,11 +708,12 @@ export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic
   return diagnostics.some((d) => d.severity === 'error');
 }
 
-function checkNext(errors: boolean, nextCursor: number | undefined, logErrors = false, flags?: CheckFlags): string[] {
+function checkNext(errors: readonly CheckDiagnostic[], nextCursor: number | undefined, flags?: CheckFlags): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor, flags));
-  next.push(errors ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.verifyFull);
-  if (logErrors) next.push(CHECK_NEXT.newLog);
+  const placed = errors.some((d) => d.file !== '' && d.line > 0);
+  next.push(!errors.length ? CHECK_NEXT.verifyFull : placed ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.fixUnplaced);
+  if (errors.some((d) => d.layer === 'log')) next.push(CHECK_NEXT.newLog);
   next.push(CHECK_NEXT.oneAtATime);
   return next;
 }
@@ -719,12 +722,12 @@ function assemble(input: CheckInput, all: CheckDiagnostic[], start: number, page
   const end = start + page.length;
   const truncated = end < all.length;
   // D45: notes and warnings are listed but do not fail the check.
-  const errors = hasErrors(all);
+  const errors = all.filter((d) => d.severity === 'error');
   const data: CheckData = {
     done: false,
-    next: checkNext(errors, truncated ? end : undefined, hasErrors(all.filter((d) => d.layer === 'log')), input.flags),
+    next: checkNext(errors, truncated ? end : undefined, input.flags),
     schema: 'forma-check/1',
-    ok: !errors,
+    ok: errors.length === 0,
     level: 'fast',
     versions: input.versions,
     layers: input.layers,
