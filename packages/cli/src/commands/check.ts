@@ -401,8 +401,10 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
-        // A page skipped for its path is named once, whichever layer met it first.
-        info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        // A page skipped for its path is named once, whichever layer met it first. The
+        // types layer's lines, one for each file it skipped, come last: they
+        // may be past the lines an answer carries (BB-112).
+        info: [...new Set([...(report.info ?? []), ...(log?.info ?? []), ...compiler.info, ...lint.info, ...types.info])],
         diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
         cursor: args.cursor ?? 0,
         ctx: pathCtx,
