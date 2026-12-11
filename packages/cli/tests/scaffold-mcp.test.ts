@@ -66,6 +66,7 @@ describe('mcp: scaffold', () => {
       [{ ...PAGE, route: '/about' }, null, ARGUMENTS],
       [{ kind: 'page', name: 'settings' }, null, ARGUMENTS],
       [{ kind: 'island', name: 'clock', page: 'about' }, null, ARGUMENTS],
+      [{ kind: 'island', name: 'Clock', page: 'nope' }, null, 'info'],
     ] as const) {
       const result = await call(client, 'scaffold', args);
       expect(result.isError).toBe(true);
@@ -80,8 +81,9 @@ describe('mcp: scaffold', () => {
     expect(textOf(result)).toContain('\nsnippet:\n// admin/src/settings/app.tsx, a new file:\n');
     expect(textOf(result)).toContain('\n// src/main.rs, before pages.finalize():\n    let settings_page = ');
     // One that is cut cannot be placed.
-    const long = await call(client, 'scaffold', { ...PAGE, props: Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',') });
-    const whole = 'Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand';
+    const props = Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',');
+    const long = await call(client, 'scaffold', { ...PAGE, props });
+    const whole = `In a shell, run forma add page settings --route /settings --props "${props}" --island Toggle: it prints the whole snippet, to place by hand`;
     expect(sc(long).next).toEqual([whole]);
     expect(textOf(long)).toContain(`\nnext: ${whole}\nsnippet:\n`);
     expect(textOf(long)).toMatch(/\n\(the snippet is cut to \d+ of its \d+ lines\)$/);

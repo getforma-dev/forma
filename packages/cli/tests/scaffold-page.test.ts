@@ -154,7 +154,7 @@ describe('forma add page: refusals', () => {
     expect(json.out.length).toBeLessThanOrEqual(ANSWER_CAP);
     const cut = JSON.parse(json.out) as { snippet: string; next: string[] };
     expect(cut.snippet.split('\n').at(-1)).toMatch(/^\(the snippet is cut to \d+ of its \d+ lines\)$/);
-    expect(cut.next).toEqual(['Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand']);
+    expect(cut.next).toEqual([`Run forma add page settings --route /settings --props "${props}" without --json: it prints the whole snippet, to place by hand`]);
     const text = (await forma(root, argv)).err;
     expect(text).toContain('next: Place the printed snippet by hand, then run forma check and forma verify full\n');
     expect(text).not.toContain('the snippet is cut');
@@ -228,7 +228,7 @@ describe('forma add page: refusals', () => {
     // What ssr is in a build() call that cannot be read is not known.
     const unread = scaffold('native-router');
     writeFileSync(path.join(unread, 'admin/build.ts'), read(unread, 'admin/build.ts').replace('await build({', 'await build(wrapped({').replace(/\}\);\s*$/, '}));\n'));
-    expect(await refusal(() => add(unread)).catch(() => null)).not.toMatchObject({ code: 'CLI-012' });
+    expect(await refusal(() => add(unread))).toMatchObject({ code: 'CLI-004' });
   });
 
   it('CLI-004 when an anchor matches twice', async () => {
@@ -390,6 +390,7 @@ describe('forma add page: reserved names (D60)', () => {
       'let Some(status) = std::env::args().next() else { return };',
       'let Limits { status, .. } = limits();',
       'let Limits { most: ref status } = limits();',
+      'let Env { a:status } = env();',
       'for status in 0..3 {}',
       'match 1 { 0 => {} status if status > 0 => {} _ => {} }',
       'let f = |status: u8| ();',
@@ -679,6 +680,119 @@ describe('forma add page: the lines it edits', () => {
     expect((await add(scaffold('minimal'), { props: 'a$(id):String' }).catch((e: Error) => e.message))).toMatch(/is not a TypeScript field name/);
     const { data } = await add(scaffold('minimal'), { props: ' a$b : String ,\n n:u32' });
     expect(data.next).toEqual(["forma add page settings --route /settings --props 'a$b:String,n:u32' --write"]);
+  });
+});
+
+describe('forma add page: which shape src/main.rs has (B-1)', () => {
+  /** minimal's src/main.rs with one change; each `from` must be there. */
+  const edit = (root: string, ...pairs: [string | RegExp, string][]) => {
+    let main = read(root, 'src/main.rs');
+    for (const [from, to] of pairs) {
+      expect(main).toMatch(from);
+      main = main.replace(typeof from === 'string' ? new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g') : from, to);
+    }
+    writeFileSync(path.join(root, 'src/main.rs'), main);
+  };
+  const ARC = 'use std::sync::Arc;';
+  const WHY = 'src/main.rs decides for each route whether Rust or the browser renders it, in a form forma does not know';
+
+  it('CLI-004, never bound, where src/main.rs lacks any one of the marks of a route mode, and writes nothing', async () => {
+    for (const [mark, pairs] of [
+      ['Option<PageHandle<', [['Option<PageHandle<', 'Slot<PageHandle<'], [ARC, `${ARC}\ntype Slot<T> = Option<T>;`]]],
+      ['manifest.route(', [['let manifest =', 'let asset_manifest ='], ['(&manifest)', '(&asset_manifest)'], ['manifest.route(', 'asset_manifest.route('], ['        manifest,\n', '        manifest: asset_manifest,\n']]],
+      ['RouteMode::', [['RouteMode,\n', '\n'], [ARC, `${ARC}\nuse forma_server::RouteMode as Mode;`], ['RouteMode::', 'Mode::']]],
+      ['PageConfig {', [['PageConfig, ', ''], [ARC, `${ARC}\nuse forma_server::PageConfig as Shell;`], ['&PageConfig {', '&Shell {']]],
+      ['render_browser_shell(', [['render_browser_shell, ', ''], [ARC, `${ARC}\nuse forma_server::render_browser_shell as shell;`], ['render_browser_shell(', 'shell(']]],
+      ['state.manifest', [['    manifest: forma_server::AssetManifest,', '    files: forma_server::AssetManifest,'], ['        manifest,\n', '        files: manifest,\n'], ['&state.manifest', '&state.files']]],
+    ] as [string, [string, string][]][]) {
+      const root = scaffold('minimal');
+      edit(root, ...pairs);
+      const before = snapshot(root);
+      const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+      expect([err.code, err.message], mark).toEqual(['CLI-004', `${WHY} (it has no ${mark}); the generator wrote nothing`]);
+      expect(err.detail?.sites, mark).toContainEqual(expect.objectContaining({ file: 'src/main.rs', anchor: mark, found: 0 }));
+      const snippet = String(err.detail?.snippet);
+      for (const part of ['settings: Option<PageHandle<SettingsProps>>,', 'let settings_page = match manifest.route("/settings").map(|route| route.mode) {', 'Some(RouteMode::Browser) => None,', 'None => render_browser_shell(', 'manifest: &state.manifest,']) {
+        expect(snippet, `${mark}: ${part}`).toContain(part);
+      }
+      expect(snapshot(root)).toEqual(before);
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+    }
+  });
+
+  it('a mark by its qualified path counts: CLI-004 for the import, as bugbash found it', async () => {
+    for (const [name, pairs] of [
+      ['PageConfig', [['PageConfig, ', ''], ['&PageConfig {', '&forma_server::PageConfig {']]],
+      ['RouteMode', [['RouteMode,\n', '\n'], ['RouteMode::', 'forma_server::RouteMode::']]],
+      ['render_browser_shell', [['render_browser_shell, ', ''], ['None => render_browser_shell(', 'None => forma_server::render_browser_shell(']]],
+    ] as [string, [string, string][]][]) {
+      const root = scaffold('minimal');
+      edit(root, ...pairs);
+      const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+      expect([err.code, err.message], name).toEqual(['CLI-004', `src/main.rs does not import forma_server::${name}, which the code of the page stands on; the generator wrote nothing`]);
+      expect(String(err.detail?.snippet)).toContain('Some(RouteMode::Browser) => None,');
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+    }
+  });
+
+  it('a browser shell moved into a module of its own is CLI-004', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs');
+    const shell = /None => render_browser_shell\(\n {12}&PageConfig \{[^]*?\n {8}\),/;
+    expect(main).toMatch(shell);
+    writeFileSync(path.join(root, 'src/main.rs'), `mod shell;\n${main.replace(shell, 'None => shell::browser(route, &state, &ctx),').replace(shell, 'None => shell::browser(route, &state, &ctx),')}`);
+    writeFileSync(path.join(root, 'src/shell.rs'), 'pub fn browser() {}\n');
+    expect(read(root, 'src/main.rs')).not.toContain('PageConfig {');
+    const err = (await refusal(() => add(root))) as CliRefusal;
+    expect([err.code, err.message]).toEqual(['CLI-004', `${WHY} (it has no PageConfig {); the generator wrote nothing`]);
+  });
+
+  it('bound where build.ts plainly turns ssr on, whatever src/main.rs holds', async () => {
+    const root = scaffold('minimal');
+    writeFileSync(path.join(root, 'admin/build.ts'), read(root, 'admin/build.ts').replace('  ssr: isSsr,', '  ssr: true,'));
+    edit(root, ['&state.manifest', '&state.files'], ['    manifest: forma_server::AssetManifest,', '    files: forma_server::AssetManifest,'], ['        manifest,\n', '        files: manifest,\n']);
+    const { data } = await add(root);
+    expect(data.shape).toBe('bound');
+  });
+
+  it('CLI-004 with the route-mode page where build.ts may build for the browser and src/main.rs has no mark of a route mode', async () => {
+    for (const [why, to] of [
+      ['its ssr is no plain true', (t: string) => t.replace('  ssr: true,', "  ssr: process.env.SSR !== '0',")],
+      ['it is not read', (t: string) => t.replace('await build({', 'await build(wrapped({').replace(/\}\);\s*$/, '}));\n')],
+    ] as const) {
+      const root = scaffold('native-router');
+      writeFileSync(path.join(root, 'admin/build.ts'), to(read(root, 'admin/build.ts')));
+      const err = (await refusal(() => add(root))) as CliRefusal;
+      expect(err.code, why).toBe('CLI-004');
+      expect(err.message, why).toBe('admin/build.ts may leave a page to the browser (it does not plainly turn ssr on), and src/main.rs does not say per route whether Rust or the browser renders it in a form forma knows; the generator wrote nothing');
+      expect(String(err.detail?.snippet)).toContain('Some(RouteMode::Browser) => None,');
+    }
+  });
+
+  it('reads a use that is not the first thing on its line (B-4)', async () => {
+    for (const [from, to] of [
+      ['use rust_embed::Embed;\nuse std::sync::Arc;', 'use rust_embed::Embed; use std::sync::Arc;'],
+      [ARC, '#[allow(unused_imports)] use std::sync::Arc;'],
+      [ARC, '/* shared */ pub(crate) use std::sync::Arc;'],
+    ]) {
+      const root = scaffold('minimal');
+      edit(root, [from, to]);
+      expect((await add(root)).exit, to).toBe(0);
+    }
+    expect([...useNames('use a::B; use c::D;\n#[cfg(x)] use e::F;').keys()]).toEqual(['B', 'D', 'F']);
+  });
+
+  it("a refusal's snippet says when it has no css for the route, and takes the last route's where it can (B-5)", async () => {
+    const root = scaffold('minimal');
+    edit(root, ['async fn favicon(', 'pub async fn favicon(']);
+    const build = read(root, 'admin/build.ts');
+    const routes = (err: CliRefusal) => String(err.detail?.snippet).split('\n\n').find((p) => p.startsWith('// admin/build.ts, inside routes'))!;
+    writeFileSync(path.join(root, 'admin/build.ts'), build.replace("'/': { js: ['home'], css: ['app'] }", "'/': { js: ['home'], css: ['base'] }"));
+    expect(routes((await refusal(() => add(root))) as CliRefusal)).toBe("// admin/build.ts, inside routes: { ... }:\n    '/settings': { js: ['settings'], css: ['app'] },");
+    writeFileSync(path.join(root, 'admin/build.ts'), build.replaceAll("css: ['app']", 'css: STYLES'));
+    expect(routes((await refusal(() => add(root))) as CliRefusal)).toBe(
+      "// admin/build.ts, inside routes: { ... }:\n// forma read no css in admin/build.ts that it can repeat, so /settings has css: [], which is no stylesheet: put its css there\n    '/settings': { js: ['settings'], css: [] },",
+    );
   });
 });
 
