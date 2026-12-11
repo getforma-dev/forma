@@ -277,6 +277,17 @@ function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
+/** Whether a Cargo.toml is in a folder above the app's `root`: cargo may take the app for a member of its workspace. Existence only: nothing there is read. */
+function cargoTomlAbove(root: string): boolean {
+  for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'Cargo.toml'))) return true;
+  }
+  return false;
+}
+
+/** The info line for crate versions that were not compared (BB-166). */
+const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a Cargo.toml in a folder above the app, cargo may use another Cargo.lock";
+
 /**
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed.
@@ -367,12 +378,18 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const lock = read.ok ? read.text : null;
     if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
     if (lock !== null) {
+      const cargo = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const doc = cargo.ok ? readToml(cargo.text) : null;
       const crates = parseCargoLock(lock);
-      for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
+      // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read this one.
+      const compared = doc?.workspace !== undefined || !cargoTomlAbove(project.root);
+      if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);
+      if (compared) for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
         if (!found) continue;
         versions[key] = shownVersion(found[0]);
+        if (!compared) continue;
         for (const v of found) {
           if (projectMinor(v) !== cliMinor) {
             mismatch(crate, v);

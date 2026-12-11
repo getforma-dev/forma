@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-166): an app with a `Cargo.toml` in a folder above it, as a
+  cargo workspace member, is not refused with CLI-001 for its own `Cargo.lock`,
+  which cargo may not read; one info line says so.
+
 - Bug bash round 6 (BB-158): when part of the CLI's own install is missing or
   broken, every command answers CLI-003, exit 3, and `npm ci`. Before: a Node
   stack, exit 1.
