@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { findProject } from '../../src/core/project.js';
 import { readVersions, UPGRADE_GUIDE_LINE } from '../../src/core/versions.js';
-import { makeStack, tempDir, type Installed } from '../fixtures.js';
+import { makeStack, makeTsOnly, tempDir, type Installed } from '../fixtures.js';
 
 const NPM_32: Installed = { core: '3.2.0', build: '3.2.0', compiler: '3.2.0' };
 const CRATES_33 = { 'forma-ir': '3.3.0', 'forma-ir-derive': '3.3.0', 'forma-server': '3.3.0' };
@@ -45,6 +45,16 @@ describe('BB-116: npm and Cargo.lock at different Forma minors', () => {
     const r = report({ ...NPM_32, router: '3.1.0' }, { 'forma-ir': '3.2.0' });
     expect(r.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i @getforma/router@3.2', 'npm i -D -E @getforma/cli@3.2.1']);
     expect(r.message).toContain('npm has 3.2.0 (@getforma/core, @getforma/build, @getforma/compiler) and 3.1.0 (@getforma/router)');
+  });
+
+  it('control: no crate read, the answer of the first package that is off, as before BB-116', () => {
+    // The app of the e2e row mismatch/info/core-9.9.9: TypeScript only, so it has no Cargo side.
+    const npm: Installed = { core: '9.9.9', build: '3.2.0' };
+    const ts = readVersions(findProject(makeTsOnly(tempDir(), npm)), '3.2.1');
+    expect(ts.next).toEqual(['npm view @getforma/cli versions', 'npm i -D -E @getforma/cli@<the newest 9.9.x it lists>']);
+    expect(ts.message).toBe('Installed @getforma/core 9.9.9 does not match this CLI (3.2.1, for Forma 3.2.x); run the next line in the app root');
+    const stack = readVersions(findProject(makeStack(tempDir(), npm, null)), '3.2.1');
+    expect(stack.next).toEqual(ts.next);
   });
 
   it('a version that is not one the CLI may use stays out of every next line', () => {
