@@ -1,15 +1,17 @@
 // Project discovery and path containment (plan §4, "Project modes").
 //
-// Stack mode: the nearest ancestor directory holding a Cargo.toml beside an
-// admin/package.json; the npm packages live under admin/. TS-only mode: when no
-// ancestor is a stack app, the nearest package.json that depends on
-// @getforma/core; the npm packages live beside it. Neither: CLI-003.
+// The nearest Forma app upward (BB-157). Stack mode: a Cargo.toml beside an
+// admin/package.json, with a sign of Forma in either; the npm packages live
+// under admin/. TS-only mode: a package.json that depends on @getforma/core,
+// not inside the admin/ of a stack app; the npm packages live beside it.
+// Neither: the nearest Cargo.toml beside an admin/package.json, then CLI-003.
 
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
-import { quoteArg } from './render.js';
+import { projectText, quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -41,16 +43,36 @@ function isFile(p: string): boolean {
   }
 }
 
-function dependsOnCore(packageJson: string): boolean {
+/** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
+export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {
   const read = readJsonFile(packageJson);
-  if (!read.ok) return false;
+  if (!read.ok) return null;
   const pkg = read.value;
-  if (pkg === null || typeof pkg !== 'object') return false;
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+  if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+  return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].some((field) => {
     const deps = (pkg as Record<string, unknown>)[field];
-    if (deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@getforma/core')) return true;
+    return deps !== null && typeof deps === 'object' && Object.keys(deps).some(wanted);
+  });
+}
+
+/** The Cargo.toml in `dir`; null when there is none, or it cannot be read. */
+function cargoToml(dir: string): TomlTable | null {
+  const read = readContained(dir, path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+  return read.ok ? readToml(read.text) : null;
+}
+
+/** The Forma crate a Cargo.toml names, forma-server first; null when it names none. */
+function formaCrate(doc: TomlTable | null): string | null {
+  const tables: TomlValue[] = [doc];
+  const named = new Set<TomlValue>();
+  for (const table of tables) {
+    if (typeof table !== 'object' || table === null || Array.isArray(table)) continue;
+    for (const [key, value] of Object.entries(table)) {
+      tables.push(value);
+      named.add(key === 'package' ? value : key);
+    }
   }
-  return false;
+  return ['forma-server', 'forma-ir'].find((crate) => named.has(crate)) ?? null;
 }
 
 function ancestors(start: string): string[] {
@@ -128,9 +150,94 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   }
 }
 
-/** Whether `dir` is the root of a Forma Stack app: a Cargo.toml beside admin/package.json. */
+/** Whether `dir` has the shape of a Forma Stack app's root: a Cargo.toml beside admin/package.json. */
 function isStackRoot(dir: string): boolean {
   return isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'));
+}
+
+/** Whether `dir` has that shape and a sign of Forma (BB-157): an @getforma package in admin/package.json (or one that cannot be parsed), or a Forma crate in Cargo.toml. */
+function isFormaStack(dir: string): boolean {
+  return isStackRoot(dir) && (declaresPackage(path.join(dir, 'admin', 'package.json'), (name) => name.startsWith('@getforma/')) !== false || formaCrate(cargoToml(dir)) !== null);
+}
+
+/** Whether the path `dir` is the folder whose real path is `real`. */
+function sameFolder(dir: string, real: string): boolean {
+  try {
+    return realpathSync.native(dir) === real;
+  } catch {
+    return false;
+  }
+}
+
+/** The Forma Stack app whose folder, outside its admin/, holds this TypeScript-only app; null when there is none (BB-157). */
+export function stackAround(project: Project): string | null {
+  return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
+}
+
+/** What an answer about a TypeScript-only app says of the Stack app around it. */
+export const INSIDE_STACK_INFO = "this package is a TypeScript-only app inside a Forma Stack app; this answer is not about that app's admin/ or its server";
+
+/** The most folders beside and below a TypeScript-only app that serverNear looks into. */
+const NEAR_FOLDERS = 64;
+
+/** The folders directly in `dir`; a link is none of them. */
+function subfolders(dir: string): string[] {
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules');
+    return entries.map((e) => path.join(dir, e.name)).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** Whether the Cargo.toml in `dir` may name a Forma crate for the Forma Stack apps of its workspace only: it has no package, and one of its members is such an app, or they cannot be listed. */
+function forStackMembers(dir: string, doc: TomlTable | null): boolean {
+  if (doc === null || doc.package !== undefined) return false;
+  const notRead: string[] = [];
+  const members = crateFolders(dir, doc, notRead).slice(0, NEAR_FOLDERS);
+  return notRead.length > 0 || members.some((member) => {
+    try {
+      return isFormaStack(containedPath(dir, member));
+    } catch {
+      // It leads out of the workspace's folder: not looked at.
+      return false;
+    }
+  });
+}
+
+/**
+ * The line about a Rust server of this TypeScript-only app's, which forma does
+ * not build (BB-156); null when there is none. `sure` is false when the server
+ * may be a Forma Stack app's: that is an info line, never an error. It is looked for in the app's
+ * folder and those above it, up to the repository's root and at most four, and
+ * in the folders directly in the app's and in its parent. Another app's is not
+ * this one's: a Cargo.toml beside an admin/package.json, or any crate where a
+ * Forma Stack app is around this one.
+ */
+export function serverNear(project: Project): { line: string; sure: boolean } | null {
+  if (project.mode === 'stack' || stackAround(project) !== null) return null;
+  const { root } = project;
+  const above: string[] = [];
+  for (let dir = root; above.length < 4 && !existsSync(path.join(dir, '.git')) && path.dirname(dir) !== dir; dir = path.dirname(dir)) above.push(path.dirname(dir));
+  const beside = [root, ...above.slice(0, 1)].flatMap(subfolders).slice(0, NEAR_FOLDERS);
+  let maybe: { line: string; sure: boolean } | null = null;
+  for (const dir of [root, ...above, ...beside]) {
+    let crate: string | null = null;
+    let sure = false;
+    try {
+      const doc = isStackRoot(dir) ? null : cargoToml(dir);
+      crate = formaCrate(doc);
+      sure = crate !== null && !forStackMembers(dir, doc);
+    } catch {
+      // The folder went meanwhile.
+    }
+    if (crate === null) continue;
+    const file = projectText(path.relative(root, path.join(dir, 'Cargo.toml')).split(path.sep).join('/'), 120);
+    const line = `${file} uses ${crate}, but forma builds a server only where Cargo.toml stands beside admin/package.json, so that server was not built or requested`;
+    if (sure) return { line, sure };
+    maybe ??= { line, sure };
+  }
+  return maybe;
 }
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
@@ -144,14 +251,23 @@ export function findProject(cwd: string): Project {
     throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
   }
   const chain = ancestors(start);
-  for (const dir of chain) {
-    if (isStackRoot(dir)) {
-      return { root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') };
-    }
+  const stack = (dir: string): Project => ({ root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') });
+  for (const [i, dir] of chain.entries()) {
+    if (isFormaStack(dir)) return stack(dir);
+    if (declaresPackage(path.join(dir, 'package.json'), (name) => name === '@getforma/core') !== true) continue;
+    // admin/, or a package inside it, belongs to the stack app above.
+    const above = chain.find((folder, j) => j > i && isFormaStack(folder) && sameFolder(path.join(folder, 'admin'), chain[j - 1]));
+    return above === undefined ? { root: dir, mode: 'ts-only', npmDir: dir } : stack(above);
   }
+  const bare = chain.find(isStackRoot);
+  if (bare !== undefined) return stack(bare);
+  // BB-161: a package.json that does not parse may be the app's. It may be a link to any file, so none of its text is shown.
   for (const dir of chain) {
-    const pkg = path.join(dir, 'package.json');
-    if (isFile(pkg) && dependsOnCore(pkg)) return { root: dir, mode: 'ts-only', npmDir: dir };
+    const read = readJsonFile(path.join(dir, 'package.json'));
+    if (read.ok || read.why !== 'not-json') continue;
+    const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');
+    const place = / \(line \d+ column \d+\)$/.exec(read.error ?? '')?.[0] ?? '';
+    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
   }
   throw new CliRefusal(
     'CLI-003',
@@ -183,6 +299,18 @@ function npmFinds(from: string, npmDir: string): boolean {
  * only and needs no quoting.
  */
 export function npmLine(project: Project, cwd: string, args: string): string {
+  const folder = npmFolderFrom(project, cwd);
+  return folder === null ? `npm ${args}` : `npm --prefix ${folder} ${args}`;
+}
+
+/** The app's own CLI as a command line for the folder the command ran in (BB-171), as npmLine is: npx takes no --prefix, so it gets a `cd`. */
+export function npxLine(project: Project, cwd: string, args: string): string {
+  const folder = npmFolderFrom(project, cwd);
+  return `${folder === null ? '' : `cd ${folder} && `}npx --offline --no-install @getforma/cli ${args}`;
+}
+
+/** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */
+function npmFolderFrom(project: Project, cwd: string): string | null {
   let from = project.root;
   try {
     const real = realpathSync.native(cwd);
@@ -192,9 +320,9 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   } catch {
     // The app root.
   }
-  if (npmFinds(from, project.npmDir)) return `npm ${args}`;
+  if (npmFinds(from, project.npmDir)) return null;
   const rel = path.relative(from, project.npmDir).split(path.sep).join('/');
-  return `npm --prefix ${rel === '' ? '.' : rel} ${args}`;
+  return rel === '' ? '.' : rel;
 }
 
 /**

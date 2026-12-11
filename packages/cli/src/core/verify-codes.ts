@@ -23,7 +23,7 @@ export const VERSIONS_FINDING: CatalogueEntry = Object.freeze({
 export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [VERIFY_BUILD_FAILED]: {
     title: 'The build failed without a Forma code',
-    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, another command of the script that failed (tsc, a missing program), or a crash. Whatever an earlier build left in the output folder stays in place.',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, another command of the script that failed (tsc, a missing program), or a crash. Or package.json does not parse, and no script ran. Whatever an earlier build left in the output folder stays in place.',
     fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
   },
   [VERIFY_CARGO_FAILED]: {
@@ -42,14 +42,14 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
     fix: "Check the route's handler in src/main.rs and the route in build.ts. For a not-found page: its own route answers 200, and the fallback that shows the same page answers 404. Then run forma verify full again.",
   },
   [VERIFY_NEVER_LISTENED]: {
-    title: 'The server never listened',
-    why: 'The app binary neither printed FORMA_LISTENING nor exited within 30 s.',
-    fix: 'Make main() print FORMA_LISTENING after it binds, as the templates do, and check nothing blocks before the listener.',
+    title: 'The server printed no ready line on stdout',
+    why: 'The app binary ran for 30 s and did not print its ready line, FORMA_LISTENING http://<address> alone on a line of stdout. On stderr or inside a log line it does not count.',
+    fix: 'Make main() print it with println! after it binds, as the templates do, not through a logger, and check nothing blocks before the listener.',
   },
   'CLI-003': {
     title: CODES['CLI-003'].meaning,
     why: 'Something the command needs is not there: a Forma Stack app (Cargo.toml beside admin/package.json), its npm packages, a build script in its package.json, or cargo and the Rust toolchain the app asks for.',
-    fix: 'Install or add what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
+    fix: 'Do what the next line says, or install what the message names (npm ci for the npm packages, rustup for Rust), then run the command again.',
   },
   'CLI-006': {
     title: CODES['CLI-006'].meaning,

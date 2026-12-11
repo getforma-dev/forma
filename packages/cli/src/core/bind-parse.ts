@@ -719,7 +719,8 @@ function joinDebug(lines: readonly string[]): string[] {
     const block = DEBUG_OPEN.test(line) ? debugBlock(lines, i) : null;
     if (block) {
       const text = [line, ...block].join(' ');
-      if (start < 0) start = out.push(text) - 1;
+      // A tracing event is no part of the line before it.
+      if (start < 0 || tracingEvent(line)) start = out.push(text) - 1;
       else out[start] += ` ${[...out.splice(start + 1), text].join(' ')}`;
       if (!text.endsWith(',')) start = -1;
       i += block.length;

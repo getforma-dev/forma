@@ -26,6 +26,8 @@ Rules the compiler enforces:
 - A signal's default is a literal or a prop (BUILD-501).
 - Signal reads in JSX are functions: `{() => open()}`, never `{open()}`.
 - Lists use `createList(...)`, never `.map()` in JSX (BUILD-701).
+- The island's body before `return` holds signals and handlers only, because Rust renders it: a timer, `localStorage`, `onMount`, or a `createEffect` that sets or calls something is BUILD-610 there. Code that runs in the browser on load goes in an element's `ref`, which may set signals, `<section ref={() => { setOpen(localStorage.getItem('open') === 'yes'); }}>`, or at the top level of the page file.
+- An attribute takes a signal read as it is, `aria-pressed={() => pressed()}`, and nothing computed: a ternary, a template string or a call there is BUILD-610, and so is a comparison or `!` of a signal that starts from a prop. Keep the attribute's own value in a signal, `createSignal('false')`, and set it in the handler. Text may be a ternary, as above.
 - No HTML strings or inline scripts: pages run under a strict CSP with Trusted Types.
 
 ## 2. Use it in the page and register it

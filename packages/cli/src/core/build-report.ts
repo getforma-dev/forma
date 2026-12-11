@@ -25,7 +25,7 @@ import type { BuildConfig } from './entries.js';
 import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, stripUnsafe } from './render.js';
+import { isInsideRel, OUTPUT_LINES, stripUnsafe } from './render.js';
 import { embedDirs, embedReport, scanRust, type RustScan } from './rust-scan.js';
 import { table } from './table.js';
 
@@ -70,6 +70,9 @@ const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
 /** A line of npm's error report that says what went wrong: none of its fields, its heading for the script that failed or its log's path. */
 const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
 
+/** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, brackets only (BB-129). */
+const NODE_REST = /^(?:\s+at .*(?::\d+:\d+|<anonymous>|native|index \d+)\)?(?: \{)?|Node\.js v\S*|[[\](){},;\s]*)$/;
+
 /** What a build script printed, by stream, and the code it exited with. */
 export interface ScriptOutput {
   stderr: string;
@@ -89,15 +92,17 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
     const names = (l: string) => NAMES_ERROR.test(l);
-    const own = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
-    const at = own < 0 ? lines.findIndex(names) : own;
+    const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
+    const at = first < 0 ? lines.findIndex(names) : first;
     if (at < 0) continue;
     const line = lines[at].trim();
     const under = lines.slice(at + 1);
     const end = under.findIndex((l) => !GOES_ON.test(l));
     const tsc = TSC_ERROR.exec(line);
     const said = tsc?.[4] ?? ERROR_LINE.exec(line)?.[1] ?? line;
-    const message = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim() || line;
+    const own = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim();
+    // Nothing on the line or under it (esbuild's `Error: `, its text after a line break): the next line that says something (BB-159).
+    const message = own || (under.find((l) => l.trim() !== '')?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and said only "${line}"`);
     return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
   }
   const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
@@ -106,11 +111,19 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
-/** What a build script printed, as the answer shows its last lines (BB-129): stderr's last, without npm's own lines where there are others. */
+/**
+ * What a build script printed, as the answer shows its last lines (BB-129):
+ * stderr's last, without npm's own lines where there are others; and where
+ * there are more than the answer shows, without Node's stack, so that the
+ * cause above it is among them.
+ */
 export function scriptLines(stderr: string, stdout: string): string[] {
   const printed = `${stdout}\n${stderr}`.split(/\r?\n|\r/).filter((l) => l.trim() !== '');
-  const own = printed.filter((l) => !NPM_LINE.test(l.replace(ANSI, '')));
-  return own.length ? own : printed.filter((l) => !NPM_ECHO.test(l));
+  const without = (lines: string[], noise: RegExp) => lines.filter((l) => !noise.test(l.replace(ANSI, '')));
+  const own = without(printed, NPM_LINE);
+  if (!own.length) return printed.filter((l) => !NPM_ECHO.test(l));
+  const said = own.length > OUTPUT_LINES ? without(own, NODE_REST) : own;
+  return said.length ? said : own;
 }
 
 /** Whether a finding's message is tsc's: its column is 1-based as printed, where esbuild's is not. */
@@ -226,6 +239,15 @@ export function npmEnvironmentFailure(text: string): boolean {
 /** Node's refusal of a local pipe or port in a failed build's output (tsx opens one): a sandbox without network (BB-094). Null when there is none. */
 export function localRefusal(text: string): string | null {
   return /\b(?:listen|connect) (?:EPERM|EACCES)\b/.exec(text)?.[0] ?? null;
+}
+
+/** esbuild's own words when its program in node_modules is not this machine's, or is not there (BB-159): what npm ci mends. */
+const ESBUILD_PROGRAM =
+  /You installed esbuild for another platform than the one you're currently using\.|The package "@esbuild\/[^"\s]+" could not be found, and is needed by esbuild|Host version "[^"\s]*" does not match binary version "[^"\s]*"/;
+
+/** The line of a failed build that says esbuild cannot run from this node_modules, in esbuild's words; null when there is none. */
+export function esbuildProgramFailure(text: string): string | null {
+  return ESBUILD_PROGRAM.exec(stripUnsafe(text))?.[0] ?? null;
 }
 
 // ---------------------------------------------------------------------------

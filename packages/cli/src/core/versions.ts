@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
@@ -164,17 +164,20 @@ const PACKAGE_TABLE = /^\[\[\s*package\s*\]\]\s*(?:#.*)?$/;
  * starts at `[[package]]`, and its `name = "…"` and `version = "…"` lines
  * follow. Any other table (`[[patch.unused]]`, which cargo writes for an
  * unused [patch] entry, `[metadata]`) is not a package, and its name and
- * version keys are not read (BB-055).
+ * version keys are not read (BB-055). Nor is the app's own package, `own`: the
+ * one of that name with no `source` (BB-175).
  */
-export function parseCargoLock(text: string): Map<string, string[]> {
+export function parseCargoLock(text: string, own?: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let name: string | null = null;
   let version: string | null = null;
+  let source = false;
   let inPackage = false;
   const flush = () => {
-    if (name !== null && version !== null) out.set(name, [...(out.get(name) ?? []), version]);
+    if (name !== null && version !== null && (source || name !== own)) out.set(name, [...(out.get(name) ?? []), version]);
     name = null;
     version = null;
+    source = false;
   };
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -184,9 +187,10 @@ export function parseCargoLock(text: string): Map<string, string[]> {
       continue;
     }
     if (!inPackage) continue;
-    const m = /^(name|version)\s*=\s*"([^"]*)"\s*$/.exec(line);
+    const m = /^(name|version|source)\s*=\s*"([^"]*)"\s*$/.exec(line);
     if (m) {
       if (m[1] === 'name') name = m[2];
+      else if (m[1] === 'source') source = true;
       else version = m[2];
     }
   }
@@ -207,7 +211,7 @@ export function nextLinesFor(appMinor: string | null): string[] {
 }
 
 /** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
-const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
+export const RELEASE_CRATES = ['forma-server', 'forma-ir', 'forma-ir-derive'] as const;
 
 /** The packages of one side as a sentence names them, by version: `3.2.0 (@getforma/core, @getforma/build) and 3.1.0 (@getforma/router)`. */
 function sideInText(side: readonly Mismatch[]): string {
@@ -229,11 +233,11 @@ function pinnedCrates(project: Project, minor: string): string[] {
     if (typeof table !== 'object' || table === null) continue;
     for (const [key, value] of Object.entries(table)) {
       tables.push(value);
-      const version = typeof value === 'object' && value !== null && !Array.isArray(value) ? value.version : value;
-      if (!(RELEASE_CRATES as readonly string[]).includes(key) || typeof version !== 'string') continue;
-      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`.
-      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)/, '^')).join(' ');
-      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(key);
+      const { package: crate = key, version } = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : { version: value };
+      if (typeof crate !== 'string' || !(RELEASE_CRATES as readonly string[]).includes(crate) || typeof version !== 'string') continue;
+      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`, but not one with a wildcard (BB-174).
+      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)(?!\d+(?:\.\d+)*\.[*xX])/, '^')).join(' ');
+      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(crate);
     }
   }
   return RELEASE_CRATES.filter((name) => found.has(name));
@@ -277,6 +281,17 @@ function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
+/** Whether a Cargo.toml is in a folder above the app's `root`: cargo may take the app for a member of its workspace. Existence only: nothing there is read. */
+function cargoTomlAbove(root: string): boolean {
+  for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'Cargo.toml'))) return true;
+  }
+  return false;
+}
+
+/** The info line for crate versions that were not compared (BB-166). */
+const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a Cargo.toml in a folder above the app, cargo may use another Cargo.lock";
+
 /**
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed.
@@ -310,6 +325,9 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   // nothing about it.
   const appPackage = appPackageInfo(project);
   if (appPackage !== null) info.push(appPackage);
+  if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
+  const server = serverNear(project);
+  if (server !== null) info.push(server.line);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
@@ -364,12 +382,19 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const lock = read.ok ? read.text : null;
     if (!read.ok && read.why !== 'missing') info.push(`${notReadInfo('Cargo.lock', read.why)}; the crate versions are unread`);
     if (lock !== null) {
-      const crates = parseCargoLock(lock);
-      for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
+      const cargo = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
+      const doc = cargo.ok ? readToml(cargo.text) : null;
+      const own = doc?.package;
+      const crates = parseCargoLock(lock, typeof own === 'object' && own !== null && !Array.isArray(own) && typeof own.name === 'string' ? own.name : undefined);
+      // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read this one.
+      const compared = doc?.workspace !== undefined || !cargoTomlAbove(project.root);
+      if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);
+      if (compared) for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
         if (!found) continue;
         versions[key] = shownVersion(found[0]);
+        if (!compared) continue;
         for (const v of found) {
           if (projectMinor(v) !== cliMinor) {
             mismatch(crate, v);

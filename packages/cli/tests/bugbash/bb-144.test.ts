@@ -25,8 +25,8 @@ const MAIN = 'fn main() { web::run(); }\n';
 const NO_FOLDER = 'no #[folder';
 
 /** A stack app with these files; build.ts writes admin/<outputDir>. */
-function app(files: Record<string, string>, outputDir = 'dist'): string {
-  const root = makeStack(tempDir());
+function app(files: Record<string, string>, outputDir = 'dist', dir = tempDir()): string {
+  const root = makeStack(dir);
   write(
     path.join(root, 'admin', 'build.ts'),
     `import { build } from '@getforma/build';
@@ -139,6 +139,22 @@ describe('a crate inside the app that could not be read: nothing is claimed (BB-
     expect(r.info).not.toContain(NO_FOLDER);
     expect(pageStruct(scan, 'home')).toBe('unknown');
     expect(routeRegistered(scan, '/')).toBe('unknown');
+  });
+
+  it('crates outside the app, as in a monorepo: said once (D74(d))', () => {
+    const top = tempDir();
+    for (const name of ['web', 'models']) {
+      write(path.join(top, name, 'Cargo.toml'), PACKAGE(name));
+      write(path.join(top, name, 'src', 'lib.rs'), PAGE);
+    }
+    const root = app({ ...main, 'Cargo.toml': `${PACKAGE('app')}[dependencies]\nweb = { path = "../web" }\nmodels = { path = "../models" }\n` }, 'dist', path.join(top, 'app'));
+    const scan = scanRust(root);
+    expect(scan).toMatchObject({ read: true, whole: false, unknown: ['a crate outside the app was not read'] });
+    expect(scan.files.filter((f) => !f.startsWith(root))).toEqual([]);
+    const r = dist(root);
+    expect(r).toMatchObject({ link: { state: 'unknown' }, codes: [] });
+    expect(r.info).not.toContain(NO_FOLDER);
+    expect(homePage(root)).toMatchObject({ rust_struct: 'unknown', rust_route: 'unknown' });
   });
 
   it.skipIf(process.platform === 'win32')('a crate folder in the app that leads outside it is not read', () => {

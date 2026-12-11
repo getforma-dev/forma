@@ -150,6 +150,19 @@ describe("Rust's pretty Debug form of a server error is read as its one-line for
     expect(parseServerLog(log, ctx).map((d) => d.prop_path)).toContain('label');
   });
 
+  it('a tracing event that holds an error is no part of the line before it, whatever that ends with', () => {
+    const ctx = context();
+    const event = (level: string, text: string) => `2026-12-10T04:00:00.000000Z ${level} app: ${text}\n`;
+    for (const error of [PROPS_LINES, list(PROPS_LINES)]) {
+      const refused = event('ERROR', `bind failed: ${error}`);
+      const want = parseServerLog(refused, ctx);
+      expect(want).toHaveLength(1);
+      for (const before of [event(' INFO', 'the routes: ['), event(' WARN', 'the state: State {'), 'the routes: [\n']) {
+        expect(parseServerLog(`${before}${refused}`, ctx), before).toEqual(want);
+      }
+    }
+  });
+
   it("a String that main returned as its error holds it", () => {
     const ctx = context();
     expect(parseServerLog(`Error: ${JSON.stringify(list(PROPS_LINES))}\n`, ctx)).toEqual(parseServerLog(`${PROPS}\n`, ctx));

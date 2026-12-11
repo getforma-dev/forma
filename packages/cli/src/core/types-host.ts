@@ -15,7 +15,7 @@
 
 import { getHeapStatistics } from 'node:v8';
 import { Worker } from 'node:worker_threads';
-import { CliRefusal, type CliCode } from './codes.js';
+import { brokenInstall, CliRefusal, type CliCode } from './codes.js';
 import type { Project } from './project.js';
 import type { TypesLayer } from './types.js';
 
@@ -30,7 +30,7 @@ export interface TypesRequest {
 export type TypesReply = { id: number } & ({ layer: TypesLayer } | { refusal: { code: CliCode; message: string; next: string[]; detail?: Record<string, unknown> } });
 
 export interface TypesWorker {
-  /** The types layer of an app, as typesLayer gives it; n/a when the worker stalled or died. */
+  /** The types layer of an app, as typesLayer gives it; n/a when the worker stalled or died, CLI-003 when its own file is not there (BB-158). */
   layer(project: Project): Promise<TypesLayer>;
   /** Ends the session and the worker at once: a call still in it is n/a. */
   close(): Promise<void>;
@@ -48,7 +48,7 @@ const WORKER_FILE = new URL('./types-worker.js', import.meta.url);
 interface Live {
   worker: Worker;
   /** The calls it has not answered, each ended by its reply, or by the reason there is none. */
-  pending: Map<number, (end: TypesReply | string) => void>;
+  pending: Map<number, (end: TypesReply | CliRefusal | string) => void>;
 }
 
 /** An error's code, in brackets, or nothing: never its message, which may hold a path. */
@@ -58,7 +58,8 @@ function shownCode(err: unknown): string {
 }
 
 /** Why a worker that died gave no answer. */
-function deathReason(err: unknown): string {
+function deathReason(err: unknown): CliRefusal | string {
+  if (['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND'].includes((err as NodeJS.ErrnoException | null)?.code ?? '')) return brokenInstall();
   if ((err as NodeJS.ErrnoException | null)?.code === 'ERR_WORKER_OUT_OF_MEMORY') return "the app's TypeScript ran out of memory";
   return `the app's TypeScript stopped before it answered${shownCode(err)}`;
 }
@@ -76,7 +77,7 @@ export function typesWorker(options: TypesWorkerOptions = {}): TypesWorker {
   let nextId = 1;
 
   /** Lets go of a worker: every call it holds ends with `reason`. */
-  function lose(live: Live, reason: string): void {
+  function lose(live: Live, reason: CliRefusal | string): void {
     if (current === live) current = null;
     for (const end of [...live.pending.values()]) end(reason);
   }
@@ -98,7 +99,7 @@ export function typesWorker(options: TypesWorkerOptions = {}): TypesWorker {
     return live;
   }
 
-  function ask(project: Project): Promise<TypesReply | string> {
+  function ask(project: Project): Promise<TypesReply | CliRefusal | string> {
     return new Promise((resolve) => {
       const live = (current ??= start());
       const id = nextId++;
@@ -119,6 +120,7 @@ export function typesWorker(options: TypesWorkerOptions = {}): TypesWorker {
     async layer(project) {
       const end = closed ? 'the session has ended' : await ask(project).catch(startReason);
       if (typeof end === 'string') return { state: 'n/a', info: [`types layer n/a: ${end}`], diagnostics: [] };
+      if (end instanceof CliRefusal) throw end;
       if ('layer' in end) return end.layer;
       const { code, message, next, detail } = end.refusal;
       throw new CliRefusal(code, message, next, detail);

@@ -48,13 +48,16 @@ It needs Node.js 22 or later; `forma verify full` also needs cargo.
 forma info                       # the app: root, versions, pages, routes, modes, Rust props structs, navigation groups
 forma check                      # static check, runs nothing: compiler, lint and TypeScript findings at file:line
 forma verify build               # the frontend build, with its findings
-forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route without a parameter
+forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route without a parameter in build.ts
 forma explain <CODE>             # why, the fix, and a failing and a passing example
 forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
 forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
 forma new <name> --template minimal|native-router|dashboard [--agents <client>]
 forma mcp                        # from 3.2.2: the read-only tools for an MCP client; 3.2.1 writes no MCP config
 ```
+
+forma reads a Rust server only where `Cargo.toml` stands beside
+`admin/package.json`.
 
 `--json` gives machine output and `--help` lists a command's flags;
 `forma --version` prints the version. More flags: `forma check --no-types`
@@ -75,9 +78,10 @@ server log; `forma verify full --timeout <seconds>` (default 540);
    The first run compiles Rust: allow 10 minutes, or run it in the background.
 
 A clean `forma check` is not done: only `verify full` builds the app, starts
-its server and requests each page without a parameter in its route (open one
-like `/blog/:slug` yourself). It runs the app's `main()`, so never run it with
-production credentials in the environment.
+its server and requests each route without a parameter in build.ts (open one
+like `/blog/:slug`, and the other routes of `src/main.rs`, yourself). It runs
+the app's `main()`, so never run it with production credentials in the
+environment.
 
 ## Exit statuses
 
@@ -125,11 +129,11 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 | Code | Meaning |
 | --- | --- |
-| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line) |
+| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line), or `package.json` does not parse |
 | `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
 | `VERIFY-003` | The app's server exited before verify finished its requests |
 | `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
-| `VERIFY-005` | The server never printed a `FORMA_LISTENING` address (30 s) |
+| `VERIFY-005` | The server printed no `FORMA_LISTENING` line on stdout (30 s) |
 
 ## Development
 
@@ -241,10 +245,14 @@ in the table below.
 - `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports; `CHECK-102` (a note), a mounted SSR page
+  entry and the modules it imports (one outside the app root is named in an info
+  line, not read); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
-  entries are not a plain literal, so the check could not find the pages
-  without running it and points to `forma verify build`;
+  entries are not a plain literal, or that has no `entryPoints`, so the check
+  could not find the pages without running it and points to `forma verify build`;
+  `CHECK-001`, a file that the build will open and that is not there: a browser
+  page's entry, a relative import in its modules, or (a note) a navigation
+  group's client;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it.
@@ -279,8 +287,9 @@ and TypeScript sees any other such file (over 16 MiB there) as missing, named
 in one info line.
 
 `forma check` exits 2 only when an error-severity finding exists (D45). Notes
-and warnings (`CHECK-102`, `CHECK-103`, a non-strict compiler note, a TypeScript warning)
-are listed, but the check exits 0 with `ok: true` (`done` stays false).
+and warnings (`CHECK-102`, `CHECK-103`, `CHECK-001` of a navigation group's
+client, a non-strict compiler note, a TypeScript warning) are listed, but the
+check exits 0 with `ok: true` (`done` stays false).
 
 `forma info` lists each page `admin/build.ts` declares: its routes, the mode
 build.ts declares (`ssr` or `browser`), the mode the last build left in
@@ -312,9 +321,11 @@ pages follow, `cursor` and a `forma info --cursor <n>` next line name the rest.
 `src/commands/verify.ts`) is the one command that executes, and `verify full`
 is the done command: the app's `build:ssr` (else `build`) script through npm,
 then `cargo build --locked`, then the app binary on a free loopback port and
-one GET per route without a parameter. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
-RENDER and rustc findings come back in `forma-verify/1`, with the `dist` mode it
-leaves and `stale:true` when an input changed mid-run. Every child runs in its
+one GET per route without a parameter in build.ts. BUILD, BIND (with the TypeScript and Rust locations), LOAD,
+RENDER and rustc findings come back in `forma-verify/1`, with the count of errors as
+`errors`, the `dist` mode it leaves, `stale:true` when an input changed mid-run,
+and, where a failed step has a finding with no place, the last lines its tool
+printed as `output` (its `step` and `lines`). Every child runs in its
 own process group, recorded in `target/forma-cli/verify.pid` and watched by a
 stdin-EOF watchdog, so killing the CLI leaves no process behind. One verify
 runs per app: it holds `target/forma-cli/verify.pid.lock` (an exclusive

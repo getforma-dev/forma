@@ -162,7 +162,7 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.
   const compiler = CLI_CATALOGUE[code];
   if (compiler && code.startsWith('CHECK-')) {
-    return { family: 'CHECK', title: compiler.title, why: `${compiler.why} forma check lists it as an error (exit 2).`, fix: compiler.fix };
+    return { family: 'CHECK', title: compiler.title, why: `${compiler.why} forma check lists it as an error (exit 2); a navigation group's client file that is not there is a note (exit 0).`, fix: compiler.fix };
   }
   const verify = VERIFY_CATALOGUE[code];
   if (verify && code.startsWith('VERIFY-')) {
