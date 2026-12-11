@@ -20,7 +20,7 @@
 
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { embedFoldersIn, scanRustSource, RUST_FILE_CAP } from '../../src/core/rust-scan.js';
+import { embedFoldersIn, scanRustSource, stringLiteral, RUST_FILE_CAP } from '../../src/core/rust-scan.js';
 
 const FILE = '/app/src/main.rs';
 const BOUND_MS = 2_000;
@@ -219,6 +219,101 @@ describe('BB-071: the Rust scan takes linear time on brackets left open', () => 
       if (now !== was) differ.push(code.toString(16));
     }
     expect(differ).toEqual([]);
+  });
+
+  // Added after the second review (PR #272): two shapes that still grew with
+  // the square. Every derive of a run before one struct read that struct's
+  // whole body again and kept its own list of the fields: 4.2 s at 2,000
+  // derives before 6,000 fields, and a heap abort at 5,952 before 17,857
+  // (258 KB). And a field attribute that holds the next struct was searched
+  // for a rename quote by quote, once per level: 5.9 s at 15,000 levels.
+  it(`a run of #[derive(PageProps)] before one struct with many fields: under ${BOUND_MS} ms, the struct read once`, { timeout: 900_000 }, () => {
+    // The smaller size comes first: before the fix it fails on time, and the larger one (a heap abort then) is never reached.
+    for (const [derives, fieldCount] of [
+      [3_000, 9_000],
+      [20_000, 60_000],
+    ]) {
+      const src = HEAD + '#[derive(PageProps)] '.repeat(derives) + 'struct A { ' + 'a: u8, '.repeat(fieldCount) + '}\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      let structs: ReturnType<typeof scanRustSource>['structs'] = [];
+      const ms = fastest(() => {
+        structs = scanRustSource(src, FILE).structs;
+      });
+      expect(ms, `${derives} derives before ${fieldCount} fields`).toBeLessThan(BOUND_MS);
+      // The answer is the one the scan gave: one entry for each derive of the run, each with every field.
+      expect(structs.length).toBe(derives);
+      expect(structs.every((st) => st.name === 'A' && st.line === 3 && Array.isArray(st.fields) && st.fields.length === fieldCount)).toBe(true);
+      const fields = structs[derives - 1].fields;
+      expect(Array.isArray(fields) && fields[0]).toEqual({ name: 'a', type: 'u8' });
+      expect(Array.isArray(fields) && fields[fieldCount - 1]).toEqual({ name: 'a', type: 'u8' });
+    }
+  });
+
+  const renameNests: Array<[string, string, number]> = [
+    ['the next struct', ') ] a: u8 } ', 15_000],
+    ['the next struct and then a quote', '"" ) ] a: u8 } ', 15_000],
+  ];
+  for (const [name, close, count] of renameNests) {
+    it(`PageProps structs closed one inside the other under a #[props(rename = r".." attribute that holds ${name}, ${count} levels: under ${BOUND_MS} ms`, { timeout: 900_000 }, () => {
+      const src = HEAD + '#[derive(PageProps)] struct A { #[props(rename = r" " '.repeat(count) + close.repeat(count) + '\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      let structs: ReturnType<typeof scanRustSource>['structs'] = [];
+      const ms = fastest(() => {
+        structs = scanRustSource(src, FILE).structs;
+      });
+      expect(ms).toBeLessThan(BOUND_MS);
+      expect(structs.length).toBe(count);
+      expect(structs.every((st) => Array.isArray(st.fields) && st.fields.length === 1 && st.fields[0].name === 'a' && st.fields[0].type === 'u8')).toBe(true);
+    });
+  }
+
+  // The two below hold at this commit and before it: they pin what a rename is read as.
+  it('a rename is read from its attribute alone: a raw string, a plain one, and an attribute that holds more', () => {
+    const one = (attr: string) => scanRustSource(`#[derive(PageProps)]\nstruct A { #[${attr}] a: u8 }\n`, FILE).structs;
+    const field = (rename?: string) => [{ name: 'A', file: FILE, line: 2, fields: [rename === undefined ? { name: 'a', type: 'u8' } : { name: 'a', type: 'u8', rename }] }];
+    expect(one('props(rename = "n")')).toEqual(field('n'));
+    expect(one(' props ( rename = "a\\"b\\n" ) ')).toEqual(field('a"b\n'));
+    expect(one('props(rename = r"n")')).toEqual(field('n'));
+    expect(one('props(rename = r#"a"b"#)')).toEqual(field('a"b'));
+    expect(one('props(rename = r" " #[derive(PageProps)] struct B { #[props(rename = r" " ) ] a: u8 } )')[0].fields).toEqual([{ name: 'a', type: 'u8' }]);
+    // The ends fit a raw string, so what stands between them is the name, as it was.
+    expect(one('props(rename = r"a" x "b")')).toEqual(field('a" x "b'));
+    // Not a rename: a hash the raw string did not open with, more after the string, a line break after a backslash, no string.
+    expect(one('props(rename = r"n"#)')).toEqual(field());
+    expect(one('props(rename = "n" "m")')).toEqual(field());
+    expect(one('props(rename = "n") ()')).toEqual(field());
+    expect(one('props(rename = "a\\\nb")')).toEqual(field());
+    expect(one('props(rename = n)')).toEqual(field());
+    expect(one('props(rename = )')).toEqual(field());
+    expect(one('serde(rename = "n")')).toEqual(field());
+  });
+
+  it('a rename is read as it was: 20000 seeded attributes against the pattern the scan used', () => {
+    const was = /^\s*props\s*\(\s*rename\s*=\s*("(?:[^"\\]|\\.)*"|r#*"[\s\S]*?"#*)\s*\)\s*$/;
+    const next = prng(711);
+    const lead = ['props(rename = ', 'props(rename = ', 'props ( rename = ', ' props(rename=', 'props(rename', 'props(', ''];
+    const parts = ['"n"', '"n"', '"a\\"b"', '"a\\nb"', '"a\\qb"', '"a\\\nb"', 'r"n"', 'r"n"', 'r#"n"#', 'r##"n"#', 'r#"n"', 'r', '"', '"', '#', '#', ')', ')', ')', '(', ' ', ' ', '\n', '\\', 'x', '=', 'rename', 'props'];
+    let read = 0;
+    let renamed = 0;
+    for (let k = 0; k < 20_000; k++) {
+      let attr = lead[Math.floor(next() * lead.length)];
+      const count = 1 + Math.floor(next() * 4);
+      for (let j = 0; j < count; j++) attr += parts[Math.floor(next() * parts.length)];
+      // Half of them end as a rename does.
+      if (next() < 0.5) attr += next() < 0.5 ? ')' : ' ) ';
+      const structs = scanRustSource(`#[derive(PageProps)] struct A { #[${attr}] a: u8 }`, FILE).structs;
+      const fields = structs.length === 1 ? structs[0].fields : 'unknown';
+      // An attribute that leaves a string or a bracket open takes the field with it: nothing to compare.
+      if (!Array.isArray(fields) || fields.length !== 1 || fields[0].name !== 'a' || fields[0].type !== 'u8') continue;
+      read++;
+      const m = was.exec(attr);
+      const expected = m ? (stringLiteral(m[1]) ?? undefined) : undefined;
+      if (expected !== undefined) renamed++;
+      expect(fields[0].rename, JSON.stringify(attr)).toBe(expected);
+    }
+    // The attributes are read often enough, with and without a rename, to tell the two readings apart.
+    expect(read).toBeGreaterThan(5_000);
+    expect(renamed).toBeGreaterThan(500);
   });
 
   it('the scan still reads what it read: closed forms beside the open ones', () => {
