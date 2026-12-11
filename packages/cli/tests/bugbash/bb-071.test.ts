@@ -103,6 +103,47 @@ describe('BB-071: the Rust scan takes linear time on brackets left open', () => 
     });
   }
 
+  // Added after the review of the first fix (PR #272): two shapes that still
+  // grew with the square once the bracket walks were lookups. A run of
+  // attributes before one struct was stepped over again from every derive in
+  // it (skipAttrsAndVis, a site in the triage's class audit): 44 s at 40,000.
+  // And a struct whose field holds the next struct kept, as that field's type,
+  // the folded text of everything inside it: 19 s and 1.8 billion characters
+  // of type text at 10,000 levels, and a heap abort at 20,000 (728 KB).
+  it(`40000 x #[derive(PageProps)] before one struct: under ${BOUND_MS} ms`, { timeout: 600_000 }, () => {
+    const count = 40_000;
+    const src = HEAD + '#[derive(PageProps)] '.repeat(count) + 'struct A;\n';
+    expect(src.length).toBeLessThan(RUST_FILE_CAP);
+    let structs: ReturnType<typeof scanRustSource>['structs'] = [];
+    const ms = fastest(() => {
+      structs = scanRustSource(src, FILE).structs;
+    });
+    expect(ms).toBeLessThan(BOUND_MS);
+    // The answer is the one the scan gave: every derive in the run is on that struct.
+    expect(structs.length).toBe(count);
+    expect(structs.every((st) => st.name === 'A' && st.line === 3 && Array.isArray(st.fields) && st.fields.length === 0)).toBe(true);
+  });
+
+  for (const count of [10_000, 28_000]) {
+    it(`PageProps structs closed one inside the other, ${count} levels: under ${BOUND_MS} ms, and the answer no larger than the file`, { timeout: 600_000 }, () => {
+      const src = HEAD + '#[derive(PageProps)] struct A { a: '.repeat(count) + 'u8 ' + '}'.repeat(count) + '\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      let structs: ReturnType<typeof scanRustSource>['structs'] = [];
+      const ms = fastest(() => {
+        structs = scanRustSource(src, FILE).structs;
+      });
+      expect(ms).toBeLessThan(BOUND_MS);
+      expect(structs.length).toBe(count);
+      let typeText = 0;
+      for (const st of structs) if (st.fields !== 'unknown') for (const f of st.fields) typeText += f.type.length;
+      expect(typeText).toBeLessThan(src.length);
+      // The innermost struct is read as before; one whose field holds the rest of the file is not guessed at.
+      expect(structs[count - 1].fields).toEqual([{ name: 'a', type: 'u8' }]);
+      expect(structs[count - 2].fields).toEqual([{ name: 'a', type: '#[derive(PageProps)] struct A { a: u8 }' }]);
+      expect(structs[0].fields).toBe('unknown');
+    });
+  }
+
   it('the scan still reads what it read: closed forms beside the open ones', () => {
     const src = `${HEAD}        .route("/a", get(a))\n        .route("/b", get(b));\n    pages.bind::<Home>("home");\n}\nmod pages;\n#[derive(PageProps)]\nstruct Home { title: String, tags: Vec<Option<String>> }\n${'.route('.repeat(2_000)}\n`;
     const scan = scanRustSource(src, FILE);
