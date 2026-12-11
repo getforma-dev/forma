@@ -241,7 +241,8 @@ in the table below.
 - `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports; `CHECK-102` (a note), a mounted SSR page
+  entry and the modules it imports (one outside the app root is named in an info
+  line, not read); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
   entries are not a plain literal, so the check could not find the pages
   without running it and points to `forma verify build`;

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-167): `forma check` names a module outside the app root
+  that a page imports and its lint layer does not read. Before, a fault there
+  was "no findings", with nothing said.
+
 - Bug bash round 6 (BB-165): a build() call with no entryPoints (a misspelt key)
   is a page list that was not read, in `forma check` (CHECK-103) and `forma info`
   ("pages: unknown"). Before: "declares no server-rendered entry", "pages: 0".

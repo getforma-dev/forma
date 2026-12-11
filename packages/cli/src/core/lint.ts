@@ -72,6 +72,7 @@ const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
 const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
+const NODE_MODULES = /[\\/]node_modules[\\/]/;
 /** The reference's bound on one entry's module graph. */
 const MAX_GRAPH_FILES = 5000;
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'comments', 'leadingComments', 'trailingComments', 'innerComments', 'range', 'tokens']);
@@ -549,21 +550,15 @@ export function resolveRelative(fromDir: string, specifier: string): string | nu
   return candidates.find(isFile) ?? null;
 }
 
-function insideRoot(root: string, file: string): boolean {
-  try {
-    return isInsideRel(path.relative(root, realpathSync.native(file)));
-  } catch {
-    return false;
-  }
-}
-
 /**
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
- * a regular file, over the cap, unreadable); and the bound itself, when
- * modules were left unvisited past it.
+ * a regular file, over the cap, unreadable); one whose real path, given, is
+ * outside the app root (BB-167); and the bound itself, when modules were left
+ * unvisited past it.
  */
 export interface WalkHooks {
+  onOutside?: (real: string) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }) => void;
   onUnread?: (file: string, why: NotRead) => void;
   onBound?: (max: number) => void;
@@ -578,7 +573,17 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     const file = queue.shift()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!insideRoot(root, file)) continue;
+    let real: string;
+    try {
+      real = realpathSync.native(file);
+    } catch {
+      continue;
+    }
+    if (!isInsideRel(path.relative(root, real))) {
+      // A linked package's file is passed over without a word, as the types layer does.
+      if (!NODE_MODULES.test(real)) hooks.onOutside?.(real);
+      continue;
+    }
     const analysis = readAnalysis(file);
     if ('why' in analysis) {
       hooks.onUnread?.(file, analysis.why);
@@ -588,7 +593,7 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
     for (const specifier of analysis.imports) {
       const resolved = resolveRelative(path.dirname(file), specifier);
-      if (!resolved || seen.has(resolved) || /[\\/]node_modules[\\/]/.test(resolved)) continue;
+      if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
       if (!SOURCE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) continue;
       queue.push(resolved);
     }
@@ -620,6 +625,8 @@ export interface LintLayer {
    * once. The command asks the installed esbuild about each (D68c).
    */
   unparsed: UnparsedFile[];
+  /** The modules outside the app root that pages import, which are not read (BB-167): each one's info line, without the layer's name. */
+  outside: Set<string>;
 }
 
 export interface LintOptions {
@@ -650,7 +657,7 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
 
 /** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
 export function lintLayer(project: Project, config: BuildConfig | null, ctx: PathContext, options: LintOptions = {}): LintLayer {
-  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], unparsed: [] };
+  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], unparsed: [], outside: new Set() };
   if (!config) {
     layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
     return layer;
@@ -731,6 +738,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const { page, file, browser } of files) {
       const hooks: WalkHooks = {
         onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
+        onOutside: (real) => layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`),
         // A browser page's files are read by this layer alone: each one it
         // could not check is said (a server-rendered page's are the compiler layer's).
         ...(browser
