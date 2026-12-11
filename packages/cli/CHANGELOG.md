@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-145): a PropsError or IrLoadError printed by `{:#?}` or
+  `dbg!` is read as its one-line form is, by `check --log` and `verify full`;
+  and VERIFY-003's cause is never a line of brackets and commas only.
+
 - Bug bash round 5 (BB-133): a RENDER or BIND finding keeps both places in
   tracing's `.pretty()` format too: its `, name: value` fields, as the default
   ` name=value` ones, are no part of the error.

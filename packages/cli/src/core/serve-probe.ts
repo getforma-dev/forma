@@ -363,6 +363,8 @@ const PANIC = /\bpanicked at (.*)$/;
 /** What ends a panic's text: a blank line, Rust's own `note:`, or the backtrace; after its first line also an Error line or a log line. */
 const PANIC_END = /^(?:$|note:|stack backtrace:)/;
 const ERROR_START = /^[Ee]rror\b/;
+/** A line that says nothing: blank, or brackets and commas only (how a pretty Debug form ends, BB-145). */
+const SAYS_NOTHING = /^[[\](){}, ]*$/;
 
 /** The last line that passes `test`, or undefined. */
 function last(lines: readonly string[], test: (line: string) => boolean): string | undefined {
@@ -385,7 +387,7 @@ function namedCause(lines: readonly string[]): string | undefined {
     lastPanic(lines) ??
     last(lines, (l) => ERROR_START.test(l)) ??
     last(lines, (l) => logLevel(l) === 'ERROR') ??
-    last(lines, (l) => l !== '' && logLevel(l) === null)
+    last(lines, (l) => !SAYS_NOTHING.test(l) && logLevel(l) === null)
   );
 }
 
@@ -394,11 +396,12 @@ function namedCause(lines: readonly string[]): string | undefined {
  * its stderr, then its stdout: the last panic with its text, else the last
  * line that starts with Error, else the last ERROR log line, else the last
  * line that is no log line; and when both hold log lines only, the last of
- * them. Null when the server printed nothing but its listen line.
+ * them. Never a line that says nothing (SAYS_NOTHING). Null when the server
+ * printed nothing but its listen line.
  */
 export function exitCause(stderr: string, stdout: string): string | null {
   const read = (text: string) => text.split(/\r?\n/).map(stripUnsafe).filter((l) => !LISTENING.test(l));
   const err = read(stderr);
   const out = read(stdout);
-  return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], Boolean) ?? null;
+  return namedCause(err) ?? namedCause(out) ?? last([...out, ...err], (l) => !SAYS_NOTHING.test(l)) ?? null;
 }

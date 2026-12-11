@@ -9,7 +9,8 @@
 // cargo workspace root (rustFile).
 // The Debug form of the same errors (`PropsError { code: "BIND-101", .. }`,
 // `IrLoadError { .. }`), as unwrap, expect and `{e:?}` print it, bare or
-// quoted, is read as the Display form is (BB-099, debugFindings).
+// quoted, is read as the Display form is (BB-099, debugFindings), and so is the
+// pretty Debug form over several lines (`{e:#?}`, dbg!; BB-145, joinDebug).
 // BIND-201 (an extra Rust field) is a tracing WARN line on stdout, with ANSI
 // codes even when piped, and the server still starts: a warning. A RENDER code
 // at request time is a tracing ERROR line on stdout: forma-server's Display for
@@ -63,14 +64,23 @@ const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
 // The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
 // prints crates/forma-ir/src/props/mod.rs and crates/forma-server/src/ir.rs.
 // Linear: a string is read to its closing quote, which a second head's own
-// quotes are, so no text is read by two tries.
+// quotes are, so no text is read by two tries. The commas and spaces that may
+// stand before a closing bracket are the pretty form's, on one line (joinDebug).
 const DEBUG_STRING = String.raw`"([^"\\]*(?:\\.[^"\\]*)*)"`;
-const DEBUG_SOURCE = String.raw`(?:None|Some\(PropsSource \{ file: ${DEBUG_STRING}, line: (\d+), column: (\d+) \}\))`;
+const DEBUG_SOURCE = String.raw`(?:None|Some\( ?PropsSource \{ file: ${DEBUG_STRING}, line: (\d+), column: (\d+),? \},? ?\))`;
 const DEBUG_ERROR = new RegExp(
-  String.raw`PropsError \{ code: "((?:BIND|RENDER)-\d{3})", route: ${DEBUG_STRING}, path: ${DEBUG_STRING}, message: ${DEBUG_STRING}, typescript: ${DEBUG_SOURCE}, rust: ${DEBUG_SOURCE} \}` +
-    String.raw`|IrLoadError \{ route: ${DEBUG_STRING}, ir_file: ${DEBUG_STRING}, reason: ${DEBUG_STRING} \}`,
+  String.raw`PropsError \{ code: "((?:BIND|RENDER)-\d{3})", route: ${DEBUG_STRING}, path: ${DEBUG_STRING}, message: ${DEBUG_STRING}, typescript: ${DEBUG_SOURCE}, rust: ${DEBUG_SOURCE},? \}` +
+    String.raw`|IrLoadError \{ route: ${DEBUG_STRING}, ir_file: ${DEBUG_STRING}, reason: ${DEBUG_STRING},? \}`,
   'g',
 );
+/** How a line ends where the pretty Debug form of an error opens. */
+const DEBUG_OPEN = /\b(?:PropsError|IrLoadError) \{$/;
+/** How a line inside that form ends, after a capture prefix: a field, or brackets. */
+const DEBUG_PART = new RegExp(
+  String.raw`(?:^|\s)(?:(?:code|route|path|message|file|ir_file|reason): ${DEBUG_STRING},|(?:line|column): \d+,|(?:typescript|rust): (?:None,|Some\()|PropsSource \{|[}\)],?)$`,
+);
+/** The most lines of that form after its first: a PropsError with both places. */
+const DEBUG_LINES = 19;
 /** The most times a Debug form is quoted again (a String's own Debug form is one; an error that wraps it, two). */
 const DEBUG_QUOTES = 3;
 /** A String that main returned as its error, or that unwrap met, as Rust prints it: its Debug form. */
@@ -432,7 +442,7 @@ interface TracingEvent {
 const JSON_HEAD = new Set(['timestamp', 'level', 'message', 'target', 'filename', 'line_number', 'threadName', 'threadId', 'span', 'spans']);
 
 /** The lines of a field's value. */
-const fieldLines = (v: unknown): string[] => (typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).replace(ANSI, '').trim().split(/\r?\n/);
+const fieldLines = (v: unknown): string[] => joinDebug((typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).replace(ANSI, '').trim().split(/\r?\n/));
 
 /**
  * The event of a line (ANSI stripped, trimmed) that is one JSON object with a
@@ -676,6 +686,40 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
   };
 }
 
+/** The lines of an error's pretty Debug form after the one at `at`, where it opens; null when they are not all there. */
+function debugBlock(lines: readonly string[], at: number): string[] | null {
+  const parts: string[] = [];
+  for (let open = 1; open > 0; ) {
+    const part = parts.length < DEBUG_LINES ? DEBUG_PART.exec(logLine(lines[at + parts.length + 1] ?? ''))?.[0].trim() : undefined;
+    if (part === undefined) return null;
+    parts.push(part);
+    if (/[{(]$/.test(part)) open++;
+    else if (/^[})]/.test(part)) open--;
+  }
+  return parts;
+}
+
+/**
+ * `lines`, each error that Rust printed in its pretty Debug form (`{:#?}`,
+ * dbg!) joined into one line, as its one-line form is (BB-145), and to the
+ * line its list opens on (`bind failed: [`), whose level it then has. Linear:
+ * an error's form is at most DEBUG_LINES lines, and no line opens two.
+ */
+function joinDebug(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  let listed = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = logLine(lines[i]);
+    const block = DEBUG_OPEN.test(line) ? debugBlock(lines, i) : null;
+    const text = block ? [line, ...block].join(' ') : lines[i];
+    if (block && listed) out[out.length - 1] += ` ${text}`;
+    else out.push(text);
+    listed = block ? text.endsWith(',') : /[[(]$/.test(line);
+    i += block?.length ?? 0;
+  }
+  return out;
+}
+
 /**
  * The findings of the errors `text` holds in their Debug form (BB-099), each
  * the one its Display form gives; none when it holds no such error. A Debug
@@ -735,7 +779,7 @@ function messageFindings(message: string, severity: 'error' | 'warning', ctx: Re
  */
 function bareFindings(line: string, severity: 'error' | 'warning', ctx: ResolveContext, panicked = false): RawVerifyDiagnostic[] {
   const quoted = (panicked ? QUOTED_MESSAGE : QUOTED_ERROR).exec(line);
-  const lines = quoted ? unescapeRust(quoted[1]).split('\n') : [line];
+  const lines = quoted ? joinDebug(unescapeRust(quoted[1]).split('\n')) : [line];
   return lines.flatMap((l) => messageFindings(cutCapturePrefix(l), severity, ctx, true));
 }
 
@@ -788,7 +832,7 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
     }
   };
   let panicked = false;
-  for (const raw of stderr.split(/\r?\n/)) {
+  for (const raw of joinDebug(stderr.split(/\r?\n/))) {
     const line = logLine(raw);
     const tracing = tracingEvent(line);
     // A tracing line is read by its level; INFO and below are never findings.
@@ -796,7 +840,7 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
     else if (!tracing.plain) tracingFindings(tracing, ctx).forEach(add);
     panicked = line.includes('panicked at ') && PANIC_PLACE.test(line);
   }
-  for (const raw of stdout.split(/\r?\n/)) {
+  for (const raw of joinDebug(stdout.split(/\r?\n/))) {
     const t = tracingEvent(logLine(raw));
     if (t) tracingFindings(t, ctx).forEach(add);
   }
