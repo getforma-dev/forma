@@ -2,6 +2,465 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, the README (BB-087): the README opens for a user of
+  3.2.1: what the CLI is, the install line in `admin/`, the commands this
+  version ships (`info`, `check`, `verify build` and `verify full`, `explain`,
+  `docs`, `agents`, `new`; `mcp` from 3.2.2), the loop and the done command,
+  and the exit statuses and codes. Before, it said checks, verify and explain
+  came "in later steps" and listed only `forma info` under "What works now".
+  The maintainer notes (how each command is built, the release state) moved
+  under Development. `tests/readme.test.ts` holds the opening to the command
+  table and to `package.json`.
+
+- Bug bash round 3, wording (BB-086): `forma explain` on a rustc code (E and
+  four digits, the code `forma verify` puts first in a VERIFY-002 message)
+  answers `E0560 is a rustc code, not a Forma code: forma explain has no entry
+  for it`, next `rustc --explain E0560`, exit 2. Before, it suggested the
+  Forma code with the nearest number (`next: forma explain BUILD-601`). Any
+  other unknown word keeps the nearest-code suggestion.
+
+- Bug bash round 3, recipes (BB-085): `forma docs recipes/testing` states the
+  rule `forma verify` follows for the frontend build: `npm run build:ssr`
+  where the app has that script (minimal and native-router), `npm run build`
+  where it has none (dashboard). Before, it said `npm run build` for
+  native-router, where verify runs `npm run build:ssr`.
+
+- Bug bash round 3, recipes (BB-084): `forma docs recipes/add-island` no
+  longer says its steps work as printed on native-router pages. It gives the
+  one difference: on a native-router page the registration is written without
+  `await` (`activateIslands({ Toggle });`), because `await` there is
+  BUILD-611. minimal keeps its `await` form. The slow suite now writes the
+  recipe's own code into the scaffolded minimal and native-router pages and
+  expects `forma check` to find nothing.
+
+- Bug bash round 3 (BB-083): a value on a global flag is refused for what it
+  is. `forma info --json=true` answers `flag --json takes no value`, exit 2,
+  as a `forma-refusal/1` object on stdout (an argument that names `--json`
+  asks for JSON), with the next line `forma info --help`; `--help=1`, `-h=1`
+  and `--version=1` answer the same way. Before, the answer was `unknown flag
+  --json for forma info`, in text, and its next line pointed at a help that
+  lists `--json`. The global flags are one table that both parsers read after
+  a flag is split at `=`.
+
+- Bug bash round 3, next lines (BB-082): an npm next line is written for the
+  folder the command ran in. In `admin/`, `forma info` prints `next: npm run
+  build:ssr (the SSR build)` for a CLI-007 flag and `forma agents --client
+  <client>` prints `next: npm i -D -E @getforma/cli@<version>` when the CLI is
+  not installed; at the app root they print `npm --prefix admin run build:ssr`
+  (as before) and `npm --prefix admin i -D -E @getforma/cli@<version>`. Before,
+  both lines assumed the app root: `npm --prefix admin ...` failed in `admin/`
+  (it looked for `admin/admin/package.json`), and `cd admin && npm i ...`
+  found no `admin` there. One helper (`npmLine` in `core/project.ts`) writes
+  both; CLI-001's and CLI-003's lines are unchanged.
+
+- Bug bash round 3, wording (BB-081): CLI-017 names the fault it found. A
+  directory at `AGENTS.md` or `CLAUDE.md` answers `AGENTS.md is a directory,
+  not a regular file; forma writes only a plain file there`, next `Move or
+  remove the AGENTS.md directory, then re-run`. A file where a folder is
+  needed (`.claude` for `--client claude --skill`, `target` for `forma
+  verify`) answers `.claude is not a directory; forma needs a folder there`.
+  Before, both said `forma writes no file through a link` and `replace the
+  link with a plain file or directory`, where there was no link. A symlink or
+  a second hard link keeps its sentence; its next line now says `plain file`
+  for a file and `plain folder` for a folder. `forma explain CLI-017` lists
+  every fault the code is used for.
+
+- Bug bash round 3, wording (BB-080): `forma agents` and `forma agents
+  --check` give an END marker above the BEGIN marker its own CLI-004 sentence
+  (`AGENTS.md has its END forma-agent-rules marker above its BEGIN marker`)
+  and next line (`Move the END line below the BEGIN line in AGENTS.md (or
+  remove both lines), then re-run`). Before, the refusal reported the counts,
+  1 and 1, and asked for the pair the file already held. A wrong marker count
+  keeps its words. `forma explain CLI-004` now says what the code means for
+  `forma agents`, its one emitter in 3.2.1, and how to clear it.
+
+- Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
+  pager closed early, a harness that dropped the pipe, `forma docs core-api |
+  true`), forma writes nothing more and exits with the status the command
+  reached: 0 for an answer, 2 for a refusal. Before, it died with Node's
+  `Unhandled 'error' event ... write EPIPE` stack and exit 1. For `forma mcp`
+  a client that stops reading stdout ends the session at once, since no reply
+  can reach it (exit 0, nothing on stderr); before, the server died with the
+  same stack and a `MaxListenersExceededWarning`. Any other failure to write
+  the answer (a disk that is full or fills mid-answer, a descriptor that takes
+  no writes) is `forma: the answer could not be written to stdout (ENOSPC)` on
+  stderr and exit 1, with no stack; a refusal keeps its own status. Before, a
+  file that took only the start of an answer ended in exit 0.
+
+- Bug bash round 3 (BB-078): `forma mcp` writes nothing but JSON-RPC frames to
+  stdout, and answers every call it accepted, when the client closes stdin
+  while a call is still running. The calls in flight finish, each within the
+  bounds it has anyway, their replies are written, and then the session
+  closes, so a client that pipes its requests in gets its `check` answer as
+  it gets its `docs` answer. The console stays routed to stderr until the
+  process exits. Before, the session closed at once and the console was given
+  back to stdout while the build still ran: the compiler's next line
+  (`   IR emitted (real): home.ir (758 bytes, 1 islands)`) was written to
+  stdout, raw, and the call got no reply. The same line could reach stdout
+  when the session ended on a transport error during a build.
+
+- Bug bash round 3 (BB-077): `forma check --log link/../file` resolves the
+  link before the `..`, as the system does, and reads that file or refuses
+  it. With `logs` a link to a
+  folder outside the app root, `logs/../server.log` names a file outside the
+  root, and the check now says so (CLI-002, `the log file logs/../server.log
+  is outside the app root`); with a link that stays inside the root, the file
+  the path names is read. Before, `..` was folded as text before any link was
+  resolved, so the check read the root's own `server.log` for a path that
+  names another file, or said `no log file` for a file that exists. The MCP
+  check tool's `log` takes the same path. A path with no link reads the file
+  it read before; that includes `missing/../server.log` and
+  `server.log/../server.log`, which still read the root's `server.log` where
+  the system finds no such file.
+
+- Bug bash round 3 (BB-076): `forma check --log` no longer answers `no
+  findings` for a log written in more than one text encoding: UTF-8 with
+  UTF-16 lines appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8
+  file), or UTF-16 with UTF-8 lines appended (cmd's `2>>`). The log is read
+  in one encoding, picked for the whole file from its first bytes, and every
+  finding that reading gives is given, as before. When it gives none, and the
+  log has a byte order mark or NUL bytes, its bytes are searched for a server
+  code in five readings: UTF-8, and UTF-16 LE and BE, each from an even and
+  from an odd byte. A code the text does not show where a finding is read (a
+  line's start, after a space or a colon, inside a tracing line) is a line
+  that was not read, and the check refuses: `the log server.log mixes text
+  encodings; save it as UTF-8 and run it again` (usage, exit 2). Before, a
+  log that held a BIND-101 line answered `no findings`, exit 0, and whether
+  it did depended on whether the part before the line had an odd or an even
+  number of bytes. A plain UTF-8 log, with no NUL byte, is never searched and
+  is answered as before; a UTF-16 log in one encoding is decoded as before;
+  a log that was refused as no text keeps that refusal. A UTF-16 log whose
+  every character is U+0001 to U+00FF (plain ASCII or Latin-1 text, with a
+  NUL byte in every second place from its first byte to its last) is one
+  encoding for certain, so a code its own text spells where no finding is
+  read (`code=BIND-101`, `(BIND-101)`, the letters LOAD-202 in
+  `DOWNLOAD-2025.zip`) is no mix: the log is answered `no findings`, as the
+  same text in UTF-8 is. In any other searched log (a UTF-16 text with a
+  character past U+00FF or a replaced one, or a log with a NUL byte) the
+  search asks for a code's letters only, and one that gives no finding and
+  names a code only inside other text is refused the same way; saved as
+  UTF-8 it is answered as before. Of a log longer than 1 MiB only the bytes
+  that were read are searched. Three mixes are still answered `no findings`:
+  a log with no byte order mark and no NUL byte (UTF-16 text with no
+  character below U+0100 and no line break, then UTF-8); a coded line that
+  follows a tracing line of a quiet level with only another encoding's
+  bytes, and no line break, between the two; and bytes of two encodings
+  that are, byte for byte, one UTF-16 text of characters up to U+00FF
+  (U+4E00 in one byte order is the letter `N` in the other). The file,
+  `--log -` and the MCP check tool share the rule.
+
+- Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
+  a tracing line whatever settings tracing-subscriber wrote its head with: no
+  timer (`without_time()`), a time that holds a space, a thread name or
+  `ThreadId(01)`, no target (`with_target(false)`), a file and line after the
+  target, or the spans an `#[instrument]` handler adds
+  (`request{method=GET uri=/}:`). The finding has its file, both locations,
+  its route and prop, and a message without tracing's fields; a WARN line is
+  a warning, and an INFO, DEBUG or TRACE line is no finding. Before, only
+  `<one word> LEVEL <target>:` was known: any other shape gave the code with
+  no location and `; Rust src/main.rs:22:5 code="BIND-201" route=/` left in
+  the message, and an INFO line in those shapes that quoted a refusal was an
+  error finding, exit 2. One recognizer reads the head in one pass, so the
+  same line gives the same finding behind a capture prefix too. A level word
+  is the head's only where a head can stand: as the line's first word, after
+  a timer, or after a capture prefix that ends in `|`, `:` or `]`. A timer's
+  words are digits with a time's punctuation and the names a time holds (the
+  months, the days, AM, PM, UTC, GMT). A line that holds a level word
+  anywhere else (`Error: failed with INFO while reading: MANIFEST-101 ...`,
+  `Got INFO from server: MANIFEST-101 ...`, env_logger's `[<time> ERROR app]
+  BIND-101 ...`) is no tracing line and gives the finding it gave before. A
+  thread name may hold spaces. A load line inside a tracing head (`ERROR
+  forma_server::ir: route /about: IR file about.ir: LOAD-102 ...`) keeps its
+  route under every head, the default one included. On stderr, `forma verify full` still leaves a line that starts
+  as the default head does to the stdout pass; a WARN or ERROR line in any
+  other shape is read there by its level, never dropped.
+
+- Bug bash round 3 (BB-073): when the esbuild service gives no answer about a
+  browser page file that forma's parser could not read (it did not answer by
+  the deadline, or it is dead), `forma check` does not ask it about the files
+  after that one: each gets its `was not checked` line unasked. Up to 20 files
+  are asked in turn, each with its own deadline, so before, a broken service
+  cost one deadline for every file.
+
+- Bug bash round 3 (BB-073): `forma check` no longer says `no findings` for a
+  browser page (`ssr: false`) that does not parse. For such an entry and the
+  modules it imports that forma's own parser cannot read, the installed
+  esbuild's transform is asked. When esbuild rejects the file too, it is
+  `CHECK-001` at that file, line and column, exit 2: the app's build fails the
+  same way. When esbuild accepts it, an info line says so (`admin/src/widget.ts
+  was not checked: forma's parser could not read it at 2:1`). A file another
+  layer already reports gets neither. The lint layer also names a module of a
+  browser page it could not read (`... was not read: it is larger than the CLI
+  reads`) and a page whose imports pass the 5,000 modules it visits. Before, a
+  syntax error added to a page with a `CHECK-101` finding turned the check
+  green.
+
+- Bug bash round 3 (BB-072): `forma check` answers `CLI-003` with `npm ci`
+  when the installed `@getforma/compiler` or `esbuild` cannot be loaded, the
+  state an interrupted install leaves (a dependency missing, a file cut
+  short): `the installed @getforma/compiler failed to load (SyntaxError); run
+  npm ci`, exit 3. Only the error's class is named, never its text or a path.
+  Before, it was an uncoded internal error with exit 1, no next line and the
+  absolute path of the file.
+
+- Bug bash round 3 (BB-071, BB-088; ruling D69(a)): the scan of each Rust file
+  works within a counted budget, so no `src/main.rs` under the scan's 1 MiB
+  cap makes `forma info` slow or makes it fail. The scan counts one for each
+  character it looks at and one for each item it keeps; a file may cost 64
+  for each character of its source plus 2 million. A scan that would pass
+  that stops and keeps what it found, and `forma info` (and `forma verify`'s
+  dist step, which shares the scan) prints one info line, first: `src/main.rs
+  was read only in part: it takes more work to scan than forma allows, so
+  some routes or props may be missing`. The exit stays 0. A page the scan did
+  not reach has its struct and its route `unknown`, never "none", and the
+  dist step does not say the server embeds another folder on the strength of
+  a file it read only in part. The work is counted, not timed, so the same
+  file gives the same answer on every machine. A plain file costs about 10
+  for each character: the 3.2 templates' `main.rs` cost 63,000 to 84,000 of a
+  budget near 2.5 million.
+  The budget stands in for one more special case: a run of struct heads
+  before one body was read once for each head (2,000 heads before 6,000
+  fields took 4 s; 6,000 before 18,000, 313 KB, ended in a heap abort after
+  39 s); both now answer in about half a second, read only in part.
+  BB-088: a file with more finds than one call takes arguments (about 115,000
+  `.bind("")`, or 173,000 `.nest(`, both under 1 MiB) made `forma info` fail,
+  uncoded, with `Maximum call stack size exceeded`, exit 1. The finds are
+  copied one by one now; both files are read whole, in 0.2 s and 1.2 s.
+  The attributes before a `mod name;` are read in one counted pass back over
+  the 400 characters before it; the pattern that read them was tried from
+  every place in those 400 characters (86,000 `#[#[#[mod a;` took 8.6 s; the
+  file is now read only in part, in under a second). A file with thousands
+  of `mod` lines packed together (more than about 1,600 of the shortest) is
+  read only in part for the same reason. A field's visibility and name and a
+  `#[props(rename = ..)]` are read by hand too, so that their work is
+  counted; what each reads is unchanged. A module name declared more than
+  once in a file (`#[cfg(unix)] mod sys;` beside `#[cfg(windows)] mod sys;`)
+  is looked for once, and a missing one is said once, not once for each line.
+  A run over several files has a bound of its own, for all of them: it keeps
+  no more than 1,000,000 items and characters of their text, and spends no
+  more than two files of the largest size may. The file that would pass
+  either is read only in part; the files after it are not read, and an info
+  line says so (`rust: the app takes more work to scan than forma allows;
+  src/m1.rs and later ones were not read`). Before, each of up to 64 files
+  could keep all that its own budget allows: an app of 63 modules of 1 MB,
+  each 16,000 struct heads before one body, ended in a heap abort (exit
+  134) after 27 s; it now answers in about half a second. A template keeps
+  about 300.
+
+- Bug bash round 3 (BB-071): `forma info` (and the Rust scan `forma verify`
+  shares) answers in time that grows with the size of `src/main.rs`, not with
+  its square, when the file holds many brackets left open: thousands of
+  unclosed `.route(`, `.bind::<A>(`, `#[derive(PageProps)] struct A {` or
+  `#[folder = "`, or thousands of `mod a;` lines. 32,000 unclosed `.route(`
+  (232 KB, under the scan's 1 MiB cap) took about 50 s and now take a few
+  milliseconds. One pass over the file gives every bracket's closer and the
+  brace depth at every offset; before, each match walked from its bracket to
+  the end of the file, and each `mod` counted braces from the start. What the
+  scan reads is unchanged, with one exception below.
+  Two more shapes are linear too. A run of attributes before a struct is
+  stepped over once, not once more from each `#[derive(PageProps)]` in it
+  (40,000 derives before one struct: 37 s, now under 0.2 s). And a field whose
+  type is longer than 4,096 characters of source is not read: its struct has
+  `fields: "unknown"`. Such a field holds other items (a PageProps struct
+  inside a struct inside a struct), and each struct kept the text of
+  everything inside it: 10,000 levels took 7 s and 1.8 billion characters of
+  type text, and 20,000 levels (728 KB) ended `forma info` with a heap abort.
+  The same holds for a derive list: one longer than 4,096 characters between
+  its parentheses is not read, and the scan says so (`a #[derive(..)] at
+  <file>:<line> is too long for the scan to read`), so a struct under it is
+  not listed and a page bound to it has `fields: "unknown"`. Derive lists
+  closed one inside the other were each cut at every comma once per list
+  around them: 18,000 levels (260 KB) took 16 s and now take 0.1 s. A shorter
+  list is read as before.
+  A struct is read once however many `#[derive(PageProps)]` stand before it:
+  each derive of the run read the whole body again and kept its own list of
+  the fields, so 3,000 derives before a struct of 9,000 fields took 18 s, and
+  5,952 before 17,857 (258 KB) ended `forma info` with a heap abort. The
+  derives now share the one list read; the scan still lists the struct once
+  for each derive.
+  And a field attribute is read for `props(rename = "..")` at its two ends,
+  not searched quote by quote: an attribute that holds the next struct, with
+  its own such attribute, was searched once per level, so 15,000 levels
+  (990 KB) took 6 s and now take under 0.1 s. A rename is read as before.
+
+- Bug bash round 3 (BB-070, BB-074): a page or a route named after a member
+  every JavaScript object inherits (`constructor`, `toString`, `valueOf`,
+  `hasOwnProperty`, `isPrototypeOf`, `__proto__`) is a name like any other.
+  `forma check` on an app whose page is `constructor.js` answers as for any
+  page (the `CHECK-102` note when it is missing from `ssrEntryPoints`, exit
+  0), and `forma check --log` on a line such as `BIND-101 route constructor
+  props count: ...; TypeScript app.tsx:3:20` gives the `BIND-101` finding,
+  exit 2. Before, both failed with `forma: internal error`, exit 1. The tables
+  the CLI builds from `build.ts` (`routes`, `ssrEntryPoints`, every object it
+  reads there) and from `dist/manifest.json` (`routes`, `aliases`) now have no
+  prototype, so no lookup by project or log text can find an inherited member,
+  and a computed or shorthand `__proto__` key is a key. Written plainly in
+  `build.ts`, `__proto__: base` names the object's prototype in JavaScript and
+  is no key of it: the CLI lists no route or page of that name, sets no
+  prototype and follows none, and says the object was not wholly read (the
+  `unread` list: `routes`, `ssrEntryPoints` or `build call`), unless the
+  prototype is `null`.
+
+- Bug bash round 3 (BB-069): when esbuild's service cannot be started because
+  the machine has no file handle left (EMFILE, ENFILE), `forma check` skips
+  the pages with the machine-state line (`page home skipped: the machine had
+  no file handle left for its bundle (EMFILE); run forma check again`) and
+  exits with the answer's code. Before, it printed a false `CLI-003` (`run npm
+  ci`, on a healthy install), then Node's `Unhandled 'error' event` stack, and
+  exited 1. The errno is read from the error's own code, not from its text; a
+  page whose bundle stalls while the process is out of file handles gets the
+  same line. `ENOENT` and `EPIPE` keep `CLI-003` with `npm ci`. A run of the
+  `forma` command now holds the process's uncaught exceptions: one that
+  arrives after the answer is printed no longer changes the exit code, and one
+  before it is the tool's failure in the command's own words (exit 1), not a
+  Node stack.
+
+- Bug bash round 3 (BB-068): `forma check` answers when the installed
+  compiler or esbuild blocks the thread it runs on. With few file handles
+  left, the compiler's synchronous esbuild call waits for a service that
+  cannot start, and the per-page deadline, a timer on the same thread, never
+  fired: `check` gave no answer at all. The compiler layer's bundles now run
+  in a worker thread the CLI owns, and the deadline, on the main thread, ends
+  the worker: the page is skipped with the same line as before (`page home
+  skipped: its bundle did not finish in 6 s; ...`) and the pages after it are
+  checked on a new worker. `forma mcp` keeps one worker, and so one esbuild
+  service, for the session, and replaces it only after a stall or an error of
+  its own. Findings, info lines and exit codes are unchanged.
+
+- Bug bash round 3 (BB-067): the line of a failed `forma verify` build names
+  the folder the build writes and speaks of a previous build only when there
+  was one. Before it was always `a failed build leaves the previous admin/dist
+  in place`, also in a TypeScript-only app, which has no `admin/`, and in an
+  app that was never built, beside `dist: absent` in the same answer. Now it
+  is `a failed build wrote no dist; nothing after the build ran` when no
+  earlier manifest was there (and `wrote dist before it failed` or `removed
+  the previous dist` when the failed build did that), and the folder is the configured `outputDir`
+  from the app root (`admin/dist` in the templates, where the line is
+  unchanged after an earlier build). The other lines that held `admin/` or
+  `admin/dist` as constants follow the app too: the next lines `npm run
+  build:ssr in admin/` and `npm ci in admin/` say `in the app root` in a
+  TypeScript-only app (and name the script verify ran when it wrote no
+  manifest), the browser-mode info line and the CLI-007 message name the real
+  output folder, and `forma explain VERIFY-001` and `CLI-007` no longer name
+  a folder.
+
+- Bug bash round 3 (BB-066): `forma verify full` words a lock wait by the lock
+  cargo names. Before, any `Blocking waiting for file lock` was reported as
+  `cargo is waiting for the target lock, which another process holds (an
+  editor, another build)`, also when another cargo on the machine held the
+  package cache, and verify then looked for process groups to stop. Now only
+  cargo's `build directory` and `artifact directory` are the target lock;
+  any other is `cargo waited for its package cache lock, which another cargo
+  process holds`, and nothing is stopped for it. cargo's whole line is
+  matched, so the same words inside a warning are no lock wait.
+
+- Bug bash round 3 (BB-065): `forma verify` reports an esbuild error at the
+  place `forma check` reports it. Before, `VERIFY-001` named the file relative
+  to `admin/`, where the build script ran, with esbuild's 0-based column
+  (`src/about/app.tsx:6:26` for `admin/src/about/app.tsx:6:27`), a path that
+  does not exist from the app root. Every file the build names relative to
+  the npm folder, in its output or its diagnostics JSON, is now shown from the
+  app root, and the column of an esbuild error line gets 1 added. A name with
+  a namespace, esbuild's name for a module no file holds
+  (`forma-virtual:entry`), is no path and stays as the build printed it.
+
+- Bug bash round 3 (BB-064): a SIGTERM or SIGINT sent to `forma verify` while
+  a step runs is no longer reported as the app failing. Before, the answer
+  held `VERIFY-001` "the build script exited with an error" (or `VERIFY-003`
+  "the server exited with a signal before it listened") and the next line
+  "Fix each finding at its file:line". Now the step the signal ended is
+  `stopped` (a new step state), the step adds no finding and no info line,
+  the run says `stopped by SIGTERM; nothing after it ran`, and the one next
+  line is `Run forma verify full again`. The answer is `ok: false` and its
+  text reads `forma verify full: stopped`. The exit is still the signal's. One
+  rule where the levels run covers the build, cargo, bind and pages steps.
+
+- Bug bash round 3 (BB-063): `forma verify` calls an input changed by its
+  content, and only when a step reads it. Before, an input was every file
+  under the app root, compared by its time, so a generated file the build
+  rewrote with the same bytes, or a log or a database the server wrote in the
+  app root, made every run `stale: true`, exit 2, and `forma verify full`
+  could never say done. The inputs are the files under the npm folder outside
+  `node_modules` and the build's output, and for the cargo step `Cargo.toml`,
+  `Cargo.lock`, `build.rs`, the cargo config, the sources cargo's dep-info
+  names for the app's binary, and every `.rs` file in the tree outside the
+  npm folder, with or without a dep-info (wider than the dep-info, to the
+  safe side: they stand in until a first build has written it and hold a
+  source made while verify ran). A source folder named `dist` or `target` is
+  now an input too. A folder link is followed, and what is left out is
+  decided by the real path: a link in the npm folder that leads back to an
+  ancestor (`admin/up` to the app root) ends at its first turn and brings in
+  no file of the output or of `target/`, a link to a folder or a file inside
+  the npm folder adds nothing, and a file is an input once, under its own
+  name before a link's. What a link out of the npm folder leads to is an
+  input under the link (with `admin/up`, a log in the app root is one). A stale answer names the changed files, the first three, in an info
+  line and in its next line (`Inputs changed while verify ran
+  (admin/src/home/app.tsx): run forma verify full again`). A build that
+  writes new bytes into a file under `admin/` on every run stays stale, by
+  name. The build's diagnostics JSON is read only when this run wrote it,
+  told by its content and time as the manifest is; before, one an earlier
+  build wrote within a second of the run was taken for this build's.
+
+- Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
+  sentence and the network or permission words only where cargo or rustc
+  states them: cargo's own stderr lines and a compiler error that points at
+  no source (a linker that was killed). Before, a Rust error on a line whose
+  text held `(signal: 9, SIGKILL: kill)`, or a failed `build.rs` that printed
+  it, was CLI-014 "out of memory or killed", exit 3, with the real error
+  dropped, and a `build.rs` that printed cargo's lock sentence was CLI-011.
+  Both are VERIFY-002 now, exit 2, with the error cargo reports. What a build
+  script printed (the `--- stdout` and `--- stderr` sections and its
+  `warning: pkg@version:` lines), a source line rustc quotes and a
+  `Cargo.toml` line cargo quotes are the project's text and decide nothing.
+
+- Bug bash round 3 (BB-061, D68a): `forma verify full` runs the bin `cargo
+  run` would run, chosen from cargo's own answer (`cargo metadata`): the
+  package's `default-run`; else its only bin; else the bin named after the
+  package. With several bins and none of these it runs nothing and gives
+  VERIFY-002, which names the bin targets cargo names (one behind
+  `required-features` is among them, built or not), with the next line `Add default-run =
+  "<the server's bin>" to [package] in Cargo.toml`. Before, an app with
+  `default-run = "server"` and a tool in `src/bin/` had the tool executed (the
+  first bin cargo printed), with the user's environment, and was told the
+  server exited before it listened. In a workspace with no root package the
+  one `default-run` of the packages cargo builds there is taken, else the
+  only bin; the same under a root package with no bin of its own (a lib,
+  with `default-members` naming the crate that holds the server), which
+  `cargo run` runs and verify ran before. When `cargo metadata` gives no
+  answer the choice is the one verify had.
+
+- Bug bash round 3 (BB-060, D68a): `forma verify full` takes the binary
+  itself as the evidence of where it was built. After `cargo build`, when
+  cargo reused the binary, verify reads its bytes for the path of each
+  `#[folder = "..."]` of the workspace's crates (a debug build of rust-embed
+  holds it, and reads that folder when it runs). This folder's path: nothing
+  is said. The same folder of another checkout of the crate: verify runs
+  `cargo clean -p` on the workspace's packages, builds once more and reads
+  again, with one info line (`cargo: the binary cargo reused was built in
+  another folder (app), so its binary read that folder's dist; ran cargo clean
+  -p app to rebuild it here`); if the binary still holds the other folder it
+  is VERIFY-002 at the `#[folder]`, naming both folders, and the binary is
+  not run. No such path (rust-embed's `debug-embed` feature, a release-style
+  build): nothing is said and nothing is cleaned. A crate of this build (a
+  package `cargo metadata` names, the app root, and every crate `cargo build`
+  names in this run, so also a path dependency outside the app root such as
+  `shared = { path = "../shared" }`) is never "another checkout": two crates
+  of one build may hold the same `#[folder]` text, and the binary of one
+  holds its own path and those of the crates it links. Before, the check read only
+  cargo's dep-info file, so three ordinary setups gave done: yes while the
+  server read another folder's `admin/dist`: a copy of a built app after a
+  plain `cargo build` in it, a copy of an app with `build.dep-info-basedir`,
+  and two same-named apps under one `CARGO_TARGET_DIR`. The check before the
+  build stays as it was. The workspace's packages come from `cargo metadata
+  --no-deps --offline`, which verify now runs after a build that succeeded. A
+  clean that fails keeps its answers (CLI-011, CLI-010, CLI-014, else
+  VERIFY-002 with cargo's line). Under a shared `CARGO_TARGET_DIR` each app's
+  run rebuilds the app crate when the other app ran last. Not found before
+  the server starts: a binary built in a folder that no longer exists (an app
+  folder renamed, then a plain `cargo build`). It fails at start with
+  VERIFY-003 as before; an info line now says why, and the next line is
+  `Run cargo clean in the app root, then forma verify full again`.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

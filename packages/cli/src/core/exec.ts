@@ -46,7 +46,7 @@ export const NO_EXEC_ENV = 'FORMA_CLI_NO_EXEC';
 export const DEFAULT_TIMEOUT_MS = 540_000;
 /** Between SIGTERM and SIGKILL. */
 export const KILL_GRACE_MS = 1_500;
-/** cargo's line when another process holds the target directory. */
+/** How cargo's line starts while it waits for a lock another process holds; ` on <which lock>` follows (verify.ts lockWait). */
 export const LOCK_WAIT_LINE = 'Blocking waiting for file lock';
 /** Cap on the output kept from one stream of one child. */
 export const OUTPUT_CAP = 8 * 1024 * 1024;

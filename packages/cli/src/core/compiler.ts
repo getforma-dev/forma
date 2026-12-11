@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, type OddFile, type OddWhy } from './source-guard.js';
-import { readJsonFile } from './project.js';
+import { readJsonFile, readRegular } from './project.js';
 import { quoteArg } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -56,6 +56,7 @@ interface EsbuildMessage {
 // app's packages, which are not dependencies of the CLI.
 export type SsrPluginFactory = (options: Record<string, unknown>) => unknown;
 export type EsbuildBuild = (options: Record<string, unknown>) => Promise<unknown>;
+export type EsbuildTransform = (source: string, options: Record<string, unknown>) => Promise<unknown>;
 
 export interface LoadedCompiler {
   version: string;
@@ -71,6 +72,8 @@ export interface LoadedEsbuild {
   version: string;
   file: string;
   build: EsbuildBuild;
+  /** esbuild's own transform of one source text, for transformVerdict (BB-073). */
+  transform?: EsbuildTransform;
   stop?: () => unknown;
   /**
    * Says a build this handle started will never settle (its deadline passed,
@@ -178,6 +181,28 @@ function catalogueFrom(mod: Record<string, unknown>): CatalogueLookup {
 
 export const NOT_INSTALLED = '@getforma/compiler is not installed, so no page is server-rendered';
 
+/** An error's class name for a message: never its text, which holds absolute paths. */
+function errorClass(err: unknown): string {
+  const name = err instanceof Error ? err.name : typeof err;
+  return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
+}
+
+/**
+ * Imports the entry file resolveInstalled found for the installed `name`: the
+ * one place the app's compiler and esbuild are loaded (BB-072). A module that
+ * does not load or link (a dependency an interrupted install left out, a file
+ * cut short) is the 'no install' half of CLI-003 with `npm ci`, not an
+ * internal error. Only the error's class is named: its message carries the
+ * absolute path of the file.
+ */
+export async function importInstalled(found: { file: string }, name: string): Promise<Record<string, unknown>> {
+  try {
+    return (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+  } catch (err) {
+    throw new CliRefusal('CLI-003', `the installed ${name} failed to load (${errorClass(err)}); run npm ci`, ['npm ci']);
+  }
+}
+
 /** Whether the app has a compiler at all (the dashboard template has none). */
 export function compilerInstalled(npmDir: string): boolean {
   return existsSync(path.join(npmDir, 'node_modules', '@getforma', 'compiler', 'package.json'));
@@ -191,7 +216,7 @@ export function compilerInstalled(npmDir: string): boolean {
 export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
   const found = resolveInstalled(npmDir, '@getforma/compiler', false);
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
-  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+  const mod = await importInstalled(found, '@getforma/compiler');
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
@@ -217,7 +242,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   try {
     const found = resolveInstalled(npmDir, '@getforma/compiler', false);
     if (!found) return null;
-    const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
+    const mod = await importInstalled(found, '@getforma/compiler');
     return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
   } catch {
     // A compiler that cannot be loaded covers nothing; the compiler layer
@@ -232,11 +257,12 @@ export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   if (!found) {
     throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
   }
-  const mod = (await import(pathToFileURL(found.file).href)) as Record<string, unknown> & { default?: Record<string, unknown> };
+  const mod = (await importInstalled(found, 'esbuild')) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw new CliRefusal('CLI-003', 'the installed esbuild has no build(); run npm ci', ['npm ci']);
-  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
+  const transform = (mod.transform ?? mod.default?.transform) as EsbuildTransform | undefined;
+  return { version: found.version, file: found.file, build, ...(typeof transform === 'function' ? { transform } : {}), ...(typeof stop === 'function' ? { stop } : {}) };
 }
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
@@ -370,10 +396,39 @@ function serviceFailure(err: unknown): boolean {
   return !(typeof code === 'string' && /^BUILD-\d{3}$/.test(code));
 }
 
-/** The refusal for a build service that failed; names an errno when the error has one, never a path. */
-function serviceRefusal(err: unknown, npmDir: string): CliRefusal {
-  const text = err instanceof Error ? err.message : String(err);
-  const errno = /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+/** An errno as Node names it (EMFILE, ENOENT, EPIPE): no Node error code such as ERR_WORKER_INIT_FAILED. */
+const ERRNO = /^E[A-Z0-9]{2,14}$/;
+
+/**
+ * The errno of a failure outside the page: the error's own `code` field when
+ * it has one (BB-069: a spawn that failed carries it there), else the errno
+ * its message names, as esbuild words a service that died ('write EPIPE').
+ */
+export function errnoOf(err: unknown): string | undefined {
+  const code = err !== null && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && ERRNO.test(code)) return code;
+  const text = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  return /\b(E[A-Z]{3,12})\b/.exec(text)?.[1];
+}
+
+/** Whether an errno is the machine's state, not the install's: no file handle left, here or system-wide (D66f). */
+export function noHandleLeft(errno: string | undefined): errno is 'EMFILE' | 'ENFILE' {
+  return errno === 'EMFILE' || errno === 'ENFILE';
+}
+
+/**
+ * The errno of a service failure: the machine's state wherever it shows, in
+ * the rejection or in what the thread caught after it, then the rejection's
+ * own errno, then the late error's.
+ */
+function serviceErrno(thrown: unknown, late: unknown): string | undefined {
+  const own = errnoOf(thrown);
+  const after = late === undefined || late === null ? undefined : errnoOf(late);
+  return [own, after].find(noHandleLeft) ?? own ?? after;
+}
+
+/** The refusal for a build service that failed; names an errno when there is one, never a path. */
+export function serviceRefusal(errno: string | undefined, npmDir: string): CliRefusal {
   return new CliRefusal(
     'CLI-003',
     `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
@@ -415,9 +470,11 @@ export const MAX_STALLED_ENTRIES = 3;
 /**
  * Told of a page whose bundle was abandoned. `ms` is the deadline it passed,
  * or null for a page that was not built because MAX_STALLED_ENTRIES earlier
- * bundles of the run had passed theirs.
+ * bundles of the run had passed theirs. `errno` is set when the process was
+ * found out of file handles as the deadline passed (EMFILE, ENFILE; BB-068):
+ * the stall is then the machine's state, and the page's line says so.
  */
-export type OnStalled = (page: string, ms: number | null) => void;
+export type OnStalled = (page: string, ms: number | null, errno?: string) => void;
 
 /** Told of a page whose bundle stopped on the machine's state: no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG); BB-031. */
 export type OnMachine = (page: string, errno: string) => void;
@@ -427,6 +484,14 @@ export interface EntryBounds {
   deadlineMs?: number;
   onStalled?: OnStalled;
   onMachine?: OnMachine;
+  /**
+   * What this thread caught as an uncaught exception, once the ticks pending
+   * now have run (BB-069). A spawn that failed tells its errno there, as an
+   * 'error' event on a child esbuild does not listen to, a tick after build()
+   * threw without one. Given by a thread that holds such a guard (the
+   * worker); absent, the rejection's own text is all there is.
+   */
+  lateError?: () => Promise<unknown>;
 }
 
 export interface RunBounds {
@@ -435,6 +500,7 @@ export interface RunBounds {
   maxStalled?: number;
   onStalled?: OnStalled;
   onMachine?: OnMachine;
+  lateError?: () => Promise<unknown>;
 }
 
 /** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
@@ -531,10 +597,18 @@ export async function checkEntry(
   }
   if (thrown !== null && serviceFailure(thrown)) {
     // The service is dead: every later build would get the same answer, so it
-    // is given up (a session starts a new one on its next call) and the
-    // command refuses. Nothing here is a finding against the page.
+    // is given up (a session starts a new one on its next call). Nothing here
+    // is a finding against the page.
+    const errno = serviceErrno(thrown, await bounds.lateError?.());
     await (esbuild.abandon ?? esbuild.stop)?.();
-    throw serviceRefusal(thrown, npmDir);
+    if (noHandleLeft(errno)) {
+      // The machine's state, not the install's (D66f): the page is skipped
+      // with BB-031's line, and nothing says npm ci.
+      bounds.onMachine?.(entry.page, errno);
+      return [];
+    }
+    // The environment: the command refuses.
+    throw serviceRefusal(errno, npmDir);
   }
   if (thrown !== null) {
     // The machine's state, not the page's: the page is skipped with an info
@@ -565,19 +639,80 @@ export async function checkEntry(
 }
 
 /**
- * Runs every entry and dedupes across pages (a shared component reports once).
- * The first bundle that passes its deadline shortens the deadline of the pages
- * after it, and after MAX_STALLED_ENTRIES of them the rest are not built, so
- * the run is bounded whatever the page count (BB-030).
+ * What the installed esbuild says of one source file (BB-073, D68c): it
+ * rejects the file, at a place and in its words; it accepts it; or it could
+ * not be asked (no transform, a file the bounded read refuses, a service that
+ * failed or did not answer by the deadline). `lost` marks the last of these:
+ * the service gave no answer or is dead, which says nothing of the file, and
+ * the next file asked would wait for its own deadline the same way.
  */
-export async function checkEntries(
-  compiler: LoadedCompiler,
-  esbuild: LoadedEsbuild,
-  entries: SsrEntry[],
-  npmDir: string,
-  onUnread?: OnUnread,
-  bounds: RunBounds = {},
-): Promise<RawDiagnostic[]> {
+export type TransformVerdict = { verdict: 'rejected'; line: number; column: number; text: string } | { verdict: 'accepted' } | { verdict: 'unknown'; lost?: true };
+
+/** The most of one source file esbuild's transform is given: the lint pass's own cap. */
+const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
+
+/** esbuild's loader for a source file: the widest one its extension allows, so only a real syntax error is rejected. */
+function transformLoader(file: string): string | null {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.ts' || ext === '.mts' || ext === '.cts') return 'ts';
+  if (ext === '.tsx') return 'tsx';
+  if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.jsx') return 'jsx';
+  return null;
+}
+
+/**
+ * Asks the installed esbuild's own transform about one source file: the
+ * parser the app's build uses. No target is set, so nothing is rejected for
+ * being too new to lower; nothing is written, and no other file is read.
+ */
+export async function transformVerdict(esbuild: LoadedEsbuild, file: string, deadlineMs: number = ENTRY_DEADLINE_MS): Promise<TransformVerdict> {
+  const transform = esbuild.transform;
+  const loader = transformLoader(file);
+  if (!transform || loader === null) return { verdict: 'unknown' };
+  const read = readRegular(file, TRANSFORM_FILE_CAP);
+  if (!read.ok) return { verdict: 'unknown' };
+  let thrown: unknown = null;
+  let stalled = false;
+  await quietly(async () => {
+    const done = (async () => {
+      try {
+        await transform(read.text, { loader, sourcefile: file, logLevel: 'silent' });
+      } catch (err) {
+        thrown = err ?? new Error('esbuild rejected the file');
+      }
+      return 'done' as const;
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'stalled'>((resolve) => {
+      timer = setTimeout(() => resolve('stalled'), deadlineMs);
+    });
+    try {
+      stalled = (await Promise.race([done, deadline])) === 'stalled';
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  if (stalled || (thrown !== null && serviceFailure(thrown))) {
+    // Not an answer about the file: the service is given up, as for a build.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    return { verdict: 'unknown', lost: true };
+  }
+  if (thrown === null) return { verdict: 'accepted' };
+  const first = thrownMessages(thrown)[0];
+  const loc = first?.location ?? null;
+  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0, text: String(first?.text ?? '') };
+}
+
+/** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */
+export type RunEntry = (entry: SsrEntry, bounds: EntryBounds) => Promise<RawDiagnostic[]>;
+
+/**
+ * Runs every entry through `run` and dedupes across pages (a shared component
+ * reports once). The first bundle that passes its deadline shortens the
+ * deadline of the pages after it, and after MAX_STALLED_ENTRIES of them the
+ * rest are not built, so the run is bounded whatever the page count (BB-030).
+ */
+export async function checkEntriesWith(run: RunEntry, entries: SsrEntry[], bounds: RunBounds = {}): Promise<RawDiagnostic[]> {
   const out: RawDiagnostic[] = [];
   const seen = new Set<string>();
   const maxStalled = bounds.maxStalled ?? MAX_STALLED_ENTRIES;
@@ -589,13 +724,14 @@ export async function checkEntries(
     }
     const entryBounds: EntryBounds = {
       deadlineMs: stalled === 0 ? (bounds.deadlineMs ?? ENTRY_DEADLINE_MS) : (bounds.afterStallMs ?? ENTRY_DEADLINE_AFTER_STALL_MS),
-      onStalled: (page, ms) => {
+      onStalled: (page, ms, errno) => {
         stalled++;
-        bounds.onStalled?.(page, ms);
+        bounds.onStalled?.(page, ms, errno);
       },
       ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
+      ...(bounds.lateError ? { lateError: bounds.lateError } : {}),
     };
-    for (const d of await checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds)) {
+    for (const d of await run(entry, entryBounds)) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -603,4 +739,16 @@ export async function checkEntries(
     }
   }
   return out;
+}
+
+/** checkEntriesWith on the calling thread: every entry through checkEntry with the loaded compiler and esbuild. */
+export function checkEntries(
+  compiler: LoadedCompiler,
+  esbuild: LoadedEsbuild,
+  entries: SsrEntry[],
+  npmDir: string,
+  onUnread?: OnUnread,
+  bounds: RunBounds = {},
+): Promise<RawDiagnostic[]> {
+  return checkEntriesWith((entry, entryBounds) => checkEntry(compiler, esbuild, entry, npmDir, onUnread, entryBounds), entries, bounds);
 }

@@ -8,6 +8,7 @@ import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
+import { quietWhenReaderGoes, statusWritten, writeAnswer } from './core/reader-gone.js';
 import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
@@ -92,7 +93,48 @@ interface Parsed {
   raw: Record<string, unknown>;
 }
 
-const GLOBAL_HELP = ['--help', '-h'];
+type GlobalKey = 'json' | 'help' | 'version';
+
+/**
+ * The flags that are not a command's own, in one table for both parsers
+ * (BB-083). Each is a boolean: read after a flag is split at '=', so a value
+ * on one (`--json=true`) is "takes no value", like any boolean flag, and never
+ * "unknown flag". `--version` belongs before the command only.
+ */
+const GLOBAL_FLAGS: ReadonlyMap<string, { key: GlobalKey; beforeCommandOnly?: true }> = new Map([
+  ['--json', { key: 'json' }],
+  ['--help', { key: 'help' }],
+  ['-h', { key: 'help' }],
+  ['--version', { key: 'version', beforeCommandOnly: true }],
+]);
+
+/** A flag argument split at its first '=': `--log=a=b` is `--log` with the value `a=b`. */
+function splitFlag(arg: string): { name: string; value: string | undefined } {
+  const eq = arg.indexOf('=');
+  return eq === -1 ? { name: arg, value: undefined } : { name: arg.slice(0, eq), value: arg.slice(eq + 1) };
+}
+
+/**
+ * The global flag `arg` names where it stands (before the command, or among
+ * `command`'s flags), or undefined when it is none. Throws the usage refusal
+ * when the flag carries a value.
+ */
+function globalFlag(arg: string, command?: string): GlobalKey | undefined {
+  if (!arg.startsWith('-')) return undefined;
+  const { name, value } = splitFlag(arg);
+  const flag = GLOBAL_FLAGS.get(name);
+  if (!flag || (command !== undefined && flag.beforeCommandOnly)) return undefined;
+  if (value !== undefined) throw new UsageError(`flag ${name} takes no value`, [command === undefined ? 'forma --help' : `forma ${command} --help`]);
+  return flag.key;
+}
+
+/**
+ * Whether argv asks for JSON: an argument that names --json, with a value too
+ * (`--json=true` is refused, and the refusal is JSON on stdout, BB-012).
+ */
+function asksJson(argv: string[]): boolean {
+  return argv.some((arg) => arg.startsWith('-') && GLOBAL_FLAGS.get(splitFlag(arg).name)?.key === 'json');
+}
 
 /** The command word of argv: its first argument that is not a flag. */
 function firstOperand(argv: string[]): string | undefined {
@@ -105,9 +147,8 @@ export function parseArgv(argv: string[]): Parsed {
   let i = 0;
   for (; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--json') parsed.json = true;
-    else if (GLOBAL_HELP.includes(arg)) parsed.help = true;
-    else if (arg === '--version') parsed.version = true;
+    const global = globalFlag(arg);
+    if (global !== undefined) parsed[global] = true;
     else if (arg.startsWith('-')) throw new UsageError(`unknown flag ${quoteArg(arg)}`, ['forma --help']);
     else break;
   }
@@ -139,12 +180,9 @@ export function parseCommandFlags(
   const flags = new Map(flagsFor(spec).map((f) => [f.flag, f]));
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--json') {
-      parsed.json = true;
-      continue;
-    }
-    if (GLOBAL_HELP.includes(arg)) {
-      parsed.help = true;
+    const global = globalFlag(arg, name);
+    if (global === 'json' || global === 'help') {
+      parsed[global] = true;
       continue;
     }
     if (!arg.startsWith('-')) {
@@ -155,18 +193,17 @@ export function parseCommandFlags(
       parsed.raw[spec.positional] = arg;
       continue;
     }
-    const eq = arg.indexOf('=');
-    const flagName = eq === -1 ? arg : arg.slice(0, eq);
+    const { name: flagName, value: given } = splitFlag(arg);
     const flag = flags.get(flagName);
     if (!flag) throw new UsageError(`unknown flag ${quoteArg(flagName)} for forma ${name}`, [`forma ${name} --help`]);
     if (Object.hasOwn(parsed.raw, flag.key)) throw new UsageError(`flag ${flagName} given twice`, [`forma ${name} --help`]);
     if (flag.kind === 'boolean') {
-      if (eq !== -1) throw new UsageError(`flag ${flagName} takes no value`, [`forma ${name} --help`]);
+      if (given !== undefined) throw new UsageError(`flag ${flagName} takes no value`, [`forma ${name} --help`]);
       parsed.raw[flag.key] = true;
       continue;
     }
     let value: string;
-    if (eq !== -1) value = arg.slice(eq + 1);
+    if (given !== undefined) value = given;
     else {
       const nextArg = argv[i + 1];
       if (nextArg === undefined || nextArg.startsWith('--')) {
@@ -209,15 +246,46 @@ function helpText(spec?: AnyCommandSpec): string {
 /**
  * Runs the CLI and returns its exit status. bin/forma.js calls this with
  * process.argv; tests call it with their own streams.
+ *
+ * A run that is the process (no folder and no stream handed in) holds the
+ * process's uncaught exceptions from here on (BB-069). A dependency can leave
+ * an 'error' event nobody listens to, and it arrives when it likes: after the
+ * answer is printed it changes nothing, so the exit code is the answer's and
+ * no Node stack follows it; before the answer it is the tool's failure, in
+ * the door's own words, exit 1. The MCP door is left as it is: its session
+ * builds in a worker, whose errors never reach the process.
  */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
+  const ownsProcess = opts.cwd === undefined && opts.stdout === undefined && opts.stderr === undefined;
+  if (!ownsProcess) return runCommand(argv, opts);
+  if (firstOperand(argv) === 'mcp') return statusWritten(await runCommand(argv, opts));
+  let answered = false;
+  process.on('uncaughtException', (err) => {
+    if (answered) return;
+    const message = failureMessage(err);
+    if (asksJson(argv)) writeAnswer(`${toJson(failureJson(message))}\n`);
+    else process.stderr.write(`${failureText(message)}\n`);
+    process.exit(EXIT.failure);
+  });
+  try {
+    return statusWritten(await runCommand(argv, opts));
+  } finally {
+    answered = true;
+  }
+}
+
+async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
   // A deleted working folder makes process.cwd() throw; MISSING_CWD stands in
   // and the commands that need a folder refuse it with CLI-003 (BB-001).
   const cwd = opts.cwd ?? currentDir();
   const env = opts.env ?? process.env;
-  const stdout = opts.stdout ?? process.stdout;
+  const stdout: Writer = opts.stdout ?? { write: writeAnswer };
   const stderr = opts.stderr ?? process.stderr;
-  const wantsJson = argv.includes('--json');
+  // No stream handed in: this run owns the process's own. A reader that has
+  // gone ends the run in silence, with the status it reaches (BB-079, D68(e)).
+  if (opts.stdout === undefined) quietWhenReaderGoes(process.stdout);
+  if (opts.stderr === undefined) quietWhenReaderGoes(process.stderr);
+  const wantsJson = asksJson(argv);
   try {
     const cliVersion = ownVersion();
     // The MCP door never hands over to another CLI (plan §4): its root and its

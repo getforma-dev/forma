@@ -31,7 +31,7 @@ import { cap, quote, quoteArg, stripUnsafe, toJson } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { readJsonFile } from './project.js';
+import { npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
@@ -87,6 +87,8 @@ export interface AgentsOptions {
   /** Report only; write nothing. */
   check?: boolean;
   cliVersion: string;
+  /** The folder the command ran in, for the npm next line (BB-082); the app root when absent. */
+  cwd?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +220,16 @@ export function mergeBlockBytes(existing: Buffer | null, block: string): ByteMer
     const sep = view === '' ? '' : view.endsWith('\n') ? eol : `${eol}${eol}`;
     return { bytes: bytesOfView(`${view}${sep}${withEol}${eol}`), state: 'missing' };
   }
-  if (begins.length !== 1 || ends.length !== 1 || ends[0].start < begins[0].start) {
+  // One refusal per fault (BB-080): one BEGIN and one END in the wrong order
+  // is not a count to correct, so it gets its own sentence and next line.
+  if (begins.length === 1 && ends.length === 1 && ends[0].start < begins[0].start) {
+    throw new CliRefusal(
+      'CLI-004',
+      'AGENTS.md has its END forma-agent-rules marker above its BEGIN marker; forma replaces only what lies between a BEGIN line and the END line below it',
+      ['Move the END line below the BEGIN line in AGENTS.md (or remove both lines), then re-run'],
+    );
+  }
+  if (begins.length !== 1 || ends.length !== 1) {
     throw new CliRefusal(
       'CLI-004',
       `AGENTS.md holds ${begins.length} BEGIN and ${ends.length} END forma-agent-rules markers; forma replaces only one BEGIN...END pair`,
@@ -601,7 +612,10 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     } catch {
       installed = false;
     }
-    if (!installed) next.push(`cd admin && npm i -D -E @getforma/cli@${opts.cliVersion}`);
+    // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
+    if (!installed) {
+      next.push(npmLine({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, opts.cwd ?? root, `i -D -E @getforma/cli@${opts.cliVersion}`));
+    }
   }
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next };
 }

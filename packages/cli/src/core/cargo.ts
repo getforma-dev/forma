@@ -10,12 +10,17 @@
 //   the failure is the code's (VERIFY-002);
 // - cargo ended by a signal (another process stopped it) is reported as that,
 //   never as success and never as its last stderr line;
+// - the signal, the lock and the environment words are read from cargo's and
+//   rustc's own lines only, never from a source line rustc quotes or from what
+//   a build script printed (BB-062);
 // - a process cargo ran (rustc, the linker) ended by a signal is CLI-014 (D51):
 //   the out-of-memory killer usually kills rustc or the linker, not cargo, and
 //   cargo then exits 101 with "(signal: 9, SIGKILL: kill)"; the caller drops
 //   it when verify itself sent the signal;
-// - the app binary is the `executable` of the root package's bin artifact, so a
-//   custom target dir and Windows' `.exe` need no guessing.
+// - the app binary is the `executable` of the bin artifact cargo's metadata
+//   names (default-run, else the only bin, else the bin named after the
+//   package; BB-061), so a custom target dir and Windows' `.exe` need no
+//   guessing, and a tool in src/bin is never run for the server.
 
 import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
@@ -25,10 +30,14 @@ import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
+import { chooseBin, type CargoMeta } from './cargo-binary.js';
 
 export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
 export const CARGO_ARGS: readonly string[] = Object.freeze(['build', '--locked', '--message-format=json']);
+
+/** The most packages of one build kept as its crates (a large workspace builds some hundreds). */
+const BUILT_MANIFESTS = 8192;
 
 export interface CargoOutcome {
   /** The executable of the root package's bin target, when cargo built one. */
@@ -38,6 +47,20 @@ export interface CargoOutcome {
   environment: { code: 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
+  /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
+  reused?: boolean;
+  /** The Cargo.toml of each package with a unit cargo reused. */
+  reusedManifests?: string[];
+  /**
+   * The Cargo.toml of each package cargo built a unit of in this run, reused
+   * or compiled, in cargo's order: the crates of this build (BB-060). A path
+   * dependency outside the app root is among them, and another checkout of a
+   * crate never is: cargo names the Cargo.toml it resolved for this build,
+   * also when the target directory was filled by another folder's build.
+   */
+  builtManifests?: string[];
+  /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
+  undecided?: string[];
 }
 
 interface Span {
@@ -83,6 +106,61 @@ export function childSignal(output: string): string | null {
   const n = Number(m[1]);
   const name = Object.entries(osConstants.signals).find(([, v]) => v === n)?.[0];
   return name ?? `signal ${n}`;
+}
+
+/** A section of cargo's stderr that holds what a build script printed. */
+const SCRIPT_SECTION = /^\s*--- (?:stdout|stderr)\s*$/;
+/** A build script's `cargo::warning=` or `cargo::error=`, as cargo shows it: "warning: app@0.1.0: ...". */
+const SCRIPT_LINE = /^(?:warning|error): [^\s@]+@\S+: /;
+/** A line of a quoted file (a Cargo.toml cargo refuses): the gutter of a snippet, "5 | ...". */
+const SNIPPET_LINE = /^\s*\d*\s*\|/;
+/** cargo's line for a process it ran that did not end well; the status is at its end. */
+const CARGO_PROCESS_LINE = /process didn't exit successfully: .*(\(signal: \d+[^()]*\))\s*$/;
+
+/**
+ * cargo's own lines of its stderr (BB-062): what a failed build script
+ * printed (the `--- stdout` and `--- stderr` sections, which cargo indents
+ * and which end at its next line at the margin), a build script's
+ * `warning: pkg@version:` line and a quoted line of a file are left out.
+ * Those are the project's text, and the words in them say nothing about
+ * cargo's lock file, the network or a signal.
+ */
+export function cargoOwnLines(stderr: string): string[] {
+  const out: string[] = [];
+  let section = false;
+  for (const line of stderr.split(/\r?\n/)) {
+    if (SCRIPT_SECTION.test(line)) {
+      section = true;
+      continue;
+    }
+    if (section) {
+      if (line === '' || /^\s/.test(line)) continue;
+      section = false;
+    }
+    if (SCRIPT_LINE.test(line) || SNIPPET_LINE.test(line)) continue;
+    out.push(line);
+  }
+  return out;
+}
+
+/**
+ * The signal that ended a process cargo ran, where cargo or rustc states it
+ * (BB-062): the status at the end of cargo's own "process didn't exit
+ * successfully" line, or the text of a compiler error that points at no
+ * source (rustc's "linking with `cc` failed: signal: 9 (SIGKILL)").
+ * Never a source line rustc quotes, and never a build script's output.
+ */
+function statedSignal(stderr: string, rustcOwn: readonly string[]): string | null {
+  for (const line of cargoOwnLines(stderr)) {
+    const m = CARGO_PROCESS_LINE.exec(line);
+    const sig = m ? childSignal(m[1]) : null;
+    if (sig) return sig;
+  }
+  for (const text of rustcOwn) {
+    const sig = childSignal(text);
+    if (sig) return sig;
+  }
+  return null;
 }
 
 function sameFile(a: string | undefined, b: string): boolean {
@@ -841,7 +919,8 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
  * line to show. One set of rules for `cargo build` and `cargo clean`.
  */
 function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
-  const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
+  // cargo's own lines only: a build script's output may hold the same words (BB-062).
+  const plain = cargoOwnLines(stderr).map((l) => stripUnsafe(l)).filter(Boolean);
   const all = plain.join(' ');
   const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
   const lockMissing = LOCK_MISSING.test(all);
@@ -878,7 +957,19 @@ export function parseCleanFailure(stderr: string): CleanFailure {
   return { environment, unknownPackage: environment === null && UNKNOWN_PACKAGE.test(failure.all), firstError: failure.all === '' ? null : failure.firstError };
 }
 
-/** Parses cargo's JSON stdout and its stderr into the verify outcome. */
+/** The most bin names an undecided build's finding lists; the rest are counted. */
+const BINS_SHOWN = 8;
+
+/**
+ * Parses cargo's JSON stdout and its stderr into the verify outcome.
+ *
+ * `meta` is cargo's own answer about the workspace (cargo metadata), and the
+ * executable is the bin it names (chooseBin, BB-061): default-run, else the
+ * only bin, else the bin named after the package. Several bins and none of
+ * these: no executable, and a VERIFY-002 that names them. Without `meta`
+ * (cargo metadata gave no answer) the choice is the one verify had: the root
+ * package's bin named after `crate`, else the first cargo printed.
+ */
 export function parseCargo(
   stdout: string,
   stderr: string,
@@ -886,10 +977,14 @@ export function parseCargo(
   root: string,
   crate?: string | null,
   signal?: NodeJS.Signals | null,
+  meta?: CargoMeta | null,
 ): CargoOutcome {
   const out: CargoOutcome = { executable: null, findings: [], environment: null, rebuilt: 0 };
   const manifest = path.join(root, 'Cargo.toml');
   const bins: CargoMessage[] = [];
+  const rustcOwn: string[] = [];
+  const reusedManifests = new Set<string>();
+  const builtManifests = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -900,10 +995,14 @@ export function parseCargo(
     }
     if (msg.reason === 'compiler-artifact') {
       if (msg.fresh === false) out.rebuilt++;
+      else if (msg.fresh === true && typeof msg.manifest_path === 'string') reusedManifests.add(msg.manifest_path);
+      if (typeof msg.manifest_path === 'string' && builtManifests.size < BUILT_MANIFESTS) builtManifests.add(msg.manifest_path);
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
       if (/^aborting due to/.test(text)) continue;
+      // An error that points at no source is rustc's own (a linker that failed); any other may quote the project.
+      if (!msg.message.spans?.length) rustcOwn.push(text);
       const span = msg.message.spans?.find((s) => s.is_primary) ?? msg.message.spans?.[0];
       const rustc = msg.message.code?.code;
       out.findings.push({
@@ -917,10 +1016,19 @@ export function parseCargo(
       });
     }
   }
-  const own = bins.filter((b) => sameFile(b.manifest_path, manifest));
-  const pool = own.length ? own : bins.length === 1 ? bins : [];
-  const pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
+  const choice = meta ? chooseBin(meta, root) : null;
+  let pick: CargoMessage | undefined;
+  if (choice === null) {
+    const own = bins.filter((b) => sameFile(b.manifest_path, manifest));
+    const pool = own.length ? own : bins.length === 1 ? bins : [];
+    pick = pool.find((b) => crate && (b.target?.name === crate || b.target?.name === crate.replace(/-/g, '_'))) ?? pool[0];
+  } else if (choice.kind === 'bin') {
+    pick = bins.find((b) => sameFile(b.manifest_path, choice.manifest) && b.target?.name === choice.name);
+  }
   out.executable = pick?.executable ?? null;
+  if (out.executable !== null) out.reused = pick?.fresh === true;
+  if (reusedManifests.size) out.reusedManifests = [...reusedManifests];
+  if (builtManifests.size) out.builtManifests = [...builtManifests];
 
   if (exitCode === null) {
     // Stopped by a signal: whatever it printed last is no Rust error, and it built nothing to run.
@@ -937,7 +1045,7 @@ export function parseCargo(
     return out;
   }
   if (exitCode !== 0) {
-    const sig = childSignal(`${stderr}\n${stdout}`);
+    const sig = statedSignal(stderr, rustcOwn);
     if (sig) {
       // Out of memory or killed: what rustc or the linker printed before it died is no finding about the code.
       out.executable = null;
@@ -950,6 +1058,22 @@ export function parseCargo(
     const failure = stderrFailure(stderr, 'cargo build failed');
     if (failure.environment) out.environment = failure.environment;
     else out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: failure.firstError });
+  }
+  if (exitCode === 0 && out.findings.length === 0 && choice?.kind === 'none' && choice.bins.length > 1) {
+    // Several bins and no default: any one of them may be a tool, so none is run (BB-061).
+    const names = choice.bins.slice(0, BINS_SHOWN).map((b) => quoteArg(b, 80)).join(', ');
+    const more = choice.bins.length > BINS_SHOWN ? ` and ${choice.bins.length - BINS_SHOWN} more` : '';
+    out.undecided = [...choice.bins];
+    out.findings.push({
+      layer: 'rust',
+      code: VERIFY_CARGO_FAILED,
+      severity: 'error',
+      file: '',
+      line: 0,
+      column: 0,
+      // The bin targets cargo metadata names: one behind required-features is among them, and cargo did not build it.
+      message: `cargo names ${choice.bins.length} bin targets (${names}${more}) and Cargo.toml names no default among them, so verify ran none; set default-run in [package] of Cargo.toml to the server's binary`,
+    });
   }
   return out;
 }

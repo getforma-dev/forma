@@ -30,8 +30,20 @@
 // next build(). The stop is at once when the abandoning call is the only
 // holder, else at the last release (D65d): no other call's build is abandoned
 // by it.
+//
+// The worker (BB-068, compiler-host.ts): both doors run the entries' bundles
+// in a worker thread, so a compiler or an esbuild that blocks its thread
+// cannot stop the answer. A toolchain with `worker` says so: the shell door's
+// workerToolchain for a run that is the process, and the MCP door's
+// sessionToolchain({ worker: true }) for a session over stdio. The service D57
+// speaks of then lives in the worker, one per session, counted there by the
+// worker's own sessionToolchain; this thread still loads the compiler for its
+// catalogue and never builds. A toolchain without `worker` (a caller that
+// embeds a command, the tests' in-memory transport) builds on the calling
+// thread, with the same engine.
 
 import { compilerReportsReactiveReads, loadCompiler, loadEsbuild, type LoadedCompiler, type LoadedEsbuild } from './compiler.js';
+import { compilerWorker, type CompilerWorker } from './compiler-host.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
 
 export interface Toolchain {
@@ -43,6 +55,8 @@ export interface Toolchain {
   reactiveReads(npmDir: string): Promise<string | null>;
   /** The app's typescript, or null when it is not installed (types.ts loadTypeScript). */
   typescript(npmDir: string): LoadedTypeScript | null;
+  /** Runs the entries' bundles off the calling thread (compiler-host.ts). Absent: they run on it, with compiler() and esbuild(). */
+  worker?: CompilerWorker;
   /** Ends the session: stops what it keeps running once no call holds it. Absent on the shell door's toolchain. */
   close?(): Promise<void>;
 }
@@ -55,8 +69,19 @@ export const freshToolchain: Toolchain = Object.freeze({
   typescript: loadTypeScript,
 });
 
-/** A toolchain that resolves each package once per npm directory and keeps what loaded. */
-export function sessionToolchain(): Toolchain {
+/** The shell door's toolchain for a run that is the process: freshToolchain, with the bundles in a worker that close() ends. */
+export function workerToolchain(): Toolchain & { close(): Promise<void> } {
+  const worker = compilerWorker();
+  return { ...freshToolchain, worker, close: () => worker.close() };
+}
+
+/**
+ * A toolchain that resolves each package once per npm directory and keeps
+ * what loaded. With `worker`, the bundles run in one worker thread kept for
+ * the session.
+ */
+export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
+  const worker = opts.worker ? compilerWorker() : null;
   const compilers = new Map<string, Promise<{ compiler: LoadedCompiler | null; reason?: string }>>();
   const esbuilds = new Map<string, Promise<LoadedEsbuild>>();
   const typescripts = new Map<string, LoadedTypeScript>();
@@ -165,10 +190,11 @@ export function sessionToolchain(): Toolchain {
       if (loaded) typescripts.set(npmDir, loaded);
       return loaded;
     },
-    close() {
+    async close() {
       closing = true;
-      return held === 0 ? stopEsbuilds() : Promise.resolve();
+      await Promise.all([held === 0 ? stopEsbuilds() : Promise.resolve(), worker?.close()]);
     },
+    ...(worker ? { worker } : {}),
   };
   return toolchain;
 }

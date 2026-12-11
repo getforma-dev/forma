@@ -16,9 +16,9 @@ import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
 import { readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
-import { containedPath, ContainmentRefusal, findProject, notReadInfo, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
+import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, displayPath, MESSAGE_CAP, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
-import { pageStruct, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
+import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
 
@@ -201,13 +201,16 @@ export function readManifest(project: Project, ctx: PathContext, config: BuildCo
   return { routes, info: [] };
 }
 
-/** The SSR build line for CLI-007: the app's build:ssr script when it has one. */
-export function ssrBuildLine(project: Project): string {
+/**
+ * The SSR build line for CLI-007: the app's build:ssr script when it has one,
+ * written for `cwd`, the folder the command ran in (BB-082).
+ */
+export function ssrBuildLine(project: Project, cwd: string): string {
   try {
     const read = readJsonFile(path.join(project.npmDir, 'package.json'));
     const pkg: unknown = read.ok ? read.value : null;
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
-      return project.mode === 'stack' ? 'npm --prefix admin run build:ssr (the SSR build)' : 'npm run build:ssr (the SSR build)';
+      return `${npmLine(project, cwd, 'run build:ssr')} (the SSR build)`;
     }
   } catch {
     // No readable package.json: the generic line.
@@ -375,15 +378,17 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;
-      if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       // The built modes above are the build's folder; the server serves the one it embeds (BB-033).
       const link = scan ? distLink(project, config, scan) : null;
+      // A file whose scan stopped at its work budget (D69(a)) is said first: a file like that can fill the info lines by itself.
+      if (link && link.state !== 'differs') info.unshift(...(link.partial ?? []).map(readInPart));
+      if (scan) for (const line of scan.unknown) info.push(`rust: ${line}`);
       if (link?.state === 'differs') {
         info.push(`build.ts writes ${displayPath(link.built, pathCtx)}, but ${displayPath(link.file, pathCtx)} embeds ${displayPath(link.embedded, pathCtx)}: the server serves that folder, not this build`);
       }
       const shape = appShape(config, manifest, scan, pathCtx);
       // D45: a flag never fails info; it adds the next line and the exit stays 0.
-      const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project)] : [];
+      const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project, ctx.cwd)] : [];
       fitInfo(data, shape, info.map((line) => renderMessage(line, pathCtx)), next, args.cursor ?? 0);
     }
     return { exit: report.match ? EXIT.ok : CODES['CLI-001'].exit, data };

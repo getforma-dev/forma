@@ -24,14 +24,27 @@ import path from 'node:path';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { BUNDLE_FAILURE, checkEntries, CLI_CATALOGUE, compilerInstalled, MAX_STALLED_ENTRIES, NOT_INSTALLED } from '../core/compiler.js';
+import {
+  BUNDLE_FAILURE,
+  checkEntries,
+  checkEntriesWith,
+  CLI_CATALOGUE,
+  compilerInstalled,
+  MAX_STALLED_ENTRIES,
+  NOT_INSTALLED,
+  transformVerdict,
+  type OnUnread,
+  type RunBounds,
+  type TransformVerdict,
+} from '../core/compiler.js';
+import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
 import { entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { LINT_CATALOGUE, lintLayer } from '../core/lint.js';
+import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -55,6 +68,7 @@ import {
   stalledPageInfo,
   machinePageInfo,
   unbuiltPageInfo,
+  uncheckedFileInfo,
   unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
@@ -64,7 +78,7 @@ import {
   type RawDiagnostic,
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
-import { freshToolchain, type Toolchain } from '../core/toolchain.js';
+import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, TYPES_CATALOGUE_ENTRY, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 
@@ -204,27 +218,30 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   // Pages whose bundle did not finish by its deadline (BB-030).
   let stalled = 0;
   if (entries.length > 0) {
-    const esbuild = await toolchain.esbuild(project.npmDir);
-    try {
-      checked = await checkEntries(
-        compiler,
-        esbuild,
-        entries,
-        project.npmDir,
-        (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx)),
-        {
-          onStalled: (page, ms) => {
-            stalled++;
-            layer.info.push(ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
-          },
-          onMachine: (page, errno) => {
-            stalled++;
-            layer.info.push(machinePageInfo(page, errno));
-          },
-        },
-      );
-    } finally {
-      await esbuild.stop?.();
+    const onUnread: OnUnread = (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
+    const bounds: RunBounds = {
+      onStalled: (page, ms, errno) => {
+        stalled++;
+        // A stall with the process out of file handles is the machine's state (D66f), in BB-031's line.
+        layer.info.push(errno !== undefined ? machinePageInfo(page, errno) : ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
+      },
+      onMachine: (page, errno) => {
+        stalled++;
+        layer.info.push(machinePageInfo(page, errno));
+      },
+    };
+    const worker = toolchain.worker;
+    if (worker) {
+      // Off this thread (BB-068): the worker loads the compiler and esbuild
+      // itself and runs the same engine; its deadline is held here.
+      checked = await checkEntriesWith((entry, entryBounds) => worker.entry(project.npmDir, entry, onUnread, entryBounds), entries, bounds);
+    } else {
+      const esbuild = await toolchain.esbuild(project.npmDir);
+      try {
+        checked = await checkEntries(compiler, esbuild, entries, project.npmDir, onUnread, bounds);
+      } finally {
+        await esbuild.stop?.();
+      }
     }
   }
   if (stalled === entries.length && denied.length === 0) {
@@ -239,6 +256,56 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   layer.state = 'ran';
   layer.catalogue = compiler.catalogue;
   return layer;
+}
+
+/** How many unparsed files of one run esbuild is asked about; the ones past it get the 'not checked' line unasked. */
+const MAX_TRANSFORM_ASKS = 20;
+
+/** The installed esbuild's verdict on one file: through the toolchain's worker, else on this thread. */
+async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string, deadlineMs?: number): Promise<TransformVerdict> {
+  if (toolchain.worker) return toolchain.worker.transform(npmDir, file);
+  let esbuild;
+  try {
+    esbuild = await toolchain.esbuild(npmDir);
+  } catch (err) {
+    // No esbuild to ask: the file's line says it was not checked.
+    if (err instanceof CliRefusal) return { verdict: 'unknown' };
+    throw err;
+  }
+  try {
+    return await transformVerdict(esbuild, file, deadlineMs);
+  } finally {
+    await esbuild.stop?.();
+  }
+}
+
+/**
+ * The files of browser pages that forma's parser could not read (BB-073,
+ * D68c), each answered: CHECK-001 at the file when the installed esbuild's
+ * own transform rejects it too (the app's build fails the same way, D62b),
+ * else an info line that says it was not checked. A file another layer
+ * already reports (`reported`) gets neither.
+ *
+ * Each file asked has its own deadline. A service that did not answer by it,
+ * or is dead (`lost`), is not asked again in this run: it would not answer
+ * the next file either, so a broken service costs one deadline, not one for
+ * each file, and the files after it get the 'not checked' line unasked.
+ * `deadlineMs` is the deadline of an ask on this thread (the tests' own); the
+ * worker keeps its own.
+ */
+export async function unparsedFiles(lint: LintLayer, reported: ReadonlySet<string>, npmDir: string, ctx: PathContext, toolchain: Toolchain, deadlineMs?: number): Promise<void> {
+  let asked = 0;
+  let lost = false;
+  for (const u of lint.unparsed) {
+    if (reported.has(u.file)) continue;
+    const answer: TransformVerdict = !lost && asked++ < MAX_TRANSFORM_ASKS ? await askEsbuild(toolchain, npmDir, u.file, deadlineMs) : { verdict: 'unknown' };
+    if (answer.verdict === 'unknown' && answer.lost) lost = true;
+    if (answer.verdict === 'rejected') {
+      lint.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: u.page, file: u.file, line: answer.line, column: answer.column, message: answer.text });
+    } else {
+      lint.info.push(uncheckedFileInfo(u.file, u.line, u.column, ctx));
+    }
+  }
 }
 
 function bundleFor(coreVersion: string): Bundle | null {
@@ -307,34 +374,44 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
     const pathCtx: PathContext = { root: project.root, aliases: rootAliases(ctx.cwd, project.root) };
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
-    const toolchain = ctx.toolchain ?? freshToolchain;
-    const compiler = await compilerLayer(project, pathCtx, toolchain);
-    const config = readBuildConfig(project);
-    const lint = lintLayer(project, config, pathCtx, {
-      compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
-    });
-    const types = args.noTypes
-      ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
-      : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
-    const log = logText ? logLayer(project, config, logText) : null;
-    const bundle = bundleFor(report.versions.core);
-    // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
-    const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-    const catalogue: CatalogueLookup = (code) =>
-      compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
-    const data = renderCheck({
-      versions: report.versions,
-      layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
-      // A page skipped for its path is named once, whichever layer met it first.
-      info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
-      diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
-      cursor: args.cursor ?? 0,
-      ctx: pathCtx,
-      catalogue,
-      docs: docLookup(bundle),
-      // Every input but the cursor: the lines that name another page carry them (BB-039).
-      flags: { noTypes: args.noTypes === true, ...(args.log !== undefined ? { log: args.log } : {}) },
-    });
+    // A run that is the process builds in a worker of its own (BB-068), ended
+    // with the run; a caller that embeds the command builds on its thread.
+    const own = ctx.toolchain === undefined && ctx.ownsProcess ? workerToolchain() : null;
+    const toolchain = ctx.toolchain ?? own ?? freshToolchain;
+    let data: CheckData;
+    try {
+      const compiler = await compilerLayer(project, pathCtx, toolchain);
+      const config = readBuildConfig(project);
+      const lint = lintLayer(project, config, pathCtx, {
+        compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
+      });
+      const types = args.noTypes
+        ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
+        : typesLayer(project, (npmDir) => toolchain.typescript(npmDir));
+      // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
+      await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
+      const log = logText ? logLayer(project, config, logText) : null;
+      const bundle = bundleFor(report.versions.core);
+      // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
+      const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
+      const catalogue: CatalogueLookup = (code) =>
+        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? TYPES_CATALOGUE_ENTRY : null) ?? (log ? (rows.get(code) ?? null) : null);
+      data = renderCheck({
+        versions: report.versions,
+        layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
+        // A page skipped for its path is named once, whichever layer met it first.
+        info: [...new Set([...(report.info ?? []), ...compiler.info, ...lint.info, ...types.info, ...(log?.info ?? [])])],
+        diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
+        cursor: args.cursor ?? 0,
+        ctx: pathCtx,
+        catalogue,
+        docs: docLookup(bundle),
+        // Every input but the cursor: the lines that name another page carry them (BB-039).
+        flags: { noTypes: args.noTypes === true, ...(args.log !== undefined ? { log: args.log } : {}) },
+      });
+    } finally {
+      await own?.close();
+    }
     return { exit: data.ok ? EXIT.ok : EXIT.refused, data };
   },
   text: checkText,

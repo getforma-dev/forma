@@ -1,23 +1,166 @@
 # @getforma/cli
 
-The `forma` command for Forma Stack applications and the coding agents that
-work in them: it finds the app, checks that its installed Forma packages and
-crates match the CLI's own minor, and (in later steps) checks, verifies and
-explains Forma code, and writes the managed `AGENTS.md` block.
+The `forma` command for Forma Stack 3.2 applications and the coding agents that
+work in them. In an app made by `@getforma/create-app` it:
 
-**Unreleased.** The package is marked `private` until its release wiring lands
-(plan step 4.1); nothing here is on npm yet. It stays outside the repository's
-npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json` and CI job.
+- shows the app's pages, routes, rendering modes and Rust props structs;
+- checks the app in seconds without running it (compiler, lint, TypeScript);
+- builds and runs the app for real, and says when the work is done;
+- explains every diagnostic code, with a failing and a passing example;
+- reads the Forma docs and recipes of the app's version from its own files,
+  with no network;
+- writes the Forma rules for coding agents into the app's `AGENTS.md`.
 
-For coding agents today, read the agents page:
-<https://getforma.dev/docs/3.2/agents/>.
+The CLI is installed in the app at an exact version. Its minor is the app's
+Forma minor: `@getforma/cli` 3.2.x works on an app that pins Forma 3.2.x and
+refuses any other with `CLI-001`.
 
-## What works now
+For coding agents, see also <https://getforma.dev/docs/3.2/agents/>.
+
+## Install
+
+In an existing app, in its `admin/` folder (the one that holds `package.json`):
 
 ```sh
-forma info [--json]     # app root, mode, versions, match; pages, modes, Rust structs, navigation groups
-forma --version
+npm i -D -E @getforma/cli@3.2.1
+npx --offline --no-install @getforma/cli agents --client claude
 ```
+
+The second line writes the Forma rules into `AGENTS.md` and an `@AGENTS.md`
+line into `CLAUDE.md`; `--client` also takes `codex` and `claude-desktop`.
+
+Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <command>`,
+written `forma <command>` below. At the app root the same command is
+`node admin/node_modules/@getforma/cli/bin/forma.js <command>`. Never run
+`npx forma` or install `forma`: that unscoped npm package is not Forma.
+
+A new app, from an empty folder:
+
+```sh
+npx -y @getforma/cli@3.2.1 new my-app --template minimal --agents claude
+```
+
+It needs Node.js 22 or later; `forma verify full` also needs cargo.
+
+## Commands
+
+```sh
+forma info                       # the app: root, versions, pages, routes, modes, Rust props structs, navigation groups
+forma check                      # static check, runs nothing: compiler, lint and TypeScript findings at file:line
+forma verify build               # the frontend build, with its findings
+forma verify full                # the done command: frontend build, cargo build --locked, the server, one GET per route
+forma explain <CODE>             # why, the fix, and a failing and a passing example
+forma docs [<slug>[#<anchor>]]   # the bundled docs: the index, a document or a section; --search <words>
+forma agents [--client <client>] # AGENTS.md rules and the @AGENTS.md line; --check reports and writes nothing
+forma new <name> --template minimal|native-router|dashboard [--agents <client>]
+forma mcp                        # from 3.2.2: the read-only tools for an MCP client; 3.2.1 writes no MCP config
+```
+
+`--json` gives machine output and `--help` lists a command's flags;
+`forma --version` prints the version. More flags: `forma check --no-types`
+skips the TypeScript layer and `forma check --log <file|->` reads a captured
+server log; `forma verify full --timeout <seconds>` (default 540);
+`forma agents --client claude --skill` also copies the `forma-stack` skill;
+`forma info --cursor <n>`, `forma check --cursor <n>` and
+`forma docs --cursor <n>` continue a cut answer. The recipes are
+`forma docs recipes` and `forma docs recipes/<name>`.
+
+## The loop, and done
+
+1. `forma info`, once: the pages, their modes and their Rust structs.
+2. Edit, then `forma check`. Fix each finding at its file:line;
+   `forma explain <CODE>` and `forma docs <slug>` say how. Repeat until clean.
+3. The work is done only when
+   `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`.
+   The first run compiles Rust: allow 10 minutes, or run it in the background.
+
+A clean `forma check` is not done: only `verify full` builds the app, starts
+its server and requests each page. It runs the app's `main()`, so never run it
+with production credentials in the environment.
+
+## Exit statuses
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Clean |
+| 1 | The tool itself failed |
+| 2 | Error findings, or a refusal (an unknown flag or code included) |
+| 3 | The environment is wrong: a version mismatch (`CLI-001`), no app or no install (`CLI-003`), a permission, a timeout, another verify running |
+
+Notes and warnings never change the exit status.
+
+## Codes
+
+Every refusal names its code and the next line to run, and
+`forma explain <CODE>` explains each one. The next line a command prints is
+written for the fault and the folder at hand; the table gives each code's
+general one.
+
+| Code | Exit | Meaning | Next |
+| --- | --- | --- | --- |
+| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
+| `CLI-002` | 2 | Path outside the root | |
+| `CLI-003` | 3 | No app, or no install | `npm ci` |
+| `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
+| `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
+| `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
+| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
+| `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
+| `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
+| `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
+| `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
+| `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
+| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
+| `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
+| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
+| `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
+| `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
+| `CLI-018` | 2 | Target directory already exists | Pick another name |
+| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
+| `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
+
+`forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
+RENDER or rustc) as a `VERIFY` finding, exit 2:
+
+| Code | Meaning |
+| --- | --- |
+| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line) |
+| `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
+| `VERIFY-003` | The app's server exited before verify finished its requests |
+| `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
+| `VERIFY-005` | The server never printed a `FORMA_LISTENING` address (30 s) |
+
+## Development
+
+**Release state: Unreleased.** `package.json` is marked `private` until the
+release wiring lands (plan step 4.1), so the install lines above do not work
+from npm yet. The change that removes `private` removes this paragraph too
+(`tests/readme.test.ts` fails until it does). The package stays outside the
+repository's npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json`
+and CI job.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test                               # builds, then runs every suite
+npm test -- project versions           # step 1.1's suites
+npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
+npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
+npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
+npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
+npm test -- recipes skill              # step 3.4: the eight recipes, their validator, the forma-stack skill
+npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
+npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per session, --docs-only, no network
+npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
+npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
+npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
+node scripts/check-block.mjs           # the 3.2.1 agents block
+node scripts/check-block.mjs --v0      # the v0 block for the agents page
+node scripts/check-recipes.mjs         # the recipes: budget, links, commands, target template
+node scripts/check-skill.mjs           # the forma-stack skill
+```
+
+### How each command is built
 
 `forma mcp` serves the read-only tools of the command table (today `info`,
 `check`, `explain` and `docs`) to an MCP client over stdio, as the server
@@ -72,11 +215,14 @@ for your next commit. The answer is `{dir, files[], next[]}`; `next[]` ends
 with `npx --offline --no-install @getforma/cli verify full`, whose first run
 compiles Rust (allow 10 minutes or run it in the background).
 
-Their refusals: `CLI-004` when `AGENTS.md` holds more than one BEGIN/END
-marker pair (keep one pair, then re-run); `CLI-009` when a different
+Their refusals: `CLI-004` when `AGENTS.md` does not hold exactly one BEGIN
+and one END marker (keep one pair, then re-run) or has its END marker above
+its BEGIN marker (move it below, then re-run); `CLI-009` when a different
 `forma-stack` entry (or skill copy) is already there (merge by hand);
 `CLI-017` when a target is a symlink, sits under one, or has more than one
-hard link; `CLI-018` when `forma new`'s folder already exists (it is left
+hard link, and also when a target is a directory or a folder on the way to it
+is a file (the refusal says which, and its next line is for that fault);
+`CLI-018` when `forma new`'s folder already exists (it is left
 untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
 denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
@@ -140,7 +286,9 @@ build.ts declares (`ssr` or `browser`), the mode the last build left in
 `#[derive(PageProps)]` struct it binds in `src/main.rs` (a read-only text scan,
 `src/core/rust-scan.ts`; never cargo). Navigation groups show their owners and,
 from the manifest, their outlets. A page declared `ssr` that the last build left
-in browser mode is flagged `CLI-007` with the SSR build as the next line. What
+in browser mode is flagged `CLI-007` with the SSR build as the next line,
+written for the folder the command ran in (`npm run build:ssr` in `admin/`,
+`npm --prefix admin run build:ssr` at the app root). What
 cannot be read is `unknown` or `missing`, never a guess. A navigation layout
 owner (the native-router shell at `/_layout`) is never an HTTP route: it carries
 `layout_owner: true` and reads `layout (not a route)` even before the first
@@ -182,68 +330,7 @@ It requests only paths on the server's own loopback origin, taken from a
 `FORMA_CLI_NO_EXEC=1` refuses it (`CLI-005`); never run it with production
 credentials in the environment: the app's `main()` runs.
 
-Exit status: 0 clean, 1 tool failure, 2 error findings or refusal (an unknown
-flag included), 3 environment (version mismatch `CLI-001`, no app or no
-install `CLI-003`). `forma docs` refuses an unknown slug or anchor with
-`CLI-016` (exit 2, next `forma docs`). Every refusal names its code and the
-next line to run.
-
-| Code | Exit | Meaning | Next |
-| --- | --- | --- | --- |
-| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
-| `CLI-002` | 2 | Path outside the root | |
-| `CLI-003` | 3 | No app, or no install | `npm ci` |
-| `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
-| `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
-| `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
-| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
-| `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
-| `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
-| `CLI-010` | 3 | cargo or npm network or permission failure | `cargo fetch --locked` (with network approval) |
-| `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
-| `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
-| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
-| `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
-| `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
-| `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
-| `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
-| `CLI-018` | 2 | Target directory already exists | Pick another name |
-| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
-| `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
-
-`forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
-RENDER or rustc) as a `VERIFY` finding, exit 2:
-
-| Code | Meaning |
-| --- | --- |
-| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line) |
-| `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
-| `VERIFY-003` | The app's server exited before verify finished its requests |
-| `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
-| `VERIFY-005` | The server never printed a `FORMA_LISTENING` address (30 s) |
-
-## Development
-
-```sh
-npm ci --ignore-scripts
-npm run build
-npm test                               # builds, then runs every suite
-npm test -- project versions           # step 1.1's suites
-npm test -- check-fast entries render  # steps 1.2 and 1.3: compiler layer, build.ts reader, renderer
-npm test -- lint types                 # steps 1.4 and 1.5: CHECK-101/102, the TypeScript layer
-npm test -- info rust-scan             # step 1.7: the app's shape and the Rust scan
-npm test -- docs-bundle                # step 3.1: forma docs, the docs bundle, doc pointers
-npm test -- recipes skill              # step 3.4: the eight recipes, their validator, the forma-stack skill
-npm test -- mcp parity mcp-budget      # step 5.1: the MCP door, its parity with the CLI, its budgets
-npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per session, --docs-only, no network
-npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
-npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
-npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
-node scripts/check-block.mjs           # the 3.2.1 agents block
-node scripts/check-block.mjs --v0      # the v0 block for the agents page
-node scripts/check-recipes.mjs         # the recipes: budget, links, commands, target template
-node scripts/check-skill.mjs           # the forma-stack skill
-```
+### The bundled knowledge, skill and block
 
 `knowledge/3.2.0/docs/` holds the bundled docs (`forma docs`). The mono docs
 regenerate from tag v3.2.0 with `npm run bundle-knowledge -- --tag v3.2.0`; the

@@ -304,6 +304,16 @@ export function machinePageInfo(page: string, errno: string): string {
   return `page ${shown} skipped: the machine had no file handle left for its bundle (${errno}); run forma check again`;
 }
 
+/** The info line for a page whose lint walk stopped at its bound with modules left unvisited (BB-073). */
+export function lintBoundInfo(page: string, max: number): string {
+  return `page ${quote(cap(stripUnsafe(page), 80))}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
+}
+
+/** The info line for a file of a browser page that forma's parser could not read and esbuild did not reject (BB-073, D68c). */
+export function uncheckedFileInfo(file: string, line: number, column: number, ctx: PathContext): string {
+  return `${displayPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
+}
+
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */
 export function unbuiltPageInfo(page: string, stalled: number): string {
   return `page ${quote(cap(stripUnsafe(page), 80))} skipped: the bundles of ${stalled} pages before it did not finish, so it was not built`;
@@ -763,7 +773,8 @@ export function checkText(data: CheckData): string {
 
 export type VerifyLayer = 'build' | 'rust' | 'bind' | 'serve';
 export type VerifyStep = 'build' | 'dist' | 'cargo' | 'bind' | 'pages';
-export type StepState = 'ok' | 'failed' | 'skipped' | 'n/a';
+/** stopped: a signal verify forwarded ended the run in this step (BB-064); nothing is known of the app from it. */
+export type StepState = 'ok' | 'failed' | 'skipped' | 'stopped' | 'n/a';
 /** What admin/dist serves after the run: every route server-rendered, every route a browser shell, both, or no manifest. */
 export type DistMode = 'ssr' | 'browser' | 'mixed' | 'absent';
 
@@ -876,6 +887,8 @@ export interface VerifyInput {
   next: string[];
   dist_mode: DistMode;
   stale: boolean;
+  /** A signal verify forwarded ended the run (BB-064): it has no finding, and nothing passed either. */
+  stopped?: boolean;
   versions: Versions;
   steps: Partial<Record<VerifyStep, StepState>>;
   /** Info lines; quoted parts must already be rendered (displayPath, quote). */
@@ -890,7 +903,7 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
     done: input.done,
     next: input.next.map((line) => cap(stripUnsafe(line), CATALOGUE_CAP)),
     schema: 'forma-verify/1',
-    ok: !all.some((d) => d.severity === 'error'),
+    ok: !input.stopped && !all.some((d) => d.severity === 'error'),
     level: input.level,
     dist_mode: input.dist_mode,
     stale: input.stale,
@@ -937,7 +950,9 @@ export function verifyText(data: VerifyData): string {
   const errors = data.diagnostics.filter((d) => d.severity === 'error').length;
   const n = data.total;
   const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
-  const head = data.done ? 'done' : data.ok ? `passed${n ? ` (${plural(n, 'warning')})` : ''}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
+  const warned = n ? ` (${plural(n, 'warning')})` : '';
+  // Not ok, and no error: a signal stopped the run (BB-064). Errors sort first, so a page with none has none after it.
+  const head = data.done ? 'done' : data.ok ? `passed${warned}` : errors === 0 ? `stopped${warned}` : `${plural(n, 'finding')}, ${plural(errors, 'error')}`;
   lines.push(`forma verify ${data.level}: ${head}`);
   for (const d of data.diagnostics) {
     const where = d.file ? `${quote(d.file)}:${d.line}:${d.column}` : d.route !== undefined ? `route ${quote(d.route)}` : `(${d.layer})`;

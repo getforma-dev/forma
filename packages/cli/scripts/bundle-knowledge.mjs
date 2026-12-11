@@ -63,6 +63,30 @@ function git(root, args, encoding = 'utf8') {
   return execFileSync('git', args, { cwd: root, encoding, maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+/**
+ * The bytes of each blob `oids` names, in order, from one `git cat-file
+ * --batch`. One git process a blob made tests/knowledge-bundle.test.ts start
+ * over two hundred of them, more than its 30 s on a busy Windows runner.
+ */
+function blobs(root, oids) {
+  if (oids.length === 0) return [];
+  const out = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: `${oids.join('\n')}\n`, maxBuffer: 256 << 20, stdio: ['pipe', 'pipe', 'pipe'] });
+  const found = [];
+  let at = 0;
+  for (const oid of oids) {
+    // `<oid> blob <size>\n<bytes>\n`, or `<oid> missing\n`.
+    const eol = out.indexOf(0x0a, at);
+    const head = out.toString('utf8', at, eol === -1 ? out.length : eol);
+    const [name, type, size] = head.split(' ');
+    const end = eol + 1 + Number(size);
+    if (name !== oid || type !== 'blob' || !Number.isInteger(end) || end >= out.length) throw new Error(`git cat-file --batch answered ${JSON.stringify(head)} for ${oid}`);
+    found.push(out.subarray(eol + 1, end));
+    at = end + 1;
+  }
+  if (at !== out.length) throw new Error(`git cat-file --batch answered ${out.length - at} bytes more than its ${oids.length} blobs`);
+  return found;
+}
+
 /** `v3.2.0` → `3.2.0`; anything else throws. */
 export function versionOfTag(tag) {
   const m = /^v(\d+\.\d+\.\d+)$/.exec(tag ?? '');
@@ -134,6 +158,7 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
 
   // pairs/: every blob under the conformance pair directories, byte for byte.
   const sides = new Map();
+  const pairFiles = [];
   const listing = git(root, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', CONFORMANCE]).split('\0').filter(Boolean);
   for (const line of listing) {
     const tab = line.indexOf('\t');
@@ -144,9 +169,11 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) throw new Error(`${file}: mode ${mode} ${type} is not a plain file`);
     const [, code, side, rest] = m;
     if (!known.has(code)) throw new Error(`${file}: ${code} is not in the ${tag} diagnostics`);
-    writeFile(outDir, `pairs/${code}/${side}/${rest}`, git(root, ['cat-file', 'blob', oid], 'buffer'));
+    pairFiles.push({ rel: `pairs/${code}/${side}/${rest}`, oid });
     sides.set(code, new Set([...(sides.get(code) ?? []), side]));
   }
+  const bytesOf = blobs(root, pairFiles.map((f) => f.oid));
+  pairFiles.forEach((f, i) => writeFile(outDir, f.rel, bytesOf[i]));
   for (const [code, seen] of sides) {
     if (!seen.has('fail') || !seen.has('pass')) throw new Error(`${CONFORMANCE}/${code} at ${tag} lacks a fail or pass directory`);
   }
