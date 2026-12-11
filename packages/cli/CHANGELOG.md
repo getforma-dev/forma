@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-083): a value on a global flag is refused for what it
+  is. `forma info --json=true` answers `flag --json takes no value`, exit 2,
+  as a `forma-refusal/1` object on stdout (an argument that names `--json`
+  asks for JSON), with the next line `forma info --help`; `--help=1`, `-h=1`
+  and `--version=1` answer the same way. Before, the answer was `unknown flag
+  --json for forma info`, in text, and its next line pointed at a help that
+  lists `--json`. The global flags are one table that both parsers read after
+  a flag is split at `=`.
+
 - Bug bash round 3 (BB-070, BB-074): a page or a route named after a member
   every JavaScript object inherits (`constructor`, `toString`, `valueOf`,
   `hasOwnProperty`, `isPrototypeOf`, `__proto__`) is a name like any other.
