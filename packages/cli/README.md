@@ -287,23 +287,36 @@ in the table below.
 and `forma add island <Name> --page <page> [--write]` (steps 6.1 and 6.2), and
 the MCP tool `scaffold` (6.3), share one planner, `src/gen/plan.ts`: it reads
 the nearest app, checks its versions and its install, and gives each file's
-change, in the words of the door that asks (`src/gen/door.ts`). A page (`src/gen/page.ts`) is put in by anchors: each edit site in
+change, in the words of the door that asks (`src/gen/door.ts`).
+
+A page (`src/gen/page.ts`) is put in by anchors: each edit site in
 `src/main.rs` and `admin/build.ts` is one line of the 3.2.0 templates, and a
 missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
-part, and so is a name the handler uses that `src/main.rs` does not import. An app whose `build.ts` turns no `ssr` on is `CLI-012`. The struct comes from the
-compiler's `pagePropsRust`, vendored in `src/gen/props-rust.ts` and held
-byte-equal by a test; a TS `number` is `f64` unless `--props` names a narrower
-Rust numeric type (D31). On native-router the page is a standalone page outside
-the navigation layout. An existing page folder is `CLI-018`; a name or route
+part. A name that the code of the page uses and `src/main.rs` does not import
+is `CLI-004` too, with the same snippet. The page takes minimal's shape, which
+reads its route's mode from the manifest, where the code of `src/main.rs`
+(without its comments and strings) has all of minimal's marks of it
+(`Option<PageHandle<`, `manifest.route(`, `RouteMode::`, `PageConfig {`,
+`render_browser_shell(`, `state.manifest`; a path counts). It takes
+native-router's shape, every page bound, where `build.ts` plainly turns `ssr`
+on. Anything else may leave a page to the browser in a form forma does not
+know: `CLI-004`, with minimal's shape as the snippet. An app whose `build.ts`
+turns no `ssr` on is `CLI-012`. The struct comes from the compiler's
+`pagePropsRust`, vendored in `src/gen/props-rust.ts` and held byte-equal by a
+test; a TS `number` is `f64` unless `--props` names a narrower Rust numeric
+type (D31). On native-router the page is a standalone page outside the
+navigation layout. An existing page folder is `CLI-018`; a name or route
 already in use (routes compared as `forma info` compares them), a name
 `src/main.rs` imports, binds or uses for a value (the route would serve that
-local), a Rust keyword or an item it declares is a usage refusal. An island (`src/gen/island.ts`) is put in by the page's syntax tree
+local), a Rust keyword or an item it declares is a usage refusal.
+
+An island (`src/gen/island.ts`) is put in by the page's syntax tree
 (`src/gen/page-file.ts`): one `mount` of a function, whose page is one element.
 Another shape is `CLI-004`, and so is a page that is no `.tsx`, since the
-compiler reads an island's props from their types; a name that is taken in the file, or registered by
-another page of the same navigation group (the build's `BUILD-827`), is a usage
-refusal. A file that is not UTF-8 text, or is over 1 MiB, is `CLI-021`, and a
-link `CLI-017`.
+compiler reads an island's props from their types; a name that is taken in the
+file, or registered by another page of the same navigation group (the build's
+`BUILD-827`), is a usage refusal. A file that is not UTF-8 text, or is over
+1 MiB, is `CLI-021`, and a link `CLI-017`.
 
 Without `--write` the same app and arguments give the same bytes. The diff
 shows each character that a terminal acts on or a reader cannot see as
