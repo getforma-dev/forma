@@ -13,7 +13,7 @@
 // Literal values and type text are then sliced from the original source.
 
 import { lstatSync, realpathSync, statSync } from 'node:fs';
-import { appCrates } from './crates.js';
+import { appCrates, type AppCrate } from './crates.js';
 import { readRegular } from './project.js';
 import path from 'node:path';
 import { isInsideRel, projectPath } from './render.js';
@@ -60,7 +60,7 @@ export interface RustScan {
   files: string[];
   /** For each of them that is of a crate other than the root's: that crate's folder (BB-144). */
   crateOf: Map<string, string>;
-  /** The names of the modules and the crates read, as a Rust path starts with them (BB-141). */
+  /** The names of the modules and the crates whose file was read whole, as a Rust path starts with them (BB-141). */
   modules: Set<string>;
   structs: RustStruct[];
   binds: RustBind[];
@@ -1059,10 +1059,10 @@ function isThere(file: string): boolean {
   }
 }
 
-/** The file a `mod name;` in `from` names, inside the root, or null. */
-function modFile(root: string, from: string, name: string): string | null {
+/** The file a `mod name;` in `from` (`top`: a crate's own file) names, inside the root, or null. */
+function modFile(root: string, from: string, name: string, top: boolean): string | null {
   const base = path.basename(from);
-  const dir = ['main.rs', 'lib.rs', 'mod.rs'].includes(base) ? path.dirname(from) : path.join(path.dirname(from), base.replace(/\.rs$/, ''));
+  const dir = top || ['main.rs', 'lib.rs', 'mod.rs'].includes(base) ? path.dirname(from) : path.join(path.dirname(from), base.replace(/\.rs$/, ''));
   for (const candidate of [path.join(dir, `${name}.rs`), path.join(dir, name, 'mod.rs')]) {
     try {
       const real = realpathSync.native(candidate);
@@ -1076,10 +1076,10 @@ function modFile(root: string, from: string, name: string): string | null {
 }
 
 /**
- * Scans the `src/main.rs` and `src/lib.rs` of each crate of the app
- * (crates.ts, BB-144), each when it is there (a crate may be split into both,
- * BB-103), and the modules they declare, as one run. `root` must be a real
- * path.
+ * Scans the `src/main.rs` and `src/lib.rs` (or its `[lib] path`) of each crate
+ * of the app (crates.ts, BB-144), each when it is there (a crate may be split
+ * into both, BB-103), and the modules they declare, as one run. `root` must be
+ * a real path.
  */
 export function scanRust(root: string): RustScan {
   const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
@@ -1093,8 +1093,12 @@ export function scanRust(root: string): RustScan {
   };
   const shown = (file: string) => projectPath(file, { root });
   const seen = new Set<string>();
+  /** The names a Rust path to a file starts with: the crate's, the module's. They are known names (`modules`) only once the whole file was read (BB-141). */
+  const names = new Map<string, string[]>();
+  const readWhole: string[] = [];
   /** Adds a file to the crate's queue, once; false when the run may read no more. */
-  const enqueue = (queue: string[], file: string): boolean => {
+  const enqueue = (queue: string[], file: string, called: readonly string[]): boolean => {
+    names.set(file, [...(names.get(file) ?? []), ...called]);
     if (seen.has(file)) return true;
     if (seen.size >= RUST_FILES_CAP) {
       missed(`more than ${RUST_FILES_CAP} Rust files; ${shown(file)} and later ones were not read`);
@@ -1104,32 +1108,33 @@ export function scanRust(root: string): RustScan {
     queue.push(file);
     return true;
   };
-  const crates = appCrates(root);
-  for (const name of crates.names) scan.modules.add(name);
-  for (const crate of crates.dirs) {
+  const { crates, unread } = appCrates(root);
+  for (const crate of crates) {
     const queue: string[] = [];
-    const there = ['main.rs', 'lib.rs'].filter((name) => isThere(path.join(crate, 'src', name)));
+    const main = path.join(crate.dir, 'src', 'main.rs');
+    const lib = crate.lib ?? path.join(crate.dir, 'src', 'lib.rs');
+    const there = [main, lib].filter((file) => file === crate.lib || isThere(file));
     let room = true;
     // A crate of either one alone is whole; but the app's own has a main.rs.
-    for (const name of crate === root || !there.length ? new Set(['main.rs', ...there]) : there) {
-      const file = path.join(crate, 'src', name);
+    for (const file of crate.dir === root || !there.length ? new Set([main, ...there]) : there) {
       try {
         const real = realpathSync.native(file);
-        if (!isInsideRel(path.relative(root, real))) throw new Error('outside');
+        if (!isInsideRel(path.relative(root, real)) || !isInsideRel(path.relative(crate.dir, file))) throw new Error('outside');
         readSmall(real);
-        room &&= enqueue(queue, real);
+        room &&= enqueue(queue, real, file === lib ? crate.names : []);
       } catch {
         missed(`${shown(file)} could not be read`);
       }
     }
-    scanCrate(crate, queue);
+    scanCrate(crate, queue, new Set(queue));
     if (run.full || !room) break;
   }
   scan.read = seen.size > 0;
-  for (const line of crates.unread) missed(line);
+  for (const file of readWhole) for (const name of names.get(file) ?? []) scan.modules.add(name);
+  for (const line of unread) missed(line);
   return scan;
 
-  function scanCrate(crate: string, queue: string[]): void {
+  function scanCrate(crate: AppCrate, queue: string[], tops: ReadonlySet<string>): void {
     while (queue.length) {
       const file = queue.shift() as string;
       let src: string;
@@ -1140,7 +1145,7 @@ export function scanRust(root: string): RustScan {
         continue;
       }
       scan.files.push(file);
-      if (crate !== root) scan.crateOf.set(file, crate);
+      if (crate.dir !== root) scan.crateOf.set(file, crate.dir);
       let result: FileScan;
       let paths: PathFacts;
       try {
@@ -1155,7 +1160,10 @@ export function scanRust(root: string): RustScan {
       // One by one: a call takes only so many arguments, and a file may hold more finds than that (BB-088).
       for (const struct of result.structs) scan.structs.push(struct);
       for (const bind of result.binds) scan.binds.push(paths.from.has(bind) ? { ...bind, from: paths.from.get(bind) } : bind);
-      for (const name of paths.inlineMods) scan.modules.add(name);
+      if (!result.partial) {
+        readWhole.push(file);
+        for (const name of paths.inlineMods) scan.modules.add(name);
+      }
       for (const route of result.routes) scan.routes.push(route);
       for (const line of result.unknown) scan.unknown.push(line);
       if (result.partial) scan.partial.push(file);
@@ -1166,17 +1174,16 @@ export function scanRust(root: string): RustScan {
         scan.bindsComplete = false;
         scan.routesComplete = false;
         scan.whole = false;
-        const next = queue[0] ?? crates.dirs[crates.dirs.indexOf(crate) + 1];
+        const next = queue[0] ?? crates[crates.indexOf(crate) + 1]?.dir;
         if (next !== undefined) scan.unknown.push(`the app takes more work to scan than forma allows; ${shown(next)} and later ones were not read`);
         return;
       }
       // A name declared again in the same file names the same module: it is looked for once.
       for (const name of new Set(result.mods)) {
-        const next = modFile(root, file, name);
+        const next = modFile(root, file, name, tops.has(file));
         // Not counted again: the name was, when the file's scan kept it.
         if (!next) missed(`module ${name} declared in ${shown(file)} was not found inside the app root`);
-        else if (!enqueue(queue, next)) break;
-        else scan.modules.add(name);
+        else if (!enqueue(queue, next, [name])) break;
       }
     }
   }

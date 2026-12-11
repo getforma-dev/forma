@@ -9,19 +9,26 @@ import { CARGO_TOML_CAP, crateFolders, PATH_CRATES, readToml, type TomlTable, ty
 import { readRegular } from './project.js';
 import { isInsideRel, projectPath } from './render.js';
 
-export interface AppCrates {
-  /** The folder of each crate (a real path), the root's own first. A workspace with no package of its own has no root crate. */
-  dirs: string[];
-  /** Their libraries' names, as a Rust path starts with them. */
+export interface AppCrate {
+  /** Its folder, a real path. */
+  dir: string;
+  /** Its library's file where Cargo.toml gives one (`[lib] path`); null: src/lib.rs, if there is one. */
+  lib: string | null;
+  /** Its library's names, as a Rust path starts with them: its own, and the one a dependency gives it. */
   names: string[];
-  /** What was not read, so that a crate may be missing from `dirs`: one short line each. */
+}
+
+export interface AppCrates {
+  /** The root's own first. A workspace with no package of its own has no root crate. */
+  crates: AppCrate[];
+  /** What was not read, so that a crate may be missing from `crates`: one short line each. */
   unread: string[];
 }
 
 /** The crates of the app at `root`, a real path. */
 export function appCrates(root: string): AppCrates {
-  const dirs: string[] = [];
-  const names: string[] = [];
+  const crates: AppCrate[] = [];
+  const renamed: Array<[string, string]> = [];
   const unread: string[] = [];
   const queue = [root];
   for (const dir of queue) {
@@ -30,18 +37,21 @@ export function appCrates(root: string): AppCrates {
     const read = readInside(root, file);
     // No Cargo.toml: no crate there (a target's source file). The app's own sources are read whatever its Cargo.toml is.
     if (read === 'missing') {
-      if (dir === root) dirs.push(dir);
+      if (dir === root) crates.push({ dir, lib: null, names: [] });
       continue;
     }
     const doc = read === 'unread' ? null : readToml(read.text);
     if (doc === null) {
       unread.push(`${shown} could not be read`);
-      if (dir === root) dirs.push(dir);
+      if (dir === root) crates.push({ dir, lib: null, names: [] });
       continue;
     }
-    if (doc.package !== undefined || doc.workspace === undefined) dirs.push(dir);
-    const name = libName(doc);
-    if (name !== null) names.push(name);
+    if (doc.package !== undefined || doc.workspace === undefined) {
+      const lib = textIn(doc.lib, 'path');
+      const name = textIn(doc.lib, 'name') ?? textIn(doc.package, 'name');
+      crates.push({ dir, lib: lib === null ? null : path.resolve(dir, lib), names: name === null ? [] : [rustName(name)] });
+    }
+    for (const [name, rel] of renamedCrates(doc).slice(0, PATH_CRATES)) renamed.push([rustName(name), path.resolve(dir, rel)]);
     const notes: string[] = [];
     const named = crateFolders(dir, doc, notes);
     if (notes.length || named.length > PATH_CRATES) unread.push(`${shown} names crates that the scan does not follow`);
@@ -51,19 +61,42 @@ export function appCrates(root: string): AppCrates {
       else if (real !== null && !queue.includes(real)) {
         if (queue.length > PATH_CRATES) {
           unread.push(`more than ${PATH_CRATES} crates; ${projectPath(real, { root })} and later ones were not read`);
-          return { dirs, names, unread };
+          return { crates, unread };
         }
         queue.push(real);
       }
     }
   }
-  return { dirs, names, unread };
+  for (const [name, folder] of renamed) {
+    const real = realInside(root, folder);
+    crates.find((c) => c.dir === real)?.names.push(name);
+  }
+  return { crates, unread };
 }
 
-/** The name of a crate's library in Rust: `[lib] name`, or the package's with its hyphens as underscores. */
-function libName(doc: TomlTable): string | null {
-  const nameIn = (table: TomlValue | undefined) => (typeof table === 'object' && table !== null && !Array.isArray(table) && typeof table.name === 'string' ? table.name : null);
-  return nameIn(doc.lib) ?? nameIn(doc.package)?.replace(/-/g, '_') ?? null;
+const tableOf = (v: TomlValue | undefined): TomlTable => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+
+/** The text at `key` of a value that is a table; null when there is none. */
+function textIn(table: TomlValue | undefined, key: string): string | null {
+  const v = tableOf(table)[key];
+  return typeof v === 'string' ? v : null;
+}
+
+/** A package's name as Rust writes it. */
+const rustName = (name: string) => name.replace(/-/g, '_');
+
+/** The name and the folder of each path dependency that Cargo.toml renames (`models = { path = "..", package = "my-models" }`). */
+function renamedCrates(doc: TomlTable): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const table of [doc, doc.workspace, ...Object.values(tableOf(doc.target))].map(tableOf)) {
+    for (const key of ['dependencies', 'dev-dependencies', 'build-dependencies']) {
+      for (const [name, dependency] of Object.entries(tableOf(table[key]))) {
+        const rel = textIn(dependency, 'path');
+        if (rel !== null && textIn(dependency, 'package') !== null) out.push([name, rel]);
+      }
+    }
+  }
+  return out;
 }
 
 /** The real path of a folder a Cargo.toml names; null when there is none inside the root, 'unread' when that cannot be told. */
