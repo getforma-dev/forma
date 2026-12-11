@@ -6,12 +6,12 @@
 // not inside the admin/ of a stack app; the npm packages live beside it.
 // Neither: the nearest Cargo.toml beside an admin/package.json, then CLI-003.
 
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
-import { quoteArg } from './render.js';
+import { projectText, quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -55,10 +55,12 @@ export function declaresPackage(packageJson: string, wanted: (name: string) => b
   });
 }
 
-/** The Forma crate a server's Cargo.toml in `dir` names, forma-server first; null when it names none, or cannot be read. */
-function formaCrate(dir: string): string | null {
+/** The Forma crate the Cargo.toml in `dir` names, forma-server first; null when it names none, or cannot be read. `packaged`: or when it has no package (a workspace's root). */
+function formaCrate(dir: string, packaged = false): string | null {
   const read = readContained(dir, path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
-  const tables: TomlValue[] = [read.ok ? readToml(read.text) : null];
+  const doc = read.ok ? readToml(read.text) : null;
+  if (packaged && doc?.package === undefined) return null;
+  const tables: TomlValue[] = [doc];
   const named = new Set<TomlValue>();
   for (const table of tables) {
     if (typeof table !== 'object' || table === null || Array.isArray(table)) continue;
@@ -171,6 +173,47 @@ export function stackAround(project: Project): string | null {
 
 /** What an answer about a TypeScript-only app says of the Stack app around it. */
 export const INSIDE_STACK_INFO = "this package is a TypeScript-only app inside a Forma Stack app; this answer is not about that app's admin/ or its server";
+
+/** The most folders beside and below a TypeScript-only app that serverNear looks into. */
+const NEAR_FOLDERS = 64;
+
+/** The folders directly in `dir`; a link is none of them. */
+function subfolders(dir: string): string[] {
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules');
+    return entries.map((e) => path.join(dir, e.name)).sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The line about a Rust server of this TypeScript-only app's, which forma does
+ * not build (BB-156); null when there is none. It is looked for in the app's
+ * folder and those above it, up to the repository's root and at most four, and
+ * in the folders directly in the app's and in its parent. Another app's is not
+ * this one's: a Cargo.toml beside an admin/package.json, or any crate where a
+ * Forma Stack app is around this one.
+ */
+export function serverNear(project: Project): string | null {
+  if (project.mode === 'stack' || stackAround(project) !== null) return null;
+  const { root } = project;
+  const above: string[] = [];
+  for (let dir = root; above.length < 4 && !existsSync(path.join(dir, '.git')) && path.dirname(dir) !== dir; dir = path.dirname(dir)) above.push(path.dirname(dir));
+  const beside = [root, ...above.slice(0, 1)].flatMap(subfolders).slice(0, NEAR_FOLDERS);
+  for (const dir of [root, ...above, ...beside]) {
+    let crate: string | null = null;
+    try {
+      crate = isStackRoot(dir) ? null : formaCrate(dir, true);
+    } catch {
+      // The folder went meanwhile.
+    }
+    if (crate === null) continue;
+    const file = projectText(path.relative(root, path.join(dir, 'Cargo.toml')).split(path.sep).join('/'), 120);
+    return `${file} uses ${crate}, but forma builds a server only where Cargo.toml stands beside admin/package.json, so that server was not built or requested`;
+  }
+  return null;
+}
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {

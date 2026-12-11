@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-156): where the app's Rust server is not beside an
+  `admin/`, `forma verify full` says so with CLI-003, exit 3, and `info` and
+  `check` in one line. Before: "TypeScript-only app", and done.
+
 - Bug bash round 6 (BB-157): the app is the nearest Forma app. A folder with a
   `Cargo.toml` and an `admin/` that is not Forma's no longer hides the Forma
   package below it, nor does a Stack app hide a second frontend in its folder.
