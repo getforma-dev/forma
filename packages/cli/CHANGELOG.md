@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-165): a build() call with no entryPoints (a misspelt key)
+  is a page list that was not read, in `forma check` (CHECK-103) and `forma info`
+  ("pages: unknown"). Before: "declares no server-rendered entry", "pages: 0".
+
 - Bug bash round 6 (BB-164): `/école` in `build.ts` and `/%C3%A9cole` in `main.rs`,
   the form axum matches, are one route. `forma info` said "route not in main.rs"
   of a page that is served.

@@ -41,7 +41,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
-import { BUILD_FILE_CAP, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -63,7 +63,7 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   },
   [PAGES_NOT_FOUND]: {
     title: 'Pages not found without running build.ts',
-    why: 'forma check reads build.ts without running it, to find the pages it checks. Here build.ts parses, but its entries are not a plain literal (a call, a loop, a value read through a member or an import), so the check could not find those pages statically: the compiler and lint layers did not see them, and an answer with no other finding says nothing about them.',
+    why: 'forma check reads build.ts without running it, to find the pages it checks. Here build.ts parses, but its entries are not a plain literal (a call, a loop, a value read through a member or an import) or its build() call holds no entryPoints, so the check could not find those pages statically: the compiler and lint layers did not see them, and an answer with no other finding says nothing about them.',
     fix: 'Run forma verify build: it runs the real build and reports what the compiler finds on every page. To let forma check see the pages, write entryPoints in build.ts as a literal array of { entry, outfile } objects with string values (a top-level const bound to a literal, and a spread of one, are read).',
   },
 });
@@ -718,7 +718,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       // No build call at all: the finding is on the file, at its first character.
       line: config.entriesAt?.line ?? 1,
       column: config.entriesAt?.column ?? 1,
-      message: `check could not find the pages statically: build.ts names its entries in a form it cannot read without running build.ts (${unreadKeys.join(', ')}), so the pages it could not read were not checked; forma verify build runs the real build`,
+      message: pagesNotFound(unreadKeys),
     });
   }
 

@@ -81,11 +81,14 @@ export interface BuildConfig {
 /** The `unread` key of a build.ts that does not parse. */
 export const PARSE_FAILURE = 'build.ts (does not parse)';
 
+/** The `unread` key of a build() call that holds no entryPoints, which the build refuses: no page list was read (BB-165). */
+const NO_ENTRY_POINTS = 'entryPoints (not found)';
+
 /** The `unread` keys that hold the entries: when one is unread, the SSR entries are not known. */
 const ENTRY_KEYS = ['build call', 'entryPoints', 'entryPoints[]', 'ssrEntryPoints'];
 
 /** The `unread` keys that hold the pages themselves: when one is unread, a page was not found. */
-const PAGE_KEYS = ['build call', 'entryPoints', 'entryPoints[]'];
+const PAGE_KEYS = ['build call', 'entryPoints', 'entryPoints[]', NO_ENTRY_POINTS];
 
 /** One page the compiler layer checks: its SSR entry and whether it owns navigation. */
 export interface SsrEntry {
@@ -535,6 +538,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
       }
     }
   } else if (entries !== undefined) config.unread.push('entryPoints');
+  else if (pagesKnown) config.unread.push(NO_ENTRY_POINTS);
 
   if (value.ssrEntryPoints !== undefined) {
     const rec = stringRecord(value.ssrEntryPoints);
@@ -651,6 +655,7 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
       const at = e && e.line > 0 ? ` at ${e.line}:${e.column}` : '';
       return `${PARSE_FAILURE}${at}${e?.message ? `: ${projectText(e.message)}` : ''}; ${who} skipped its entries`;
     }
+    if (key === NO_ENTRY_POINTS) return `build.ts: no entryPoints was found in its build() call, so ${who} cannot say what its pages are`;
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
   return [...lines, ...(config.unread.length ? givenInfo(config) : [])];
@@ -681,12 +686,15 @@ export function repeatedPages(config: BuildConfig): Set<string> {
   return new Set(config.entryPoints.filter((e) => outfiles.has(e.outfile)).map((e) => e.page));
 }
 
+const NO_ENTRY_POINTS_REASON = 'no entryPoints was found in the build() call of build.ts';
+
 /**
  * Why the SSR entries of build.ts are not known without running it (BB-016),
  * or null when they were read (an empty list then means there are none).
  */
 export function entriesUnknown(config: BuildConfig): string | null {
   if (config.unread.includes(PARSE_FAILURE)) return 'build.ts does not parse';
+  if (config.unread.includes(NO_ENTRY_POINTS)) return NO_ENTRY_POINTS_REASON;
   if (config.ssrMode === 'off' && !config.unread.includes('build call')) return null;
   const keys = config.unread.filter((k) => ENTRY_KEYS.includes(k));
   if (!keys.length) return null;
@@ -701,4 +709,12 @@ export function entriesUnknown(config: BuildConfig): string | null {
 export function pagesUnread(config: BuildConfig): string[] {
   if (config.unread.includes(PARSE_FAILURE)) return [];
   return [...new Set(config.unread.filter((k) => PAGE_KEYS.includes(k)))];
+}
+
+/** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found. */
+export function pagesNotFound(unread: string[]): string {
+  const why = unread.includes(NO_ENTRY_POINTS)
+    ? `${NO_ENTRY_POINTS_REASON}, so no page was checked`
+    : `build.ts names its entries in a form it cannot read without running build.ts (${unread.join(', ')}), so the pages it could not read were not checked`;
+  return `check could not find the pages statically: ${why}; forma verify build runs the real build`;
 }
