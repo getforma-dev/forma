@@ -18,4 +18,11 @@ describe('BB-119: what pins Forma', () => {
     expect(text).toContain('Never change Forma versions');
     expect(text).not.toContain('=3.2.0');
   });
+
+  // The agents page holds the block of the release it is for, so the skill names no version of it.
+  it("the skill's block is the rules block", () => {
+    const skill = read('../../skills/forma-stack/SKILL.md');
+    expect(skill).toContain('copy the rules block from `https://getforma.dev/docs/3.2/agents/`');
+    expect(skill).not.toContain('v0');
+  });
 });

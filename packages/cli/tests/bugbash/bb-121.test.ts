@@ -4,7 +4,7 @@
 // the CLI says it: check and verify give one CLI-001 in place of the false
 // findings, and info a line, with the install that clears it.
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
@@ -130,6 +130,86 @@ const BUILD_FAILS = `console.error(process.cwd() + '/src/home/app.tsx:2:1  BUILD
 console.error('(page about)  BUILD-611  the mount callback is not a function');
 process.exit(1);
 `;
+
+/** Moves a package of the npm folder's node_modules to `to`, and links it back, as pnpm does. */
+function linkTo(npmDir: string, name: readonly string[], to: string): void {
+  const at = path.join(npmDir, 'node_modules', ...name);
+  mkdirSync(path.dirname(to), { recursive: true });
+  renameSync(at, to);
+  symlinkSync(to, at, 'junction');
+}
+
+/** Puts the compiler and its Babel where pnpm does: node_modules/.pnpm/<name>@<version>/node_modules, with links. */
+function pnpm(npmDir: string, version: string): void {
+  const store = path.join(npmDir, 'node_modules', '.pnpm');
+  const beside = path.join(store, '@getforma+compiler@3.2.0', 'node_modules');
+  linkTo(npmDir, ['@getforma', 'compiler'], path.join(beside, '@getforma', 'compiler'));
+  const at = path.join(store, `@babel+traverse@${version}`, 'node_modules', '@babel', 'traverse');
+  write(path.join(at, 'package.json'), JSON.stringify({ name: '@babel/traverse', version }));
+  mkdirSync(path.join(beside, '@babel'), { recursive: true });
+  symlinkSync(at, path.join(beside, '@babel', 'traverse'), 'junction');
+  write(path.join(npmDir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+}
+
+describe('BB-121: an app installed with pnpm or yarn, which do not read package-lock.json', () => {
+  const PNPM_NEXT = "Add overrides: { '@babel/traverse': 7.29.15 } to pnpm-workspace.yaml (beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile";
+  const YARN_NEXT = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
+  const follow = (rest: string) => says('7.29.18', rest).replace('run the next line', 'follow the next line');
+  const pnpmApp = (version: string) => {
+    const root = makeCheckApp(tempDir(), { home: REFUSED });
+    pnpm(path.join(root, 'admin'), version);
+    return { root, admin: path.join(root, 'admin') };
+  };
+
+  it('pnpm: the Babel in node_modules/.pnpm is the one the compiler loads, and the next line pins it there', async () => {
+    const { root } = pnpmApp('7.29.18');
+    const bin = checkBin(root);
+    expect(bin.exit).toBe(3);
+    expect(bin.body).toMatchObject({ ok: false, code: 'CLI-001', message: follow('admin/, then forma check again'), next: [PNPM_NEXT] });
+    const { data } = await infoCommand.run({}, { cwd: root, cliVersion: CLI });
+    expect(data.info).toContain(follow('admin/'));
+    expect(data.next).toEqual([PNPM_NEXT]);
+    const built = stackApp(BUILD_FAILS);
+    pnpm(path.join(built, 'admin'), '7.29.18');
+    const r = await verify(built, 'build');
+    expect(r.data.diagnostics.map((d) => d.message)).toEqual([follow('admin/, then forma verify build again')]);
+    expect(r.data.next).toEqual([PNPM_NEXT]);
+  }, 60_000);
+
+  it("pnpm: the app's own @babel/traverse is not the compiler's", async () => {
+    const bad = pnpmApp('7.29.18');
+    babel(bad.admin, '7.29.15');
+    expect(((await check(bad.root)) as CliRefusal).code).toBe('CLI-001');
+    const good = pnpmApp('7.29.15');
+    babel(good.admin, '7.29.18');
+    expect(await check(good.root)).toEqual(['BUILD-611']);
+  });
+
+  it('yarn: the next line is a resolution', async () => {
+    const { root, admin } = checkApp('7.29.18');
+    write(path.join(admin, 'yarn.lock'), '# yarn lockfile v1\n');
+    const err = (await check(root)) as CliRefusal;
+    expect(err.message).toBe(says('7.29.18', 'admin/, then forma check again'));
+    expect(err.next).toEqual([YARN_NEXT]);
+  });
+
+  it("nothing outside the npm folder's node_modules is read", async () => {
+    // Above it, where Node would look next.
+    const above = makeCheckApp(tempDir(), { home: REFUSED });
+    babel(above, '7.29.18');
+    expect(await check(above)).toEqual(['BUILD-611']);
+    // A link that leads out: the Babel, and the compiler with a Babel of its own.
+    const out = checkApp('7.29.18');
+    linkTo(out.admin, HOISTED, path.join(out.root, 'elsewhere', 'traverse'));
+    expect(await check(out.root)).toEqual(['BUILD-611']);
+    const moved = stackApp(BUILD_FAILS);
+    const admin = path.join(moved, 'admin');
+    install(admin, { compiler: '3.2.0' });
+    babel(admin, '7.29.18', NESTED);
+    linkTo(admin, ['@getforma', 'compiler'], path.join(moved, 'elsewhere', 'compiler'));
+    expect((await verify(moved, 'build')).data.diagnostics.map((d) => d.code)).toEqual(['BUILD-611', 'BUILD-611']);
+  }, 60_000);
+});
 
 describe('BB-121: verify, with a Babel the compiler misreads', () => {
   it.each(['build', 'full'] as const)('verify %s: one CLI-001 stands in place of the findings', async (level) => {

@@ -201,6 +201,15 @@ describe.skipIf(process.platform === 'win32')('BB-105: verify, on a build whose 
       }
     }, 60_000);
 
+    it('the line that says where verify looked says which call may change the literal', async () => {
+      const line = "build.ts: outputDir is a literal, but the call at line 4 is given the object it is in and may change it, so verify could not rely on it; it looked for the build in build";
+      for (const buildTs of HANDED) expect((await verify(tsOnly(buildTs, ''), 'build'))?.data.info, buildTs).toContain(line);
+      // The others keep the sentence.
+      for (const buildTs of [UNKNOWN[0], UNKNOWN[3], UNKNOWN[4], `${OPTIONS.replace("outputDir: 'build' ", '')}shared(options);\n${CALL}`]) {
+        expect((await verify(tsOnly(buildTs, ''), 'build'))?.data.info.join('\n'), buildTs).toContain('build.ts: outputDir is not a literal verify can read without running build.ts; it looked for the build in dist');
+      }
+    }, 60_000);
+
     it('an outputDir that is no literal, or that build.ts assigns, is still asked for', async () => {
       for (const buildTs of [UNKNOWN[3], `${OPTIONS.replace("'build'", 'process.env.OUT')}shared(options);\n${CALL}`]) {
         const r = await verify(tsOnly(buildTs, ''), 'full');

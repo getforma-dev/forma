@@ -201,9 +201,38 @@ describe('an ERROR line that holds a server code is never "no findings" (BB-100)
     for (const line of lines) expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
   });
 
+  // `tracing::error!(code = error.code(), error = %error, "page failed")`: the code has a field of its own, before the error's.
+  it.each(ERRORS)("an error logged as a field after tracing's other fields gives the same: %s", (_name, error) => {
+    const ctx = context();
+    const want = parseServerLog(`${text('ERROR', `page failed error=${error}`)}\n`, ctx);
+    const lines = [
+      text('ERROR', `page failed code="RENDER-402" error=${error}`),
+      text('ERROR', `page failed path="/about us" code="RENDER-402" status=500 error=${error}`),
+      text('ERROR', `code="RENDER-402" error=${error}`),
+      text('ERROR', `page failed kind=RENDER-402 error=${JSON.stringify(error)}`),
+      text('ERROR', `page failed code="RENDER-402" error=${JSON.stringify(error)} path="/"`),
+      json('ERROR', 'page failed', { code: 'RENDER-402', error }),
+      json('ERROR', undefined, { code: 'RENDER-402', error }),
+      flat('ERROR', 'page failed', { code: 'RENDER-402', path: '/', error }),
+      `app-1  | ${json('ERROR', 'page failed', { code: 'RENDER-402', error })}`,
+    ];
+    for (const line of lines) expect(parseServerLog(`${line}\n`, ctx), line).toEqual(want);
+  });
+
+  it('a message whose own words name a code stays whole: it has no route and no place', () => {
+    const ctx = context();
+    for (const words of ['MANIFEST-101 bad manifest', 'startup refused (BIND-110)', 'page failed code="RENDER-402" twice']) {
+      for (const line of [text('ERROR', `${words} code="RENDER-402" error=${ONE}`), json('ERROR', words, { code: 'RENDER-402', error: ONE })]) {
+        const found = parseServerLog(`${line}\n`, ctx);
+        expect(found, line).toHaveLength(1);
+        expect([found[0].route, found[0].file, found[0].line], line).toEqual([undefined, '', 0]);
+      }
+    }
+  });
+
   it('linear time (D60): an error field, and fields after a place', () => {
     const ctx = context();
-    for (const unit of ['error=RENDER-402 /: ', `x=BIND-101 route / props x: y; Rust a:1:1 `, ':1:1 a=b ', ':1:1  ', '1:1']) {
+    for (const unit of ['error=RENDER-402 /: ', 'code="RENDER-402" error=RENDER-402 /: RENDER-402 route / ', 'code="RENDER-402" ', `x=BIND-101 route / props x: y; Rust a:1:1 `, ':1:1 a=b ', ':1:1  ', '1:1']) {
       const log = `${text('ERROR', unit.repeat(Math.floor(500_000 / unit.length)))}\n`;
       let best = Infinity;
       for (let k = 0; k < 3 && best >= 2000; k++) {
