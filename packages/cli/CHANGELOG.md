@@ -21,13 +21,42 @@
   (a node linked into a prefix, as Homebrew does it). When there is none, its
   next line runs in the folder it is printed in, with the level that was typed.
 
+- Bug bash round 6 (BB-170): `forma info` calls a navigation layout one whatever
+  `main.rs` says. Before, with a `.fallback` or `.merge` there, the native-router
+  shell read "route in main.rs unknown".
+
+- Bug bash round 6 (BB-169): a relative import that resolves to no file, in a
+  browser page or a module it imports, is CHECK-001 in `forma check`, exit 2,
+  where it is written. A navigation group's client file that is not there is
+  noted as CHECK-001 in `build.ts`. Before: "no findings", and the build failed.
+
 - Bug bash round 6 (BB-168): `forma verify full` requests a page whose route
   holds a space, as a browser does (`%20`); before, the route was refused as
   no path on the server (VERIFY-004), and the app was never done.
 
+- Bug bash round 6 (BB-167): `forma check` names a module outside the app root
+  that a page imports and its lint layer does not read. Before, a fault there
+  was "no findings", with nothing said.
+
 - Bug bash round 6 (BB-166): an app with a `Cargo.toml` in a folder above it, as a
   cargo workspace member, is not refused with CLI-001 for its own `Cargo.lock`,
   which cargo may not read; one info line says so.
+
+- Bug bash round 6 (BB-165): a build() call with no entryPoints (a misspelt key)
+  is a page list that was not read, in `forma check` (CHECK-103) and `forma info`
+  ("pages: unknown"). Before: "declares no server-rendered entry", "pages: 0".
+
+- Bug bash round 6 (BB-164): `/école` in `build.ts` and `/%C3%A9cole` in `main.rs`,
+  the form axum matches, are one route. `forma info` said "route not in main.rs"
+  of a page that is served.
+
+- Bug bash round 6 (BB-163): with `.typed_get(…)`, `.routes(…)`, `.api_route(…)`
+  or `.route_with_tsr(…)` in the Rust sources, `forma info` says "route in
+  main.rs unknown". Before: "route not in main.rs", for a page that is served.
+
+- Bug bash round 6 (BB-162): `forma info` names a Rust source that is not valid
+  UTF-8 (PowerShell's `>` writes UTF-16) and says "unknown" of what it may hold.
+  Before: "rust none" and "route not in main.rs" for every page.
 
 - Bug bash round 6 (BB-161): a package.json that does not parse is a VERIFY-001
   of `forma verify` at that file and the parser's line, exit 2; before, it was

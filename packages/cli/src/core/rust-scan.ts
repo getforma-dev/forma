@@ -12,9 +12,10 @@
 // spaces, so a `bind::<T>("x")` inside a comment or a string is never read.
 // Literal values and type text are then sliced from the original source.
 
+import { isUtf8 } from 'node:buffer';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { appCrates, type AppCrate } from './crates.js';
-import { readRegular } from './project.js';
+import { readRegularBytes } from './project.js';
 import path from 'node:path';
 import { isInsideRel, projectPath } from './render.js';
 
@@ -67,7 +68,7 @@ export interface RustScan {
   routes: RustRoute[];
   /** False when some bind may hide from the scan (a non-literal page, an unread module, a macro include). */
   bindsComplete: boolean;
-  /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`). */
+  /** False when some route registration may hide from the scan (also `.nest`, `.merge`, `.fallback`, `.typed_get`). */
   routesComplete: boolean;
   /** False when some of the app's source may not be in `files` (a module not found, an `include!`, no main.rs, a crate that could not be read): what no file holds is then unknown (BB-103). */
   whole: boolean;
@@ -1001,7 +1002,8 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
     work.keep(p?.length ?? 0);
     out.routes.push({ path: p, file, line: line(m.index) });
   }
-  for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
+  // The others' ways in, given something to add (BB-163): axum-extra's typed routes (a header is read with a bare `.typed_get()`) and route_with_tsr, utoipa's .routes, aide's .api_route.
+  for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service|(?:typed_(?:get|post|put|patch|delete|head|options|trace|connect)|route_with_tsr|routes|api_route)(?=\s*\(\s*[^\s)]))\s*\(/g)) {
     work.spend(m[0].length);
     out.routesComplete = false;
     note(`.${m[1]}( at ${where(m.index)} may serve routes the scan does not list`);
@@ -1043,11 +1045,15 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
   return whole;
 }
 
+/** The bytes are not UTF-8 text, which is all that rustc takes (BB-162). */
+class NotUtf8 extends Error {}
+
 /** A Rust source through one descriptor (BB-032): no stat first and a read by path after, so a file swapped in between is not read past the cap, and a FIFO never blocks. */
 function readSmall(file: string): string {
-  const read = readRegular(file, RUST_FILE_CAP);
+  const read = readRegularBytes(file, RUST_FILE_CAP);
   if (!read.ok) throw new Error(read.why);
-  return read.text;
+  if (!isUtf8(read.bytes)) throw new NotUtf8();
+  return read.bytes.toString('utf8');
 }
 
 /** Whether something stands at `file`; also when that cannot be told, and the read of it then says why. */
@@ -1092,6 +1098,7 @@ export function scanRust(root: string): RustScan {
     scan.unknown.push(line);
   };
   const shown = (file: string) => projectPath(file, { root });
+  const unreadable = (file: string, err: unknown) => missed(`${shown(file)} could not be read${err instanceof NotUtf8 ? ': it is not valid UTF-8' : ''}`);
   const seen = new Set<string>();
   /** The names a Rust path to a file starts with: the crate's, the module's. They are known names (`modules`) only once the whole file was read (BB-141). */
   const names = new Map<string, string[]>();
@@ -1122,8 +1129,8 @@ export function scanRust(root: string): RustScan {
         if (!isInsideRel(path.relative(root, real)) || !isInsideRel(path.relative(crate.dir, file))) throw new Error('outside');
         readSmall(real);
         room &&= enqueue(queue, real, file === lib ? crate.names : []);
-      } catch {
-        missed(`${shown(file)} could not be read`);
+      } catch (err) {
+        unreadable(file, err);
       }
     }
     scanCrate(crate, queue, new Set(queue));
@@ -1140,8 +1147,8 @@ export function scanRust(root: string): RustScan {
       let src: string;
       try {
         src = readSmall(file);
-      } catch {
-        missed(`${shown(file)} could not be read`);
+      } catch (err) {
+        unreadable(file, err);
         continue;
       }
       scan.files.push(file);
@@ -1281,9 +1288,22 @@ export function embedFolders(scan: RustScan): RustEmbedFolder[] {
   return embedReport(scan).folders;
 }
 
-/** A route with its parameters' names left out, as axum's router compares two: `/people/{id}`, `/people/{person_id}` and `/people/:id` are one (BB-142). */
+/**
+ * A route as axum's router compares two: its parameters' names left out
+ * (`/people/{id}`, `/people/{person_id}` and `/people/:id` are one, BB-142),
+ * and percent-decoded (`/%C3%A9cole` is `/école`, BB-164). What does not decode
+ * stays as written, and so does an escape that is no other spelling of its
+ * character (`%2F` is no slash).
+ */
 export function routeShape(route: string): string {
-  return route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+  const shape = route.replace(/\{(\*?)[^{}/]*\}/g, '{$1}').replace(/(?<=\/):[^/]+/g, '{}');
+  return shape.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURI(escapes);
+    } catch {
+      return escapes;
+    }
+  });
 }
 
 /** A page's struct as the scan sees it: found, null (no bind), or 'unknown'. */
