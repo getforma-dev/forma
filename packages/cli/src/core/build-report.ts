@@ -25,6 +25,7 @@ import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, stripUnsafe } from './render.js';
 import { embedFolders, scanRust, type RustScan } from './rust-scan.js';
+import { table } from './table.js';
 
 export const VERIFY_BUILD_FAILED = 'VERIFY-001';
 
@@ -174,6 +175,7 @@ export interface ManifestRoute {
   navigation?: { group?: string; owner?: string; outlet?: string | null } | null;
 }
 
+/** dist/manifest.json's two tables. Keyed by project text: no prototype (table.ts). */
 export interface Manifest {
   routes: Record<string, ManifestRoute>;
   aliases: Record<string, string>;
@@ -227,8 +229,9 @@ export function readManifest(file: string): Manifest | null {
     const read = readJsonFile(file, DIST_JSON_CAP);
     if (!read.ok) return null;
     const m = read.value as Record<string, unknown>;
-    const routes = m.routes !== null && typeof m.routes === 'object' ? (m.routes as Record<string, ManifestRoute>) : {};
-    const aliases = m.aliases !== null && typeof m.aliases === 'object' ? (m.aliases as Record<string, string>) : {};
+    // Looked up by routes a log names (check --log): no prototype (BB-074).
+    const routes = table<ManifestRoute>(m.routes !== null && typeof m.routes === 'object' ? Object.entries(m.routes as Record<string, ManifestRoute>) : []);
+    const aliases = table<string>(m.aliases !== null && typeof m.aliases === 'object' ? Object.entries(m.aliases as Record<string, string>) : []);
     return { routes, aliases };
   } catch {
     return null;

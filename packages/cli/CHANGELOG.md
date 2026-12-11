@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-070, BB-074): a page or a route named after a member
+  every JavaScript object inherits (`constructor`, `toString`, `valueOf`,
+  `hasOwnProperty`, `isPrototypeOf`, `__proto__`) is a name like any other.
+  `forma check` on an app whose page is `constructor.js` answers as for any
+  page (the `CHECK-102` note when it is missing from `ssrEntryPoints`, exit
+  0), and `forma check --log` on a line such as `BIND-101 route constructor
+  props count: ...; TypeScript app.tsx:3:20` gives the `BIND-101` finding,
+  exit 2. Before, both failed with `forma: internal error`, exit 1. The tables
+  the CLI builds from `build.ts` (`routes`, `ssrEntryPoints`, every object it
+  reads there) and from `dist/manifest.json` (`routes`, `aliases`) now have no
+  prototype, so no lookup by project or log text can find an inherited member,
+  and a `__proto__` key is a key.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is

@@ -14,6 +14,7 @@
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { notReadInfo, readContained, type Project } from './project.js';
+import { table } from './table.js';
 
 export interface BuildEntryPoint {
   /** As written in build.ts, relative to the build.ts directory. */
@@ -36,9 +37,10 @@ export interface BuildConfig {
   /** on: `ssr: true`; off: absent or `ssr: false`; conditional: any other value (read as on). */
   ssrMode: 'on' | 'off' | 'conditional';
   entryPoints: BuildEntryPoint[];
+  /** Page name to SSR entry. Keyed by project text: no prototype (table.ts). */
   ssrEntryPoints: Record<string, string>;
   navigationGroups: NavigationGroup[];
-  /** Route keys and the page names each serves. */
+  /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
@@ -157,7 +159,8 @@ function evaluate(node: Node, scope: Scope): Value {
       return out;
     }
     case 'ObjectExpression': {
-      const out: { [key: string]: Value } = {};
+      // Keyed by build.ts's own text: no prototype, so a key named `__proto__` is a key (BB-070).
+      const out: { [key: string]: Value } = table<Value>();
       // The keys known for certain once a member was dropped (BB-051); null while every member was read.
       let sure: Set<string> | null = null;
       const set = (key: string, value: Value) => {
@@ -227,7 +230,7 @@ function* walk(root: Node): Generator<Node> {
 /** The string values of an object, and whether that is all of it (no other value, no member the reader dropped). */
 function stringRecord(v: Value): { record: Record<string, string>; whole: boolean } | null {
   if (!isObject(v)) return null;
-  const record: Record<string, string> = {};
+  const record = table<string>();
   let whole = !OPEN.has(v);
   for (const [k, val] of Object.entries(v)) {
     if (typeof val === 'string') record[k] = val;
@@ -260,9 +263,9 @@ export function parseBuildConfig(source: string, file: string): BuildConfig {
     file,
     ssrMode: 'off',
     entryPoints: [],
-    ssrEntryPoints: {},
+    ssrEntryPoints: table<string>(),
     navigationGroups: [],
-    routes: {},
+    routes: table<string[]>(),
     unread: [],
   };
   let ast: Node;
@@ -426,9 +429,9 @@ export function readBuildConfig(project: Project): BuildConfig | null {
     file,
     ssrMode: 'off',
     entryPoints: [],
-    ssrEntryPoints: {},
+    ssrEntryPoints: table<string>(),
     navigationGroups: [],
-    routes: {},
+    routes: table<string[]>(),
     unread: [],
     notRead: notReadInfo(label, read.why),
   };
