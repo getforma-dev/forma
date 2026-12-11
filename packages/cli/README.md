@@ -162,6 +162,8 @@ npm test -- mcp-flags mcp-nonet        # step 5.2: binding, one resolution per s
 npm test -- verify lifecycle exec-guard  # steps 2.1-2.3: parsers, process lifecycle, the exec guard
 npm test -- agents new                 # steps 3.2 and 3.3: forma agents, forma new (templates from the pinned create-app)
 npm run test:slow                      # check, verify and forma mcp on scaffolded 3.2.0 templates (needs the registry and cargo), tarball size
+node scripts/e2e.mjs                   # every command and MCP tool, on the packed CLI in fresh 3.2.0 apps
+node scripts/agent-e2e.mjs             # step 5.3: a scripted agent's session, through the shell and through .mcp.json
 node scripts/check-block.mjs           # the agents block
 node scripts/check-block.mjs --v0      # the v0 block for the agents page
 node scripts/check-recipes.mjs         # the recipes: budget, links, commands, target template

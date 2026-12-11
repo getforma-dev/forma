@@ -44,15 +44,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { judge } from './e2e-match.mjs';
+import { baseEnv, buildAndPack, CLI_DIR, npm, NPX, shareCargoTarget } from './e2e-npm.mjs';
 import { APPS, coverageProblems, PLANTS, ROWS } from './e2e-table.mjs';
 
-const CLI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN_REL = path.join('node_modules', '@getforma', 'cli', 'bin', 'forma.js');
 const CLI_TIMEOUT_MS = 120_000;
 const MCP_PROTOCOL_VERSION = '2025-06-18';
-const NPM_TIMEOUT_MS = 600_000;
 
 // ---------------------------------------------------------------------------
 // Flags
@@ -90,65 +89,8 @@ function usage(problem) {
 }
 
 // ---------------------------------------------------------------------------
-// npm and npx through process.execPath with argv arrays, never a shell: on
-// Windows the .cmd shims need one, which would turn arguments into shell source.
-// ---------------------------------------------------------------------------
-
-function npmCli(name) {
-  const dir = path.dirname(process.execPath);
-  const candidates = [];
-  const execpath = process.env.npm_execpath;
-  if (execpath && /(?:npm|npx)-cli\.js$/.test(execpath)) candidates.push(path.join(path.dirname(execpath), `${name}-cli.js`));
-  candidates.push(
-    path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', `${name}-cli.js`), // Unix
-    path.join(dir, 'node_modules', 'npm', 'bin', `${name}-cli.js`), // Windows
-  );
-  const hit = candidates.find((c) => existsSync(c));
-  if (!hit) throw new Error(`cannot find ${name}-cli.js beside ${process.execPath}`);
-  return hit;
-}
-
-const NPM = npmCli('npm');
-const NPX = npmCli('npx');
-
-/** The shared cargo target directory of this run, set once the work directory is known. */
-let cargoTargetDir = null;
-
-/** create-app makes the app's first git commit (scaffolding, forma new); CI runners have no identity. */
-const GIT_IDENTITY = {
-  GIT_AUTHOR_NAME: 'forma-cli-e2e',
-  GIT_AUTHOR_EMAIL: 'forma-cli-e2e@example.invalid',
-  GIT_COMMITTER_NAME: 'forma-cli-e2e',
-  GIT_COMMITTER_EMAIL: 'forma-cli-e2e@example.invalid',
-};
-
-function baseEnv() {
-  const env = { ...process.env, npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false', ...GIT_IDENTITY };
-  if (cargoTargetDir && !env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = cargoTargetDir;
-  // A re-executed child never re-executes; the harness starts fresh.
-  delete env.FORMA_CLI_REEXEC;
-  return env;
-}
-
-function npm(args, cwd, extraEnv = {}) {
-  const env = { ...baseEnv(), ...extraEnv };
-  const r = spawnSync(process.execPath, [NPM, ...args], { cwd, env, encoding: 'utf8', timeout: NPM_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error(`npm ${args.join(' ')} failed in ${cwd} (${r.error ?? `exit ${r.status}`})\n${r.stdout}\n${r.stderr}`);
-  return r.stdout;
-}
-
-// ---------------------------------------------------------------------------
 // The tarball and the apps
 // ---------------------------------------------------------------------------
-
-function buildAndPack(work) {
-  npm(['run', 'build'], CLI_DIR);
-  const packDir = path.join(work, 'pack');
-  rmSync(packDir, { recursive: true, force: true });
-  mkdirSync(packDir, { recursive: true });
-  const out = JSON.parse(npm(['pack', '--json', '--pack-destination', packDir], CLI_DIR));
-  return path.join(packDir, out[0].filename);
-}
 
 /** Each refusal code's exit status in the build (codes.ts), for the mcp door. */
 let codeExits = {};
@@ -665,7 +607,7 @@ async function main() {
   const keepWork = process.env.FORMA_CLI_E2E_WORK;
   const work = keepWork ? path.resolve(keepWork) : mkdtempSync(path.join(tmpdir(), 'forma-cli-e2e-'));
   mkdirSync(work, { recursive: true });
-  cargoTargetDir = path.join(realpathSync.native(work), 'cargo-target');
+  shareCargoTarget(path.join(realpathSync.native(work), 'cargo-target'));
   const t0 = performance.now();
   let report;
   try {
