@@ -38,6 +38,8 @@ export interface InfoPage {
   name: string;
   /** The first build.ts route that serves the page, or null; of routes that could not be read, the built manifest's, or 'unknown'. */
   route: string | null;
+  /** Every build.ts route that serves the page, `route` first (at most INFO_CAPS.routes); absent when there is one or none (BB-134). */
+  routes?: string[];
   /** From build.ts: ssr for an SSR build's entry without `ssr: false`. */
   mode_declared: DeclaredMode;
   /** From admin/dist/manifest.json: its route's mode (browser when it has no IR), or missing; unknown when the route is. */
@@ -107,6 +109,7 @@ export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'root',
   'pages[].name',
   'pages[].route',
+  'pages[].routes',
   'pages[].entry',
   'pages[].rust_struct',
   'navigation_groups[]',
@@ -114,8 +117,8 @@ export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   ...VERSION_UNTRUSTED_FIELDS,
 ]);
 
-/** Most pages, fields per struct, owners and outlets per group, groups and info lines an answer carries. */
-export const INFO_CAPS = Object.freeze({ pages: 200, fields: 64, owners: 64, outlets: 64, groups: 32, info: 16 });
+/** Most pages, routes per page, fields per struct, owners and outlets per group, groups and info lines an answer carries. */
+export const INFO_CAPS = Object.freeze({ pages: 200, routes: 64, fields: 64, owners: 64, outlets: 64, groups: 32, info: 16 });
 /** Largest manifest read; the IR it embeds can be large. */
 export const MANIFEST_CAP = 64 * 1024 * 1024;
 
@@ -288,11 +291,11 @@ export function appShape(
 ): { pages: InfoPage[]; navigation_groups: InfoNavigationGroup[]; cut: string[] } {
   const cut: string[] = [];
   const base = path.dirname(config.file);
-  const routeOf = (page: string): string | null => {
-    for (const [route, pagesOfRoute] of Object.entries(config.routes)) if (pagesOfRoute.includes(page)) return route;
-    if (!routesUnread(config)) return null;
-    for (const [route, r] of manifest.routes ?? []) if (r.page === page) return route;
-    return 'unknown';
+  const routesOf = (page: string): string[] => {
+    const declared = Object.keys(config.routes).filter((route) => config.routes[route].includes(page));
+    if (declared.length || !routesUnread(config)) return declared;
+    for (const [route, r] of manifest.routes ?? []) if (r.page === page) return [route];
+    return ['unknown'];
   };
   const listedGroups = new Set<string>();
   const outletOwners = new Set<string>();
@@ -316,7 +319,9 @@ export function appShape(
     return found;
   };
   const pages: InfoPage[] = config.entryPoints.map((e) => {
-    const route = routeOf(e.page);
+    const routes = routesOf(e.page);
+    const route = routes[0] ?? null;
+    if (routes.length > INFO_CAPS.routes) cut.push(`page ${shownName(e.page)}: ${routes.length - INFO_CAPS.routes} of ${routes.length} routes were left out (at most ${INFO_CAPS.routes})`);
     const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
@@ -335,6 +340,7 @@ export function appShape(
     return {
       name: name(e.page),
       route: route === null ? null : value(route),
+      ...(routes.length > 1 ? { routes: routes.slice(0, INFO_CAPS.routes).map(value) } : {}),
       mode_declared: declared,
       mode_built: built,
       entry: displayPath(path.resolve(base, e.entry), ctx),
@@ -432,8 +438,8 @@ function fieldsCut(p: InfoPage, keep: number): InfoPage {
 /**
  * Fills the shape into `data` within ANSWER_CAP for both the JSON and the text
  * form (plan §10), like check: at most INFO_CAPS.pages pages from `cursor`, then
- * fewer pages, then fewer navigation groups, then fewer fields of the one page
- * left. Every cut sets `truncated` and says what was left out in an info line;
+ * fewer pages, then fewer navigation groups, then fewer fields, then fewer
+ * routes of the one page left. Every cut sets `truncated` and says what was left out in an info line;
  * more pages give `cursor` and a `forma info --cursor` next line.
  */
 export function fitInfo(
@@ -451,15 +457,19 @@ export function fitInfo(
   let pages = shape.pages.slice(start, start + INFO_CAPS.pages);
   let groups = shape.navigation_groups;
   let fields: number | null = null;
+  let routes: number | null = null;
   const fieldTotal = (p: InfoPage | undefined) =>
     p && p.rust_struct !== null && p.rust_struct !== 'unknown' && p.rust_struct.fields !== 'unknown' ? p.rust_struct.fields.length : 0;
+  const routeTotal = (p: InfoPage | undefined) => p?.routes?.length ?? 0;
   for (;;) {
-    const shown = fields === null ? pages : pages.map((p) => fieldsCut(p, fields ?? 0));
+    const cutPages = fields === null ? pages : pages.map((p) => fieldsCut(p, fields ?? 0));
+    const shown = routes === null ? cutPages : cutPages.map((p) => ({ ...p, routes: p.routes?.slice(0, routes ?? 0) }));
     const end = start + shown.length;
     const lines = [...shape.cut];
     const groupsLeft = shape.navigation_groups.length - groups.length;
     if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (fields !== null) lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
+    if (routes !== null) lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${routeTotal(pages[0]) - routes} of ${routeTotal(pages[0])} routes were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (past) lines.push(past);
     else if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
     const infoCut = lines.length + info.length > INFO_CAPS.info;
@@ -469,7 +479,7 @@ export function fitInfo(
     data.navigation_groups = groups;
     data.info = all.map((line) => cap(line, MESSAGE_CAP));
     data.untrusted_fields = [...INFO_UNTRUSTED_FIELDS];
-    data.truncated = shape.cut.length > 0 || groupsLeft > 0 || fields !== null || infoCut || end < total;
+    data.truncated = shape.cut.length > 0 || groupsLeft > 0 || fields !== null || routes !== null || infoCut || end < total;
     if (end < total) data.cursor = end;
     else delete data.cursor;
     data.next = [...baseNext, ...flagNext, ...(end < total ? [INFO_MORE(end)] : [])];
@@ -477,6 +487,7 @@ export function fitInfo(
     if (pages.length > 1) pages = pages.slice(0, -1);
     else if (groups.length > 0) groups = groups.slice(0, -1);
     else if ((fields ?? fieldTotal(pages[0])) > 0) fields = (fields ?? fieldTotal(pages[0])) - 1;
+    else if ((routes ?? routeTotal(pages[0])) > 1) routes = (routes ?? routeTotal(pages[0])) - 1;
     else return;
   }
 }
@@ -509,18 +520,20 @@ export function infoText(data: InfoData): string {
                   ? '{unknown}'
                   : `{${p.rust_struct.fields.map((f) => `${quote(f.name)}: ${quote(f.type)}`).join(', ')}}`
               }${p.rust_struct.file ? ` (${quote(p.rust_struct.file)}:${p.rust_struct.line})` : ''}`;
-      const route = p.route === null ? 'no route' : `route ${quote(p.route)}`;
+      const route = p.route === null ? 'no route' : p.routes ? `routes ${p.routes.map(quote).join(', ')}` : `route ${quote(p.route)}`;
+      // The one main.rs was asked about, where there are several.
+      const asked = p.routes && p.route !== null ? `route ${quote(p.route)}` : 'route';
       const built = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
       const served =
         p.rust_route === null || p.rust_route === true
           ? ''
           : p.rust_route === 'unknown'
-            ? ', route in main.rs unknown'
+            ? `, ${asked} in main.rs unknown`
             : built
               ? ', a layout owner (not an HTTP route)'
               : p.layout_owner
                 ? ', layout (not a route): a navigation owner main.rs does not route'
-                : ', route not in main.rs';
+                : `, ${asked} not in main.rs`;
       lines.push(
         `  ${quote(p.name)}: ${route}, declared ${p.mode_declared}, built ${p.mode_built}, entry ${quote(p.entry)}, rust ${rust}${served}`,
       );

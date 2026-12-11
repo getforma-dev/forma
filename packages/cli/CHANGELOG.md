@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-134): `forma info` shows every route that build.ts gives
+  a page, not only the first: `routes /, /overview` in text, `routes` in JSON.
+
 - Bug bash round 5 (BB-145): a PropsError or IrLoadError printed by `{:#?}` or
   `dbg!` is read as its one-line form is, by `check --log` and `verify full`;
   and VERIFY-003's cause is never a line of brackets and commas only.
