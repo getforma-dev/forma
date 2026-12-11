@@ -56,6 +56,8 @@ export interface BuildConfig {
   outputUnknown?: true;
   /** With outputUnknown, the one folder in the npm directory that the server embeds (absolute), when there is one: the better guess. */
   embeddedOutput?: string;
+  /** With outputUnknown, when only a call that is given the options makes it so (givenAt): the literal outputDir they are written with, if any. */
+  handed?: { outputDir?: string };
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
   /** With diagnosticsJson unread, the files it may be: each literal string in its value. */
@@ -452,13 +454,29 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   // In the order of the file.
   calls.sort((a, b) => a.start - b.start);
   const changes = changesIn(ast.program, isBuild);
-  const read = calls.map((call) => readCall(call, changes && { consts, changes, resolving: new Set(), calls: new Set() }, file));
+  const read = calls.map((call) => {
+    const scope = changes && { consts, changes, resolving: new Set<string>(), calls: new Set<Node>() };
+    const c = readCall(call, scope, file);
+    const handed = c.outputUnknown && scope ? handedOutput(call.arguments[0], scope) : null;
+    if (handed) c.handed = handed;
+    return c;
+  });
   for (const c of read) if (c.unread.includes('diagnosticsJson')) c.diagnosticsMaybe = reports;
   if (read.length === 1) return read[0];
   const picked = pickCall(read, embedded());
   const others = read.filter((c) => c !== picked).flatMap((c) => writes(c) ?? []);
   picked.calls = { count: read.length, line: startOf(calls[read.indexOf(picked)])?.line ?? 0, others };
   return picked;
+}
+
+/** The outputDir of options as they are written, before a call that is given them may change them (BuildConfig.handed); null when it is not known then either. */
+function handedOutput(options: Node, scope: Scope): { outputDir?: string } | null {
+  const { changed, givenTo } = scope.changes;
+  const written = { ...scope.changes, changed: new Map([...changed].filter(([literal]) => !givenTo.has(literal))) };
+  const value = evaluate(options, { ...scope, changes: written, calls: new Set() });
+  if (!isObject(value) || !known(value, 'outputDir')) return null;
+  if (value.outputDir === undefined) return {};
+  return typeof value.outputDir === 'string' ? { outputDir: value.outputDir } : null;
 }
 
 /** One build() call, as a config; without a scope (what build.ts changes was not worked out), nothing of it is read. */
@@ -576,6 +594,8 @@ export function readBuildConfig(project: Project): BuildConfig | null {
   else config = { ...emptyConfig(file), outputUnknown: true, notRead: notReadInfo(project.mode === 'stack' ? 'admin/build.ts' : 'build.ts', read.why) };
   const folders = config.outputUnknown ? frontendEmbeds(project) : [];
   if (folders.length === 1) config.embeddedOutput = folders[0];
+  // No server says where it looks: the folder the options name is the guess.
+  if (project.mode === 'ts-only' && config.handed?.outputDir !== undefined) config.outputDir = config.handed.outputDir;
   return config;
 }
 
@@ -614,7 +634,6 @@ export function ssrEntries(config: BuildConfig): SsrEntry[] {
  * statically; a parse failure names Babel's line:col and message.
  */
 export function unreadInfo(config: BuildConfig, who: string): string[] {
-  const given = config.unread.length && config.givenAt ? [`the call at line ${config.givenAt} of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read`] : [];
   const lines = config.unread.map((key) => {
     if (key === PARSE_FAILURE) {
       const e = config.parseError;
@@ -623,7 +642,12 @@ export function unreadInfo(config: BuildConfig, who: string): string[] {
     }
     return `build.ts: ${key} is not a literal ${who} can read without running build.ts; it was skipped`;
   });
-  return [...lines, ...given];
+  return [...lines, ...(config.unread.length ? givenInfo(config) : [])];
+}
+
+/** The info line for a call that may change a list or object it is given (BB-105), for info, check and verify. */
+export function givenInfo(config: BuildConfig): string[] {
+  return config.givenAt ? [`the call at line ${config.givenAt} of build.ts is given a list or object that it may change: give it a copy (structuredClone) to have that read`] : [];
 }
 
 /** The info line that says which of several build() calls was read (BB-107), for info, check and verify; none for one call. */

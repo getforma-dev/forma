@@ -39,7 +39,7 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
-import { callsInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   browserRoutesForSsrPages,
@@ -125,6 +125,8 @@ export const VERIFY_NEXT = Object.freeze({
   oneDist: 'Make outputDir in admin/build.ts and the #[folder = "..."] of the CLI-007 finding name the same folder; then npm run build:ssr in admin/, then forma verify full',
   /** build.ts does not say for certain which folder it writes, and verify did not find the build (BB-105). */
   literalOutput: (file: string) => `Write outputDir as a literal string in the build() call of ${file}, then run forma verify full`,
+  /** The same, where the literal is there and a call may change it. */
+  givenCopy: (line: number, file: string) => `Give the call at line ${line} of ${file} a copy of its list or object (structuredClone), then run forma verify full`,
   /** Inputs changed while verify ran: which (the first few, root-relative), and the level to run again (BB-063). */
   stale: (files: string, level: 'build' | 'full') => `Inputs changed while verify ran (${files}): run forma verify ${level} again`,
   cargoFetch: CODES['CLI-010'].next as string,
@@ -424,7 +426,11 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
         // The folder is a guess (BB-105): no finding rests on it, and no manifest found there is this run's.
         st.steps.dist = 'skipped';
         st.info.push(`dist: verify could not read which folder build.ts writes, and this run wrote no ${rel}, so it did not check what the build wrote`);
-        st.next.push(VERIFY_NEXT.literalOutput(projectPath(config.file, { root: project.root })));
+        const file = projectPath(config.file, { root: project.root });
+        if (config.handed && config.givenAt) {
+          st.info.push(...givenInfo(config));
+          st.next.push(VERIFY_NEXT.givenCopy(config.givenAt, file));
+        } else st.next.push(VERIFY_NEXT.literalOutput(file));
         return true;
       }
       const left = manifestAfter ? 'the dist there is from an earlier build' : `there is no ${rel}`;
