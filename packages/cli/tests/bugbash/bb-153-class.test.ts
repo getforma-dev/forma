@@ -96,6 +96,12 @@ describe('BB-153: the types worker', () => {
     expect(await w.layer(findProject(app))).toMatchObject({ state: 'ran', diagnostics: [] });
   }, 60_000);
 
+  it('one that could not start: n/a, and the line does not blame TypeScript, which never ran', async () => {
+    // What new Worker() throws, as it does for a machine that is out of threads.
+    const w = worker({ file: new URL('https://forma.invalid/worker.js') });
+    expect(await w.layer(findProject(app))).toEqual(na('forma could not start the thread it runs TypeScript in (ERR_INVALID_URL_SCHEME)'));
+  });
+
   it('a typescript outside the app is refused as it is on this thread (CLI-002)', async () => {
     const root = makeTsOnly(tempDir());
     write(path.join(root, 'node_modules', 'typescript', 'package.json'), JSON.stringify({ name: 'typescript', main: path.join(OWN_TS, 'lib', 'typescript.js') }));
