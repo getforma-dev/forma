@@ -23,13 +23,13 @@
 // Each diagnostic becomes `TS<number>` at file:line:col with its flattened
 // message, rendered like every other finding.
 //
-// Containment (plan §10 A1, D58.2): TypeScript may read through a link out of
-// the root (an import, a declaration), but a file whose real path is outside
-// the app root is never type-checked and never reported. A source file there
-// (not a declaration file) gets one info line naming it as
-// `<outside-root>/<basename>`, as the compiler layer names a skipped entry,
-// unless it sits under a node_modules path segment (a hoisted or linked
-// package): that one is skipped without a line.
+// Containment (plan §10 A1, D58.2): TypeScript may read out of the root (a
+// link, an import, a declaration file that tsconfig names: BB-110), but a file
+// whose real path is outside the app root is never type-checked and never
+// reported. A source file there (not a declaration file) gets one info line
+// naming it as `<outside-root>/<basename>`, as the compiler layer names a
+// skipped entry, unless it sits under a node_modules path segment (a hoisted
+// or linked package): that one is skipped without a line.
 //
 // Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
 // tsconfig.json, at a file it extends or at a source file would never return.
@@ -405,11 +405,8 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
     if (inNodeModules(file) || inNodeModules(real)) return;
     skipped.add(`types layer skipped ${quote(displayPath(real, { root: project.root }))}: its real path is outside the app root`);
   };
-  const rootNames = parsed.fileNames.filter((f) => {
-    const real = outside(f);
-    if (real !== null) skip(f, real);
-    return real === null && readable(f, s.unread);
-  });
+  // A root name outside the app stays: what it declares is the app's too (BB-110).
+  const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
   s.builder = ts.createSemanticDiagnosticsBuilderProgram(rootNames, options, s.host, s.builder, configErrors, parsed.projectReferences);
   const b = s.builder;
   const inside: TS.SourceFile[] = [];

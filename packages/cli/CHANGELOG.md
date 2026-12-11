@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-110): a file outside the app root that tsconfig.json's
+  `files` or `include` names (a monorepo's `globals.d.ts`) stays in
+  `forma check`'s TypeScript program, so what it declares is known. It still
+  gets no findings of its own.
+
 - Bug bash round 4 (BB-109): `forma check`'s types layer takes every option
   that only concerns emit away as one set, so a healthy tsconfig.json with
   `declarationDir`, `isolatedDeclarations`, `mapRoot` or `outFile` no longer
