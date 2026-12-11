@@ -42,6 +42,8 @@ describe('BB-178: a blank page is not done', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ layer: 'build', route: '/about', page: 'about' });
     expect(found[0].message).toContain('js');
+    // The catalogue's fix gives the same direction as the next line, beside the rebuild of the older case.
+    expect(found[0].fix).toContain('routes');
     expect(r.data.next.some((line) => line.includes('routes') && line.includes('build.ts'))).toBe(true);
     expect(r.data.done).toBe(false);
     expect(r.exit).toBe(2);
