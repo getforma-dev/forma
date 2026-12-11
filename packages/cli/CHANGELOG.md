@@ -2,6 +2,53 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-073): `forma check` no longer says `no findings` for a
+  browser page (`ssr: false`) that does not parse. For such an entry and the
+  modules it imports that forma's own parser cannot read, the installed
+  esbuild's transform is asked. When esbuild rejects the file too, it is
+  `CHECK-001` at that file, line and column, exit 2: the app's build fails the
+  same way. When esbuild accepts it, an info line says so (`admin/src/widget.ts
+  was not checked: forma's parser could not read it at 2:1`). A file another
+  layer already reports gets neither. The lint layer also names a module of a
+  browser page it could not read (`... was not read: it is larger than the CLI
+  reads`) and a page whose imports pass the 5,000 modules it visits. Before, a
+  syntax error added to a page with a `CHECK-101` finding turned the check
+  green.
+
+- Bug bash round 3 (BB-072): `forma check` answers `CLI-003` with `npm ci`
+  when the installed `@getforma/compiler` or `esbuild` cannot be loaded, the
+  state an interrupted install leaves (a dependency missing, a file cut
+  short): `the installed @getforma/compiler failed to load (SyntaxError); run
+  npm ci`, exit 3. Only the error's class is named, never its text or a path.
+  Before, it was an uncoded internal error with exit 1, no next line and the
+  absolute path of the file.
+
+- Bug bash round 3 (BB-069): when esbuild's service cannot be started because
+  the machine has no file handle left (EMFILE, ENFILE), `forma check` skips
+  the pages with the machine-state line (`page home skipped: the machine had
+  no file handle left for its bundle (EMFILE); run forma check again`) and
+  exits with the answer's code. Before, it printed a false `CLI-003` (`run npm
+  ci`, on a healthy install), then Node's `Unhandled 'error' event` stack, and
+  exited 1. The errno is read from the error's own code, not from its text; a
+  page whose bundle stalls while the process is out of file handles gets the
+  same line. `ENOENT` and `EPIPE` keep `CLI-003` with `npm ci`. A run of the
+  `forma` command now holds the process's uncaught exceptions: one that
+  arrives after the answer is printed no longer changes the exit code, and one
+  before it is the tool's failure in the command's own words (exit 1), not a
+  Node stack.
+
+- Bug bash round 3 (BB-068): `forma check` answers when the installed
+  compiler or esbuild blocks the thread it runs on. With few file handles
+  left, the compiler's synchronous esbuild call waits for a service that
+  cannot start, and the per-page deadline, a timer on the same thread, never
+  fired: `check` gave no answer at all. The compiler layer's bundles now run
+  in a worker thread the CLI owns, and the deadline, on the main thread, ends
+  the worker: the page is skipped with the same line as before (`page home
+  skipped: its bundle did not finish in 6 s; ...`) and the pages after it are
+  checked on a new worker. `forma mcp` keeps one worker, and so one esbuild
+  service, for the session, and replaces it only after a stall or an error of
+  its own. Findings, info lines and exit codes are unchanged.
+
 - Bug bash round 3 (BB-067): the line of a failed `forma verify` build names
   the folder the build writes and speaks of a previous build only when there
   was one. Before it was always `a failed build leaves the previous admin/dist
