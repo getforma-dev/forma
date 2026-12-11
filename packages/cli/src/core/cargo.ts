@@ -10,6 +10,9 @@
 //   the failure is the code's (VERIFY-002);
 // - cargo ended by a signal (another process stopped it) is reported as that,
 //   never as success and never as its last stderr line;
+// - the signal, the lock and the environment words are read from cargo's and
+//   rustc's own lines only, never from a source line rustc quotes or from what
+//   a build script printed (BB-062);
 // - a process cargo ran (rustc, the linker) ended by a signal is CLI-014 (D51):
 //   the out-of-memory killer usually kills rustc or the linker, not cargo, and
 //   cargo then exits 101 with "(signal: 9, SIGKILL: kill)"; the caller drops
@@ -83,6 +86,61 @@ export function childSignal(output: string): string | null {
   const n = Number(m[1]);
   const name = Object.entries(osConstants.signals).find(([, v]) => v === n)?.[0];
   return name ?? `signal ${n}`;
+}
+
+/** A section of cargo's stderr that holds what a build script printed. */
+const SCRIPT_SECTION = /^\s*--- (?:stdout|stderr)\s*$/;
+/** A build script's `cargo::warning=` or `cargo::error=`, as cargo shows it: "warning: app@0.1.0: ...". */
+const SCRIPT_LINE = /^(?:warning|error): [^\s@]+@\S+: /;
+/** A line of a quoted file (a Cargo.toml cargo refuses): the gutter of a snippet, "5 | ...". */
+const SNIPPET_LINE = /^\s*\d*\s*\|/;
+/** cargo's line for a process it ran that did not end well; the status is at its end. */
+const CARGO_PROCESS_LINE = /process didn't exit successfully: .*(\(signal: \d+[^()]*\))\s*$/;
+
+/**
+ * cargo's own lines of its stderr (BB-062): what a failed build script
+ * printed (the `--- stdout` and `--- stderr` sections, which cargo indents
+ * and which end at its next line at the margin), a build script's
+ * `warning: pkg@version:` line and a quoted line of a file are left out.
+ * Those are the project's text, and the words in them say nothing about
+ * cargo's lock file, the network or a signal.
+ */
+export function cargoOwnLines(stderr: string): string[] {
+  const out: string[] = [];
+  let section = false;
+  for (const line of stderr.split(/\r?\n/)) {
+    if (SCRIPT_SECTION.test(line)) {
+      section = true;
+      continue;
+    }
+    if (section) {
+      if (line === '' || /^\s/.test(line)) continue;
+      section = false;
+    }
+    if (SCRIPT_LINE.test(line) || SNIPPET_LINE.test(line)) continue;
+    out.push(line);
+  }
+  return out;
+}
+
+/**
+ * The signal that ended a process cargo ran, where cargo or rustc states it
+ * (BB-062): the status at the end of cargo's own "process didn't exit
+ * successfully" line, or the text of a compiler error that points at no
+ * source (rustc's "linking with `cc` failed: signal: 9 (SIGKILL)").
+ * Never a source line rustc quotes, and never a build script's output.
+ */
+function statedSignal(stderr: string, rustcOwn: readonly string[]): string | null {
+  for (const line of cargoOwnLines(stderr)) {
+    const m = CARGO_PROCESS_LINE.exec(line);
+    const sig = m ? childSignal(m[1]) : null;
+    if (sig) return sig;
+  }
+  for (const text of rustcOwn) {
+    const sig = childSignal(text);
+    if (sig) return sig;
+  }
+  return null;
 }
 
 function sameFile(a: string | undefined, b: string): boolean {
@@ -841,7 +899,8 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
  * line to show. One set of rules for `cargo build` and `cargo clean`.
  */
 function stderrFailure(stderr: string, fallback: string): { environment: CargoOutcome['environment']; firstError: string; all: string } {
-  const plain = stderr.split(/\r?\n/).map((l) => stripUnsafe(l)).filter(Boolean);
+  // cargo's own lines only: a build script's output may hold the same words (BB-062).
+  const plain = cargoOwnLines(stderr).map((l) => stripUnsafe(l)).filter(Boolean);
   const all = plain.join(' ');
   const firstError = plain.find((l) => /^error\b/.test(l)) ?? plain[plain.length - 1] ?? fallback;
   const lockMissing = LOCK_MISSING.test(all);
@@ -890,6 +949,7 @@ export function parseCargo(
   const out: CargoOutcome = { executable: null, findings: [], environment: null, rebuilt: 0 };
   const manifest = path.join(root, 'Cargo.toml');
   const bins: CargoMessage[] = [];
+  const rustcOwn: string[] = [];
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let msg: CargoMessage;
@@ -904,6 +964,8 @@ export function parseCargo(
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
       const text = msg.message.message ?? '';
       if (/^aborting due to/.test(text)) continue;
+      // An error that points at no source is rustc's own (a linker that failed); any other may quote the project.
+      if (!msg.message.spans?.length) rustcOwn.push(text);
       const span = msg.message.spans?.find((s) => s.is_primary) ?? msg.message.spans?.[0];
       const rustc = msg.message.code?.code;
       out.findings.push({
@@ -937,7 +999,7 @@ export function parseCargo(
     return out;
   }
   if (exitCode !== 0) {
-    const sig = childSignal(`${stderr}\n${stdout}`);
+    const sig = statedSignal(stderr, rustcOwn);
     if (sig) {
       // Out of memory or killed: what rustc or the linker printed before it died is no finding about the code.
       out.executable = null;

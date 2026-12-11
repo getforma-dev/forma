@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-062): `forma verify full` reads a signal, cargo's lock
+  sentence and the network or permission words only where cargo or rustc
+  states them: cargo's own stderr lines and a compiler error that points at
+  no source (a linker that was killed). Before, a Rust error on a line whose
+  text held `(signal: 9, SIGKILL: kill)`, or a failed `build.rs` that printed
+  it, was CLI-014 "out of memory or killed", exit 3, with the real error
+  dropped, and a `build.rs` that printed cargo's lock sentence was CLI-011.
+  Both are VERIFY-002 now, exit 2, with the error cargo reports. What a build
+  script printed (the `--- stdout` and `--- stderr` sections and its
+  `warning: pkg@version:` lines), a source line rustc quotes and a
+  `Cargo.toml` line cargo quotes are the project's text and decide nothing.
+
 - `forma info` gives a native-router page one label whether or not
   `admin/dist` exists (FORMA-397). The template's `main.rs` serves its pages
   by explicit routes, with no fallback, so a page `main.rs` does not route is
