@@ -13,6 +13,7 @@ import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToml, type TomlValue } from './cargo.js';
+import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
@@ -338,6 +339,30 @@ function cargoTomlAbove(root: string): boolean {
   return false;
 }
 
+/**
+ * BB-200: whether every mismatch is an npm package installed at a minor below
+ * `cliMinor` that the npm folder's package-lock.json gives at `cliMinor`: the
+ * app is already at this minor, and only its install is stale.
+ */
+function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
+  const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
+  if (!read.ok || mismatched.length === 0) return false;
+  let doc: unknown;
+  try {
+    doc = parseJson(read.text);
+  } catch {
+    return false;
+  }
+  const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
+  return mismatched.every(({ name, version }) => {
+    const installed = projectMinor(version);
+    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+    // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
+    const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
+    return typeof locked === 'string' && projectMinor(locked) === cliMinor;
+  });
+}
+
 /** The info line for crate versions that were not compared (BB-166). */
 const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a Cargo.toml in a folder above the app, cargo may use another Cargo.lock";
 
@@ -461,6 +486,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
+  if (cliMinor !== null && staleInstall(project, mismatched, cliMinor)) {
+    const message = `Installed ${list} is older than what the package-lock.json in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
+    return { versions: full, match: false, mismatched, next: ['npm ci'], message, ...extra };
+  }
   const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
   return {

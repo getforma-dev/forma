@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 8 (BB-200): Forma packages installed below the minor that the npm folder's
+  package-lock.json gives are a stale install: CLI-001's next line is `npm ci`, with no upgrade line.
+
 - Bug bash round 8 (BB-198): `forma mcp` serves the app its launch path names, even where admin/node_modules
   is a link to another checkout's, and says once on stderr where its node_modules come from.
 
