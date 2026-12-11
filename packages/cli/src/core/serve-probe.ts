@@ -17,7 +17,7 @@
 // CLI-008 with no request). A listen line on localhost is never resolved
 // through the system resolver (the hosts file can point it anywhere): the probe
 // connects to 127.0.0.1, then [::1], and GETs the first that accepts. A route is requested only when it is a local path (exactly one
-// leading '/', no backslash, no whitespace or control character), and only when
+// leading '/', no backslash, no control character), and only when
 // the URL it resolves to has the server's own origin. A manifest route such as
 // '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
 // request.
@@ -115,11 +115,12 @@ export interface ProbeRoute {
 /**
  * Whether a manifest route is a path on the server itself: one leading '/', not
  * two ('//host' is a network-path reference), no backslash (URL parsers read
- * '/\\host' as '//host'), no whitespace or control character (the parser drops
- * tabs and newlines, so '/\t/host' would become '//host').
+ * '/\\host' as '//host'), no control character (the parser drops tabs and
+ * newlines, so '/\t/host' would become '//host'). A space is none of these:
+ * the parser encodes it, as a browser does (BB-168).
  */
 export function isLocalRoute(route: string): boolean {
-  return /^\/(?![/\\])/.test(route) && !/[\\\s\u0000-\u001f\u007f]/.test(route);
+  return /^\/(?![/\\])/.test(route) && !/[\\\u0000-\u001f\u007f]/.test(route);
 }
 
 /** A route that would leave the server if it were requested: a scheme, '//', or a backslash or control character after the '/'. */
@@ -238,7 +239,10 @@ export async function serveAndProbe(
         file: '',
         line: 0,
         column: 0,
-        message: `the server printed no FORMA_LISTENING line within ${LISTEN_TIMEOUT_MS / 1000} s`,
+        // The line in another form is named, and its address is not taken from it (BB-160).
+        message: /FORMA_LISTENING/.test(`${proc.stdout()}\n${proc.stderr()}`)
+          ? 'the server printed FORMA_LISTENING, but not alone on a line of stdout (FORMA_LISTENING http://<address>): print it with println!, not through a logger'
+          : `the server printed no FORMA_LISTENING line within ${LISTEN_TIMEOUT_MS / 1000} s`,
       });
       return result;
     }

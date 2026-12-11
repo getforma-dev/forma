@@ -47,6 +47,7 @@ import {
   buildScript,
   distMode,
   distLink,
+  esbuildProgramFailure,
   isTscError,
   localRefusal,
   manifestFile,
@@ -66,7 +67,7 @@ import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
-import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
+import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -177,10 +178,10 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
  * The parsed file, or null with why it could not be read: missing, not a
  * regular file or over the cap (the bounded read, BB-026), or not JSON.
  */
-function readJson(file: string): { value: unknown; error: string | null } {
+function readJson(file: string): { value: unknown; error: string | null; notJson?: true } {
   const read = readJsonFile(file);
   if (read.ok) return { value: read.value, error: null };
-  if (read.why === 'not-json') return { value: null, error: read.error ?? 'it is not JSON' };
+  if (read.why === 'not-json') return { value: null, error: read.error ?? 'it is not JSON', notJson: true };
   return { value: null, error: read.why === 'missing' ? 'it is missing' : notReadReason(read.why) };
 }
 
@@ -366,19 +367,27 @@ function embedsKnown(project: Project, config: BuildConfig | null): Array<{ dir:
   return embeds.some((e) => e.own) ? embeds : null;
 }
 
-async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState): Promise<boolean> {
-  const pkg = readJson(path.join(project.npmDir, 'package.json'));
+async function buildLevel(level: 'build' | 'full', project: Project, config: BuildConfig | null, manifestPath: string, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, cwd: string): Promise<boolean> {
+  const packageJson = path.join(project.npmDir, 'package.json');
+  const pkg = readJson(packageJson);
   const script = buildScript(pkg.value);
   if (!script) {
     st.steps.build = 'failed';
+    if (pkg.error && pkg.notJson) {
+      // A fault in the app's own file, not a missing install (BB-161). V8 gives most of these a place.
+      const [, line = 0, column = 0] = /\(line (\d+) column (\d+)\)$/.exec(pkg.error) ?? [];
+      st.diagnostics.push({ layer: 'build', code: VERIFY_BUILD_FAILED, severity: 'error', file: packageJson, line: Number(line), column: Number(column), message: `package.json does not parse: ${projectText(pkg.error)}` });
+      return false;
+    }
     // A package.json that does not parse is not one without a script (BB-017).
     st.diagnostics.push(cliFinding('CLI-003', 'build', pkg.error ? `package.json could not be read: ${projectText(pkg.error)}` : 'package.json has no build:ssr or build script'));
     return false;
   }
   const npm = npmCliPath(env);
   if (!npm) {
-    throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, and none ships beside node', [
-      'Install npm beside this node (it ships with Node.js), or run forma verify through npm (npx --offline --no-install @getforma/cli verify full)',
+    throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, none ships beside node, and PATH has none', [
+      npxLine(project, cwd, `verify ${level}`),
+      'If there is no npm here, install the one that ships with Node.js',
     ]);
   }
   // Taken before the script runs: what it leaves is compared with this.
@@ -411,6 +420,13 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   if (failed && findings.every((d) => d.code === VERIFY_BUILD_FAILED && !d.file)) {
+    const program = esbuildProgramFailure(`${r.stderr}\n${r.stdout}`);
+    if (program) {
+      st.steps.build = 'failed';
+      st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
+      st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      return false;
+    }
     const npmFailed = npmEnvironmentFailure(r.stderr);
     const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
     if (npmFailed || refusal) {
@@ -592,14 +608,14 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
   let r = await clean(args);
   if (r.error) return notStarted('cargo', r.error, st);
-  let failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
+  let failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
     args = ['clean', '--locked'];
     r = await clean(args);
     if (r.error) return notStarted('cargo', r.error, st);
-    failure = r.code === 0 ? null : parseCleanFailure(r.stderr);
+    failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   }
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
   const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
@@ -1041,7 +1057,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(level, project, config, manifestPath, session, env, st);
+          const built = await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd);
           manifest = manifestOfRun();
           return built;
         },
