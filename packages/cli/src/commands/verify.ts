@@ -936,7 +936,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     // (BB-025, D62d): the run that holds them answers CLI-013 below.
     safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
-    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs });
+    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true });
     let manifest: Manifest | null = null;
     let complete = false;
     // A forwarded signal stopped the session: run no further level.
@@ -990,7 +990,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = manifestOfRun();
-    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
+    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime()));
     if (config?.outputUnknown) {
       // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
       const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);

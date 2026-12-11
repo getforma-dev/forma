@@ -128,9 +128,12 @@ describe.skipIf(!POSIX)('BB-122: a stopped verify writes its answer before it di
   it('every process of the children is gone before the lock is, and the answer comes after', async () => {
     await running(STUBBORN, 'json', async (run) => {
       await until(() => readFileSync(run.marker, 'utf8') !== '');
+      const killed = Date.now();
       run.kill('SIGTERM');
       await childrenGone(run);
-      expect(pidAlive(Number(readFileSync(run.marker, 'utf8')))).toBe(false);
+      // It ignores SIGTERM, so it is there until the SIGKILL 1.5 s later.
+      expect(Date.now() - killed).toBeGreaterThan(1_000);
+      await until(() => !pidAlive(Number(readFileSync(run.marker, 'utf8'))));
       const end = await run.ended;
       expect(end.signal).toBe('SIGTERM');
       expect(answerOf(end.out).steps).toEqual({ build: 'stopped' });
