@@ -66,6 +66,18 @@ describe('the bin verify runs is chosen from cargo metadata, never by position (
     expect(r.environment).toBeNull();
   });
 
+  // The second review of PR 270: a bin behind required-features is a bin of the package and no
+  // binary of this build. cargo run refuses the same manifest, so running none is right; the
+  // finding counts the bin targets cargo names, and must not say cargo built them.
+  it('a second bin behind required-features: none is run, and the finding does not say cargo built two', () => {
+    const r = parse(artifact('server'), '', 0, ROOT, 'mini', null, meta(pkg('mini', ['server', 'tool'])));
+    expect(r.executable).toBeNull();
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].message).toContain('2 bin targets (server, tool)');
+    expect(r.findings[0].message).toContain('default-run');
+    expect(r.findings[0].message).not.toMatch(/cargo built/);
+  });
+
   it('the only bin, whatever its name; then the bin named after the package', () => {
     expect(parse(artifact('server'), '', 0, ROOT, 'mini', null, meta(pkg('mini', ['server']))).executable).toBe(exeOf(ROOT, 'server'));
     const named = [artifact('aaa_tool'), artifact('mini')].join('\n');
