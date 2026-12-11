@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-078): `forma mcp` writes nothing but JSON-RPC frames to
+  stdout, and answers every call it accepted, when the client closes stdin
+  while a call is still running. The calls in flight finish, each within the
+  bounds it has anyway, their replies are written, and then the session
+  closes, so a client that pipes its requests in gets its `check` answer as
+  it gets its `docs` answer. The console stays routed to stderr until the
+  process exits. Before, the session closed at once and the console was given
+  back to stdout while the build still ran: the compiler's next line
+  (`   IR emitted (real): home.ir (758 bytes, 1 islands)`) was written to
+  stdout, raw, and the call got no reply. The same line could reach stdout
+  when the session ended on a transport error during a build.
+
 - Bug bash round 3 (BB-077): `forma check --log link/../file` reads the file
   the system reads for that path, or refuses it. With `logs` a link to a
   folder outside the app root, `logs/../server.log` names a file outside the

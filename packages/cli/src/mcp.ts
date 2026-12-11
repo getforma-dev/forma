@@ -337,6 +337,53 @@ export function routeConsoleToStderr(): () => void {
   };
 }
 
+/** The calls a session has accepted and not yet answered. */
+export interface AcceptedCalls {
+  /** Resolves when every request the transport delivered has had its response written, or was cancelled; at once when none is open. */
+  idle(): Promise<void>;
+}
+
+/**
+ * Follows the requests `transport` delivers to a connected server and the
+ * responses the server writes back, so the session can end after the last
+ * accepted call is answered (BB-078, D68(d)). Call it after server.connect:
+ * it wraps the transport's onmessage, which the server sets there, and its
+ * send. A request is open from the moment it is delivered until its response
+ * (a result or an error) has been written, or until the client cancels it
+ * (the SDK then writes no response). Notifications are never open.
+ */
+export function trackCalls(transport: Transport): AcceptedCalls {
+  const open = new Set<string | number>();
+  let waiting: Array<() => void> = [];
+  const settle = (id: string | number) => {
+    open.delete(id);
+    if (open.size > 0) return;
+    for (const resolve of waiting) resolve();
+    waiting = [];
+  };
+  type Frame = { id?: string | number; method?: string; params?: { requestId?: string | number } };
+  const deliver = transport.onmessage;
+  transport.onmessage = (...args: Parameters<NonNullable<Transport['onmessage']>>) => {
+    const frame = args[0] as Frame;
+    if (frame.method !== undefined && frame.id !== undefined) open.add(frame.id);
+    try {
+      deliver?.(...args);
+    } finally {
+      if (frame.method === 'notifications/cancelled' && frame.params?.requestId !== undefined) settle(frame.params.requestId);
+    }
+  };
+  const send = transport.send.bind(transport);
+  transport.send = async (...args: Parameters<Transport['send']>) => {
+    try {
+      await send(...args);
+    } finally {
+      const frame = args[0] as Frame;
+      if (frame.method === undefined && frame.id !== undefined) settle(frame.id);
+    }
+  };
+  return { idle: () => (open.size === 0 ? Promise.resolve() : new Promise<void>((resolve) => waiting.push(resolve))) };
+}
+
 /**
  * The most unread input the server holds: the size of the SDK's read buffer
  * (its default, named here). The SDK enforces it, not the CLI (D38), and it
@@ -364,6 +411,15 @@ export interface ServeResult {
  * ends, stdin is destroyed so the process exits rather than living on with a
  * dead session; a session that ended on an error, not on the client's end of
  * stdin, returns that error and `forma mcp` exits 1.
+ * When the client ends stdin, the calls the server has already accepted
+ * finish, each within the bounds it has anyway, and their replies are written
+ * before the session closes (D68(d)); a client that pipes its requests in gets
+ * every answer.
+ * In the real stdio path the console is routed to stderr and never given
+ * back: `forma mcp` owns stdout until the process exits (BB-078). A build may
+ * still run inside quietly() when the session ends (on a transport error, or
+ * a call the client cancelled); a restore here put stdout's console back over
+ * quietly()'s, and the compiler's next line went to the JSON-RPC channel.
  */
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
@@ -396,14 +452,22 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
     // The SDK's text may quote the client's input: one quoted string (BB-046).
     if (stdio) process.stderr.write(`forma mcp: error: ${quote(error)}\n`);
   };
-  const restoreConsole = stdio ? routeConsoleToStderr() : () => {};
+  // For the life of the process: the function that gives the console back is for tests, and is not kept.
+  if (stdio) routeConsoleToStderr();
+  let calls: AcceptedCalls | null = null;
+  let ending = false;
+  // stdin's 'end' and 'close' both come here; the session closes once, after the last accepted call is answered.
   const end = () => {
+    if (ending) return;
+    ending = true;
     clientEnded = true;
-    void server.close();
+    void (calls?.idle() ?? Promise.resolve()).then(() => server.close());
   };
   try {
-    await server.connect(opts.transport ?? new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_FRAME_BYTES }));
+    const transport = opts.transport ?? new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_FRAME_BYTES });
+    await server.connect(transport);
     if (stdio) {
+      calls = trackCalls(transport);
       process.stdin.once('end', end);
       process.stdin.once('close', end);
     }
@@ -415,7 +479,6 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
       // A paused stdin pipe would keep the process alive after the session.
       process.stdin.destroy();
     }
-    restoreConsole();
   }
   if (clientEnded) return { error: null };
   if (stdio) {
