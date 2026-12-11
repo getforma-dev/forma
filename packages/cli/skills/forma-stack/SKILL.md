@@ -88,7 +88,8 @@ Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in
 page's props, and one GET per route without a parameter in build.ts. The first
 run compiles Rust: give the command a 10-minute timeout or run it in the
 background and read its result. An API or form route of `src/main.rs` is yours to
-try. A clean `forma check`, or MCP `check`, is not done. If the app has tests (`npm test`, `cargo test`), they pass too.
+try. A clean `forma check`, or MCP `check`, is not done. If the app has tests
+(`npm test`, `cargo test`), they pass too.
 
 Without the tool (it cannot be installed), done means: the frontend build exits
 0 in `admin/` (minimal: `npm run build:ssr`; others: `npm run build`);
