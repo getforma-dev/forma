@@ -117,8 +117,8 @@ interface FileAnalysis {
   findings: ReactiveReadFinding[];
   /** Relative specifiers this file imports or re-exports at runtime. */
   imports: string[];
-  /** The relative imports the build must resolve, or it fails (BB-169), each where it is written. */
-  required: RequiredImport[];
+  /** The relative imports the build must resolve, or it fails (BB-169), each where it is written; none of a file that was not read. */
+  required?: RequiredImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
@@ -500,7 +500,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     // position. Where neither reads the file (a browser entry, BB-073), the
     // layer's caller needs to know this one was not read: findings stay empty.
     const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
-    return { findings: [], imports: [], required: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
+    return { findings: [], imports: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
   }
   const scope = new FileScope(ast.program);
   const findings: ReactiveReadFinding[] = [];
@@ -679,7 +679,7 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
     }
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
-    if (hooks.onUnresolved) for (const at of analysis.required) if (!buildResolves(path.dirname(file), at.specifier)) hooks.onUnresolved(file, at);
+    if (hooks.onUnresolved) for (const at of analysis.required ?? []) if (!buildResolves(path.dirname(file), at.specifier)) hooks.onUnresolved(file, at);
     for (const specifier of analysis.imports) {
       const resolved = resolveRelative(path.dirname(file), specifier);
       if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
