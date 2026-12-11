@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
+  no line holds them as typed, finds the sections that hold every word
+  (`tailwind css`); a query with hits today keeps them.
+
 - Bug bash round 7 (BB-190): a word shaped like a server code that Forma does
   not define (`LOAD-301`), in an app's own line, is a warning at most: it no
   longer fails bind in `verify full` or exits 2 in `check --log`.
