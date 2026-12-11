@@ -40,6 +40,8 @@ interface Options {
   platform?: NodeJS.Platform;
   isCrate?: (dir: string) => boolean;
   realpath?: (dir: string) => string;
+  /** The crate folders of this build that are not among the folders passed (a package with no #[folder] found). */
+  own?: readonly string[];
 }
 interface CargoBinary {
   embedEvidence(bytes: Buffer, folders: readonly FolderAt[], options?: Options): Evidence;
@@ -89,6 +91,40 @@ describe('the bytes of the binary say where it was built (BB-060)', () => {
     // One folder of two is another checkout's: the binary is not this folder's.
     const two = [at('/work/copy/app', 'templates'), at('/work/copy/app')];
     expect(embedEvidence(binary('/work/copy/app/templates', '/work/orig/app/admin/dist/'), two, { ...posix, isCrate }).kind).toBe('elsewhere');
+  });
+
+  // The review of PR 270: a workspace's members a and b, both from the template, hold the same
+  // #[folder] text. The binary of a holds a's path and does not link b; b's folder was looked for,
+  // a's path ends in the same text and a is a crate, so the binary was "another checkout's" and
+  // verify cleaned, rebuilt and failed with VERIFY-002 on every run.
+  it("two crates of one build with the same #[folder] text: the path of one is this checkout's, never another's", async () => {
+    const { embedEvidence } = await load();
+    const a = at('/ws/apps/a');
+    const b = at('/ws/apps/b');
+    // Every one of these holds a Cargo.toml: only being a crate of this build keeps a folder out.
+    const crates = ['/ws', '/ws/apps/a', '/ws/apps/b', '/ws/crates/ui', '/ws/server', '/ws/server/..', '/orig/apps/a'];
+    const options: Options = { ...posix, isCrate: (d) => crates.includes(d) };
+    const mine = binary('/ws/apps/a/admin/dist/');
+    expect(embedEvidence(mine, [a, b], options)).toEqual({ kind: 'here' });
+    expect(embedEvidence(mine, [b, a], options)).toEqual({ kind: 'here' });
+    expect(embedEvidence(mine, [a], options)).toEqual({ kind: 'here' });
+    // A crate of this build whose #[folder] was not found (a bin with its own path) is no other checkout either.
+    expect(embedEvidence(binary('/ws/crates/ui/admin/dist/'), [b], { ...options, own: ['/ws/crates/ui'] })).toEqual({ kind: 'none' });
+    // "../admin/dist" of a member: the path the binary holds is this checkout's own, though
+    // "/ws/server/.." (the workspace root) holds a Cargo.toml and is the crate of no #[folder].
+    const up = at('/ws/server', '../admin/dist/');
+    const upper = binary('/ws/server/../admin/dist/');
+    expect(embedEvidence(upper, [up, b], options)).toEqual({ kind: 'here' });
+    expect(embedEvidence(upper, [b, up], options)).toEqual({ kind: 'here' });
+    // Guard: the same folder of another checkout is still another checkout's, whichever crate is read first.
+    const theirs = binary('/orig/apps/a/admin/dist/');
+    for (const folders of [[a, b], [b, a]]) {
+      expect(embedEvidence(theirs, folders, options)).toMatchObject({ kind: 'elsewhere', other: '/orig/apps/a/admin/dist', otherCrate: '/orig/apps/a' });
+    }
+    // Guard: one crate's folder is here and another crate's is another checkout's: not this folder's binary.
+    const mixed = binary('/ws/apps/a/admin/dist/', '/orig/crates/ui/static');
+    const ui = at('/ws/crates/ui', 'static');
+    expect(embedEvidence(mixed, [a, ui], { ...posix, isCrate: (d) => d === '/orig/crates/ui' || crates.includes(d) }).kind).toBe('elsewhere');
   });
 
   it('holds no such path, or only one that looks alike: none, never elsewhere', async () => {
@@ -251,6 +287,19 @@ describe.skipIf(process.platform === 'win32')('verify full reads the binary carg
     const r = await run(root, { first: other, member: true });
     expect(r.calls).toEqual([BUILD, METADATA, 'clean --locked -p app -p site-assets', BUILD]);
     expect(elsewhere(r)).toHaveLength(1);
+  }, 60_000);
+
+  it("two crates of the workspace with the same #[folder] text, and the binary holds this app's path: no clean, no VERIFY-002, it runs", async () => {
+    const { root } = apps(true);
+    write(path.join(root, 'crates', 'assets', 'src', 'lib.rs'), EMBED);
+    for (let n = 0; n < 2; n++) {
+      const r = await run(root, { first: root, member: true });
+      expect(r.calls, `run ${n}`).toEqual([BUILD, METADATA]);
+      expect(elsewhere(r), `run ${n}`).toEqual([]);
+      expect(codes(r), `run ${n}`).not.toContain('VERIFY-002');
+      expect(r.data.steps.cargo, `run ${n}`).toBe('ok');
+      expect(r.started, `run ${n}`).toBe(true);
+    }
   }, 60_000);
 
   it('still the other folder after the rebuild: VERIFY-002 names both folders, and the binary is not run', async () => {
