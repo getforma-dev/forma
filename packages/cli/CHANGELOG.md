@@ -15,7 +15,8 @@
 - Bug bash round 4 (BB-100): a server log in JSON (tracing's `.json()`) is
   read as the default format is, and an ERROR line that holds a server code
   anywhere (`error=RENDER-301 /: ..`) is a finding with that code. Before,
-  `check --log` answered "no findings" for such a log of a failed page.
+  `check --log` answered "no findings" for such a log of a failed page. A
+  JSON message of several lines gives each line its own finding.
 
 - Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
   `.unwrap()`, `.expect()` and the startup code in `forma docs server` print
