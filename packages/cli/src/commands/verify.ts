@@ -87,7 +87,7 @@ import {
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
-import { assertVersionsMatch, BABEL_NEXT, babelMisread, readVersions } from '../core/versions.js';
+import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 
@@ -389,8 +389,8 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
   // BB-121: a Babel the compiler misreads makes its refusals false, so one finding of ours stands in their place.
   const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`) : null;
   if (misread !== null) {
-    findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread));
-    st.next.push(BABEL_NEXT);
+    findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread.message));
+    st.next.push(misread.next);
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);

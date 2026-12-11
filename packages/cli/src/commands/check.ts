@@ -81,7 +81,7 @@ import {
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
-import { assertVersionsMatch, BABEL_NEXT, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
+import { assertVersionsMatch, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
 const input = z
   .object({
@@ -388,7 +388,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       if (misread !== null) {
         // A session holds the Babel it loaded; the check after the next line must load the one installed then.
         toolchain.reload?.(project.npmDir);
-        throw new CliRefusal('CLI-001', misread, [BABEL_NEXT], { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
+        throw new CliRefusal('CLI-001', misread.message, [misread.next], { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
       }
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {

@@ -19,7 +19,7 @@ import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig }
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, projectPath, projectText, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
-import { BABEL_NEXT, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
+import { babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
 
 export type DeclaredMode = 'ssr' | 'browser';
@@ -414,8 +414,8 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       // BB-121: the compiler refuses every server-rendered page of this app.
       const misread = shape.pages.some((p) => p.mode_declared === 'ssr') ? babelMisread(project) : null;
       if (misread !== null) {
-        info.unshift(misread);
-        data.next.unshift(BABEL_NEXT);
+        info.unshift(misread.message);
+        data.next.unshift(misread.next);
       }
       fitInfo(data, shape, info.map((line) => renderMessage(line, pathCtx)), next, args.cursor ?? 0);
     }

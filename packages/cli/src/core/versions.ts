@@ -13,7 +13,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
+import { appPackageInfo, containedPath, notReadInfo, readContained, readJsonFile, type Project } from './project.js';
 import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -374,27 +374,54 @@ export function assertVersionsMatch(report: VersionReport): void {
 }
 
 /** Clears the bad pair below: the last @babel/traverse that @getforma/compiler 3.2.0 reads right. */
-export const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
+const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
+/** The same where pnpm or yarn installed: a dependency of the app's own may leave the compiler's as it is, so these pin it there. pnpm's is a sentence: no one command does it in both pnpm 10 and pnpm 12. */
+const BABEL_NEXT_PNPM = "Add overrides: { '@babel/traverse': 7.29.15 } to pnpm-workspace.yaml (beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile";
+const BABEL_NEXT_YARN = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
 
 /**
- * What to say of a @babel/traverse that @getforma/compiler 3.2.0 misreads, or
- * null for any other pair (BB-121): from 7.29.16 on, Babel 7 calls every
- * import reassigned, so the compiler no longer knows its own `mount` and
- * refuses every page with BUILD-611. `again` ends the sentence for a command
- * that is to be run again.
+ * The version of the @babel/traverse that @getforma/compiler 3.2.0 loads,
+ * found as Node finds it: from the compiler's real path (pnpm keeps it in
+ * node_modules/.pnpm), in the node_modules of each folder above, up to the
+ * npm folder's own. Nothing outside that one is read. Null when there is no
+ * such compiler, or no such version can be read.
  */
-export function babelMisread(project: Project, again?: string): string | null {
-  const modules = path.join(project.npmDir, 'node_modules');
-  const compiler = path.join(modules, '@getforma', 'compiler');
-  if (readJson(path.join(compiler, 'package.json'))?.version !== '3.2.0') return null;
-  // The one the compiler loads: its own, else the hoisted one.
-  const own = readJsonFile(path.join(compiler, 'node_modules', '@babel', 'traverse', 'package.json'));
-  const babel = !own.ok && own.why === 'missing' ? readJsonFile(path.join(modules, '@babel', 'traverse', 'package.json')) : own;
-  const version = babel.ok ? (babel.value as { version?: unknown } | null)?.version : null;
-  const release = typeof version === 'string' ? /^7\.(\d{1,9})\.(\d{1,9})$/.exec(version) : null;
+function compilerBabel(project: Project): string | null {
+  try {
+    const top = realpathSync.native(path.join(project.npmDir, 'node_modules'));
+    let dir = containedPath(top, path.join(top, '@getforma', 'compiler'));
+    if (readJson(containedPath(top, path.join(dir, 'package.json')))?.version !== '3.2.0') return null;
+    for (; ; dir = path.dirname(dir)) {
+      const modules = dir === top ? top : path.join(dir, 'node_modules');
+      const babel = readJsonFile(containedPath(top, path.join(modules, '@babel', 'traverse', 'package.json')));
+      if (!babel.ok && babel.why === 'missing' && dir !== top) continue;
+      const version = babel.ok ? (babel.value as { version?: unknown } | null)?.version : null;
+      return typeof version === 'string' ? version : null;
+    }
+  } catch {
+    // Not there, or it leads out of the npm folder's node_modules.
+    return null;
+  }
+}
+
+/**
+ * What to say of a @babel/traverse that @getforma/compiler 3.2.0 misreads, and
+ * the next line, or null for any other pair (BB-121): from 7.29.16 on, Babel 7
+ * calls every import reassigned, so the compiler no longer knows its own
+ * `mount` and refuses every page with BUILD-611. `again` ends the sentence for
+ * a command that is to be run again.
+ */
+export function babelMisread(project: Project, again?: string): { message: string; next: string } | null {
+  const version = compilerBabel(project);
+  const release = version === null ? null : /^7\.(\d{1,9})\.(\d{1,9})$/.exec(version);
   if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
+  const pnpm = isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
+  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : BABEL_NEXT;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
-  return `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); run the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`;
+  return {
+    message: `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,
+    next,
+  };
 }
 
 export interface ReexecPlan {
