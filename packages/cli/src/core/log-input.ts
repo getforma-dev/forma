@@ -18,9 +18,14 @@
 //   and the log has a byte order mark or NUL bytes, its bytes are searched
 //   for a server code as UTF-8 and as UTF-16 of either byte order, from an
 //   even and from an odd byte (PowerShell 5.1's `2>>` appends UTF-16 to a
-//   UTF-8 file, cmd's `2>>` UTF-8 to a UTF-16 one): a code the text does not
-//   show where the parser reads one makes the log a mix of encodings,
-//   refused by name, never answered "no findings" (BB-076, D69(b));
+//   UTF-8 file, cmd's `2>>` UTF-8 to a UTF-16 one): a code another reading
+//   spells and the text does not makes the log a mix of encodings, refused by
+//   name, never answered "no findings"; so does a code the text spells where
+//   the parser reads none, unless the text is known to be one encoding's: a
+//   UTF-16 text of characters up to U+00FF, which has a NUL byte in every
+//   second place from its first byte to its last. In such a log a code
+//   beside its own text (`code=BIND-101`, `DOWNLOAD-2025`) is no mix, and the
+//   log is answered as its UTF-8 is (BB-076, D69(b));
 // - invalid UTF-8 (or UTF-16) becomes U+FFFD, and an info line says so;
 // - nothing in it is executed or echoed: only coded lines become findings, and
 //   every quoted part of them goes through the renderer.
@@ -234,6 +239,8 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 
 interface Decoded {
   text: string;
+  /** The one encoding the bytes were read in. */
+  encoding: LogEncoding;
   /** Bytes kept: all of them, or up to the cut. */
   read: number;
   /** Where a cut ended. */
@@ -277,7 +284,7 @@ function decodeUtf16(bytes: Buffer, encoding: 'utf-16le' | 'utf-16be', cut: bool
   const odd = !cut && bytes.length % 2 === 1;
   const whole = text.replace(LONE_SURROGATE, '�') + (odd ? '�' : '');
   if (whole !== text) info.push('log: invalid UTF-16 was replaced with U+FFFD');
-  return { text: whole, read: end, to, info };
+  return { text: whole, encoding, read: end, to, info };
 }
 
 /**
@@ -310,7 +317,7 @@ function decodeLog(bytes: Buffer, cut: boolean): Decoded {
       text = new TextDecoder('utf-8').decode(kept);
       info.push('log: invalid UTF-8 was replaced with U+FFFD');
     }
-    decoded = { text, read: kept.length, to, info };
+    decoded = { text, encoding, read: kept.length, to, info };
   } else {
     decoded = decodeUtf16(bytes, encoding, cut);
   }
@@ -326,45 +333,88 @@ function decodeLog(bytes: Buffer, cut: boolean): Decoded {
 /** Whether `bytes` start with a UTF-16 byte order mark. */
 const hasMark = (bytes: Uint8Array) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
 
+/** One reading of a log's bytes, and the byte of the first letter of each code it spells. */
+interface CodeReading {
+  encoding: LogEncoding;
+  /** The byte the reading starts from: 0, or 1 for UTF-16 from an odd byte. */
+  from: 0 | 1;
+  places: number[];
+}
+
 /**
- * How many places of `bytes` spell a server code, in any of five readings:
- * UTF-8, and UTF-16 LE and BE, each from an even byte and from an odd one.
- * The codes are ASCII, so every code a log holds is in one of them, whatever
- * mix of encodings wrote the log (as UTF-8 the bytes are read one to a
- * character: a code's letters are the same). A place is the byte of a code's
- * first letter, so a code is counted once however many readings show it:
- * ASCII text in UTF-16 LE is the same text in UTF-16 BE one byte on.
- * Linear: each reading is one pass over the bytes.
+ * Where `bytes` spell a server code's letters (codePlaces), in each of five
+ * readings: UTF-8, and UTF-16 LE and BE, each from an even byte and from an
+ * odd one. The codes are ASCII, so every code a log holds is in one of them,
+ * whatever mix of encodings wrote the log (as UTF-8 the bytes are read one
+ * to a character: a code's letters are the same). A place is the byte of a
+ * code's first letter, so a code is the same place in every reading that
+ * shows it: ASCII text in UTF-16 LE is the same text in UTF-16 BE one byte
+ * on. Linear: each reading is one pass over the bytes.
  */
-function codesInBytes(bytes: Buffer): number {
-  const places = new Set<number>(codePlaces(bytes.toString('latin1')));
-  for (const from of [0, 1]) {
+function codeReadings(bytes: Buffer): CodeReading[] {
+  const readings: CodeReading[] = [{ encoding: 'utf-8', from: 0, places: codePlaces(bytes.toString('latin1')) }];
+  for (const from of [0, 1] as const) {
     const units = Buffer.from(bytes.subarray(from, from + ((bytes.length - from) & ~1)));
     // Little-endian: the letter is a code unit's first byte.
-    for (const i of codePlaces(units.toString('utf16le'))) places.add(from + 2 * i);
+    readings.push({ encoding: 'utf-16le', from, places: codePlaces(units.toString('utf16le')).map((i) => from + 2 * i) });
     // Big-endian: its second.
     units.swap16();
-    for (const i of codePlaces(units.toString('utf16le'))) places.add(from + 2 * i + 1);
+    readings.push({ encoding: 'utf-16be', from, places: codePlaces(units.toString('utf16le')).map((i) => from + 2 * i + 1) });
   }
-  return places.size;
+  return readings;
+}
+
+// A character that is not U+0001 to U+00FF: a NUL, a replaced byte (U+FFFD), or a character whose two UTF-16 bytes hold no NUL.
+// eslint-disable-next-line no-control-regex
+const NOT_ONE_BYTE = /[^\x01-\xff]/;
+
+/**
+ * Whether `bytes` hold a server code that was not read: `text` is what they
+ * decode to in `encoding`, the one encoding of the whole log, and it gave no
+ * finding.
+ * - A code another reading spells, at a byte where the decoded reading
+ *   spells none: a line in another encoding, or one whose code has another
+ *   encoding's bytes before it. Its letters are enough; what stands beside
+ *   them may be the other encoding's bytes.
+ * - A code the decoded reading itself spells, where the parser reads none
+ *   (codesShown): what stands beside it may be another encoding's bytes
+ *   (x4: 26 bytes of UTF-8 are 13 UTF-16 characters, and the code of the
+ *   appended line stands after the last). Not so in a text that is one
+ *   encoding's for certain: UTF-16 whose every character is U+0001 to
+ *   U+00FF. Each has a NUL byte in the same half, from the log's first byte
+ *   to its last; no UTF-8 text, no UTF-16 of the other byte order and no
+ *   UTF-16 one byte off has that. There `code=BIND-101`, `(BIND-101)` and
+ *   the letters LOAD-202 in `DOWNLOAD-2025` stand beside the log's own
+ *   text: they give no finding in a UTF-8 log, and none here.
+ * A text read as UTF-8 comes here with a NUL byte, so it is never such a
+ * text. What this cannot tell: bytes of two encodings that are, byte for
+ * byte, one UTF-16 text of characters up to U+00FF (U+4E00 in one byte
+ * order is the letter N in the other) are read as that text.
+ */
+function unreadCode(bytes: Buffer, text: string, encoding: LogEncoding): boolean {
+  const readings = codeReadings(bytes);
+  // The decoded reading: a byte order mark, a replaced surrogate and a UTF-8 sequence spell no code, so it shows the codes `text` does.
+  const own = new Set(readings.find((r) => r.encoding === encoding && r.from === 0)?.places);
+  if (readings.some((r) => r.places.some((place) => !own.has(place)))) return true;
+  if (encoding !== 'utf-8' && !NOT_ONE_BYTE.test(text)) return false;
+  return codePlaces(text).length > codesShown(text);
 }
 
 /**
  * Refuses a log in more than one text encoding that would be answered "no
- * findings" (BB-076, D68(f), D69(b)). `text` is what `bytes` decode to, in
- * the one encoding of the whole log; every finding it gives is given, and a
- * log with one is never refused here. With none, a log that has a byte order
- * mark or a NUL byte may hold a coded line in another encoding, or a coded
- * line with another encoding's bytes before its code: when the bytes spell
- * more codes (codesInBytes) than the text shows where the parser reads one
- * (codesShown), a code was not read, and the log is refused by `name`.
+ * findings" (BB-076, D68(f), D69(b)). `decoded` is what `bytes` decode to,
+ * in the one encoding of the whole log; every finding it gives is given, and
+ * a log with one is never refused here. With none, a log that has a byte
+ * order mark or a NUL byte may hold a coded line in another encoding, or a
+ * coded line with another encoding's bytes before its code: when the bytes
+ * hold a code that was not read (unreadCode), the log is refused by `name`.
  * A log with no mark and no NUL byte is UTF-8 and nothing else (a UTF-16
  * code unit of an ASCII letter has a NUL byte), so it is never searched.
  */
-function refuseMix(bytes: Buffer, text: string, name: string, root: string): void {
+function refuseMix(bytes: Buffer, decoded: Decoded, name: string, root: string): void {
   if (!hasMark(bytes) && !bytes.includes(0)) return;
-  if (parseServerLog(text, { manifest: null, config: null, root }).length > 0) return;
-  if (codesInBytes(bytes) > codesShown(text)) {
+  if (parseServerLog(decoded.text, { manifest: null, config: null, root }).length > 0) return;
+  if (unreadCode(bytes, decoded.text, decoded.encoding)) {
     throw new UsageError(`the log ${name} mixes text encodings; save it as UTF-8 and run it again`, [LOG_TEXT_NEXT]);
   }
 }
@@ -401,7 +451,7 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
   }
   const decoded = decodeLog(bytes, cut);
   // Of a cut log, the bytes that were read; of a whole one, every byte (an odd last byte of UTF-16 is no code unit, and may be a code's last digit).
-  refuseMix(cut ? bytes.subarray(0, decoded.read) : bytes, decoded.text, src.log === LOG_STDIN ? 'on stdin' : shown(logName(src)), src.root);
+  refuseMix(cut ? bytes.subarray(0, decoded.read) : bytes, decoded, src.log === LOG_STDIN ? 'on stdin' : shown(logName(src)), src.root);
   if (cut) {
     info.push(`log cut at 1 MiB: read the first ${decoded.read} of ${total} bytes, to the last whole ${decoded.to}; the rest was not read`);
   }

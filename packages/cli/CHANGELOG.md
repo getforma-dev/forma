@@ -44,16 +44,25 @@
   it did depended on whether the part before the line had an odd or an even
   number of bytes. A plain UTF-8 log, with no NUL byte, is never searched and
   is answered as before; a UTF-16 log in one encoding is decoded as before;
-  a log that was refused as no text keeps that refusal. The search asks for
-  a code's letters only, so a UTF-16 log (or a log with a NUL byte) that
-  gives no finding and names a code only inside other text (`(BIND-101)`,
-  `"code":"BIND-101"`) is refused the same way; saved as UTF-8 it is answered
-  as before. Of a log longer than 1 MiB only the bytes that were read are
-  searched. Two mixes are still answered `no findings`: a log with no byte
-  order mark and no NUL byte (UTF-16 text with no character below U+0100 and
-  no line break, then UTF-8), and a coded line that follows a tracing line of
-  a quiet level with only another encoding's bytes, and no line break,
-  between the two. The file, `--log -` and the MCP check tool share the rule.
+  a log that was refused as no text keeps that refusal. A UTF-16 log whose
+  every character is U+0001 to U+00FF (plain ASCII or Latin-1 text, with a
+  NUL byte in every second place from its first byte to its last) is one
+  encoding for certain, so a code its own text spells where no finding is
+  read (`code=BIND-101`, `(BIND-101)`, the letters LOAD-202 in
+  `DOWNLOAD-2025.zip`) is no mix: the log is answered `no findings`, as the
+  same text in UTF-8 is. In any other searched log (a UTF-16 text with a
+  character past U+00FF or a replaced one, or a log with a NUL byte) the
+  search asks for a code's letters only, and one that gives no finding and
+  names a code only inside other text is refused the same way; saved as
+  UTF-8 it is answered as before. Of a log longer than 1 MiB only the bytes
+  that were read are searched. Three mixes are still answered `no findings`:
+  a log with no byte order mark and no NUL byte (UTF-16 text with no
+  character below U+0100 and no line break, then UTF-8); a coded line that
+  follows a tracing line of a quiet level with only another encoding's
+  bytes, and no line break, between the two; and bytes of two encodings
+  that are, byte for byte, one UTF-16 text of characters up to U+00FF
+  (U+4E00 in one byte order is the letter `N` in the other). The file,
+  `--log -` and the MCP check tool share the rule.
 
 - Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
   a tracing line whatever settings tracing-subscriber wrote its head with: no
