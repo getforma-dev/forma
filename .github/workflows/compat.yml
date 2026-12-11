@@ -6,6 +6,10 @@ name: Compatibility Check
 # forma-tools' .github at the repository merge (FORMA-113): the published core
 # is installed in a scratch project, outside the workspace, since the workspace
 # links @getforma/core to packages/core.
+#
+# Then the compiler's suite again, with the newest Babel its package.json allows
+# (BB-121): an app installs that one, not the one our lockfile holds, and Babel
+# 7.29.16 broke every server-rendered page with no change of ours.
 on:
   schedule:
     - cron: '0 0 * * 1'  # Every Monday at midnight UTC
@@ -22,9 +26,9 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    # Two npm installs and two `node -e` require checks, then the compiler's
-    # unit suite (3s). Realistic worst case ~3m; 10 is >3x. This job talks to
-    # the npm registry, which is the only thing here that can be slow.
+    # Three npm installs and two `node -e` require checks, and the compiler's
+    # unit suite twice (seconds). Realistic worst case ~3m; 10 is >3x. This job
+    # talks to the npm registry, which is the only thing here that can be slow.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,4 +64,17 @@ jobs:
           "
 
       - name: Run compiler tests
+        run: npm test -w packages/compiler
+
+      # The ranges are the ones the compiler publishes. --no-save: the lockfile
+      # and every package.json stay as they are.
+      - name: Install the newest Babel the compiler's range allows
+        run: |
+          babel=$(node -p "Object.entries(require('./packages/compiler/package.json').dependencies).filter(([name]) => name.startsWith('@babel/')).map(([name, range]) => name + '@' + range).join(' ')")
+          # One word for each package, so no quotes.
+          # shellcheck disable=SC2086
+          npm install --no-save --ignore-scripts --no-audit --no-fund $babel
+          npm ls @babel/parser @babel/traverse @babel/types -w packages/compiler --depth 0
+
+      - name: Run compiler tests with the newest Babel
         run: npm test -w packages/compiler
