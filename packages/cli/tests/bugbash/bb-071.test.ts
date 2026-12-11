@@ -84,6 +84,25 @@ describe('BB-071: the Rust scan takes linear time on brackets left open', () => 
     expect(routes).toBe(30_000);
   });
 
+  // Added with the fix: closed nests that were quadratic for the same reason
+  // (a walk per bracket), and for one more each once the walk was gone: the
+  // argument list split again at every level, a pattern that walked back over
+  // the whole argument, the turbofish text folded at every level, the search
+  // for a struct's body from every level.
+  const nested: Array<[string, string, string, number]> = [
+    ['.bind("a" ...)', '.bind("a" ', ')', 40_000],
+    ['.bind(r"a" ...)', '.bind(r"a" ', ')', 40_000],
+    ['.bind::<...>', '.bind::<', '>', 40_000],
+    ['#[derive(PageProps)] struct A<...>', '#[derive(PageProps)] struct A<', '>', 30_000],
+  ];
+  for (const [name, open, close, count] of nested) {
+    it(`brackets closed, one inside the other: ${count} x ${name}: under ${BOUND_MS} ms`, { timeout: 600_000 }, () => {
+      const src = HEAD + open.repeat(count) + close.repeat(count) + '\n';
+      expect(src.length).toBeLessThan(RUST_FILE_CAP);
+      expect(fastest(() => scanRustSource(src, FILE))).toBeLessThan(BOUND_MS);
+    });
+  }
+
   it('the scan still reads what it read: closed forms beside the open ones', () => {
     const src = `${HEAD}        .route("/a", get(a))\n        .route("/b", get(b));\n    pages.bind::<Home>("home");\n}\nmod pages;\n#[derive(PageProps)]\nstruct Home { title: String, tags: Vec<Option<String>> }\n${'.route('.repeat(2_000)}\n`;
     const scan = scanRustSource(src, FILE);

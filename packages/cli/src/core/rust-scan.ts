@@ -71,6 +71,8 @@ export const RUST_FILE_CAP = 1_048_576;
 export const RUST_FILES_CAP = 64;
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The run of characters a path of identifiers is written in, from lastIndex on. */
+const PATH_CHARS = /[A-Za-z0-9_:\s]*/y;
 
 function isIdentChar(c: string | undefined): boolean {
   return c !== undefined && /[A-Za-z0-9_]/.test(c);
@@ -168,28 +170,133 @@ function step(stack: string[], blank: string, i: number): boolean {
   return true;
 }
 
-/** Index of the bracket that closes the one at `open`, in blanked text; -1 when unbalanced. */
-function matchClose(blank: string, open: number): number {
-  const stack: string[] = [];
-  for (let i = open; i < blank.length; i++) {
-    if (!step(stack, blank, i)) return -1;
-    if (stack.length === 0) return i;
+/**
+ * What one pass over the blanked text knows about its brackets (BB-071). A
+ * "walk" from an opener is what matchClose once did for every match: feed the
+ * characters from the opener on to a fresh stack until the stack is empty (the
+ * closer) or a closer does not fit (unbalanced). N openers left open cost N
+ * walks to the end of the file; the pass below gives every walk's answer at
+ * once, because a walk sees only the top of its stack, and while its own stack
+ * is not empty that top is the top of one stack fed from the start of the file.
+ */
+interface Brackets {
+  blank: string;
+  /** For an opener: the index its walk ends on with an empty stack (its closer); -1 when the walk is unbalanced or meets the end of the file. */
+  closeOf: Int32Array;
+  /** For an opener with closeOf -1: the index its walk stopped at, or the text's length when it met the end. */
+  deadAt: Int32Array;
+  /** 1 when that walk stopped with nothing of its own left open: the opener itself was the one refused. */
+  spent: Uint8Array;
+  /** Brace depth before each offset (0..length): `{` minus `}` in blank[0, offset). */
+  depth: Int32Array;
+  /** For each offset (0..length): the first `{`, `;` or `(` at or after it, or the text's length. */
+  bodyAt: Int32Array;
+}
+
+function indexBrackets(blank: string): Brackets {
+  const n = blank.length;
+  const closeOf = new Int32Array(n).fill(-1);
+  const deadAt = new Int32Array(n).fill(n);
+  const spent = new Uint8Array(n);
+  const depth = new Int32Array(n + 1);
+  // The open brackets, innermost last: the closer each waits for, and where it opened.
+  const want: string[] = [];
+  const at: number[] = [];
+  let braces = 0;
+  for (let i = 0; i < n; i++) {
+    depth[i] = braces;
+    const c = blank[i];
+    if (c === '{') braces++;
+    else if (c === '}') braces--;
+    if (c === '>' && (blank[i - 1] === '-' || blank[i - 1] === '=')) continue;
+    if (OPEN[c]) {
+      want.push(OPEN[c]);
+      at.push(i);
+      continue;
+    }
+    if (c === '>') {
+      if (want[want.length - 1] === '>') {
+        want.pop();
+        closeOf[at.pop() as number] = i;
+      }
+      continue;
+    }
+    if (c !== ')' && c !== ']' && c !== '}') continue;
+    // An open `<` is dropped when an outer bracket closes: its own walk ends here, refused.
+    while (want.length && want[want.length - 1] === '>') {
+      want.pop();
+      const dropped = at.pop() as number;
+      deadAt[dropped] = i;
+      spent[dropped] = 1;
+    }
+    if (want.length === 0) continue;
+    const open = at.pop() as number;
+    if (want.pop() === c) {
+      closeOf[open] = i;
+      continue;
+    }
+    // A closer that does not fit: the walk from every bracket still open stops here.
+    deadAt[open] = i;
+    spent[open] = 1;
+    for (const outer of at) deadAt[outer] = i;
+    want.length = 0;
+    at.length = 0;
   }
-  return -1;
+  depth[n] = braces;
+  const bodyAt = new Int32Array(n + 1);
+  bodyAt[n] = n;
+  for (let i = n - 1; i >= 0; i--) bodyAt[i] = blank[i] === '{' || blank[i] === ';' || blank[i] === '(' ? i : bodyAt[i + 1];
+  return { blank, closeOf, deadAt, spent, depth, bodyAt };
+}
+
+/** Index of the bracket that closes the one at `open`, in blanked text; -1 when unbalanced. */
+function matchClose(ix: Brackets, open: number): number {
+  const c = ix.blank[open];
+  if (c === undefined) return -1;
+  if (OPEN[c]) return ix.closeOf[open];
+  // Not an opener: a closer is refused at once, and anything else leaves nothing open.
+  if (c === ')' || c === ']' || c === '}') return -1;
+  return open;
 }
 
 /** Top-level comma-separated ranges of blank[start, end). */
-function splitTop(blank: string, start: number, end: number): Array<[number, number]> {
+function splitTop(ix: Brackets, start: number, end: number): Array<[number, number]> {
+  const { blank, closeOf, deadAt, spent } = ix;
   const parts: Array<[number, number]> = [];
-  const stack: string[] = [];
   let from = start;
-  for (let i = start; i < end; i++) {
-    if (blank[i] === ',' && stack.length === 0) {
+  // Nothing is open at `i`: a comma splits, an opener is stepped over to where
+  // its walk ends, and any other character (a closer or a `>` too) changes nothing.
+  let i = start;
+  while (i < end) {
+    const c = blank[i];
+    if (c === ',') {
       parts.push([from, i]);
       from = i + 1;
+      i++;
       continue;
     }
-    step(stack, blank, i);
+    if (!OPEN[c]) {
+      i++;
+      continue;
+    }
+    const stop = closeOf[i] >= 0 ? closeOf[i] : deadAt[i];
+    // Still open at the end of the range: no comma after it is at the top level.
+    if (stop >= end) break;
+    if (closeOf[i] >= 0 || spent[i]) {
+      i = stop + 1;
+      continue;
+    }
+    // The walk stopped on a closer that fits none of the brackets inside it,
+    // with some still open: only the walk itself knows which, so it is walked.
+    const stack: string[] = [];
+    for (; i < end; i++) {
+      if (blank[i] === ',' && stack.length === 0) {
+        parts.push([from, i]);
+        from = i + 1;
+        continue;
+      }
+      step(stack, blank, i);
+    }
   }
   parts.push([from, end]);
   return parts.filter(([a, b]) => blank.slice(a, b).trim() !== '');
@@ -198,9 +305,15 @@ function splitTop(blank: string, start: number, end: number): Array<[number, num
 /** The value of a string literal that is the whole of `text`, or null. */
 export function stringLiteral(text: string): string | null {
   const t = text.trim();
-  const raw = /^r(#*)"([\s\S]*)"\1$/.exec(t);
-  if (raw) return raw[2];
-  if (!/^"[\s\S]*"$/.test(t) || t.length < 2) return null;
+  // The two ends are looked at, not searched for: a pattern with `[\s\S]*`
+  // walks back over the whole text when the end does not fit, once per
+  // argument the scan asks about (BB-071).
+  const raw = /^r(#*)"/.exec(t);
+  if (raw) {
+    const tail = `"${raw[1]}`;
+    if (t.length >= raw[0].length + tail.length && t.endsWith(tail)) return t.slice(raw[0].length, t.length - tail.length);
+  }
+  if (t.length < 2 || !t.startsWith('"') || !t.endsWith('"')) return null;
   const body = t.slice(1, -1);
   let out = '';
   for (let i = 0; i < body.length; i++) {
@@ -248,25 +361,21 @@ function fold(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** Brace depth at each offset is needed only for `mod` declarations. */
-function braceDepth(blank: string, offset: number): number {
-  let depth = 0;
-  for (let i = 0; i < offset; i++) {
-    if (blank[i] === '{') depth++;
-    else if (blank[i] === '}') depth--;
-  }
-  return depth;
+/** Brace depth before `offset`; needed only for `mod` declarations. */
+function braceDepth(ix: Brackets, offset: number): number {
+  return ix.depth[offset];
 }
 
 /** Skips whitespace, outer attributes and a visibility from `i`; returns the next offset. */
-function skipAttrsAndVis(blank: string, i: number): number {
+function skipAttrsAndVis(ix: Brackets, i: number): number {
+  const blank = ix.blank;
   for (;;) {
     while (i < blank.length && /\s/.test(blank[i])) i++;
     if (blank[i] === '#') {
       let j = i + 1;
       while (/\s/.test(blank[j] ?? '')) j++;
       if (blank[j] !== '[') return i;
-      const close = matchClose(blank, j);
+      const close = matchClose(ix, j);
       if (close < 0) return i;
       i = close + 1;
       continue;
@@ -294,6 +403,7 @@ export interface FileScan {
 /** Scans one Rust source. `file` (absolute) is used only to say where things are. */
 export function scanRustSource(src: string, file: string): FileScan {
   const blank = blankRust(src);
+  const ix = indexBrackets(blank);
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
   const line = (offset: number) => lineAt(starts, offset);
@@ -303,17 +413,17 @@ export function scanRustSource(src: string, file: string): FileScan {
   // #[derive(..., PageProps, ...)] struct Name { field: Type, ... }
   for (const m of blank.matchAll(/#\s*\[\s*derive\s*\(/g)) {
     const attrOpen = blank.indexOf('[', m.index);
-    const attrClose = matchClose(blank, attrOpen);
+    const attrClose = matchClose(ix, attrOpen);
     if (attrClose < 0) continue;
     const listOpen = blank.indexOf('(', attrOpen);
-    const listClose = matchClose(blank, listOpen);
+    const listClose = matchClose(ix, listOpen);
     if (listClose < 0 || listClose > attrClose) continue;
     const derives = blank
       .slice(listOpen + 1, listClose)
       .split(',')
       .map((d) => d.trim().split('::').pop()?.trim());
     if (!derives.includes('PageProps')) continue;
-    let i = skipAttrsAndVis(blank, attrClose + 1);
+    let i = skipAttrsAndVis(ix, attrClose + 1);
     const head = /^struct\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(blank.slice(i, i + 200));
     if (!head) {
       out.unknown.push(`a #[derive(PageProps)] at ${where(m.index)} is not on a struct the scan can read`);
@@ -324,30 +434,29 @@ export function scanRustSource(src: string, file: string): FileScan {
     i += head[0].length;
     while (/\s/.test(blank[i] ?? '')) i++;
     if (blank[i] === '<') {
-      const close = matchClose(blank, i);
+      const close = matchClose(ix, i);
       if (close < 0) continue;
       i = close + 1;
     }
     // A where clause runs to the body's brace.
-    let body = i;
-    while (body < blank.length && blank[body] !== '{' && blank[body] !== ';' && blank[body] !== '(') body++;
+    const body = ix.bodyAt[Math.min(i, blank.length)];
     if (blank[body] === ';') {
       struct.fields = [];
       continue;
     }
     if (blank[body] !== '{') continue;
-    const close = matchClose(blank, body);
+    const close = matchClose(ix, body);
     if (close < 0) continue;
     const fields: RustField[] = [];
     let readable = true;
-    for (const [a, b] of splitTop(blank, body + 1, close)) {
+    for (const [a, b] of splitTop(ix, body + 1, close)) {
       let k = a;
       let rename: string | undefined;
       for (;;) {
         while (k < b && /\s/.test(blank[k])) k++;
         if (blank[k] !== '#') break;
         const open = blank.indexOf('[', k);
-        const end = open < 0 || open >= b ? -1 : matchClose(blank, open);
+        const end = open < 0 || open >= b ? -1 : matchClose(ix, open);
         if (end < 0 || end >= b) {
           readable = false;
           break;
@@ -383,18 +492,22 @@ export function scanRustSource(src: string, file: string): FileScan {
     let turbofish = false;
     if (blank[i] === '<') {
       turbofish = true;
-      const close = matchClose(blank, i);
+      const close = matchClose(ix, i);
       if (close < 0) continue;
-      const written = fold(src.slice(i + 1, close));
-      const plain = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(written);
+      // Only a path of identifiers names a type: the text is folded and read
+      // when nothing else stands between the brackets, and not looked at again
+      // for each bracket around it otherwise.
+      PATH_CHARS.lastIndex = i + 1;
+      PATH_CHARS.exec(src);
+      const plain = PATH_CHARS.lastIndex >= close ? /^(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*([A-Za-z_][A-Za-z0-9_]*)$/.exec(fold(src.slice(i + 1, close))) : null;
       type = plain ? plain[1] : null;
       i = close + 1;
       while (/\s/.test(blank[i] ?? '')) i++;
       if (blank[i] !== '(') continue;
     }
-    const close = matchClose(blank, i);
+    const close = matchClose(ix, i);
     if (close < 0) continue;
-    const args = splitTop(blank, i + 1, close);
+    const args = splitTop(ix, i + 1, close);
     const page = args.length === 1 ? stringLiteral(src.slice(args[0][0], args[0][1])) : null;
     // A bind without a turbofish is a page bind only with a literal page name
     // (a socket's `.bind(addr)` is not one).
@@ -409,9 +522,9 @@ export function scanRustSource(src: string, file: string): FileScan {
   // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
   for (const m of blank.matchAll(/\.\s*route\s*\(/g)) {
     const open = m.index + m[0].length - 1;
-    const close = matchClose(blank, open);
+    const close = matchClose(ix, open);
     if (close < 0) continue;
-    const args = splitTop(blank, open + 1, close);
+    const args = splitTop(ix, open + 1, close);
     if (args.length !== 2) continue;
     const p = stringLiteral(src.slice(args[0][0], args[0][1]));
     if (p === null) {
@@ -439,7 +552,7 @@ export function scanRustSource(src: string, file: string): FileScan {
     const attrs = /((?:#\s*\[[^\]]*\]\s*)*)(?:pub\b\s*(?:\([^)]*\))?\s*)?$/.exec(before);
     const attrText = attrs ? attrs[1] : '';
     if (/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(attrText)) continue;
-    if (/#\s*\[\s*path\b/.test(attrText) || braceDepth(blank, a) !== 0) {
+    if (/#\s*\[\s*path\b/.test(attrText) || braceDepth(ix, a) !== 0) {
       out.bindsComplete = false;
       out.routesComplete = false;
       out.unknown.push(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
@@ -551,12 +664,13 @@ export interface RustEmbedFolder {
 /** Every `#[folder = ...]` attribute in one Rust source (rust-embed's: the folder a struct embeds). */
 export function embedFoldersIn(src: string, file: string): RustEmbedFolder[] {
   const blank = blankRust(src);
+  const ix = indexBrackets(blank);
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
   const out: RustEmbedFolder[] = [];
   for (const m of blank.matchAll(/#\s*\[\s*folder\s*=/g)) {
     const open = blank.indexOf('[', m.index);
-    const close = matchClose(blank, open);
+    const close = matchClose(ix, open);
     if (close < 0) continue;
     // The value is read from the source itself: blankRust emptied the literal.
     const value = src.slice(m.index + m[0].length, close);

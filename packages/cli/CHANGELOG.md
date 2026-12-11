@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-071): `forma info` (and the Rust scan `forma verify`
+  shares) answers in time that grows with the size of `src/main.rs`, not with
+  its square, when the file holds many brackets left open: thousands of
+  unclosed `.route(`, `.bind::<A>(`, `#[derive(PageProps)] struct A {` or
+  `#[folder = "`, or thousands of `mod a;` lines. 32,000 unclosed `.route(`
+  (232 KB, under the scan's 1 MiB cap) took about 50 s and now take a few
+  milliseconds. One pass over the file gives every bracket's closer and the
+  brace depth at every offset; before, each match walked from its bracket to
+  the end of the file, and each `mod` counted braces from the start. What the
+  scan reads is unchanged.
+
 - Bug bash round 3 (BB-079): when the reader of stdout or stderr has gone (a
   pager closed early, a harness that dropped the pipe, `forma docs core-api |
   true`), forma writes nothing more and exits with the status the command
