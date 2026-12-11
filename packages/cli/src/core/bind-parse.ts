@@ -7,6 +7,9 @@
 // The TypeScript file is a basename only; resolveTsFile finds the page's entry
 // through the route, the manifest and build.ts. Rust paths are relative to the
 // cargo workspace root (rustFile).
+// The Debug form of the same errors (`PropsError { code: "BIND-101", .. }`,
+// `IrLoadError { .. }`), as unwrap, expect and `{e:?}` print it, bare or
+// quoted, is read as the Display form is (BB-099, debugFindings).
 // BIND-201 (an extra Rust field) is a tracing WARN line on stdout, with ANSI
 // codes even when piped, and the server still starts: a warning. A RENDER code
 // at request time is a tracing ERROR line on stdout in the same Display form.
@@ -44,6 +47,22 @@ export const BIND_LINE =
 const PROPS_LINE =
   /^((?:BIND|RENDER)-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
 const LOAD_LINE = /^route (\S+): IR file (\S+): (LOAD-\d{3}) (.*)$/;
+// The Debug form of PropsError and IrLoadError (BB-099), as #[derive(Debug)]
+// prints crates/forma-ir/src/props/mod.rs and crates/forma-server/src/ir.rs.
+// Linear: a string is read to its closing quote, which a second head's own
+// quotes are, so no text is read by two tries.
+const DEBUG_STRING = String.raw`"([^"\\]*(?:\\.[^"\\]*)*)"`;
+const DEBUG_SOURCE = String.raw`(?:None|Some\(PropsSource \{ file: ${DEBUG_STRING}, line: (\d+), column: (\d+) \}\))`;
+const DEBUG_ERROR = new RegExp(
+  String.raw`PropsError \{ code: "((?:BIND|RENDER)-\d{3})", route: ${DEBUG_STRING}, path: ${DEBUG_STRING}, message: ${DEBUG_STRING}, typescript: ${DEBUG_SOURCE}, rust: ${DEBUG_SOURCE} \}` +
+    String.raw`|IrLoadError \{ route: ${DEBUG_STRING}, ir_file: ${DEBUG_STRING}, reason: ${DEBUG_STRING} \}`,
+  'g',
+);
+/** The most times a Debug form is quoted again (a String's own Debug form is one; an error that wraps it, two). */
+const DEBUG_QUOTES = 3;
+/** A String that main returned as its error, or that unwrap met, as Rust prints it: its Debug form. */
+const QUOTED_ERROR = /(?:^|\s)(?:Error|`Err` value): "([^"\\]*(?:\\.[^"\\]*)*)"$/;
+const RUST_ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|(.))/g;
 /**
  * A server family's code as a word, then the rest of the line: the fallback for
  * coded lines in no fixed form. The rest is `[^]*` (any character, a line
@@ -392,6 +411,14 @@ export function parseBindLine(line: string, pattern: RegExp = PROPS_LINE): BindF
   };
 }
 
+/** The text of a Rust string's Debug form. */
+function unescapeRust(text: string): string {
+  return text.replace(RUST_ESCAPE, (_m, hex: string | undefined, c: string) => {
+    if (hex !== undefined) return Number.parseInt(hex, 16) <= 0x10ffff ? String.fromCodePoint(Number.parseInt(hex, 16)) : '\ufffd';
+    return c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c;
+  });
+}
+
 /** Strips ANSI and a tracing head and fields; null when the line is not a WARN or ERROR event. */
 export function tracingMessage(line: string): { level: 'WARN' | 'ERROR'; message: string } | null {
   const t = logLine(line).tracing;
@@ -505,22 +532,65 @@ function toFinding(f: BindFinding, severity: 'error' | 'warning', ctx: ResolveCo
 }
 
 /**
- * The finding of a tracing line, by its level: a WARN line's is a warning, an
- * ERROR line's an error, any other level's none. Its message is read in the
- * forms a bare line has (props, load, a code in no fixed form), so a line
- * keeps its route whatever head it has.
+ * The findings of the errors `text` holds in their Debug form (BB-099), each
+ * the one its Display form gives; none when it holds no such error. A Debug
+ * form inside a String's Debug form has its quotes escaped, once for each
+ * String it is in: they are taken off until an error is read.
  */
-function tracingFinding(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic | null {
-  if (t.level !== 'WARN' && t.level !== 'ERROR') return null;
-  const severity = t.level === 'WARN' ? 'warning' : 'error';
-  const bind = parseBindLine(t.message);
-  if (bind) return toFinding(bind, severity, ctx);
-  // The load form, as the bare line on stderr gives it: the route is the
-  // line's own. The message is the text after the code, as the coded
-  // fallback always gave it for a tracing line (bb-042.test.ts).
-  const load = LOAD_LINE.exec(t.message);
-  if (load) return { layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: load[4].trim() || load[3], route: load[1] };
-  return parseCodedLine(t.message, severity);
+function debugFindings(text: string, read: (display: string) => RawVerifyDiagnostic[], props: (f: BindFinding) => RawVerifyDiagnostic): RawVerifyDiagnostic[] {
+  for (let quotes = 0; quotes <= DEBUG_QUOTES; quotes++) {
+    const found: RawVerifyDiagnostic[] = [];
+    for (const m of text.matchAll(DEBUG_ERROR)) {
+      const [code, route, prop, message, tsFile, tsLine, tsCol, rsFile, rsLine, rsCol, loadRoute, irFile, reason] = m.slice(1).map((v, i) => (v === undefined ? '' : i === 0 ? v : unescapeRust(v)));
+      if (!code) found.push(...read(`route ${loadRoute}: IR file ${irFile}: ${reason}`));
+      else {
+        found.push(
+          props({
+            code,
+            route,
+            prop_path: prop || '<root>',
+            message,
+            ts: tsFile ? { file: tsFile, line: +tsLine, col: +tsCol } : null,
+            rust: rsFile ? { file: rsFile, line: +rsLine, col: +rsCol } : null,
+          }),
+        );
+      }
+    }
+    if (found.length || !text.includes('\\"')) return found;
+    text = unescapeRust(text);
+  }
+  return [];
+}
+
+/**
+ * The findings of one message: a bare line of the server's stderr, or a
+ * tracing line's message. In order: errors in their Debug form, the props
+ * form, the load form, a code in no fixed form. The load form's route is the
+ * line's own; its message names the IR file on a bare line (`bare`), and is
+ * the text after the code in a tracing line, as the coded fallback always
+ * gave it there (bb-042.test.ts).
+ */
+function messageFindings(message: string, severity: 'error' | 'warning', ctx: ResolveContext, bare: boolean): RawVerifyDiagnostic[] {
+  const read = (text: string): RawVerifyDiagnostic[] => {
+    const bind = parseBindLine(text);
+    if (bind) return [toFinding(bind, severity, ctx)];
+    const load = LOAD_LINE.exec(text);
+    if (load) return [{ layer: 'bind', code: load[3], severity, file: '', line: 0, column: 0, message: bare ? `IR file ${load[2]}: ${load[4]}` : load[4].trim() || load[3], route: load[1] }];
+    const coded = parseCodedLine(text, severity);
+    return coded ? [coded] : [];
+  };
+  const debug = debugFindings(message, read, (f) => toFinding(f, severity, ctx));
+  return debug.length ? debug : read(message);
+}
+
+/**
+ * The findings of a tracing line, by its level: a WARN line's are warnings, an
+ * ERROR line's errors, any other level's none. Its message is read in the
+ * forms a bare line has, so a line keeps its route whatever head it has.
+ */
+function tracingFindings(t: NonNullable<LogLine['tracing']>, ctx: ResolveContext): RawVerifyDiagnostic[] {
+  if (t.level !== 'WARN' && t.level !== 'ERROR') return [];
+  return messageFindings(t.message, t.level === 'WARN' ? 'warning' : 'error', ctx, false);
 }
 
 /**
@@ -550,28 +620,17 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
     const read = logLine(raw);
     // A tracing line is read by its level; INFO and below are never findings.
     if (read.tracing) {
-      const found = read.tracing.plain ? null : tracingFinding(read.tracing, ctx);
-      if (found) add(found);
+      if (!read.tracing.plain) tracingFindings(read.tracing, ctx).forEach(add);
       continue;
     }
-    const line = read.text;
-    const bind = parseBindLine(line);
-    if (bind) {
-      add(toFinding(bind, 'error', ctx));
-      continue;
-    }
-    const m = LOAD_LINE.exec(line);
-    if (m) {
-      add({ layer: 'bind', code: m[3], severity: 'error', file: '', line: 0, column: 0, message: `IR file ${m[2]}: ${m[4]}`, route: m[1] });
-      continue;
-    }
-    const coded = parseCodedLine(line, 'error');
-    if (coded) add(coded);
+    // An error that Rust printed as a quoted String is read as the String's text, line by line.
+    const quoted = QUOTED_ERROR.exec(raw.replace(ANSI, '').trim());
+    const lines = quoted ? unescapeRust(quoted[1]).split('\n').map(cutCapturePrefix) : [read.text];
+    for (const line of lines) messageFindings(line, 'error', ctx, true).forEach(add);
   }
   for (const raw of stdout.split(/\r?\n/)) {
     const t = logLine(raw).tracing;
-    const found = t ? tracingFinding(t, ctx) : null;
-    if (found) add(found);
+    if (t) tracingFindings(t, ctx).forEach(add);
   }
   return out;
 }

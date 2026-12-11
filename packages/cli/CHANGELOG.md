@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-099): Forma's server errors in Rust's Debug form, as
+  `.unwrap()`, `.expect()` and the startup code in `forma docs server` print
+  them, give the findings their Display form gives, in `check --log` and
+  `verify full`. Before: "no findings", or a bare VERIFY-003.
+
 - Bug bash round 4 (BB-098): in an app that is a member of a cargo workspace
   above it, a Rust location (cargo's findings, BIND and RENDER lines) is the
   file inside the app root, `src/main.rs`. Before, it was shown as rustc names
