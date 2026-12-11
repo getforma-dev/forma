@@ -14,6 +14,7 @@ import { failureJson, failureMessage, refusalJson } from '../core/refusal.js';
 import { ANSWER_CAP, CHECK_NEXT, CHECK_UNTRUSTED_FIELDS, displayPath, findingLines, projectText, quote, toJson, UNTRUSTED_BANNER, type CheckData } from '../core/render.js';
 import { writeAllSafe } from '../core/safe-write.js';
 import type { FileChange } from '../gen/diff.js';
+import { SHELL, TOOL, type Door } from '../gen/door.js';
 import { planAdd, type AddPlan, type Added } from '../gen/plan.js';
 import { checkCommand } from './check.js';
 
@@ -121,8 +122,8 @@ async function checkNow(ctx: CommandContext): Promise<{ exit: ExitCode; check: C
 }
 
 /** What both doors answer before anything is written. */
-function planned(request: z.infer<typeof toolInput>, ctx: CommandContext): { plan: AddPlan; data: AddData } {
-  const plan = planAdd(request, ctx.cwd, ctx.cliVersion);
+function planned(request: z.infer<typeof toolInput>, ctx: CommandContext, door: Door): { plan: AddPlan; data: AddData } {
+  const plan = planAdd(request, ctx.cwd, ctx.cliVersion, door);
   const data: AddData = {
     schema: 'forma-add/1',
     ok: true,
@@ -144,7 +145,7 @@ export const addCommand: CommandSpec<typeof input, AddData> = {
   input,
   caps: { writes: true, execs: false },
   async run({ write = false, ...request }, ctx) {
-    const { plan, data } = planned(request, ctx);
+    const { plan, data } = planned(request, ctx, SHELL);
     data.written = write;
     if (!write) return { exit: EXIT.ok, data: fit(data) };
     writeAllSafe(plan.project.root, inWriteOrder(plan.changes).map((c) => ({ rel: c.path, text: c.after })));
@@ -168,8 +169,11 @@ export const scaffoldTool: CommandSpec<typeof toolInput, AddData> = {
   input: toolInput,
   caps: { writes: false, execs: false },
   run(request, ctx) {
-    const { data } = planned(request, ctx);
-    return { exit: EXIT.ok, data: fit({ ...data, next: ['Apply the diff with your own edit tool, then call check'] }) };
+    const { plan, data } = planned(request, ctx, TOOL);
+    const answer = fit({ ...data, next: ['Apply the diff with your own edit tool, then call check'] });
+    // One that is cut cannot be applied: the shell line writes it.
+    if (answer.diff !== plan.diff) answer.next = [plan.command];
+    return { exit: EXIT.ok, data: answer };
   },
   text: addText,
 };

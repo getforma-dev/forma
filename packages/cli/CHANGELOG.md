@@ -8,7 +8,7 @@
   and handler. `forma add island <Name> --page <page>` gives the diff of an
   island in one. `--write` writes the files, all or none, and answers with the
   fast check, whose exit status it takes. A file of another shape is `CLI-004`
-  with the code to place by hand; a router layout or a browser page is
+  with all the code to place by hand; a router layout or a browser page is
   `CLI-012`. A fifth MCP tool, `scaffold`, gives the same diff and never writes.
 
 - 3.2.2, the MCP door (D56, D77): `forma agents --client claude` and

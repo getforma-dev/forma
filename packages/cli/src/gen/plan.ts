@@ -8,6 +8,7 @@ import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import { findProject, STACK_APP_LINE, stackAround, type Project } from '../core/project.js';
 import { showInvisible } from '../core/render.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import type { Door } from './door.js';
 import { unifiedDiff, type FileChange } from './diff.js';
 import { planIsland } from './island.js';
 import { planPage, type MainShape } from './page.js';
@@ -54,10 +55,8 @@ export function shownDiff(diff: string): { text: string; replaced: number } {
   return { text, replaced };
 }
 
-const HELP = ['forma add --help'];
-
-/** Plans what `req` adds to the app around `cwd`, or refuses. */
-export function planAdd(req: AddRequest, cwd: string, cliVersion: string): AddPlan {
+/** Plans what `req` adds to the app around `cwd`, or refuses, in the door's words. */
+export function planAdd(req: AddRequest, cwd: string, cliVersion: string, door: Door): AddPlan {
   const project = findProject(cwd);
   if (project.mode !== 'stack') {
     const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
@@ -65,33 +64,33 @@ export function planAdd(req: AddRequest, cwd: string, cliVersion: string): AddPl
   }
   assertVersionsMatch(readVersions(project, cliVersion));
   const config = readBuildConfig(project);
-  return req.kind === 'page' ? addPage(project, config, req) : addIsland(project, config, req);
+  return req.kind === 'page' ? addPage(project, config, req, door) : addIsland(project, config, req, door);
 }
 
-function addPage(project: Project, config: BuildConfig | null, req: AddRequest): AddPlan {
+function addPage(project: Project, config: BuildConfig | null, req: AddRequest, door: Door): AddPlan {
   const { name, route, props, island, layout } = req;
-  if (route === undefined) throw new UsageError('forma add page needs --route, the path of the page, such as --route /settings', HELP);
-  if (req.page !== undefined) throw new UsageError('--page is for forma add island; a page names its island with --island', HELP);
-  const { shape, changes } = planPage(project.root, config, { name, route, props, island, layout });
+  if (route === undefined) throw new UsageError(`${door.subject('page')} needs ${door.arg('route')}, the path of the page, such as ${door.example('route', '/settings')}`, door.help);
+  if (req.page !== undefined) throw new UsageError(`${door.arg('page')} is for ${door.subject('island')}; a page names its island with ${door.arg('island')}`, door.help);
+  const { shape, changes } = planPage(project.root, config, { name, route, props, island, layout }, door);
   const flags = [...(props ? ['--props', propsArgument(props)] : []), ...(island ? ['--island', island] : [])];
-  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '));
+  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '), door);
 }
 
 /** A page's name that a shell line may hold as it is. */
 const PLAIN_PAGE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
-function addIsland(project: Project, config: BuildConfig | null, req: AddRequest): AddPlan {
+function addIsland(project: Project, config: BuildConfig | null, req: AddRequest, door: Door): AddPlan {
   const { name, page } = req;
-  if (page === undefined) throw new UsageError('forma add island needs --page, the page it goes in, such as --page home (forma info lists them)', HELP);
-  const other = (['route', 'props', 'island', 'layout'] as const).find((key) => req[key] !== undefined);
-  if (other !== undefined) throw new UsageError(`--${other} is for forma add page; an island takes --page only`, HELP);
-  const change = planIsland(project, config, { name, page });
+  if (page === undefined) throw new UsageError(`${door.subject('island')} needs ${door.arg('page')}, the page it goes in, such as ${door.example('page', 'home')} (${door.info} lists them)`, door.help);
+  const other = (['route', 'props', 'island', 'layout'] as const).find((key) => req[key] !== undefined && req[key] !== false);
+  if (other !== undefined) throw new UsageError(`${door.arg(other)} is for ${door.subject('page')}; an island takes ${door.arg('page')} only`, door.help);
+  const change = planIsland(project, config, { name, page }, door);
   const command = PLAIN_PAGE.test(page) ? `forma add island ${name} --page ${page} --write` : 'Run the same forma add island command again with --write';
-  return finish(project, { kind: 'island', name, page }, [change], command);
+  return finish(project, { kind: 'island', name, page }, [change], command, door);
 }
 
-function finish(project: Project, added: Added, changes: FileChange[], command: string): AddPlan {
+function finish(project: Project, added: Added, changes: FileChange[], command: string, door: Door): AddPlan {
   const { text, replaced } = shownDiff(changes.map(unifiedDiff).join(''));
-  const info = replaced ? [`the diff shows ${replaced} character${replaced === 1 ? '' : 's'} of the project's lines by name, as <U+XXXX>; --write keeps the true bytes`] : [];
+  const info = replaced ? [`the diff shows ${replaced} character${replaced === 1 ? '' : 's'} of the project's lines by name, as <U+XXXX>; ${door.trueBytes}`] : [];
   return { project, added, changes, diff: text, info, command };
 }

@@ -14,16 +14,17 @@
 // owner is bound (`PageHandle<…>`) and the new page is a standalone page
 // outside the navigation layout. A page inside a router layout (native-router
 // with --layout, or the dashboard's browser router) is CLI-012. Every edit
-// site is a unique anchor (anchors.ts); a miss is CLI-004 with the snippet.
+// site is a unique anchor (anchors.ts); a miss is CLI-004 with the whole page
+// as its snippet, each part with its place: no part of it was written.
 
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal, UsageError } from '../core/codes.js';
 import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
-import { parseJson } from '../core/json.js';
 import { projectPath, projectText } from '../core/render.js';
 import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
 import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type Source } from './anchors.js';
+import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
 import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
@@ -56,7 +57,6 @@ const RESERVED_NAMES = new Set([
   'main', 'favicon', 'render', 'branch', 'state', 'app', 'pages', 'manifest', 'navigation', 'shell', 'assets', 'listener',
   'port', 'route', 'ctx', 'rendered', 'page', 'error', 'errors',
 ]);
-const HELP = ['forma add --help'];
 /** What a refusal of a page inside a router layout, or of a browser page, says to read next (CLI-012). */
 export const ADD_LAYOUT = 'forma docs recipes/add-layout';
 export const BROWSER_PAGE = 'forma docs recipes/browser-page';
@@ -69,28 +69,19 @@ function title(name: string): string {
   return name.split('_').filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
 }
 
-export function validateRequest(req: PageRequest): void {
+export function validateRequest(req: PageRequest, door: Door): void {
+  const { help } = door;
+  const [route, island] = [door.arg('route'), door.arg('island')];
   if (!NAME.test(req.name) || req.name.length > 40) {
-    throw new UsageError('the page name must be lowercase letters, digits and _, starting with a letter (at most 40)', HELP);
+    throw new UsageError('the page name must be lowercase letters, digits and _, starting with a letter (at most 40)', help);
   }
-  if (RESERVED_NAMES.has(req.name)) throw new UsageError(`the page name ${req.name} is a Rust keyword or a name src/main.rs already uses; pick another`, HELP);
+  if (RESERVED_NAMES.has(req.name)) throw new UsageError(`the page name ${req.name} is a Rust keyword or a name src/main.rs already uses; pick another`, help);
   if (!ROUTE.test(req.route) || req.route.length > 100) {
-    throw new UsageError('--route must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"', HELP);
+    throw new UsageError(`${route} must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"`, help);
   }
   if (req.island !== undefined) {
-    if (!isIslandName(req.island)) throw new UsageError('--island must be a PascalCase component name such as Toggle', HELP);
-    if (req.island === pascal(req.name)) throw new UsageError(`--island ${req.island} has the page component's own name; pick another`, HELP);
-  }
-}
-
-function dependsOnRouter(root: string): boolean {
-  const text = readSource(root, 'admin/package.json');
-  if (text === null) return false;
-  try {
-    const pkg = parseJson(text) as Record<string, Record<string, string> | undefined>;
-    return ['dependencies', 'devDependencies'].some((f) => pkg[f] !== undefined && Object.hasOwn(pkg[f]!, '@getforma/router'));
-  } catch {
-    return false;
+    if (!isIslandName(req.island)) throw new UsageError(`${island} must be a PascalCase component name such as Toggle`, help);
+    if (req.island === pascal(req.name)) throw new UsageError(`${island} ${req.island} has the page component's own name; pick another`, help);
   }
 }
 
@@ -271,42 +262,73 @@ class Sites {
   readonly misses: AnchorMiss[] = [];
   constructor(private readonly source: Source) {}
 
-  /** The one line the anchor matches, or -1 (recorded as a miss with its snippet). */
-  one(anchor: Anchor, where: string, snippet: readonly string[]): number {
+  /** The one line the anchor matches, or -1 (recorded as a miss). */
+  one(anchor: Anchor, where: string): number {
     const found = matches(this.source, anchor);
     if (found.length === 1) return found[0]!;
-    this.misses.push({ file: anchor.file, anchor: anchor.shown, found: found.length, where, snippet: snippet.join('\n') });
+    this.misses.push({ file: anchor.file, anchor: anchor.shown, found: found.length, where });
     return -1;
   }
 
   /** The block the anchor opens, or null (a miss). */
-  block(anchor: Anchor, where: string, snippet: readonly string[]): Block | null {
-    const start = this.one(anchor, where, snippet);
+  block(anchor: Anchor, where: string): Block | null {
+    const start = this.one(anchor, where);
     if (start === -1) return null;
     const end = blockEnd(this.source, start);
     if (end === -1) {
-      this.misses.push({ file: anchor.file, anchor: `${anchor.shown} (no closing line at its indentation)`, found: 1, where, snippet: snippet.join('\n') });
+      this.misses.push({ file: anchor.file, anchor: `${anchor.shown} (no closing line at its indentation)`, found: 1, where });
       return null;
     }
     return { start, end };
   }
 }
 
-/** What CLI-004 says to do with the snippet it prints. */
-export const PLACE_BY_HAND = 'Place the printed snippet by hand, then run forma check and forma verify full';
+/** One part of the page, to place by hand. */
+interface Part {
+  file: string;
+  where: string;
+  lines: readonly string[];
+}
 
-function anchorRefusal(misses: readonly AnchorMiss[]): CliRefusal {
+/** CLI-004: the lines that were not found, and every part of the page, since none was written. */
+function anchorRefusal(misses: readonly AnchorMiss[], parts: readonly Part[], door: Door): CliRefusal {
   const first = misses[0]!;
   const others = misses.length > 1 ? ` (and ${misses.length - 1} more site${misses.length > 2 ? 's' : ''})` : '';
   const how = first.found === 0 ? 'matches no line' : first.found === 1 ? 'has no closing line at its indentation' : `matches ${first.found} lines`;
-  return new CliRefusal('CLI-004', `${first.file}: the anchor "${first.anchor}" ${how}${others}; the generator wrote nothing`, [PLACE_BY_HAND], {
-    sites: misses.map(({ file, anchor, found, where }) => ({ file, anchor, found, where })),
-    snippet: misses.map((m) => `// ${m.file}, ${m.where}:\n${m.snippet}`).join('\n\n'),
+  return new CliRefusal('CLI-004', `${first.file}: the anchor "${first.anchor}" ${how}${others}; the generator wrote nothing`, [door.place], {
+    sites: misses,
+    snippet: parts.map((p) => [`// ${p.file}, ${p.where}:`, ...p.lines].join('\n')).join('\n\n'),
   });
 }
 
-/** Refuses a name or route the app already uses (exit 2, usage). */
-function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string): void {
+/** Where each part of a page goes, for a person placing it by hand. */
+const WHERE = {
+  entryPoints: 'inside entryPoints: [ ... ]',
+  routes: 'inside routes: { ... }',
+  ssrEntryPoints: 'inside ssrEntryPoints: { ... }',
+  propsImport: 'at the top, with the other use lines',
+  field: 'inside struct AppState { ... }',
+  bind: 'before pages.finalize()',
+  literal: 'inside the Arc::new(AppState { ... }) literal',
+  route: 'in the Router, beside the other .route lines',
+  handler: 'a new handler function, beside the others',
+};
+
+/** A route's css list, as build.ts may give it and forma repeats it: plain names. */
+const ROUTE_CSS = /\bcss: \[\s*(?:'[\w./-]+'|"[\w./-]+")?(?:,\s*(?:'[\w./-]+'|"[\w./-]+"))*\s*\]/;
+
+/** What src/main.rs has when its pages take their mode from the manifest, as minimal's do: all that the code of such a page stands on. */
+const ROUTE_MODE_CODE = [
+  /\bOption<PageHandle</,
+  /(?<![:.\w])manifest\.route\(/,
+  /(?<!:)\bRouteMode::/,
+  /(?<!:)\bPageConfig \{/,
+  /(?<!:)\brender_browser_shell\(/,
+  /\bstate\.manifest\b/,
+];
+
+/** Refuses a name or route the app already uses (exit 2, usage); `main` and `build` are code without its comments. */
+function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, door: Door): void {
   const props = `${pascal(req.name)}Props`;
   const imported = useNames(main).get(req.name);
   const item = itemNames(main).get(req.name);
@@ -315,7 +337,8 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
   const scan = scanRust(root);
   const routed = routeRegistered(scan, req.route) === true ? scan.routes.find((r) => r.path !== null && routeShape(r.path) === shape) : undefined;
   // What build.ts gives in a form that is not read is looked for in its text.
-  const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted));
+  const routesUnread = config.unread.includes('routes') || config.unread.includes('build call');
+  const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || (routesUnread && [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted)));
   const named =
     config.entryPoints.some((e) => e.page === req.name) ||
     Object.hasOwn(config.ssrEntryPoints, req.name) ||
@@ -331,7 +354,7 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     [declared, `admin/build.ts already declares ${req.route}`],
     [named, `admin/build.ts already names ${req.name}`],
   ];
-  for (const [hit, message] of checks) if (hit) throw new UsageError(`${message}; pick another page name or --route`, HELP);
+  for (const [hit, message] of checks) if (hit) throw new UsageError(`${message}; pick another page name or ${door.arg('route')}`, door.help);
 }
 
 /**
@@ -340,57 +363,85 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
  * page folder exists, CLI-004 on an anchor miss, CLI-021 for a file it cannot
  * edit, a usage error on a name or route already in use.
  */
-export function planPage(root: string, config: BuildConfig | null, req: PageRequest): PagePlan {
-  validateRequest(req);
+export function planPage(root: string, config: BuildConfig | null, req: PageRequest, door: Door): PagePlan {
+  validateRequest(req, door);
   const buildRel = 'admin/build.ts';
   const mainRel = 'src/main.rs';
   const build = readSource(root, buildRel);
   const main = readSource(root, mainRel);
   if (build === null || main === null || config === null) {
-    throw new CliRefusal('CLI-003', `forma add page needs ${build === null || config === null ? buildRel : mainRel}, as create-app makes it`, ['forma docs recipes/add-page']);
+    throw new CliRefusal('CLI-003', `${door.subject('page')} needs ${build === null || config === null ? buildRel : mainRel}, as create-app makes it`, ['forma docs recipes/add-page']);
   }
   refuseUnparsed(config);
   const buildSource = tsSource(build);
   const mainSource = rustSource(main);
   if (req.layout) {
-    const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(build);
+    const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(buildSource.code.join('\n'));
     throw new CliRefusal('CLI-012', `a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated${navigation ? '' : '; this app has no navigationGroups'}`, [ADD_LAYOUT]);
   }
-  if (matches(buildSource, ANCHORS.ssrEntryPoints).length === 0 && dependsOnRouter(root)) {
-    throw new CliRefusal('CLI-012', 'this app renders its pages in the browser inside one router layout (no ssrEntryPoints); a page there is a router child, not a generated server page', [BROWSER_PAGE]);
+  if (config.ssrMode === 'off' && !config.unread.includes('build call')) {
+    throw new CliRefusal('CLI-012', 'this app renders its pages in the browser (admin/build.ts turns no ssr on); forma add page makes one that Rust renders', [BROWSER_PAGE]);
   }
-  const shape: MainShape = /Option<PageHandle</.test(main) ? 'route-mode' : 'bound';
+  const code = mainSource.code.join('\n');
+  const shape: MainShape = ROUTE_MODE_CODE.every((part) => part.test(code)) ? 'route-mode' : 'bound';
 
   const component = pascal(req.name);
   const pageRel = `admin/src/${req.name}/app.tsx`;
-  const props = planProps(req.props, `${component}Props`, `${pageRel} ${component}Props`);
+  const props = planProps(req.props, `${component}Props`, `${pageRel} ${component}Props`, door);
   const parts = rustParts(shape, req.name, req.route, props.fields, props.rustStruct);
   const entryLine = `{ entry: 'src/${req.name}/app.tsx', outfile: '${req.name}.js' },`;
   const ssrLine = `${req.name}: 'src/${req.name}/app.tsx',`;
 
+  const propsImported = /\bforma_ir\b/.test(useNames(code).get('PageProps') ?? '');
+
   // main.rs sites.
   const m = new Sites(mainSource);
-  m.one(ANCHORS.propsImport, 'at the top, with the other use lines', ['use forma_ir::PageProps;']);
-  const state = m.block(ANCHORS.appState, 'the props struct before struct AppState, and the field inside it', [...parts.struct, '', `    ${parts.field}`]);
-  const finalize = m.one(ANCHORS.finalize, 'before pages.finalize()', parts.bind);
-  const literal = m.block(ANCHORS.stateLiteral, 'inside the Arc::new(AppState { ... }) literal', [`        ${parts.literal}`]);
-  const favicon = m.one(ANCHORS.favicon, 'in the Router, beside the other .route lines', [`        ${parts.route}`]);
-  const faviconFn = m.one(ANCHORS.faviconFn, 'a new handler function, beside the others', parts.handler);
+  if (!propsImported) m.one(ANCHORS.propsImport, WHERE.propsImport);
+  const state = m.block(ANCHORS.appState, WHERE.field);
+  const finalize = m.one(ANCHORS.finalize, WHERE.bind);
+  const literal = m.block(ANCHORS.stateLiteral, WHERE.literal);
+  const favicon = m.one(ANCHORS.favicon, WHERE.route);
+  const faviconFn = m.one(ANCHORS.faviconFn, WHERE.handler);
   // build.ts sites.
   const b = new Sites(buildSource);
-  const entries = b.block(ANCHORS.entryPoints, 'inside entryPoints: [ ... ]', [`    ${entryLine}`]);
-  const routes = b.block(ANCHORS.routes, 'inside routes: { ... }', [`    '${req.route}': { js: ['${req.name}'], css: [...] },`]);
-  const ssr = b.block(ANCHORS.ssrEntryPoints, 'inside ssrEntryPoints: { ... }', [`    ${ssrLine}`]);
-  const misses = [...m.misses, ...b.misses];
-  if (misses.length) throw anchorRefusal(misses);
+  const entries = b.block(ANCHORS.entryPoints, WHERE.entryPoints);
+  const routes = b.block(ANCHORS.routes, WHERE.routes);
+  const ssr = b.block(ANCHORS.ssrEntryPoints, WHERE.ssrEntryPoints);
 
   if (existsSafe(root, `admin/src/${req.name}`)) {
-    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [
-      `Pick another page name: forma add page <name> --route ${req.route}`,
-    ]);
+    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(req.route)]);
   }
-  const code = mainSource.code;
-  collisions(root, req, code.join('\n'), build, config, code.slice(state!.start, state!.end + 1).join('\n'));
+  const stateBlock = state === null ? '' : mainSource.code.slice(state.start, state.end + 1).join('\n');
+  collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, door);
+
+  const buildLines = buildSource.code.filter((l) => l.trim() !== '');
+  const lastRoute = routes === null ? '' : (buildSource.code.slice(routes.start + 1, routes.end).filter((l) => l.trim() !== '').at(-1) ?? '');
+  // The build takes no route without its css: the last route's, or where there is no place for one, the first that build.ts gives.
+  const css = (routes === null ? buildLines : [lastRoute]).flatMap((l) => ROUTE_CSS.exec(l)?.[0] ?? [])[0] ?? 'css: []';
+  const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
+  const routeLine = `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
+  const page = pageSource(req.name, props.fields, req.island);
+
+  const misses = [...m.misses, ...b.misses];
+  if (misses.length) {
+    throw anchorRefusal(
+      misses,
+      [
+        { file: pageRel, where: 'a new file', lines: page.trimEnd().split('\n') },
+        { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
+        { file: buildRel, where: WHERE.routes, lines: [`    ${routeLine}`] },
+        { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
+        ...(propsImported ? [] : [{ file: mainRel, where: WHERE.propsImport, lines: ['use forma_ir::PageProps;'] }]),
+        { file: mainRel, where: 'above struct AppState', lines: parts.struct },
+        { file: mainRel, where: WHERE.field, lines: [`    ${parts.field}`] },
+        { file: mainRel, where: WHERE.bind, lines: parts.bind },
+        { file: mainRel, where: WHERE.literal, lines: [`        ${parts.literal}`] },
+        { file: mainRel, where: WHERE.route, lines: [`        ${parts.route}`] },
+        { file: mainRel, where: WHERE.handler, lines: parts.handler },
+      ],
+      door,
+    );
+  }
 
   const indentAt = (source: Source, i: number) => indentOf(source.lines[i]!);
   const entryIn = (source: Source, block: Block, line: string): Insertion => ({ at: entryPlace(source, block), lines: [`${entryIndent(source, block)}${line}`] });
@@ -404,16 +455,11 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     { at: favicon, lines: [`${indentAt(mainSource, favicon)}${parts.route}`] },
     { at: itemStart(mainSource, faviconFn), lines: [...parts.handler, ''] },
   ];
-  const lastRoute = buildSource.code.slice(routes!.start + 1, routes!.end).filter((l) => l.trim() !== '').at(-1) ?? '';
-  // The build takes no route without its css.
-  const css = /css: \[[^\]]*\]/.exec(lastRoute)?.[0] ?? 'css: []';
-  const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
-  const routeLine = `${quote}${req.route}${quote}: { js: ['${req.name}'], ${css} },`;
   const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine), entryIn(buildSource, ssr!, ssrLine)];
   return {
     shape,
     changes: [
-      newFile(pageRel, pageSource(req.name, props.fields, req.island)),
+      newFile(pageRel, page),
       editedFile(buildRel, build, insert(build, buildIns)),
       editedFile(mainRel, main, insert(main, mainIns)),
     ],

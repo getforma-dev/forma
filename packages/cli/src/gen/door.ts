@@ -1,0 +1,44 @@
+// How forma add's one planner speaks to each of its two doors: the shell's
+// `forma add`, which has flags and may write, and the MCP tool scaffold,
+// which has arguments and writes nothing.
+
+export interface Door {
+  /** An argument by its name. */
+  arg(name: string): string;
+  /** An argument with a value, as an example. */
+  example(name: string, value: string): string;
+  /** What is added, as the subject of a sentence. */
+  subject(kind: 'page' | 'island'): string;
+  /** The next line of a usage refusal. */
+  help: string[];
+  /** The next line of a refusal that prints the code to place. */
+  place: string;
+  /** The next line where the page's folder is there already. */
+  otherName(route: string): string;
+  /** What lists the app's pages. */
+  info: string;
+  /** What becomes of the characters that the diff shows by name. */
+  trueBytes: string;
+}
+
+export const SHELL: Door = {
+  arg: (name) => `--${name}`,
+  example: (name, value) => `--${name} ${value}`,
+  subject: (kind) => `forma add ${kind}`,
+  help: ['forma add --help'],
+  place: 'Place the printed snippet by hand, then run forma check and forma verify full',
+  otherName: (route) => `Pick another page name: forma add page <name> --route ${route}`,
+  info: 'forma info',
+  trueBytes: '--write keeps the true bytes',
+};
+
+export const TOOL: Door = {
+  arg: (name) => name,
+  example: (_name, value) => value,
+  subject: (kind) => (kind === 'page' ? 'a page' : 'an island'),
+  help: ['call scaffold with the arguments its inputSchema in tools/list names'],
+  place: 'Place the snippet with your own edit tool, then call check',
+  otherName: () => 'Pick another page name, then call scaffold again',
+  info: 'info',
+  trueBytes: 'leave those as they are in the file',
+};

@@ -82,8 +82,8 @@ forma add page settings --route /settings --props "theme:String,count:u32" --isl
 forma add island Clock --page settings --write
 ```
 
-Without `--write`, each prints the diff and writes nothing; `git apply` takes
-that diff. With it, all the files are written or none, and the answer holds
+Without `--write`, each prints the diff and writes nothing; its paths start at
+the app root, so that is where `git apply` takes it. With `--write`, all the files are written or none, and the answer holds
 `forma check`'s, with its exit status. Neither runs anything of the app. A coding agent with the MCP
 tools gets the same diff from `scaffold`, which never writes.
 
@@ -98,7 +98,8 @@ end of the page's root element. The component is a button that opens a line of
 text, to make into yours.
 
 Both know the shapes of the 3.2 templates. In a file of another shape they
-refuse with `CLI-004` and print the code to place by hand. A page inside a
+refuse with `CLI-004`, write nothing, and print the code to place by hand: all
+of the page or the island, each part with its place. A page inside a
 native router's layout, that layout itself, and a page that the browser renders
 are `CLI-012`, with the recipe to read.
 
@@ -156,7 +157,7 @@ general one.
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
 | `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
-| `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
+| `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB (1 MiB for `forma add`), then re-run |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
 RENDER or rustc) as a `VERIFY` finding, exit 2:
@@ -280,9 +281,10 @@ in the table below.
 and `forma add island <Name> --page <page> [--write]` (steps 6.1 and 6.2), and
 the MCP tool `scaffold` (6.3), share one planner, `src/gen/plan.ts`: it reads
 the nearest app, checks its versions and its install, and gives each file's
-change. A page (`src/gen/page.ts`) is put in by anchors: each edit site in
+change, in the words of the door that asks (`src/gen/door.ts`). A page (`src/gen/page.ts`) is put in by anchors: each edit site in
 `src/main.rs` and `admin/build.ts` is one line of the 3.2.0 templates, and a
-missing or repeated one is `CLI-004` with the snippet. The struct comes from the
+missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
+part. An app whose `build.ts` turns no `ssr` on is `CLI-012`. The struct comes from the
 compiler's `pagePropsRust`, vendored in `src/gen/props-rust.ts` and held
 byte-equal by a test; a TS `number` is `f64` unless `--props` names a narrower
 Rust numeric type (D31). On native-router the page is a standalone page outside
@@ -291,7 +293,8 @@ already in use (routes compared as `forma info` compares them), a name
 `src/main.rs` imports, a Rust keyword or an item it declares is a usage
 refusal. An island (`src/gen/island.ts`) is put in by the page's syntax tree
 (`src/gen/page-file.ts`): one `mount` of a function, whose page is one element.
-Another shape is `CLI-004`; a name that is taken in the file, or registered by
+Another shape is `CLI-004`, and so is a page that is no `.tsx`, since the
+compiler reads an island's props from their types; a name that is taken in the file, or registered by
 another page of the same navigation group (the build's `BUILD-827`), is a usage
 refusal. A file that is not UTF-8 text, or is over 1 MiB, is `CLI-021`, and a
 link `CLI-017`.

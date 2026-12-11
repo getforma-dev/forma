@@ -2,7 +2,7 @@
 // that matches a pattern taken from the 3.2.0 templates (plan §5:
 // main.rs:19-30, 62-94, 108-114). A pattern that matches no line or more than
 // one is a miss; the generator then writes nothing and refuses with CLI-004,
-// printing what to place by hand (page.ts). A line of a comment is no match.
+// printing all that is to be placed by hand (page.ts). A line of a comment is no match.
 
 export interface Anchor {
   /** Root-relative file. */
@@ -17,9 +17,8 @@ export interface AnchorMiss {
   anchor: string;
   /** How many lines matched (0, or more than 1). */
   found: number;
-  /** Where the snippet goes, for a person placing it by hand. */
+  /** Where the line's code goes, for a person placing it by hand. */
   where: string;
-  snippet: string;
 }
 
 export function indentOf(line: string): string {

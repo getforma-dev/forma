@@ -12,9 +12,10 @@ import { containedPath, readContained, type Project } from '../core/project.js';
 import { projectText, quoteArg } from '../core/render.js';
 import { scanRust } from '../core/rust-scan.js';
 import { appShape, readManifest } from '../commands/info.js';
+import type { Door } from './door.js';
 import { editedFile, type Edit, type FileChange } from './diff.js';
 import { activateLine, isIslandName, islandLines, islandUse } from './island-source.js';
-import { ADD_LAYOUT, BROWSER_PAGE, PLACE_BY_HAND } from './page.js';
+import { ADD_LAYOUT, BROWSER_PAGE } from './page.js';
 import { NotThisShape, readPageFile, registeredIslands, type PageFile } from './page-file.js';
 import { isCrlf, readSource, refuseUnparsed, SOURCE_CAP } from './source.js';
 
@@ -22,8 +23,6 @@ export interface IslandRequest {
   name: string;
   page: string;
 }
-
-const HELP = ['forma add --help'];
 
 /** Most pages a refusal names. */
 const NAMED_PAGES = 8;
@@ -130,12 +129,12 @@ function islandEdits(text: string, file: PageFile, name: string, awaited: boolea
  * of another shape, a usage error on a name that is not PascalCase or taken
  * and on a page build.ts does not have.
  */
-export function planIsland(project: Project, config: BuildConfig | null, req: IslandRequest): FileChange {
+export function planIsland(project: Project, config: BuildConfig | null, req: IslandRequest, door: Door): FileChange {
   const { name, page } = req;
-  if (!isIslandName(name)) throw new UsageError('the island name must be a PascalCase component name such as Clock (at most 41 letters and digits)', HELP);
+  if (!isIslandName(name)) throw new UsageError('the island name must be a PascalCase component name such as Clock (at most 41 letters and digits)', door.help);
   // Its own refusals first: a build.ts that is a link, or is no text forma can edit by.
   if (readSource(project.root, 'admin/build.ts') === null || config === null) {
-    throw new CliRefusal('CLI-003', 'forma add island needs admin/build.ts, as create-app makes it', ['forma docs recipes/add-island']);
+    throw new CliRefusal('CLI-003', `${door.subject('island')} needs admin/build.ts, as create-app makes it`, ['forma docs recipes/add-island']);
   }
   refuseUnparsed(config);
   const entry = pageOf(config, page);
@@ -153,7 +152,11 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
   // With await on a page of a navigation group, the build is BUILD-611.
   const awaited = !config.navigationGroups.some((g) => g.owners.includes(page));
   const byHand = (why: string) =>
-    new CliRefusal('CLI-004', `${projectText(rel)} ${why}; forma found no place for the island and wrote nothing`, [PLACE_BY_HAND], { snippet: snippet(rel, name, awaited) });
+    new CliRefusal('CLI-004', `${projectText(rel)} ${why}; forma found no place for the island and wrote nothing`, [door.place], { snippet: snippet(rel, name, awaited) });
+  // The compiler reads an island's props from their types, and the snippet has them too.
+  if (/\.[cm]?jsx?$/i.test(rel)) {
+    throw new CliRefusal('CLI-004', `${projectText(rel)} is not a .tsx file, and an island declares its props in TypeScript; forma wrote nothing`, ['Make it a .tsx file, there and in admin/build.ts, then run the command again']);
+  }
   const native = config.ssrEntryPoints[page];
   if (native !== undefined && path.resolve(project.npmDir, native) !== file) throw byHand(`is the page's browser file, and Rust renders another, ${projectText(`admin/${native}`)}`);
   // A control character in its name would end a line of the diff.
@@ -170,11 +173,11 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
   }
   if (read.outlet) throw layout();
   for (const taken of [name, `${name}Props`]) {
-    if (read.names.has(taken)) throw new UsageError(`${projectText(rel)} already uses the name ${taken}; pick another island name`, HELP);
+    if (read.names.has(taken)) throw new UsageError(`${projectText(rel)} already uses the name ${taken}; pick another island name`, door.help);
   }
   const beside = registeredBeside(project, config, page, name);
   if (beside !== null) {
-    throw new UsageError(`${projectText(beside)} already registers an island ${name}, and the pages of one navigation group share their islands; pick another island name`, HELP);
+    throw new UsageError(`${projectText(beside)} already registers an island ${name}, and the pages of one navigation group share their islands; pick another island name`, door.help);
   }
   return editedFile(rel, text, islandEdits(text, read, name, awaited));
 }

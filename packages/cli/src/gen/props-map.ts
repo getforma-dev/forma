@@ -8,6 +8,7 @@
 
 import { UsageError } from '../core/codes.js';
 import { quoteArg } from '../core/render.js';
+import { SHELL, type Door } from './door.js';
 import { pagePropsRust } from './props-rust.js';
 import type { SchemaField } from './schema.js';
 
@@ -47,7 +48,6 @@ const TYPES: Readonly<Record<string, { ts: TsType; rust: string }>> = Object.fre
 export const PROP_TYPES: readonly string[] = Object.freeze(Object.keys(TYPES));
 const TS_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const MAX_FIELDS = 64;
-const HELP = ['forma add --help'];
 
 export interface PropsPlan {
   fields: PropField[];
@@ -56,28 +56,29 @@ export interface PropsPlan {
 }
 
 /** Parses `name:Type,...` into fields; an empty or absent spec is a page with no props. */
-export function parsePropsSpec(spec: string | undefined): { name: string; type: string }[] {
+export function parsePropsSpec(spec: string | undefined, door: Door = SHELL): { name: string; type: string }[] {
+  const refuse = (why: string) => new UsageError(`${door.arg('props')}: ${why}`, door.help);
   if (spec === undefined || spec.trim() === '') return [];
   const out: { name: string; type: string }[] = [];
   const seen = new Set<string>();
   for (const raw of spec.split(',')) {
     const part = raw.trim();
     const colon = part.indexOf(':');
-    if (colon === -1) throw new UsageError(`--props: ${quoteArg(part)} is not name:Type (for example theme:String,count:u32)`, HELP);
+    if (colon === -1) throw refuse(`${quoteArg(part)} is not name:Type (for example theme:String,count:u32)`);
     const name = part.slice(0, colon).trim();
     const type = part.slice(colon + 1).trim();
     if (!TS_NAME.test(name) || name.length > 64) {
-      throw new UsageError(`--props: ${quoteArg(name)} is not a TypeScript field name (letters, digits, _ and $, not starting with a digit)`, HELP);
+      throw refuse(`${quoteArg(name)} is not a TypeScript field name (letters, digits, _ and $, not starting with a digit)`);
     }
     if (!Object.hasOwn(TYPES, type)) {
-      throw new UsageError(`--props: ${name} has type ${quoteArg(type)}; use one of ${PROP_TYPES.join(', ')}`, HELP);
+      throw refuse(`${name} has type ${quoteArg(type)}; use one of ${PROP_TYPES.join(', ')}`);
     }
-    if (name === '__proto__') throw new UsageError('--props: __proto__ is not a field of an object; pick another name', HELP);
-    if (seen.has(name)) throw new UsageError(`--props: ${name} is given twice`, HELP);
+    if (name === '__proto__') throw refuse('__proto__ is not a field of an object; pick another name');
+    if (seen.has(name)) throw refuse(`${name} is given twice`);
     seen.add(name);
     out.push({ name, type });
   }
-  if (out.length > MAX_FIELDS) throw new UsageError(`--props: at most ${MAX_FIELDS} fields`, HELP);
+  if (out.length > MAX_FIELDS) throw refuse(`at most ${MAX_FIELDS} fields`);
   return out;
 }
 
@@ -94,8 +95,8 @@ export function propsArgument(spec: string): string {
  * The props plan for one page: the struct `structName` from the emitter, with
  * every non-f64 number passed as an override and validated there.
  */
-export function planProps(spec: string | undefined, structName: string, source: string): PropsPlan {
-  const parsed = parsePropsSpec(spec);
+export function planProps(spec: string | undefined, structName: string, source: string, door: Door = SHELL): PropsPlan {
+  const parsed = parsePropsSpec(spec, door);
   const schema: SchemaField[] = parsed.map(({ name, type }, i) => ({
     name,
     file: source,
@@ -108,7 +109,7 @@ export function planProps(spec: string | undefined, structName: string, source: 
   const result = pagePropsRust([schema], { name: structName, source, overrides });
   if (result.diagnostics.length) {
     const first = result.diagnostics[0]!;
-    throw new UsageError(`--props: ${first.path ? `${first.path}: ` : ''}${first.message}`, HELP);
+    throw new UsageError(`${door.arg('props')}: ${first.path ? `${first.path}: ` : ''}${first.message}`, door.help);
   }
   // Drop the emitter's header and `use forma_ir::PageProps;`: main.rs has its own import.
   const body = result.source.split('\n\n').slice(1).join('\n\n').trimEnd();

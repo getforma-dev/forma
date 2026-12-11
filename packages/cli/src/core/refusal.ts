@@ -25,14 +25,24 @@ function renderDetail(value: unknown): unknown {
   return value;
 }
 
+/** Most characters of a snippet, as JSON holds it: the answer's cap, less room for the rest of the refusal. */
+const SNIPPET_CAP = ANSWER_CAP - 3000;
+
 /**
  * The text a refusal gives to place by hand (CLI-004 from forma add), its
  * lines kept and each stripped; null when it carries none. It is the
- * generator's own text, made of constants and validated names.
+ * generator's own text, made of constants and validated names. One too long
+ * for the answer (§10) is cut at a line, and says so.
  */
 function snippetOf(err: CliRefusal | StoppedError | UsageError): string | null {
   const text = err instanceof CliRefusal ? err.detail?.snippet : undefined;
-  return typeof text === 'string' ? cap(text.split('\n').map(stripUnsafeLine).join('\n'), ANSWER_CAP) : null;
+  if (typeof text !== 'string') return null;
+  const lines = text.split('\n').map(stripUnsafeLine);
+  const total = lines.length;
+  const size = (shown: readonly string[]) => JSON.stringify(shown.join('\n')).length;
+  while (lines.length > 1 && size(lines) > SNIPPET_CAP) lines.pop();
+  if (lines.length < total) lines.push(`(the snippet is cut to ${lines.length} of its ${total} lines)`);
+  return cap(lines.join('\n'), ANSWER_CAP);
 }
 
 export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record<string, unknown> {
