@@ -29,7 +29,7 @@
 // (stoppable(), BB-064), and the exit is the signal's.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
-// on a verify full that did not check the dist, CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
+// on a verify full that did not check the dist, CLI-005, CLI-007 and CLI-008; 3 on CLI-001, CLI-006, CLI-010, CLI-011, CLI-013,
 // CLI-014 (and the version and install refusals).
 
 import { createHash } from 'node:crypto';
@@ -86,8 +86,8 @@ import {
 } from '../core/render.js';
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
 import { exitCause, localRefusalMessage, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
-import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
-import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
+import { assertVersionsMatch, BABEL_NEXT, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 
@@ -161,7 +161,7 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   } catch {
     // No bundle for this version: codes keep their message, without why and fix.
   }
-  return (code) => VERIFY_CATALOGUE[code] ?? CLI_CATALOGUE[code] ?? rows.get(code) ?? null;
+  return (code) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? rows.get(code) ?? null;
 }
 
 /**
@@ -383,6 +383,12 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
       return false;
     }
+  }
+  // BB-121: a Babel the compiler misreads makes its refusals false, so one finding of ours stands in their place.
+  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`) : null;
+  if (misread !== null) {
+    findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread));
+    st.next.push(BABEL_NEXT);
   }
   st.diagnostics.push(...findings);
   st.info.push(`build: npm run ${script} ${failed ? 'failed' : 'passed'} in ${(r.ms / 1000).toFixed(1)} s`);

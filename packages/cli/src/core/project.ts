@@ -128,6 +128,11 @@ export function realWorkingDir(cwd: string, next: string[], message?: string): s
   }
 }
 
+/** Whether `dir` is the root of a Forma Stack app: a Cargo.toml beside admin/package.json. */
+function isStackRoot(dir: string): boolean {
+  return isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'));
+}
+
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
   if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
@@ -140,7 +145,7 @@ export function findProject(cwd: string): Project {
   }
   const chain = ancestors(start);
   for (const dir of chain) {
-    if (isFile(path.join(dir, 'Cargo.toml')) && isFile(path.join(dir, 'admin', 'package.json'))) {
+    if (isStackRoot(dir)) {
       return { root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') };
     }
   }
@@ -369,14 +374,12 @@ function denialPoint(from: string, name: string): string | null {
  */
 export function outsideModulesRefusal(npmDir: string, name: string, real: string): CliRefusal {
   if (!real.split(path.sep).includes('.pnpm')) return new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
-  const stack = path.basename(npmDir) === 'admin';
+  const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
   const then = 'in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false';
   return new CliRefusal(
     'CLI-002',
     `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there`,
-    stack
-      ? ['forma verify build', `Or, for forma check: set virtualStoreDir: admin/node_modules/.pnpm ${then}`]
-      : [`Set virtualStoreDir to the app's node_modules/.pnpm ${then}`],
+    ['forma verify build', `Or, for forma check: set virtualStoreDir${stack ? ': admin/node_modules/.pnpm' : " to the app's node_modules/.pnpm"} ${then}`],
   );
 }
 

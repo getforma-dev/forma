@@ -16,8 +16,8 @@
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
 // (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
-// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001) or a broken
-// install (CLI-003).
+// with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
+// makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -81,7 +81,7 @@ import {
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
-import { assertVersionsMatch, readVersions } from '../core/versions.js';
+import { assertVersionsMatch, BABEL_NEXT, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
 const input = z
   .object({
@@ -383,6 +383,13 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     let data: CheckData;
     try {
       const compiler = await compilerLayer(project, pathCtx, toolchain);
+      // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
+      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
+      if (misread !== null) {
+        // A session holds the Babel it loaded; the check after the next line must load the one installed then.
+        toolchain.reload?.(project.npmDir);
+        throw new CliRefusal('CLI-001', misread, [BABEL_NEXT], { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
+      }
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {
         compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,

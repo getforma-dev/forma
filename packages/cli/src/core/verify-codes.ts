@@ -12,6 +12,13 @@ export const VERIFY_SERVER_EXITED = 'VERIFY-003';
 export const VERIFY_PAGE_STATUS = 'VERIFY-004';
 export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
 
+/** CLI-001 as a finding of verify (BB-121). Not in the catalogue below, which forma explain reads: to explain, the code is the refusal. */
+export const VERSIONS_FINDING: CatalogueEntry = Object.freeze({
+  title: CODES['CLI-001'].meaning,
+  why: 'Two of the installed npm packages do not work together at the versions the message names, so what the build said of the pages may be false.',
+  fix: 'Run the next line where the message says, then run forma verify again.',
+});
+
 /** Codes verify reports that no Forma catalogue has: its own failures, and CLI codes reported as findings. */
 export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [VERIFY_BUILD_FAILED]: {

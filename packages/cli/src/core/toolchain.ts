@@ -59,6 +59,8 @@ export interface Toolchain {
   typescript(npmDir: string): LoadedTypeScript | null;
   /** Runs the entries' bundles off the calling thread (compiler-host.ts). Absent: they run on it, with compiler() and esbuild(). */
   worker?: CompilerWorker;
+  /** Lets go of the app's compiler, so the next call loads it, and what it imports, as they are on disk then (BB-121). Absent where every call does. */
+  reload?(npmDir: string): void;
   /** Ends the session: stops what it keeps running once no call holds it. Absent on the shell door's toolchain. */
   close?(): Promise<void>;
 }
@@ -198,6 +200,10 @@ export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
       const loaded = loadTypeScript(npmDir);
       if (loaded) typescripts.set(npmDir, loaded);
       return loaded;
+    },
+    reload(npmDir) {
+      compilers.delete(npmDir);
+      worker?.drop();
     },
     async close() {
       closing = true;

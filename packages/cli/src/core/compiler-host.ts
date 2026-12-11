@@ -83,6 +83,8 @@ export interface CompilerWorker {
 export interface LoadingWorker extends CompilerWorker {
   /** The app's compiler as loadCompiler gives it, loaded by the worker. `lost`: the worker did not say, and what an entry is told next says why. */
   compiler(npmDir: string): Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>;
+  /** Lets go of the worker, and what it loaded: the next call starts another. */
+  drop(): void;
 }
 
 /** How many file handles a stalled run tries to open, to tell a machine out of handles from any other stall. */
@@ -175,7 +177,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
     void live.worker.terminate();
   }
 
-  /** After a load that failed: the calls that hold the worker end on it, and the next one starts another (BB-113). */
+  /** After a load that failed, or drop(): the calls that hold the worker end on it, and the next one starts another (BB-113). */
   function retire(live: Live): void {
     live.abandoned = true;
     if (current === live) current = null;
@@ -323,6 +325,12 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
       } finally {
         await release(live);
       }
+    },
+    drop() {
+      const live = current;
+      if (!live) return;
+      retire(live);
+      if (live.held === 0) stop(live);
     },
     async close() {
       closing = true;

@@ -7,6 +7,11 @@
   machine, it could die first and print nothing or half of its JSON. It has 3
   seconds once its children are gone; a second signal ends it at once.
 
+- Bug bash round 4 (BB-121): `@babel/traverse` 7.29.16 and later make the 3.2.0
+  compiler refuse every page (BUILD-611). `forma check` and `forma verify` now
+  say that (CLI-001, exit 3), with the install that clears it, in place of the
+  false findings, and `forma info` says it too.
+
 - Bug bash round 4 (BB-120): a path, name or value of the project in an info
   line, a next line or a message of forma's own is plain when it is made of
   letters, digits, `. _ / - @ + #` and spaces, and quoted and escaped
@@ -19,8 +24,8 @@
 
 - Bug bash round 4 (BB-117, BB-118): the `AGENTS.md` block and the skill show
   the list row and the `browserOnly` component in the form Forma 3.2's types
-  take, and `forma check`'s fix line for the TS2322 and the TS2786 they gave
-  names that form.
+  take, and `forma check`'s fix line for the TS2322, TS2345 and TS2786 they
+  gave names that form.
 
 - Bug bash round 4 (BB-116): when npm and `Cargo.lock` are at different Forma
   minors, CLI-001 says which side is at which version, and the next lines bring
@@ -32,8 +37,9 @@
   and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
 
 - Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
-  refused as that (CLI-003), with a next line that clears it, `npm install
-  --no-workspaces`. Before: "Forma is not installed", next `npm ci`, for ever.
+  refused as that (CLI-003), with a next line that clears it until the next
+  install at the workspace's root, `npm install --no-workspaces`. Before:
+  "Forma is not installed", next `npm ci`, for ever.
 
 - Bug bash round 4 (BB-113): in a `forma mcp` session whose compiler or
   esbuild failed to load, the next call loads it in a fresh worker, so

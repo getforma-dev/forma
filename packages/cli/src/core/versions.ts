@@ -290,7 +290,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
       throw new CliRefusal(
         'CLI-003',
-        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}`,
+        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`,
         ['npm install --no-workspaces'],
         { dir: project.npmDir, untrusted_fields: ['dir'] },
       );
@@ -371,6 +371,30 @@ export function assertVersionsMatch(report: VersionReport): void {
   if (!report.match) {
     throw new CliRefusal('CLI-001', report.message, report.next, { versions: report.versions, untrusted_fields: [...VERSION_UNTRUSTED_FIELDS] });
   }
+}
+
+/** Clears the bad pair below: the last @babel/traverse that @getforma/compiler 3.2.0 reads right. */
+export const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
+
+/**
+ * What to say of a @babel/traverse that @getforma/compiler 3.2.0 misreads, or
+ * null for any other pair (BB-121): from 7.29.16 on, Babel 7 calls every
+ * import reassigned, so the compiler no longer knows its own `mount` and
+ * refuses every page with BUILD-611. `again` ends the sentence for a command
+ * that is to be run again.
+ */
+export function babelMisread(project: Project, again?: string): string | null {
+  const modules = path.join(project.npmDir, 'node_modules');
+  const compiler = path.join(modules, '@getforma', 'compiler');
+  if (readJson(path.join(compiler, 'package.json'))?.version !== '3.2.0') return null;
+  // The one the compiler loads: its own, else the hoisted one.
+  const own = readJsonFile(path.join(compiler, 'node_modules', '@babel', 'traverse', 'package.json'));
+  const babel = !own.ok && own.why === 'missing' ? readJsonFile(path.join(modules, '@babel', 'traverse', 'package.json')) : own;
+  const version = babel.ok ? (babel.value as { version?: unknown } | null)?.version : null;
+  const release = typeof version === 'string' ? /^7\.(\d{1,9})\.(\d{1,9})$/.exec(version) : null;
+  if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
+  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  return `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); run the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`;
 }
 
 export interface ReexecPlan {
