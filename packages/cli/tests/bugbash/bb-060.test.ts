@@ -60,7 +60,8 @@ struct Assets;
 const binary = (...strings: string[]) => Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 1, 0]), Buffer.from(`src/main.rs${strings.join('called `Option::unwrap()` on a `None` value')}`), Buffer.from([0, 0, 0])]);
 
 describe('the bytes of the binary say where it was built (BB-060)', () => {
-  const at = (crateDir: string, folder = 'admin/dist/'): FolderAt => ({ crateDir, folder, file: path.join(crateDir, 'src', 'main.rs'), line: 4 });
+  // The paths here are literals of the platform each case names, so `file` is not joined with the host's separator.
+  const at = (crateDir: string, folder = 'admin/dist/'): FolderAt => ({ crateDir, folder, file: `${crateDir}/src/main.rs`, line: 4 });
   const posix: Options = { platform: 'linux', realpath: (d) => d };
 
   it("holds this folder's path: here", async () => {
