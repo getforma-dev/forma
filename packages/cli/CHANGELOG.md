@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Bug bash round 3, the README (BB-087): the README opens for a user of
+  3.2.1: what the CLI is, the install line in `admin/`, the commands this
+  version ships (`info`, `check`, `verify build` and `verify full`, `explain`,
+  `docs`, `agents`, `new`; `mcp` from 3.2.2), the loop and the done command,
+  and the exit statuses and codes. Before, it said checks, verify and explain
+  came "in later steps" and listed only `forma info` under "What works now".
+  The maintainer notes (how each command is built, the release state) moved
+  under Development. `tests/readme.test.ts` holds the opening to the command
+  table and to `package.json`.
+
 - Bug bash round 3, wording (BB-086): `forma explain` on a rustc code (E and
   four digits, the code `forma verify` puts first in a VERIFY-002 message)
   answers `E0560 is a rustc code, not a Forma code: forma explain has no entry
