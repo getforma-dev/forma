@@ -46,6 +46,7 @@ import {
   buildScript,
   distMode,
   distLink,
+  isTscError,
   localRefusal,
   manifestFile,
   outputFolder,
@@ -280,10 +281,10 @@ const NAMESPACED = /^[^\\/:]{2,}:/;
  * its script ran (the npm folder) is resolved against that folder, so
  * displayPath shows it from the app root, and the column of an esbuild error
  * line, which esbuild counts from 0, gets 1 added, as forma check adds it
- * (compiler.ts). Done here, where verify takes the findings, and not in
+ * (compiler.ts); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
  * parseBuildOutput: the parser returns the build's text as printed.
  * `from` is where the findings came from: only the build's output holds
- * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
+ * esbuild's and tsc's text forms (VERIFY-001 with a file); the diagnostics JSON is the
  * build's own record and its columns are 1-based.
  * A name with a namespace (`forma-virtual:entry`, esbuild's name for a
  * module no file holds) is not a path: it stays as printed.
@@ -293,7 +294,7 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
     if (!d.file) return d;
     const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
     const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
-    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
+    const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED && !isTscError(d.message);
     return { ...d, file, column: esbuild ? d.column + 1 : d.column };
   });
 }
@@ -341,7 +342,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     return false;
   }
   const failed = r.code !== 0;
-  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir), project.npmDir, 'output');
+  const findings = placeBuildFindings(parseBuildOutput(`${r.stderr}\n${r.stdout}`, failed, project.npmDir, r), project.npmDir, 'output');
   // The diagnostics JSON is this build's only when this run wrote it, told as
   // the manifest is (by its stamp, not by its time alone: BB-063's class). One
   // an earlier build left is not read.

@@ -16,7 +16,7 @@ export const VERIFY_NEVER_LISTENED = 'VERIFY-005';
 export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [VERIFY_BUILD_FAILED]: {
     title: 'The build failed without a Forma code',
-    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, or a crash. Whatever an earlier build left in the output folder stays in place.',
+    why: 'The build script exited with an error and its output names no BUILD code: an esbuild error (an import that does not resolve, a syntax error), an error in build.ts, another command of the script that failed (tsc, a missing program), or a crash. Whatever an earlier build left in the output folder stays in place.',
     fix: 'Fix the error the message names, then run forma verify again; forma check reports compiler findings without building.',
   },
   [VERIFY_CARGO_FAILED]: {

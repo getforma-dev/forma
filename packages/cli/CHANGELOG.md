@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-096): VERIFY-001 says what the build script said: its
+  first error line with the list under it, with the place of a tsc error, else
+  its last line. Before, `exited with an error and named no code` for most.
+
 - Bug bash round 4 (BB-095): a Rust toolchain that is not installed, or that
   rustup cannot choose, is CLI-003, exit 3, with the `rustup` line that installs
   one. Before, VERIFY-002, exit 2: `Fix the Rust error at its file:line`.
