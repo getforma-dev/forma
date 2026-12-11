@@ -43,11 +43,11 @@ const BEGIN_PREFIX = '<!-- BEGIN:forma-agent-rules ';
 const IMPORT_LINE = '@AGENTS.md';
 /** The CLI's bin below the app root (D37). */
 const BIN_SEGMENTS = ['admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'] as const;
-/** The bundled skill and where `--skill` copies it, per client (plan §7). */
+/** The bundled skill and where `--skill` copies it, per client: where each reads project skills (plan §7). */
 const SKILL_NAME = 'forma-stack';
 const SKILL_DIRS: Readonly<Record<Client, string | null>> = Object.freeze({
   claude: `.claude/skills/${SKILL_NAME}`,
-  codex: null,
+  codex: `.agents/skills/${SKILL_NAME}`,
   'claude-desktop': null,
 });
 

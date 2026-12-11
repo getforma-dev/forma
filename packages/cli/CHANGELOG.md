@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-176): `forma agents --client codex --skill` copies the
+  skill to `.agents/skills/forma-stack/`, where Codex reads a repository's skills.
+
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a
   name.

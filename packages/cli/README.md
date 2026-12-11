@@ -207,7 +207,9 @@ approval, trust or autostart setting is ever written. In 3.2.1 the MCP door
 is off (`MCP_DOOR` in `src/core/release.ts`, D56): no client gets an MCP file
 or entry (MCP from 3.2.2), `--client claude` writes the block, the import and,
 with `--skill`, the skill, and every client is told that MCP arrives in 3.2.2.
-`--skill` copies the bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+`--skill` copies the bundled `forma-stack` skill to where the client reads
+project skills: `.claude/skills/forma-stack/` for claude,
+`.agents/skills/forma-stack/` for codex; claude-desktop has none.
 `--check` writes nothing and exits 2 when a file is missing or stale. It runs
 nothing.
 
