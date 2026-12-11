@@ -12,9 +12,10 @@
 // spaces, so a `bind::<T>("x")` inside a comment or a string is never read.
 // Literal values and type text are then sliced from the original source.
 
+import { isUtf8 } from 'node:buffer';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { appCrates, type AppCrate } from './crates.js';
-import { readRegular } from './project.js';
+import { readRegularBytes } from './project.js';
 import path from 'node:path';
 import { isInsideRel, projectPath } from './render.js';
 
@@ -1043,11 +1044,15 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
   return whole;
 }
 
+/** The bytes are not UTF-8 text, which is all that rustc takes (BB-162). */
+class NotUtf8 extends Error {}
+
 /** A Rust source through one descriptor (BB-032): no stat first and a read by path after, so a file swapped in between is not read past the cap, and a FIFO never blocks. */
 function readSmall(file: string): string {
-  const read = readRegular(file, RUST_FILE_CAP);
+  const read = readRegularBytes(file, RUST_FILE_CAP);
   if (!read.ok) throw new Error(read.why);
-  return read.text;
+  if (!isUtf8(read.bytes)) throw new NotUtf8();
+  return read.bytes.toString('utf8');
 }
 
 /** Whether something stands at `file`; also when that cannot be told, and the read of it then says why. */
@@ -1092,6 +1097,7 @@ export function scanRust(root: string): RustScan {
     scan.unknown.push(line);
   };
   const shown = (file: string) => projectPath(file, { root });
+  const unreadable = (file: string, err: unknown) => missed(`${shown(file)} could not be read${err instanceof NotUtf8 ? ': it is not valid UTF-8' : ''}`);
   const seen = new Set<string>();
   /** The names a Rust path to a file starts with: the crate's, the module's. They are known names (`modules`) only once the whole file was read (BB-141). */
   const names = new Map<string, string[]>();
@@ -1122,8 +1128,8 @@ export function scanRust(root: string): RustScan {
         if (!isInsideRel(path.relative(root, real)) || !isInsideRel(path.relative(crate.dir, file))) throw new Error('outside');
         readSmall(real);
         room &&= enqueue(queue, real, file === lib ? crate.names : []);
-      } catch {
-        missed(`${shown(file)} could not be read`);
+      } catch (err) {
+        unreadable(file, err);
       }
     }
     scanCrate(crate, queue, new Set(queue));
@@ -1140,8 +1146,8 @@ export function scanRust(root: string): RustScan {
       let src: string;
       try {
         src = readSmall(file);
-      } catch {
-        missed(`${shown(file)} could not be read`);
+      } catch (err) {
+        unreadable(file, err);
         continue;
       }
       scan.files.push(file);

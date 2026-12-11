@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-162): `forma info` names a Rust source that is not valid
+  UTF-8 (PowerShell's `>` writes UTF-16) and says "unknown" of what it may hold.
+  Before: "rust none" and "route not in main.rs" for every page.
+
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
   `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
   `tsconfig.json` of a referenced project are findings of `forma check`. Before,
