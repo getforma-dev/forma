@@ -8,7 +8,7 @@ import { CliRefusal, CODES, EXIT, UsageError } from './core/codes.js';
 import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
-import { quietWhenReaderGoes } from './core/reader-gone.js';
+import { quietWhenReaderGoes, statusWritten, writeAnswer } from './core/reader-gone.js';
 import { currentDir, findProject } from './core/project.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { quoteArg, toJson } from './core/render.js';
@@ -262,12 +262,12 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   process.on('uncaughtException', (err) => {
     if (answered) return;
     const message = failureMessage(err);
-    if (asksJson(argv)) process.stdout.write(`${toJson(failureJson(message))}\n`);
+    if (asksJson(argv)) writeAnswer(`${toJson(failureJson(message))}\n`);
     else process.stderr.write(`${failureText(message)}\n`);
     process.exit(EXIT.failure);
   });
   try {
-    return await runCommand(argv, opts);
+    return statusWritten(await runCommand(argv, opts));
   } finally {
     answered = true;
   }
@@ -278,7 +278,7 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
   // and the commands that need a folder refuse it with CLI-003 (BB-001).
   const cwd = opts.cwd ?? currentDir();
   const env = opts.env ?? process.env;
-  const stdout = opts.stdout ?? process.stdout;
+  const stdout: Writer = opts.stdout ?? { write: writeAnswer };
   const stderr = opts.stderr ?? process.stderr;
   // No stream handed in: this run owns the process's own. A reader that has
   // gone ends the run in silence, with the status it reaches (BB-079, D68(e)).

@@ -83,6 +83,7 @@ function blobs(root, oids) {
     found.push(out.subarray(eol + 1, end));
     at = end + 1;
   }
+  if (at !== out.length) throw new Error(`git cat-file --batch answered ${out.length - at} bytes more than its ${oids.length} blobs`);
   return found;
 }
 

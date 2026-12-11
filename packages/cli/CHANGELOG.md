@@ -82,9 +82,10 @@
   a client that stops reading stdout ends the session at once, since no reply
   can reach it (exit 0, nothing on stderr); before, the server died with the
   same stack and a `MaxListenersExceededWarning`. Any other failure to write
-  the answer (a full disk, a descriptor that takes no writes) is `forma: the
-  answer could not be written to stdout (ENOSPC)` on stderr and exit 1, with
-  no stack; a refusal keeps its own status.
+  the answer (a disk that is full or fills mid-answer, a descriptor that takes
+  no writes) is `forma: the answer could not be written to stdout (ENOSPC)` on
+  stderr and exit 1, with no stack; a refusal keeps its own status. Before, a
+  file that took only the start of an answer ended in exit 0.
 
 - Bug bash round 3 (BB-078): `forma mcp` writes nothing but JSON-RPC frames to
   stdout, and answers every call it accepted, when the client closes stdin
