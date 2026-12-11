@@ -47,6 +47,13 @@ describe('BB-188: a tool that is not there is the machine', () => {
     }
   });
 
+  it("control: a build script that is gone (a clean beside the build) is not a tool to install", () => {
+    const stderr = 'error: failed to run custom build command for `app v0.1.0 (/x)`\n\nCaused by:\n  could not execute process `/x/target/debug/build/app-1/build-script-build` (never executed)\n\nCaused by:\n  No such file or directory (os error 2)\n';
+    const r = parseCargo('', stderr, 101, ROOT);
+    expect(r.environment).toBeNull();
+    expect(r.findings.map((d) => d.code)).toEqual(['VERIFY-002']);
+  });
+
   it('control: a permission that is denied stays CLI-010', () => {
     expect(parseCargo('', NEVER('sccache', 'Permission denied (os error 13)'), 101, ROOT).environment).toMatchObject({ code: 'CLI-010' });
   });

@@ -9,6 +9,11 @@
 - Bug bash round 7 (BB-188): a linker, Xcode's tools or a program cargo could
   not find is CLI-003, exit 3, naming what to install; before, VERIFY-002, exit 2.
 
+- Bug bash round 7 (BB-187): `rustup target add`, and raising a channel pinned
+  in a rust-toolchain file, are given only when rustup is on the PATH cargo
+  runs with; without it the next line is to install Rust with rustup (naming
+  the target). `rustup update` keeps its line.
+
 - Bug bash round 7 (BB-186): a Rust target that is not installed is CLI-003,
   exit 3, next `rustup target add`; its E0463 copies are left out.
 
