@@ -42,7 +42,7 @@ describe('BB-154: an error in the configuration is a finding wherever its file i
     write(path.join(shared, 'tsconfig.base.json'), `{ "compilerOptions": ${JSON.stringify({ strictt: true, ...BASE })} }\n`);
     write(path.join(app, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', include: ['src'] }));
     const r = await check();
-    expect(r.found).toEqual(['TS5025 <outside-root>/tsconfig.base.json:1:24']);
+    expect(r.found).toEqual(['TS5025 <outside-root>/tsconfig.base.json:1:23']);
     expect(r.exit).toBe(2);
     expect(r.text).not.toContain(shared);
   });

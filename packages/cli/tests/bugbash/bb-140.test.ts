@@ -57,6 +57,7 @@ describe('BB-140: the types layer ran only when TypeScript had a file of the app
   });
 
   it('one file of the app beside the references: ran', async () => {
-    expect(await check({ compilerOptions: OPTIONS, files: ['src/total.ts'], references: [{ path: './tsconfig.app.json' }] })).toMatchObject({ types: 'ran', lines: [] });
+    write(path.join(app, 'own', 'one.ts'), 'export const one: number = 1;\n');
+    expect(await check({ compilerOptions: OPTIONS, files: ['own/one.ts'], references: [{ path: './tsconfig.app.json' }] })).toMatchObject({ types: 'ran', lines: [] });
   });
 });
