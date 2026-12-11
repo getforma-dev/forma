@@ -35,6 +35,16 @@
   counted; what each reads is unchanged. A module name declared more than
   once in a file (`#[cfg(unix)] mod sys;` beside `#[cfg(windows)] mod sys;`)
   is looked for once, and a missing one is said once, not once for each line.
+  A run over several files has a bound of its own, for all of them: it keeps
+  no more than 1,000,000 items and characters of their text, and spends no
+  more than two files of the largest size may. The file that would pass
+  either is read only in part; the files after it are not read, and an info
+  line says so (`rust: the app takes more work to scan than forma allows;
+  src/m1.rs and later ones were not read`). Before, each of up to 64 files
+  could keep all that its own budget allows: an app of 63 modules of 1 MB,
+  each 16,000 struct heads before one body, ended in a heap abort (exit
+  134) after 27 s; it now answers in about half a second. A template keeps
+  about 300.
 
 - Bug bash round 3 (BB-071): `forma info` (and the Rust scan `forma verify`
   shares) answers in time that grows with the size of `src/main.rs`, not with

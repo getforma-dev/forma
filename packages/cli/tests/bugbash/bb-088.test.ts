@@ -25,7 +25,7 @@ import { infoCommand, type InfoData } from '../../src/commands/info.js';
 import { distLink } from '../../src/core/build-report.js';
 import { readBuildConfig } from '../../src/core/entries.js';
 import { findProject } from '../../src/core/project.js';
-import { readInPart, RUST_FILE_CAP, SCAN_WORK_FLOOR, SCAN_WORK_PER_BYTE, scanBudget, scanRust, scanRustSource, scanRustSourceCounted, type RustField, type RustScan } from '../../src/core/rust-scan.js';
+import { readInPart, RUST_FILE_CAP, RUST_FILES_CAP, SCAN_RUN_KEEP, SCAN_RUN_WORK, SCAN_WORK_FLOOR, SCAN_WORK_PER_BYTE, scanBudget, scanRust, scanRustSource, scanRustSourceCounted, type RustField, type RustScan } from '../../src/core/rust-scan.js';
 import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 import { MINIMAL_MAIN_RS } from '../rust-fixtures.js';
@@ -278,6 +278,23 @@ describe('D69(a): the work budget of a scan', () => {
     expect('partial' in nests.scan).toBe(false);
     expect(nests.scan.unknown.length).toBe(173_000);
     expect(nests.work * 4).toBeLessThan(nests.budget);
+  });
+
+  // Each 3.2 template keeps 208 to 309 and spends 63,000 to 84,000: thousands of
+  // times less than a run may keep, and over a thousand times less than it may spend.
+  it('a run of files may keep 1,000,000 and spend two of the largest files: an app of 64 files, each 16 times a template, is read whole', () => {
+    expect([SCAN_RUN_KEEP, SCAN_RUN_WORK]).toEqual([1_000_000, 138_217_728]);
+    const one = scanRustSourceCounted(MINIMAL_MAIN_RS, FILE);
+    expect(one.kept).toBeLessThan(400);
+    expect(one.kept * 2_000).toBeLessThan(SCAN_RUN_KEEP);
+    expect(one.work * 1_000).toBeLessThan(SCAN_RUN_WORK);
+    const root = app(MINIMAL_MAIN_RS + Array.from({ length: RUST_FILES_CAP - 1 }, (_, k) => `mod m${k};\n`).join(''));
+    const text = MINIMAL_MAIN_RS.repeat(16);
+    for (let k = 0; k < RUST_FILES_CAP - 1; k++) write(path.join(root, 'src', `m${k}.rs`), text);
+    const scan = scanRust(root);
+    expect(scan.files.length).toBe(RUST_FILES_CAP);
+    expect([scan.partial, scan.bindsComplete, scan.routesComplete]).toEqual([[], true, true]);
+    expect(scan.unknown.filter((line) => line.includes('not read'))).toEqual([]);
   });
 
   it('a module read only in part is named by its own path; main.rs keeps its answers', () => {

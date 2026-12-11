@@ -98,6 +98,28 @@ export const DERIVE_LIST_CAP = 4096;
 export const SCAN_WORK_PER_BYTE = 64;
 export const SCAN_WORK_FLOOR = 2_000_000;
 
+/**
+ * What one run may keep and spend, across all the files it reads (D69(a),
+ * BB-071 and BB-088). The work budget above is one file's, and a run reads up
+ * to RUST_FILES_CAP files: a file at its budget can keep millions of items (43
+ * structs of 130,000 fields each, 284 MB), and 14 files like it filled the
+ * heap; a file that spends its budget and keeps nothing takes a second, and 63
+ * of them a minute. So a run has one count of each, for all its files:
+ *
+ * - what it keeps: one for each item (a struct, a field, a bind, a route, a
+ *   module, a note, an embedded folder) and one for each character of the
+ *   source text kept with it (a name, a type, a rename, a page, a path).
+ * - what it spends: the work of its files, no more than two files of the
+ *   largest size may spend.
+ *
+ * The file whose scan would pass either is read only in part, as at its own
+ * budget; the files after it are not read, and the answer says so. The 3.2
+ * templates' main.rs files keep 208 to 309 and spend 63,000 to 84,000
+ * (tests/bugbash/bb-088.test.ts).
+ */
+export const SCAN_RUN_KEEP = 1_000_000;
+export const SCAN_RUN_WORK = 2 * scanBudget(RUST_FILE_CAP);
+
 /** The work budget of a source `length` characters long (D69(a)). */
 export function scanBudget(length: number): number {
   return SCAN_WORK_FLOOR + SCAN_WORK_PER_BYTE * length;
@@ -111,13 +133,48 @@ export function readInPart(file: string): string {
 /** Thrown when a scan's budget runs out, and caught by the scan that owns the budget: it never leaves this file. */
 const SPENT = Object.freeze({ scan: 'out of budget' });
 
-/** One scan's work: what it may take, and what is left of it. */
+/** What one run has kept and spent, of what it may (SCAN_RUN_KEEP, SCAN_RUN_WORK): one count of each for all its files. */
+class Run {
+  kept = 0;
+  spent = 0;
+  /** True once something did not fit: the run keeps nothing more, and reads no further file. */
+  full = false;
+  /** With no caps it bounds nothing: one text is read, and the text's own budget bounds it. */
+  constructor(
+    private readonly mayKeep = Infinity,
+    private readonly maySpend = Infinity,
+  ) {}
+  /** What the run may still spend. */
+  get left(): number {
+    return this.maySpend - this.spent;
+  }
+  /** Counts `n` kept, when they fit; false, and the run is full, when they do not. */
+  keep(n: number): boolean {
+    if (this.full || this.kept + n > this.mayKeep) this.full = true;
+    else this.kept += n;
+    return !this.full;
+  }
+  /** Counts what one file's scan spent. */
+  spend(n: number): void {
+    this.spent += n;
+    if (this.left <= 0) this.full = true;
+  }
+}
+
+/** One scan's work: what it may take, and what is left of it; and the run it is part of. */
 class Work {
   readonly budget: number;
   private left: number;
-  constructor(budget: number) {
-    this.budget = budget;
-    this.left = budget;
+  private readonly run: Run;
+  constructor(budget: number, run = new Run()) {
+    this.budget = Math.min(budget, run.left);
+    this.left = this.budget;
+    this.run = run;
+  }
+  /** Counts one item about to be kept, and `chars` characters of text kept with it: one of the file's work, and all of them of what the run keeps. Throws SPENT when either is passed. */
+  keep(chars = 0): void {
+    this.spend(1);
+    if (!this.run.keep(1 + chars)) throw SPENT;
   }
   /** Counts `n` character visits or kept items; throws SPENT when the budget is passed. */
   spend(n: number): void {
@@ -608,7 +665,7 @@ export interface FileScan {
   bindsComplete: boolean;
   routesComplete: boolean;
   unknown: string[];
-  /** Present, and true, when the scan stopped at its work budget (D69(a)): the lists hold what it had found by then. */
+  /** Present, and true, when the scan stopped at its work budget, or at what its run may keep (D69(a)): the lists hold what it had found by then. */
   partial?: true;
 }
 
@@ -719,9 +776,16 @@ export function scanRustSource(src: string, file: string): FileScan {
   return scanRustSourceCounted(src, file).scan;
 }
 
-/** scanRustSource, with what it counted: `work` of the file's `budget` (D69(a)). */
-export function scanRustSourceCounted(src: string, file: string): { scan: FileScan; work: number; budget: number } {
-  const work = new Work(scanBudget(src.length));
+/** scanRustSource, with what it counted (D69(a)): `work` of the file's `budget`, and what it `kept`. One source alone: what a run of files may keep and spend is scanRust's. */
+export function scanRustSourceCounted(src: string, file: string): { scan: FileScan; work: number; budget: number; kept: number } {
+  const run = new Run();
+  const { scan, budget } = scanSource(src, file, run);
+  return { scan, work: run.spent, budget, kept: run.kept };
+}
+
+/** One file of a run: what its scan keeps and spends is counted in `run`. */
+function scanSource(src: string, file: string, run: Run): { scan: FileScan; budget: number } {
+  const work = new Work(scanBudget(src.length), run);
   const scan: FileScan = { structs: [], binds: [], routes: [], mods: [], bindsComplete: true, routesComplete: true, unknown: [] };
   try {
     scanInto(scan, src, file, work);
@@ -731,8 +795,10 @@ export function scanRustSourceCounted(src: string, file: string): { scan: FileSc
     scan.partial = true;
     scan.bindsComplete = false;
     scan.routesComplete = false;
+  } finally {
+    run.spend(work.used);
   }
-  return { scan, work: work.used, budget: work.budget };
+  return { scan, budget: work.budget };
 }
 
 function scanInto(out: FileScan, src: string, file: string, work: Work): void {
@@ -749,9 +815,9 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
     work.spend(blank.length);
     return blank.matchAll(pattern);
   };
-  /** One more line in `unknown`: an item kept. */
+  /** One more line in `unknown`: an item kept. Its text is the scan's own. */
   const note = (text: string) => {
-    work.spend(1);
+    work.keep();
     out.unknown.push(text);
   };
 
@@ -819,6 +885,8 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
       if (!type) return 'unknown';
       const field: RustField = { name: decl.name, type };
       if (rename !== undefined) field.rename = rename;
+      // A body under several heads is read once for each: what the lists keep grows with heads times fields, and is counted.
+      work.keep(decl.name.length + type.length + (rename?.length ?? 0));
       fields.push(field);
     }
     return fields;
@@ -847,7 +915,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
       continue;
     }
     // One entry for each derive, as before; the field list is the one list read at the head.
-    work.spend(1);
+    work.keep(struct.name.length);
     out.structs.push({ name: struct.name, file, line: struct.line, fields: struct.fields });
   }
 
@@ -887,7 +955,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
       out.bindsComplete = false;
       note(`a page bind at ${where(m.index)} does not name its page with a string literal`);
     }
-    work.spend(1);
+    work.keep((page?.length ?? 0) + (type?.length ?? 0));
     out.binds.push({ page, type, file, line: line(m.index) });
   }
 
@@ -904,7 +972,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
       out.routesComplete = false;
       note(`a route at ${where(m.index)} does not name its path with a string literal`);
     }
-    work.spend(1);
+    work.keep(p?.length ?? 0);
     out.routes.push({ path: p, file, line: line(m.index) });
   }
   for (const m of all(/\.\s*(nest|merge|fallback|nest_service|route_service|fallback_service)\s*\(/g)) {
@@ -936,7 +1004,7 @@ function scanInto(out: FileScan, src: string, file: string, work: Work): void {
       note(`module ${m[1]} at ${where(a)} is declared in a way the scan does not follow`);
       continue;
     }
-    work.spend(1);
+    work.keep(m[1].length);
     out.mods.push(m[1]);
   }
 }
@@ -966,6 +1034,7 @@ function modFile(root: string, from: string, name: string): string | null {
 
 /** Scans `<root>/src/main.rs` and the modules it declares. `root` must be a real path. */
 export function scanRust(root: string): RustScan {
+  const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
   const scan: RustScan = { read: false, files: [], structs: [], binds: [], routes: [], bindsComplete: true, routesComplete: true, unknown: [], partial: [] };
   const main = path.join(root, 'src', 'main.rs');
   let first: string;
@@ -996,7 +1065,7 @@ export function scanRust(root: string): RustScan {
     scan.files.push(file);
     let result: FileScan;
     try {
-      result = scanRustSource(src, file);
+      result = scanSource(src, file, run).scan;
     } catch {
       scan.bindsComplete = false;
       scan.routesComplete = false;
@@ -1011,12 +1080,20 @@ export function scanRust(root: string): RustScan {
     if (result.partial) scan.partial.push(file);
     scan.bindsComplete &&= result.bindsComplete;
     scan.routesComplete &&= result.routesComplete;
+    // The run has kept or spent all it may (SCAN_RUN_KEEP, SCAN_RUN_WORK): the file's own line says it was read only in part, and the files after it are not read.
+    if (run.full) {
+      scan.bindsComplete = false;
+      scan.routesComplete = false;
+      if (queue.length) scan.unknown.push(`the app takes more work to scan than forma allows; ${queue[0]} and later ones were not read`);
+      break;
+    }
     // A name declared again in the same file names the same module: it is looked for once.
     for (const name of new Set(result.mods)) {
       const next = modFile(root, file, name);
       if (!next) {
         scan.bindsComplete = false;
         scan.routesComplete = false;
+        // Not counted again: the name was, when the file's scan kept it.
         scan.unknown.push(`module ${name} declared in ${file} was not found inside the app root`);
         continue;
       }
@@ -1043,12 +1120,12 @@ export interface RustEmbedFolder {
 
 /** Every `#[folder = ...]` attribute in one Rust source (rust-embed's: the folder a struct embeds). */
 export function embedFoldersIn(src: string, file: string): RustEmbedFolder[] {
-  return readEmbedFolders(src, file).folders;
+  return readEmbedFolders(src, file, new Run()).folders;
 }
 
-/** embedFoldersIn within the file's work budget (D69(a)): `partial` when the read stopped at it. */
-function readEmbedFolders(src: string, file: string): { folders: RustEmbedFolder[]; partial: boolean } {
-  const work = new Work(scanBudget(src.length));
+/** embedFoldersIn within the file's work budget and what `run` may keep and spend (D69(a)): `partial` when the read stopped at either. */
+function readEmbedFolders(src: string, file: string, run: Run): { folders: RustEmbedFolder[]; partial: boolean } {
+  const work = new Work(scanBudget(src.length), run);
   const folders: RustEmbedFolder[] = [];
   try {
     // Five passes over the whole text: the blanking, the brackets (there and back), the line starts and the pattern.
@@ -1058,17 +1135,20 @@ function readEmbedFolders(src: string, file: string): { folders: RustEmbedFolder
     const starts = [0];
     for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
     for (const m of blank.matchAll(/#\s*\[\s*folder\s*=/g)) {
-      work.spend(2 * m[0].length + 1);
+      work.spend(2 * m[0].length);
       const open = blank.indexOf('[', m.index);
       const close = matchClose(ix, open);
       if (close < 0) continue;
       // The value is read from the source itself: blankRust emptied the literal.
-      const value = src.slice(m.index + m[0].length, close);
-      folders.push({ folder: literal(value, work), file, line: lineAt(starts, m.index) });
+      const folder = literal(src.slice(m.index + m[0].length, close), work);
+      work.keep(folder?.length ?? 0);
+      folders.push({ folder, file, line: lineAt(starts, m.index) });
     }
   } catch (e) {
     if (e !== SPENT) throw e;
     return { folders, partial: true };
+  } finally {
+    run.spend(work.used);
   }
   return { folders, partial: false };
 }
@@ -1078,13 +1158,20 @@ function readEmbedFolders(src: string, file: string): { folders: RustEmbedFolder
  * folders the binary embeds, as written (relative to Cargo.toml's folder).
  * Files are read again through the bounded read; one that changed is skipped.
  * `partial` lists the files read only in part, by this read or by the scan.
+ * The read is a run of its own (SCAN_RUN_KEEP, SCAN_RUN_WORK): a file it did
+ * not reach for that is listed in `partial` too.
  */
 export function embedReport(scan: RustScan): { folders: RustEmbedFolder[]; partial: string[] } {
   const folders: RustEmbedFolder[] = [];
   const partial = [...scan.partial];
+  const run = new Run(SCAN_RUN_KEEP, SCAN_RUN_WORK);
   for (const file of scan.files) {
+    if (run.full) {
+      if (!partial.includes(file)) partial.push(file);
+      continue;
+    }
     try {
-      const read = readEmbedFolders(readSmall(file), file);
+      const read = readEmbedFolders(readSmall(file), file, run);
       for (const folder of read.folders) folders.push(folder);
       if (read.partial && !partial.includes(file)) partial.push(file);
     } catch {
