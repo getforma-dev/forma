@@ -11,7 +11,7 @@ import { serveOutcome, VERIFY_CATALOGUE, type RunState } from '../../src/command
 import { probePages } from '../../src/core/serve-probe.js';
 import { listens, verifyServer } from './r4-verify-app.js';
 
-const TAIL = 'verify follows no redirect and is not signed in, so it did not see';
+const TAIL = 'verify asks as a visitor who is not signed in, so it did not see';
 /** Node source: answers `status`, with a Location when one is given, at `url`. */
 const at = (url: string, status: number, location?: string) => `if (req.url === '${url}') return res.writeHead(${status}${location ? `, { location: '${location}' }` : ''}).end();\n`;
 const pageLines = (info: string[]) => info.filter((l) => l.startsWith('pages: '));
@@ -92,7 +92,7 @@ describe('BB-123: which answers are the app’s choice', () => {
     const long = await probed(Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`/p${n}`, [302, `https://accounts.example.com/${'authorize'.repeat(30)}`] as [number, string]])));
     const [line] = pageLines(long.info);
     expect(line.length).toBeLessThanOrEqual(300);
-    expect(line).toMatch(/ and \d more; verify follows no redirect .* those pages$/);
+    expect(line).toMatch(/ and \d more; verify asks as .* those pages$/);
   });
 
   it('VERIFY-004 says what a not-found page needs', () => {

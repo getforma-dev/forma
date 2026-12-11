@@ -145,7 +145,7 @@ describe('BB-129: the last lines of a frontend build', () => {
   it("what the script printed, without npm's own lines", async () => {
     const r = await verify(stackApp("console.error('TypeError: x is not a function');\nconsole.error('    at f (a.js:1:1)');\nconsole.log('one');\nprocess.exit(1);\n"), 'build');
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['VERIFY-001']);
-    expect(r.data.output).toEqual({ step: 'build', lines: ['one', 'TypeError: x is not a function'] });
+    expect(r.data.output).toEqual({ step: 'build', lines: ['one', 'TypeError: x is not a function', 'at f (a.js:1:1)'] });
     expect(verifyText(r.data)).toContain('the build printed last:\n');
     expect(acts(r)).not.toContain('file:line');
   }, 60_000);
@@ -155,6 +155,12 @@ describe('BB-129: the last lines of a frontend build', () => {
     const r = await verify(stackApp(deep), 'build');
     expect(r.data.output!.lines).toContain('Error: the theme was not found');
     expect(r.data.output!.lines.filter((l) => /^(?:at |Node\.js v|[[\](){},; ]*$)/.test(l))).toEqual([]);
+  }, 60_000);
+
+  it('a sentence that starts with "at" is no line of the stack', async () => {
+    const lines = Array.from({ length: 9 }, (_, i) => `step ${i}`);
+    const r = await verify(stackApp(`console.error(${JSON.stringify([...lines, 'Invalid config:', '  at least one page must have a title'].join('\n'))}); process.exit(1);`), 'build');
+    expect(r.data.output!.lines.slice(-2)).toEqual(['Invalid config:', 'at least one page must have a title']);
   }, 60_000);
 
   it('nothing when it named the place, and nothing when it passed', async () => {

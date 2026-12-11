@@ -99,8 +99,7 @@
   app.
 
 - Bug bash round 5 (BB-130): CLI-007's next and fix lines name the app's own
-  build script: an app without build:ssr is no longer told to run it. Where that
-  script left a browser shell, the next line says to build with ssr on.
+  build script: an app without build:ssr is no longer told to run it.
 
 - Bug bash round 5 (BB-129): VERIFY-002 carries the cause and the place cargo
   gives when rustc gives none, and where a failed step has a finding with no

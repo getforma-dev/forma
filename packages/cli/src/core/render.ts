@@ -892,7 +892,7 @@ export const VERIFY_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
 ]);
 
 /** The most lines of `output`, and of each one's characters. */
-const OUTPUT_LINES = 8;
+export const OUTPUT_LINES = 8;
 const OUTPUT_LINE_CAP = 200;
 
 function lastLines(printed: readonly string[], ctx: PathContext): string[] {

@@ -25,7 +25,7 @@ import type { BuildConfig } from './entries.js';
 import { ssrEntries } from './entries.js';
 import { readJsonFile, type Project } from './project.js';
 import type { DistMode, RawVerifyDiagnostic } from './render.js';
-import { isInsideRel, stripUnsafe } from './render.js';
+import { isInsideRel, OUTPUT_LINES, stripUnsafe } from './render.js';
 import { embedDirs, embedReport, scanRust, type RustScan } from './rust-scan.js';
 import { table } from './table.js';
 
@@ -71,7 +71,7 @@ const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
 const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
 
 /** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, brackets only (BB-129). */
-const NODE_REST = /^(?:\s+at .*|Node\.js v\S*|[[\](){},;\s]*)$/;
+const NODE_REST = /^(?:\s+at .*(?::\d+:\d+|<anonymous>|native|index \d+)\)?(?: \{)?|Node\.js v\S*|[[\](){},;\s]*)$/;
 
 /** What a build script printed, by stream, and the code it exited with. */
 export interface ScriptOutput {
@@ -109,14 +109,19 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
-/** What a build script printed, as the answer shows its last lines (BB-129): stderr's last, without npm's own lines and Node's stack where there are others. */
+/**
+ * What a build script printed, as the answer shows its last lines (BB-129):
+ * stderr's last, without npm's own lines where there are others; and where
+ * there are more than the answer shows, without Node's stack, so that the
+ * cause above it is among them.
+ */
 export function scriptLines(stderr: string, stdout: string): string[] {
   const printed = `${stdout}\n${stderr}`.split(/\r?\n|\r/).filter((l) => l.trim() !== '');
-  const own = printed.filter((l) => {
-    const line = l.replace(ANSI, '');
-    return !NPM_LINE.test(line) && !NODE_REST.test(line);
-  });
-  return own.length ? own : printed.filter((l) => !NPM_ECHO.test(l));
+  const without = (lines: string[], noise: RegExp) => lines.filter((l) => !noise.test(l.replace(ANSI, '')));
+  const own = without(printed, NPM_LINE);
+  if (!own.length) return printed.filter((l) => !NPM_ECHO.test(l));
+  const said = own.length > OUTPUT_LINES ? without(own, NODE_REST) : own;
+  return said.length ? said : own;
 }
 
 /** Whether a finding's message is tsc's: its column is 1-based as printed, where esbuild's is not. */

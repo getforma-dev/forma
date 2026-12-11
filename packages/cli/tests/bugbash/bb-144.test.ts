@@ -109,8 +109,8 @@ describe('a crate inside the app that Cargo.toml names by path is read (BB-144)'
     expect(dist(excluded('[dependencies]\nweb = { path = "crates/web" }\n'))).toEqual({ link: { state: 'same' }, codes: [], info: '' });
   });
 
-  it('a folder that a target names is no crate of the app', () => {
-    const root = app({ 'Cargo.toml': `${PACKAGE('app')}[[bin]]\nname = "app"\npath = "src/main.rs"\n` });
+  it('a folder that a target or a crate outside the app names is no crate of the app', () => {
+    const root = app({ 'Cargo.toml': `${PACKAGE('app')}[[bin]]\nname = "app"\npath = "src/main.rs"\n[dependencies]\nother = { path = "../other" }\n` });
     expect(scanRust(root)).toMatchObject({ whole: true, unknown: [] });
   });
 });
