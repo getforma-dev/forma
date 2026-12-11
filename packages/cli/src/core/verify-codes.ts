@@ -38,7 +38,7 @@ export const VERIFY_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object
   },
   [VERIFY_PAGE_STATUS]: {
     title: 'A page did not answer 200',
-    why: 'A GET of a route without a parameter was answered with another status, or not at all. A redirect elsewhere, a 401 or a 403 is no error: verify asks as a visitor who is not signed in. A RENDER finding for the same route names the cause when the server logged one; a route that build.ts declares and nobody serves answers 404.',
+    why: 'A GET of a route without a parameter was answered with another status, or not within 10 s. A redirect elsewhere, a 401 or a 403 is no error: verify asks as a visitor who is not signed in. A RENDER finding for the same route names the cause when the server logged one; a route that build.ts declares and nobody serves answers 404.',
     fix: "Check the route's handler in src/main.rs and the route in build.ts. For a not-found page: its own route answers 200, and the fallback that shows the same page answers 404. Then run forma verify full again.",
   },
   [VERIFY_NEVER_LISTENED]: {

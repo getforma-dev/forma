@@ -319,7 +319,7 @@ export async function probePages(
       if (exited()) return { findings, pages, last, elsewhere };
       pages++;
       const before = app.printed().map((text) => text.length);
-      const { status, refused, to = null } = await get(url, route, accept, session);
+      const { status, refused, slow, to = null } = await get(url, route, accept, session);
       if (refused !== undefined) {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
         return { findings: [localRefusalFinding('serve', refused)], pages, last, elsewhere };
@@ -330,7 +330,7 @@ export async function probePages(
         if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to });
       } else if (status !== 200) {
         const panic = status !== null ? undefined : app.printed().map((text, i) => lastPanic(readLines(text.slice(before[i])))).find((p) => p !== undefined);
-        const said = `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} answered ${status === null ? 'nothing (no response)' : status}`;
+        const said = `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} ${status !== null ? `answered ${status}` : slow ? `gave no answer within ${GET_TIMEOUT_MS / 1000} s` : 'answered nothing (no response)'}`;
         findings.push({ ...finding(route, panic ? `${said}: ${panic}` : said), ...(panic && panicPlace(panic, app.root)) });
       }
     }
@@ -360,8 +360,9 @@ export const localRefusalFinding = (layer: VerifyLayer, refusal: string): RawVer
 
 /** What one GET was answered. */
 interface Answer {
-  /** Null when it got no answer. */
+  /** Null when it got no answer: the connection closed, or verify gave up on it (`slow`, BB-132). */
   status: number | null;
+  slow?: boolean;
   /** Where a redirect leads, as the server wrote it. */
   to?: string | null;
   /** The refusal (`connect EPERM`) of a sandbox that lets no connection out. */
@@ -371,19 +372,21 @@ interface Answer {
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<Answer> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
+  const bound = AbortSignal.timeout(ms);
   const restore = loopbackDirect();
   try {
     const res = await fetch(url, {
       redirect: 'manual',
       headers: accept ? { accept } : {},
-      signal: AbortSignal.timeout(ms),
+      signal: bound,
     });
     await res.arrayBuffer();
     return { status: res.status, to: res.status >= 300 && res.status < 400 ? res.headers.get('location') : null };
   } catch (err) {
-    if (session.remainingMs() <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
+    // A bound under the GET's own is what was left of the run's.
+    if (session.remainingMs() <= 0 || (bound.aborted && ms < GET_TIMEOUT_MS)) throw new ExecTimeout(`GET ${projectText(route)}`);
     const errno = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code;
-    return errno === 'EPERM' || errno === 'EACCES' ? { status: null, refused: `connect ${errno}` } : { status: null };
+    return errno === 'EPERM' || errno === 'EACCES' ? { status: null, refused: `connect ${errno}` } : { status: null, slow: bound.aborted };
   } finally {
     restore();
   }

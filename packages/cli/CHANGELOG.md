@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-132): a page that verify gave up on is 'gave no answer
+  within 10 s', no longer 'no response', and VERIFY-004 names the bound.
+
 - Bug bash round 5 (BB-131): VERIFY-004 for a page that got no answer gives
   the panic the server printed while it was requested, at its place in the
   app.
