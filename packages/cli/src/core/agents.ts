@@ -15,8 +15,8 @@
 //   fixes the root, D53) and writes nothing for them.
 // - No approval, trust or autostart setting is ever written.
 // - While the MCP door is off (MCP_DOOR in core/release.ts, D56), no client
-//   gets an MCP file or entry: claude gets the block, the import and the skill;
-//   every client is told that MCP arrives in 3.2.2.
+//   gets an MCP file or entry: claude and codex get the block, the import and,
+//   with --skill, the skill; every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
 //   CLI-021, which is also a file over the read cap: BB-032), and every
 //   changing file is staged as a temp file beside its target before the first
@@ -43,11 +43,11 @@ const BEGIN_PREFIX = '<!-- BEGIN:forma-agent-rules ';
 const IMPORT_LINE = '@AGENTS.md';
 /** The CLI's bin below the app root (D37). */
 const BIN_SEGMENTS = ['admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'] as const;
-/** The bundled skill and where `--skill` copies it, per client (plan §7). */
+/** The bundled skill and where `--skill` copies it, per client: where each reads project skills (plan §7). */
 const SKILL_NAME = 'forma-stack';
 const SKILL_DIRS: Readonly<Record<Client, string | null>> = Object.freeze({
   claude: `.claude/skills/${SKILL_NAME}`,
-  codex: null,
+  codex: `.agents/skills/${SKILL_NAME}`,
   'claude-desktop': null,
 });
 

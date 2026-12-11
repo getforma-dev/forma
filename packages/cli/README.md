@@ -205,9 +205,12 @@ every other server, and prints the approve-and-restart step; `codex` and
 opt-in entry with the absolute path of this app's bin and writes none. No
 approval, trust or autostart setting is ever written. In 3.2.1 the MCP door
 is off (`MCP_DOOR` in `src/core/release.ts`, D56): no client gets an MCP file
-or entry (MCP from 3.2.2), `--client claude` writes the block, the import and,
-with `--skill`, the skill, and every client is told that MCP arrives in 3.2.2.
-`--skill` copies the bundled `forma-stack` skill into `.claude/skills/forma-stack/` (claude only).
+or entry (MCP from 3.2.2), `--client claude` or `codex` writes the block, the
+import and, with `--skill`, the skill, and every client is told that MCP
+arrives in 3.2.2.
+`--skill` copies the bundled `forma-stack` skill to where the client reads
+project skills: `.claude/skills/forma-stack/` for claude,
+`.agents/skills/forma-stack/` for codex; claude-desktop has none.
 `--check` writes nothing and exits 2 when a file is missing or stale. It runs
 nothing.
 
@@ -255,7 +258,9 @@ in the table below.
   group's client;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
-  warm on a second call in the same process; `--no-types` skips it.
+  warm on a second call in the same process; `--no-types` skips it. It uses
+  TypeScript's JavaScript API, which TypeScript 5 and 6 have and 7 has not:
+  with `typescript` 7 the layer is `n/a`.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no

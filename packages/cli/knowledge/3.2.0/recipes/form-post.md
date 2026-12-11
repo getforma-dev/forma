@@ -19,6 +19,19 @@ Inside `Home`, after `<Counter ... />`:
 
 No island is needed: the browser submits the form.
 
+An attribute that Forma 3.2's JSX types lack is TS2322 from `forma check` (`inputmode`, `datetime`, `formnovalidate`). Where TypeScript suggests a camelCase spelling ("Did you mean 'maxLength'?"), use it. Otherwise keep the attribute and declare it in `admin/src/jsx.d.ts`, on its element's own interface; `open` on the base `HTMLAttributes` breaks node_modules (TS2430). Do not drop the attribute.
+
+```ts
+export {};
+declare global {
+  namespace JSX {
+    interface InputHTMLAttributes { inputmode?: string }
+    interface ButtonHTMLAttributes { formnovalidate?: boolean }
+    interface HTMLAttributes<T extends EventTarget = HTMLElement> { datetime?: string } // time has no interface of its own
+  }
+}
+```
+
 ## 2. The handler: `src/main.rs`
 
 Imports (no new crate: Axum's `Form` is enabled by default, and `HashMap` needs no `serde` derive, so `Cargo.lock` stays as it is and `cargo build --locked` passes):

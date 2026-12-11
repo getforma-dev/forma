@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
+  dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
+
+- Bug bash round 7 (DOC-21): recipes/add-layout says that NavigationBranch::new takes
+  `uri.path()`, never the query (RENDER-601), and that Axum's `Query` reads it.
+
+- Bug bash round 7 (DOC-20): recipes/form-post says what to do with an attribute
+  Forma 3.2's JSX types lack: the camelCase spelling, or a declaration in admin/src/jsx.d.ts.
+
+- Bug bash round 7 (DOC-19): the AGENTS.md block's docs heading names
+  `forma docs --search <words>`.
+
+- Bug bash round 7 (DOC-18): recipes/add-prop-field shows text with formatting
+  (Markdown) on an SSR page: parsed in Rust into typed rows, nested createList and createShow.
+
+- Bug bash round 7 (DOC-17): the README and recipes/testing say that check's types
+  layer needs TypeScript 5 or 6: with TypeScript 7, which has no JavaScript API, it is n/a.
+
 - Bug bash round 7: with TypeScript 7 installed, the types layer's n/a line says
   it has no JavaScript API and that TypeScript 5 or 6 has; a TS2322 for an
   attribute Forma 3.2's JSX types lack gets a fix line that names jsx.d.ts.
@@ -32,6 +50,10 @@
 - Bug bash round 7 (BB-192): `forma docs --search` with two words or more, where
   no line holds them as typed, finds the sections that hold every word
   (`tailwind css`); a query with hits today keeps them.
+
+- Bug bash round 7 (BB-191): recipes/deploy says where each template's address is
+  set: dashboard's `FORMA_HOST`, and the bind line of minimal and native-router,
+  with a sample that keeps loopback the default; a failed Rust advisory's fix.
 
 - Bug bash round 7 (BB-190): a word shaped like a server code that Forma does
   not define (`LOAD-301`), in an app's own line, is a warning at most: it no
@@ -84,6 +106,9 @@
 - Bug bash round 7 (BB-177): `forma check` shows none of the text of a file
   outside the app root that esbuild or TypeScript quoted (a link, an `extends`):
   the finding keeps its code and place, with forma's own message.
+
+- Bug bash round 7 (BB-176): `forma agents --client codex --skill` copies the
+  skill to `.agents/skills/forma-stack/`, where Codex reads a repository's skills.
 
 - Bug bash round 6 (BB-175): an app named like a Forma crate is not refused with
   CLI-001 for its own version in `Cargo.lock`, and `forma new` refuses such a

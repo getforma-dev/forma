@@ -4,7 +4,7 @@ Templates: minimal, native-router and dashboard. Four layers, fastest first. Run
 
 ## 1. Static: `forma check`
 
-Seconds; runs nothing. The compiler, lint and TypeScript layers report findings with file:line. `forma explain <CODE>` shows a failing and a passing example; `forma docs <slug>` reads the doc a finding names. A clean check is not done.
+Seconds; runs nothing. The compiler, lint and TypeScript layers report findings with file:line. The TypeScript layer uses TypeScript's JavaScript API, which TypeScript 5 and 6 have and 7 has not: with `typescript` 7 it is n/a (one info line). The templates pin `^5.7.0`. `forma explain <CODE>` shows a failing and a passing example; `forma docs <slug>` reads the doc a finding names. A clean check is not done.
 
 ## 2. Real: `forma verify full`
 
