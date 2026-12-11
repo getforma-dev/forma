@@ -294,20 +294,21 @@ A page (`src/gen/page.ts`) is put in by anchors: each edit site in
 `src/main.rs` and `admin/build.ts` is one line of the 3.2.0 templates, and a
 missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
 part. A name that the code of the page uses and `src/main.rs` does not import
-is `CLI-004` too, with the same snippet. The page takes minimal's shape, which
-reads its route's mode from the manifest, where the code of `src/main.rs`
+is `CLI-004` too, with the same snippet. So is an `Arc::new(AppState {` literal
+that is not below `pages.finalize()` in its block, since the bind put in before
+that line declares what the literal reads. The page takes minimal's shape,
+which reads its route's mode from the manifest, where the code of `src/main.rs`
 (without its comments and strings) has all of minimal's marks of it
 (`Option<PageHandle<`, `manifest.route(`, `RouteMode::`, `PageConfig {`,
-`render_browser_shell(`, `state.manifest`; a path counts).
-`manifest.route(` counts only in the fn that holds `pages.finalize()`, where
-the bind goes. Where all the marks are there, this shape wins. Where they are
-not, the page takes native-router's shape, every page bound, if `build.ts`
-plainly turns `ssr` on. Anything else may leave a page to the browser in a form
-forma does not know: `CLI-004`, with minimal's shape as the snippet. A
-refusal's routes line repeats the last route's css where it is a list of plain
-names; else it takes the first such list in `build.ts`, or `[]`, and a note
-says which. An app whose `build.ts`
-turns no `ssr` on is `CLI-012`. The struct comes from the compiler's
+`render_browser_shell(`, `state.manifest`; a path counts). `manifest.route(`
+counts only in the fn that holds `pages.finalize()`, where the bind goes. Where
+all the marks are there, this shape wins. Where they are not, the page takes
+native-router's shape, every page bound, if `build.ts` plainly turns `ssr` on.
+Anything else may leave a page to the browser in a form forma does not know:
+`CLI-004`, with minimal's shape as the snippet. A refusal's routes line repeats
+the last route's css where it is a list of plain names; else it takes the first
+such list in `build.ts`, or `[]`, and a note says which. An app whose
+`build.ts` turns no `ssr` on is `CLI-012`. The struct comes from the compiler's
 `pagePropsRust`, vendored in `src/gen/props-rust.ts` and held byte-equal by a
 test; a TS `number` is `f64` unless `--props` names a narrower Rust numeric
 type (D31). On native-router the page is a standalone page outside the
