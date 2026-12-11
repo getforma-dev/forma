@@ -83,7 +83,8 @@ describe('mcp: scaffold', () => {
     // One that is cut cannot be placed.
     const props = Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',');
     const long = await call(client, 'scaffold', { ...PAGE, props });
-    const whole = `In a shell, run forma add page settings --route /settings --props "${props}" --island Toggle: it prints the whole snippet, to place by hand`;
+    // forma is no command on PATH here: the app's own CLI, in admin/, as the server's instructions name it.
+    const whole = `In your shell in admin/, run npx --offline --no-install @getforma/cli add page settings --route /settings --props "${props}" --island Toggle: it prints the whole snippet, to place by hand`;
     expect(sc(long).next).toEqual([whole]);
     expect(textOf(long)).toContain(`\nnext: ${whole}\nsnippet:\n`);
     expect(textOf(long)).toMatch(/\n\(the snippet is cut to \d+ of its \d+ lines\)$/);
