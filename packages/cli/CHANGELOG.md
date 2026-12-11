@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
+  refused as that (CLI-003), with a next line that clears it, `npm install
+  --no-workspaces`. Before: "Forma is not installed", next `npm ci`, for ever.
+
 - Bug bash round 3, the README (BB-087): the README opens for a user of
   3.2.1: what the CLI is, the install line in `admin/`, the commands this
   version ships (`info`, `check`, `verify build` and `verify full`, `explain`,

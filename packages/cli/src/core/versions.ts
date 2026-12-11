@@ -9,7 +9,7 @@
 // that off.
 
 import { spawnSync } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliRefusal } from './codes.js';
@@ -204,6 +204,14 @@ export function nextLinesFor(appMinor: string | null): string[] {
   return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>`];
 }
 
+/** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
+function installedAbove(npmDir: string, name: string): boolean {
+  for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'node_modules', '@getforma', name))) return true;
+  }
+  return false;
+}
+
 /**
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed.
@@ -239,6 +247,18 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (appPackage !== null) info.push(appPackage);
   const missing = REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
+    // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
+    // `npm ci` would change nothing. --no-workspaces installs the folder by
+    // itself; --install-strategy=nested keeps the places the lock names.
+    if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
+      const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
+      throw new CliRefusal(
+        'CLI-003',
+        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}`,
+        ['npm install --no-workspaces'],
+        { dir: project.npmDir, untrusted_fields: ['dir'] },
+      );
+    }
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
