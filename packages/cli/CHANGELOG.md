@@ -8,7 +8,8 @@
 
 - Bug bash round 6 (BB-169): a relative import that resolves to no file, in a
   browser page or a module it imports, is CHECK-001 in `forma check`, exit 2,
-  where it is written. Before: "no findings", and the build failed.
+  where it is written. A navigation group's client file that is not there is
+  noted as CHECK-001 in `build.ts`. Before: "no findings", and the build failed.
 
 - Bug bash round 6 (BB-167): `forma check` names a module outside the app root
   that a page imports and its lint layer does not read. Before, a fault there
