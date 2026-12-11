@@ -20,9 +20,10 @@
 // <root>/admin/node_modules/@getforma/cli, it refuses at startup with CLI-001.
 // The app's compiler, esbuild and typescript are resolved once per session
 // (src/core/toolchain.ts), in two worker threads that end with the session, and
-// every call reuses them and TypeScript's warm builder program. With --docs-only only explain and docs answer: check and
-// info stay listed (one tool list for both modes) but answer CLI-005, and no
-// compiler, TypeScript or app module is loaded.
+// every call reuses them and TypeScript's warm builder program. With
+// --docs-only only explain and docs answer: check and info stay listed (one
+// tool list for both modes) but answer CLI-005, and no compiler, TypeScript or
+// app module is loaded.
 //
 // Only the SDK's low-level Server and its stdio transport are used; tsup
 // bundles them into dist, so the SDK is a devDependency (D38). Nothing here

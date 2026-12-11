@@ -529,7 +529,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   layer.info.push(...[...skipped].sort());
   // BB-140: a run that had none of the app's own files checked nothing.
   if (inside.some((sf) => !inNodeModules(path.relative(project.root, sf.fileName)))) layer.state = 'ran';
-  else layer.info.unshift(`types layer n/a: ${parsed.fileNames.length > 0 ? '' : `tsconfig.json lists no file${parsed.projectReferences ? ', only references' : ''}, so `}TypeScript had no file of the app to check`);
+  else layer.info.unshift(`types layer n/a: ${parsed.fileNames.length > 0 ? '' : `tsconfig.json lists no file${parsed.projectReferences?.length ? ', only references' : ''}, so `}TypeScript had no file of the app to check`);
   layer.ms = Math.round((performance.now() - t0) * 10) / 10;
   layer.warm = warm;
   layer.version = shownVersion(String(ts.version));
