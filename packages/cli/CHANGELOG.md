@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 4 (BB-115): a package that pnpm keeps outside
+  `admin/node_modules` is still not loaded (CLI-002), and the refusal says so
+  and what works: `forma verify build`, or pnpm's `virtualStoreDir` setting.
+
 - Bug bash round 4 (BB-114): packages a workspace hoists above `admin/` are
   refused as that (CLI-003), with a next line that clears it, `npm install
   --no-workspaces`. Before: "Forma is not installed", next `npm ci`, for ever.

@@ -44,7 +44,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
-import { notReadInfo, notReadReason, readJsonFile, readRegular, type Project } from './project.js';
+import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
 import { cap, displayPath, isInsideRel, quote, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
@@ -158,7 +158,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || !isInsideRel(rel)) {
-    throw new CliRefusal('CLI-002', "typescript resolves outside the app's node_modules; it is not loaded", []);
+    throw outsideModulesRefusal(npmDir, 'typescript', file);
   }
   let ts: TypeScript;
   try {
