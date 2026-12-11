@@ -1,8 +1,10 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. Its `shell` page is the layout: it stays on screen, with its island state, while the router swaps the page in its `data-forma-outlet`. Each page is a separate owner in one navigation group.
+Template: native-router. Its `shell` page is the layout: it and its island state stay while the router swaps the page in its `data-forma-outlet`. Each page is an owner in one navigation group.
 
-Example: `/settings` with props `theme: string`, under the existing shell.
+These pages, the shell included, may not hold an `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe` or custom element, a `style` or HTML `on*` attribute (JSX `onClick` is fine), or a link that is not relative (`https:`, `mailto:`). `forma check` may not report it; every GET answers 500 (RENDER-601). Such a page stays out of `navigationGroups` and the shell's `children`: bind it alike, answer `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`: the same 500), and link to it plainly: a full load.
+
+Example: `/settings`, with a prop `theme: string`.
 
 ## 1. The page file
 
@@ -23,7 +25,7 @@ mount(() => Settings({ theme: '' }), '#app');
 
 - `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners (`['shell', 'home', 'about', 'settings']`); `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
 - `admin/src/navigation.ts`: add `{ id: 'settings', path: 'settings' }` to the shell's `children`.
-- `admin/src/shell/app.tsx`: a link, `<a href="/settings">Settings</a>`, in the `<nav>`.
+- `admin/src/shell/app.tsx`: `<a href="/settings">Settings</a>` in the `<nav>`.
 
 ## 3. src/main.rs
 
@@ -58,20 +60,11 @@ mount(() => Settings({ theme: '' }), '#app');
    }
    ```
    Keep the shell's props and reuse key the same on every route: they keep the layout alive.
-3. `render` takes `leaf: Leaf` instead of `about: bool` and calls `branch(&state, leaf)`; `home` and `about` pass `Leaf::Home` and `Leaf::About`. Add the handler and route:
-   ```rust
-   async fn settings(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-       render(state, headers, Leaf::Settings).await
-   }
-   ```
-   `.route("/settings", get(settings))` beside `/about`.
+3. `render` takes `leaf: Leaf` instead of `about: bool` and calls `branch(&state, leaf)`; `home` and `about` pass `Leaf::Home` and `Leaf::About`. Copy `about` as `settings`, with `Leaf::Settings`, and add `.route("/settings", get(settings))`.
 
 ## 4. Check, then done
 
-1. In `admin/`, `forma check` (`forma info` shows the navigation group).
-2. In `admin/`, `forma verify full` must exit 0 (both `build` and `build:ssr` compile native owners here).
-
-A GET of `/settings` returns the whole document; with `Accept: application/vnd.forma.navigation+json`, the router's navigation response. More: [routing](routing) and [router-readme](router-readme#native-rust-pages).
+In `admin/`: `forma check`, then `forma verify full` must exit 0. More: [router-readme](router-readme#native-rust-pages).
 
 ## 5. A page with a parameter
 
@@ -94,5 +87,3 @@ async fn post(State(state): State<Arc<AppState>>, Path(slug): Path<String>, uri:
 ```
 
 `missing` is a `PostProps` that says so. `forma verify full` does not request this route: open one yourself.
-
-A plain link to a page outside the group loads it as a whole document.
