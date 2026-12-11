@@ -45,7 +45,7 @@ async fn add_count(
     let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
     let own = match (value("sec-fetch-site"), value("origin")) {
         (Some(site), _) => site == "same-origin" || site == "none",
-        (None, Some(origin)) => origin.split_once("://").map(|(_, host)| host) == value("host"),
+        (None, Some(origin)) => origin.split_once("://").is_some_and(|(_, host)| value("host") == Some(host)),
         (None, None) => true, // not a browser: curl, a test
     };
     if !own {

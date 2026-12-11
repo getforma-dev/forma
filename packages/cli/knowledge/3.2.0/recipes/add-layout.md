@@ -1,8 +1,8 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. Its `shell` page is the layout: it stays on screen, with its island state, while the router swaps the page in its `data-forma-outlet`. Each page is a separate owner in one navigation group.
+Template: native-router. Its `shell` page is the layout: it and its island state stay while the router swaps the page in its `data-forma-outlet`. Each page is an owner in one navigation group.
 
-What these pages, the shell included, may not hold: an `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe` or custom element, a `style` or HTML `on*` attribute (JSX `onClick` is fine), or a link that is not relative (`https:`, `mailto:`). `forma check` passes it; every GET answers 500 (RENDER-601). Such a page stays out of `navigationGroups` and the shell's `children`: bind it alike, answer `state.about.render(&AboutProps {}, &ctx)` (`PageHandle::render`), and link to it plainly: that loads a whole document.
+These pages, the shell included, may not hold an `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe` or custom element, a `style` or HTML `on*` attribute (JSX `onClick` is fine), or a link that is not relative (`https:`, `mailto:`). `forma check` may not report it; every GET answers 500 (RENDER-601). Such a page stays out of `navigationGroups` and the shell's `children`: bind it alike, answer `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`: the same 500), and link to it plainly: a full load.
 
 Example: `/settings`, with a prop `theme: string`.
 
@@ -25,7 +25,7 @@ mount(() => Settings({ theme: '' }), '#app');
 
 - `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners (`['shell', 'home', 'about', 'settings']`); `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
 - `admin/src/navigation.ts`: add `{ id: 'settings', path: 'settings' }` to the shell's `children`.
-- `admin/src/shell/app.tsx`: a link, `<a href="/settings">Settings</a>`, in the `<nav>`.
+- `admin/src/shell/app.tsx`: `<a href="/settings">Settings</a>` in the `<nav>`.
 
 ## 3. src/main.rs
 

@@ -26,7 +26,7 @@ function Settings(props: SettingsProps) {
 mount(() => Settings({ theme: '', count: 0 }), '#app');
 ```
 
-The file ends with exactly one `mount(...)`. Its values are only the browser build's defaults; on the server, Rust supplies the props.
+The file ends with one `mount(...)`. Its values are only the browser build's defaults; on the server, Rust supplies the props.
 
 ## 2. build.ts: three keys
 
@@ -51,20 +51,20 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
    ```
    Rust `snake_case` fields are `camelCase` on the wire (`user_name` is TS `userName`).
 2. `AppState` gets `settings: Option<PageHandle<SettingsProps>>,`.
-3. Copy the whole `let about_page = match manifest.route("/about") ... };` statement to just before `pages.finalize()`. In the copy, rename `about_page` to `settings_page`, `"/about"` to `"/settings"`, `AboutProps` to `SettingsProps` and `("about")` to `("settings")`. Add `settings: settings_page,` to the `AppState { ... }` literal.
+3. Copy the `let about_page = match manifest.route("/about") ... };` statement to just before `pages.finalize()`. In the copy, rename `about_page` to `settings_page`, `"/about"` to `"/settings"`, `AboutProps` to `SettingsProps` and `("about")` to `("settings")`. Add `settings: settings_page,` to the `AppState { ... }` literal.
 4. Add `.route("/settings", get(settings))` after the `/about` route.
 5. Copy `async fn about` to `async fn settings`. In the copy use `"/settings"`, the title `"Settings"`, `&state.settings`, and real props:
    ```rust
    Some(page) => page.render(&SettingsProps { theme: "dark".to_string(), count: 3 }, &ctx),
    ```
-   Compute values here, in Rust, never in JSX (BUILD-610).
+   Compute values in Rust, never in JSX (BUILD-610).
 
 The title is `RenderCtx::new().with_title(..)` in the handler. Forma 3.2 has no API for a meta description or Open Graph tags: tell the user so, do not rewrite the response.
 
 ## 4. Check, then done
 
-1. In `admin/`, `forma check`; fix each finding at its file:line (`forma explain <CODE>`).
-2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter in build.ts.
+1. In `admin/`: `forma check`; fix each finding at its file:line (`forma explain <CODE>`).
+2. `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter in build.ts.
 
 If startup prints BIND-101, a TS field has no Rust field: see [declared-props](declared-props). `missing declared route /settings` means `routes` in build.ts lacks the path.
 
@@ -85,11 +85,11 @@ async fn missing(state: State<Arc<AppState>>) -> Response {
 }
 ```
 
-In a native-router app, leave the page out of `navigationGroups` and navigation.ts, bind it like `about_page`, and answer `state.not_found.render(&NotFoundProps {}, &ctx)`, not `render_owner`.
+In a native-router app, leave it out of `navigationGroups` and navigation.ts, bind it like `about_page`, and answer `state.not_found.render(&NotFoundProps {}, &RenderCtx::new().with_title("Not found"))`: no `render_owner`, no `with_navigation` (a 500).
 
 ## 7. A header or footer on every page
 
-No router is needed. Put the component in a file of its own, `admin/src/layout.tsx`, with no `mount` and no line in build.ts:
+No router needed: put the component in a file of its own, `admin/src/layout.tsx`, with no `mount` and no line in build.ts:
 
 ```tsx
 import { h } from '@getforma/core';
@@ -99,4 +99,4 @@ export function Header(props: { title: string }) {
 }
 ```
 
-In each page file, `import { Header } from '../layout';` and `<Header title="Settings" />`. If it has handlers, register it in every page, in the page's one call: `await activateIslands({ Counter, Header });`.
+In each page file, `import { Header } from '../layout';` and `<Header title="Settings" />`. If it has handlers, register it in each page's one call: `await activateIslands({ Counter, Header });`.
