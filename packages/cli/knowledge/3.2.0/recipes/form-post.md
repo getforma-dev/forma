@@ -24,7 +24,7 @@ No island is needed: the browser submits the form.
 Imports (no new crate: Axum's `Form` is enabled by default, and `HashMap` needs no `serde` derive, so `Cargo.lock` stays as it is and `cargo build --locked` passes):
 
 ```rust
-use axum::{extract::{Form, State}, response::{IntoResponse, Redirect, Response}, routing::{get, post}};
+use axum::{extract::{Form, State}, http::HeaderMap, response::{IntoResponse, Redirect, Response}, routing::{get, post}};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 ```
@@ -38,8 +38,19 @@ Merge these into the existing `use axum::{...}` lines. Then:
 ```rust
 async fn add_count(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
+    // Refuse a post from another site: Sec-Fetch-Site says so, or else Origin's host is not Host.
+    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    let own = match (value("sec-fetch-site"), value("origin")) {
+        (Some(site), _) => site == "same-origin" || site == "none",
+        (None, Some(origin)) => origin.split_once("://").map(|(_, host)| host) == value("host"),
+        (None, None) => true, // not a browser: curl, a test
+    };
+    if !own {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let amount = form.get("amount").and_then(|v| v.parse::<u32>().ok());
     match amount {
         Some(n) if (1..=100).contains(&n) => {
@@ -53,11 +64,11 @@ async fn add_count(
 
 - Validate every field on the server; the input's `min` and `max` are only hints.
 - `Redirect::to` answers 303, so a reload does not post again.
-- The template has no sessions or CSRF protection. Before a form changes a user's data, check the session and a CSRF token (or the `Origin` header) in this handler: see [security](security) and [content-security-policy](content-security-policy).
+- The template has no sessions: before a form changes a user's data, check the session in this handler too.
 - Keep state in `AppState` (or your database); the page shows it through its props, never by reading the server in JSX.
 
 ## 3. Check, then done
 
 1. In `admin/`, `forma check`.
-2. In `admin/`, `forma verify full` must exit 0 (it GETs each route without a parameter; it does not post).
+2. In `admin/`, `forma verify full` must exit 0 (it GETs each route without a parameter in build.ts; it does not post).
 3. Try the post: `FORMA_PORT=0 cargo run` prints `FORMA_LISTENING http://127.0.0.1:<port>`; then `curl -i -X POST --data amount=5 http://127.0.0.1:<port>/count` answers `303` with `location: /`, and `curl http://127.0.0.1:<port>/` shows the count 12. Stop the server afterwards.

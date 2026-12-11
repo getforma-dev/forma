@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-155): the rules block, the skill, the README and the
+  recipes say that `forma verify full` requests the routes in build.ts; an API
+  or form route of main.rs is yours to try. Before: "one GET per route".
+
+- Bug bash round 6 (DOC-11, DOC-12): the rules block and `recipes/add-layout` say
+  what a page of a navigation group may not hold (RENDER-601), and the way out;
+  `recipes/form-post` refuses a post from another site in its handler.
+
+- Bug bash round 6 (DOC-13 to DOC-16): the recipes say where an island's browser
+  code goes and what an attribute may read, how a page gets its title, and that a
+  poll skips its tick while a request runs.
+
+- Bug bash round 6 (BB-156): the README says that forma reads a Rust server only
+  where `Cargo.toml` stands beside `admin/package.json`.
+
 - Bug bash round 5 (BB-154): an option error in a config above the app root that
   `tsconfig.json` extends, at `<outside-root>/<name>`, and an error in the
   `tsconfig.json` of a referenced project are findings of `forma check`. Before,

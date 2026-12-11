@@ -36,7 +36,7 @@ export function ReportsPage() {
 }
 ```
 
-Lists use `createList`, never `.map()`; a row is cast `as HTMLElement` (else TS2322 from `forma check`).
+Lists use `createList`, never `.map()`; a row is cast `as HTMLElement` (else TS2322 from `forma check`). Read the row's index in a function, `(r, i) => (<li>{() => i() + 1}: {r.title}</li>) as HTMLElement`: outside one it is 0 in every new row.
 
 ## 2. Register it: `admin/src/app.tsx`
 
@@ -72,7 +72,7 @@ Routes, beside the others: `.route("/reports", get(page_dashboard))` (a direct l
 ## 4. Check, then done
 
 1. In `admin/`, `forma check` (the compiler layer is n/a here: nothing is server-rendered).
-2. In `admin/`, `forma verify full` must exit 0.
+2. In `admin/`, `forma verify full` must exit 0. It requests the routes in build.ts, so the shell and not `/api/reports`: try an API route yourself, with `curl` or a test.
 3. The shell is the same for every route, so only a browser shows the page: add a Playwright test, see [testing](recipes/testing), and run `npm test` in `admin/`.
 
 More: [routing](routing#browser-routes) and [rendering-modes](rendering-modes).
@@ -96,11 +96,13 @@ const save = async () => {
 
 In Rust, `.route("/api/reports", get(api_reports).post(add_report))`, where `add_report` takes `Json(new): Json<NewReport>`, a struct that derives `serde::Deserialize`.
 
-A timer goes in `createEffect`, and is cleared by `onCleanup` there:
+A timer goes in `createEffect`, and is cleared by `onCleanup` there. `refetch()` aborts a request that is still running, so a poll skips its tick while one runs:
 
 ```tsx
 createEffect(() => {
-  const timer = setInterval(() => void reports.refetch(), 5000);
+  const timer = setInterval(() => {
+    if (!reports.loading()) void reports.refetch();
+  }, 5000);
   onCleanup(() => clearInterval(timer));
 });
 ```

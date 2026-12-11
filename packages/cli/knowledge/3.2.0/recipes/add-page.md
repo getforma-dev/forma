@@ -1,8 +1,8 @@
 # Recipe: add a server-rendered page
 
-Template: minimal (an app made by `create-app@3.2.0`). A page inside the native router's layout: [add-layout](recipes/add-layout). A dashboard page: [browser-page](recipes/browser-page).
+Template: minimal. A page inside the native router's layout: [add-layout](recipes/add-layout). A dashboard page: [browser-page](recipes/browser-page).
 
-Example: `/settings` with props `theme: string` and `count: number`. Run `forma info` first: it lists the pages, routes and Rust structs.
+Example: `/settings` with props `theme: string` and `count: number`. Run `forma info` first.
 
 ## 1. The page file
 
@@ -59,10 +59,12 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
    ```
    Compute values here, in Rust, never in JSX (BUILD-610).
 
+The title is `RenderCtx::new().with_title(..)` in the handler. Forma 3.2 has no API for a meta description or Open Graph tags: tell the user so, do not rewrite the response.
+
 ## 4. Check, then done
 
-1. In `admin/`, `forma check`. Fix each finding at its file:line; `forma explain <CODE>` shows a failing and a passing example.
-2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter.
+1. In `admin/`, `forma check`; fix each finding at its file:line (`forma explain <CODE>`).
+2. In `admin/`, `forma verify full` must exit 0: `npm run build:ssr`, `cargo build --locked`, startup binds the props, and one GET per route without a parameter in build.ts.
 
 If startup prints BIND-101, a TS field has no Rust field: see [declared-props](declared-props). `missing declared route /settings` means `routes` in build.ts lacks the path.
 
