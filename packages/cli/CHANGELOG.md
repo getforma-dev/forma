@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-076): `forma check --log` reads a log written in more
+  than one text encoding, each line in its own: UTF-8 with UTF-16 lines
+  appended (what Windows PowerShell 5.1's `2>>` does to a UTF-8 file), or
+  UTF-16 with UTF-8 lines appended (cmd's `2>>`). Its coded lines are
+  findings, and an info line names what was read (`log: it mixes text
+  encodings (UTF-8, UTF-16 LE); each line was read in its own`). When a coded
+  line still cannot be read, the check refuses (`the log server.log mixes
+  text encodings; save it as UTF-8 and run it again`). Before, one encoding
+  was picked for the whole log from its first bytes: a log that held a
+  BIND-101 line answered `no findings`, exit 0, and whether it did depended
+  on whether the part before the line had an odd or an even number of bytes.
+  A log in one encoding is read as before. The file, `--log -` and the MCP
+  check tool share the decoder.
+
 - Bug bash round 3 (BB-075): `forma check --log` and `forma verify full` know
   a tracing line whatever settings tracing-subscriber wrote its head with: no
   timer (`without_time()`), a time that holds a space, a thread name or

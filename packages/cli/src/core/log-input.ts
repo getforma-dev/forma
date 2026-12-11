@@ -14,6 +14,10 @@
 //   info line says so; text that still holds NUL bytes and names no server
 //   code (UTF-32, a binary file) is refused, never answered "no findings"
 //   (BB-040);
+// - a log in more than one of those encodings (PowerShell 5.1's `2>>` appends
+//   UTF-16 to a UTF-8 file) is read line by line, each line in its own, and an
+//   info line says so; when a coded line still cannot be read, the log is
+//   refused by name, never answered "no findings" (BB-076, D68(f));
 // - invalid UTF-8 (or UTF-16) becomes U+FFFD, and an info line says so;
 // - nothing in it is executed or echoed: only coded lines become findings, and
 //   every quoted part of them goes through the renderer.
@@ -125,10 +129,14 @@ function readRefusal(err: unknown, given: string): CliRefusal | UsageError {
  * the containment check, the stat, the open, the fstat and the read are one
  * read to the user, and every error of theirs leaves through readRefusal.
  */
+/** The log file as a refusal names it: an absolute path is root-relative, or its basename outside the root (plan §10 A1's <outside-root>). */
+function logName(src: LogSource): string {
+  return path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
+}
+
 function readLogFile(src: LogSource, max: number): { bytes: Buffer; size: number } {
   if (CONTROL.test(src.log)) throw new UsageError(`the log path ${shown(src.log)} holds a control character; forma reads no such path`, [LOG_NEXT]);
-  // An absolute path is named root-relative, or by its basename outside the root (plan §10 A1's <outside-root>).
-  const named = path.isAbsolute(src.log) ? displayPath(src.log, { root: src.root, aliases: [src.root] }) : src.log;
+  const named = logName(src);
   try {
     return readRegularCapped(containedPath(src.root, path.resolve(src.cwd, src.log)), named, max);
   } catch (err) {
@@ -262,6 +270,157 @@ function decodeUtf16(bytes: Buffer, encoding: 'utf-16le' | 'utf-16be', cut: bool
   return { text: whole, read: end, to, info };
 }
 
+/** A stretch of whole lines of a log in one encoding: the bytes [from, to). */
+interface Run {
+  encoding: LogEncoding;
+  from: number;
+  to: number;
+}
+
+const ENCODING_NAME: Record<LogEncoding, string> = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 LE', 'utf-16be': 'UTF-16 BE' };
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * Whether the 0x0A byte at `lf` ends a line that starts at `pos` in
+ * `encoding`: for UTF-16 it must be a whole code unit, 0A 00 (LE) or 00 0A
+ * (BE), on the line's own alignment. `atEnd` says whether a 0A that is the
+ * log's last byte counts for UTF-16 LE (its 00 was not written, or was cut).
+ */
+function endsLine(bytes: Uint8Array, pos: number, lf: number, encoding: LogEncoding, atEnd: boolean): boolean {
+  if (encoding === 'utf-16le') return (lf - pos) % 2 === 0 && (lf + 1 < bytes.length ? bytes[lf + 1] === 0 : atEnd);
+  if (encoding === 'utf-16be') return (lf - pos) % 2 === 1 && bytes[lf - 1] === 0;
+  return true;
+}
+
+/**
+ * The encoding of the line that starts at `pos`, after lines read as `mode`
+ * (BB-076). The bytes up to the next 0x0A are the evidence, by the rule
+ * logEncoding has for a whole log, counted from the line's own start (so the
+ * number of bytes before it never decides):
+ * - NUL bytes in every second place (40% of the pairs on one side, at most
+ *   10% on the other) and a line break that is a whole code unit: UTF-16;
+ * - no NUL byte at all after UTF-16 lines: UTF-8, unless the line may still
+ *   be UTF-16. A UTF-16 line with no character below U+0100 has no NUL byte
+ *   either: it ends in the UTF-16 line break, so a line that does is left as
+ *   it is, and so is a last line with no line break that names no server
+ *   code (nothing in it could be a finding; one odd last byte is such a
+ *   line). When a mark or an earlier line showed UTF-16 (`shown`), the bytes
+ *   must be valid UTF-8 too; when only logEncoding's count of the whole
+ *   log's head said UTF-16, this line has nothing for it;
+ * - anything else: as the lines before it (a stray NUL, a hole of them, a
+ *   UTF-16 line that is mostly not ASCII).
+ * `byNul` says the NUL bytes of this line named the encoding.
+ * Linear: the line's bytes are read once here and once by lineEnd.
+ */
+function lineEncoding(bytes: Buffer, pos: number, mode: LogEncoding, shown: boolean): { encoding: LogEncoding; byNul: boolean } {
+  const lf = bytes.indexOf(0x0a, pos);
+  const stop = lf < 0 ? bytes.length : lf + 1;
+  const pairs = (stop - pos) >> 1;
+  let even = 0;
+  let odd = 0;
+  for (let i = pos; i + 1 < stop; i += 2) {
+    if (bytes[i] === 0) even++;
+    if (bytes[i + 1] === 0) odd++;
+  }
+  const unpaired = (stop - pos) % 2 === 1 && bytes[stop - 1] === 0;
+  const same = { encoding: mode, byNul: false };
+  if (even === 0 && odd === 0 && !unpaired) {
+    if (mode === 'utf-8') return same;
+    if (lf < 0 ? !SERVER_CODE.test(bytes.toString('latin1', pos, stop)) : endsLine(bytes, pos, lf, mode, false)) return same;
+    if (!shown) return { encoding: 'utf-8', byNul: false };
+    try {
+      STRICT_UTF8.decode(bytes.subarray(pos, stop));
+      return { encoding: 'utf-8', byNul: false };
+    } catch {
+      return same;
+    }
+  }
+  if (pairs > 0 && odd >= pairs * 0.4 && even <= pairs * 0.1 && (lf < 0 || endsLine(bytes, pos, lf, 'utf-16le', true))) return { encoding: 'utf-16le', byNul: true };
+  if (pairs > 0 && even >= pairs * 0.4 && odd <= pairs * 0.1 && (lf < 0 || endsLine(bytes, pos, lf, 'utf-16be', true))) return { encoding: 'utf-16be', byNul: true };
+  return same;
+}
+
+/** Where the line that starts at `pos` in `encoding` ends (after its line break), and whether it has one. */
+function lineEnd(bytes: Uint8Array, pos: number, encoding: LogEncoding): { end: number; whole: boolean } {
+  for (let lf = bytes.indexOf(0x0a, pos); lf >= 0; lf = bytes.indexOf(0x0a, lf + 1)) {
+    if (encoding === 'utf-8') return { end: lf + 1, whole: true };
+    if (lf + 1 < bytes.length && endsLine(bytes, pos, lf, encoding, false)) return { end: encoding === 'utf-16le' ? lf + 2 : lf + 1, whole: true };
+  }
+  return { end: bytes.length, whole: false };
+}
+
+/**
+ * The log's bytes as runs of whole lines, each run in one encoding, and where
+ * its last whole line ends. The log starts in the encoding logEncoding names
+ * (a byte order mark is honoured there only, and is in no run); each line
+ * after that is read by lineEncoding. A log in one encoding is one run.
+ */
+function logRuns(bytes: Buffer): { runs: Run[]; lastLine: number } {
+  let mode = logEncoding(bytes);
+  const mark = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+  // Whether a mark or a line's own NUL bytes showed UTF-16, not only the count over the log's head.
+  let shown = mark;
+  const runs: Run[] = [];
+  let lastLine = 0;
+  for (let pos = mark ? 2 : 0; pos < bytes.length; ) {
+    const line = lineEncoding(bytes, pos, mode, shown);
+    mode = line.encoding;
+    shown ||= line.byNul;
+    const { end, whole } = lineEnd(bytes, pos, mode);
+    const run = runs[runs.length - 1];
+    if (run && run.encoding === mode) run.to = end;
+    else runs.push({ encoding: mode, from: pos, to: end });
+    if (whole) lastLine = end;
+    pos = end;
+  }
+  return { runs, lastLine };
+}
+
+/**
+ * The text of a log in more than one encoding: each run decoded in its own.
+ * A cut ends after the last whole line (a log with two runs has one). Invalid
+ * bytes become U+FFFD as in a log of one encoding, and the info lines name
+ * the encodings read, in the order they first appear.
+ */
+function decodeRuns(bytes: Buffer, runs: Run[], end: number, cut: boolean): Decoded {
+  const seen: LogEncoding[] = [];
+  let text = '';
+  let badUtf8 = false;
+  let badUtf16 = false;
+  for (const run of runs) {
+    const to = Math.min(run.to, end);
+    if (to <= run.from) break;
+    if (!seen.includes(run.encoding)) seen.push(run.encoding);
+    const part = bytes.subarray(run.from, to);
+    if (run.encoding === 'utf-8') {
+      try {
+        text += STRICT_UTF8.decode(part);
+      } catch {
+        text += new TextDecoder('utf-8').decode(part);
+        badUtf8 = true;
+      }
+      continue;
+    }
+    const units = Buffer.from(part.subarray(0, part.length & ~1));
+    if (run.encoding === 'utf-16be') units.swap16();
+    let decoded = units.toString('utf16le');
+    if (decoded.charCodeAt(0) === 0xfeff) decoded = decoded.slice(1);
+    const whole = decoded.replace(LONE_SURROGATE, '\ufffd') + (part.length % 2 === 1 ? '\ufffd' : '');
+    if (whole !== decoded) badUtf16 = true;
+    text += whole;
+  }
+  const info: string[] = [];
+  if (seen.length > 1) info.push(`log: it mixes text encodings (${seen.map((e) => ENCODING_NAME[e]).join(', ')}); each line was read in its own`);
+  else if (seen.length === 1 && seen[0] !== 'utf-8') info.push(`log: read as ${ENCODING_NAME[seen[0]]} text`);
+  if (badUtf8) info.push('log: invalid UTF-8 was replaced with U+FFFD');
+  if (badUtf16) info.push('log: invalid UTF-16 was replaced with U+FFFD');
+  return { text, read: end, to: cut ? 'line' : 'character', info };
+}
+
+const SERVER_CODES = new RegExp(SERVER_CODE.source, 'g');
+/** How many server codes `text` names. */
+const codeCount = (text: string) => text.match(SERVER_CODES)?.length ?? 0;
+
 /**
  * The text of a log's bytes, UTF-8 or UTF-16 (logEncoding). `cut` says more
  * bytes followed: the rest is not read, and a line cut in two would parse as
@@ -272,11 +431,20 @@ function decodeUtf16(bytes: Buffer, encoding: 'utf-16le' | 'utf-16be', cut: bool
  * either, it is refused, never answered "no findings"; when it does (a log
  * with a hole, as a truncating log rotation leaves), its findings are given
  * and an info line names the NUL bytes.
+ * A log whose lines are not all in one encoding is read run by run (logRuns,
+ * BB-076). The server's codes are ASCII, so every code in the log shows in
+ * its bytes with the NUL bytes taken out, whatever mix of UTF-8 and UTF-16
+ * wrote them: when those bytes name more codes than the text read from them,
+ * a coded line was not read, and the log is refused by `name` (D68(f)),
+ * never answered with fewer findings than it holds.
  */
-function decodeLog(bytes: Buffer, cut: boolean): Decoded {
+function decodeLog(bytes: Buffer, cut: boolean, name: string): Decoded {
   const encoding = logEncoding(bytes);
+  const { runs, lastLine } = logRuns(bytes);
   let decoded: Decoded;
-  if (encoding === 'utf-8') {
+  if (runs.length > 1 || (runs.length === 1 && runs[0].encoding !== encoding)) {
+    decoded = decodeRuns(bytes, runs, cut && lastLine > 0 ? lastLine : bytes.length, cut && lastLine > 0);
+  } else if (encoding === 'utf-8') {
     let kept = bytes;
     let to: Decoded['to'] = 'character';
     if (cut) {
@@ -302,6 +470,9 @@ function decodeLog(bytes: Buffer, cut: boolean): Decoded {
     }
     decoded.info.push('log: it holds NUL bytes, which are not text; a line with one may give no finding');
   }
+  if (bytes.includes(0) && codeCount(bytes.toString('latin1', 0, decoded.read).replaceAll('\0', '')) > codeCount(decoded.text)) {
+    throw new UsageError(`the log ${name} mixes text encodings; save it as UTF-8 and run it again`, [LOG_TEXT_NEXT]);
+  }
   return decoded;
 }
 
@@ -310,7 +481,8 @@ function decodeLog(bytes: Buffer, cut: boolean): Decoded {
  * path outside the root or through a link that does not resolve, CLI-019 for
  * a log a permission stops forma from reading (a folder on its way or the
  * file itself, BB-029), and a usage refusal for a missing file, one that is
- * not a regular file, '-' without stdin, or bytes that are not text.
+ * not a regular file, '-' without stdin, bytes that are not text, or a log
+ * in more than one encoding with a coded line that could not be read.
  */
 export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Promise<LogText> {
   const info: string[] = [];
@@ -334,7 +506,7 @@ export async function readLog(src: LogSource, max: number = LOG_MAX_BYTES): Prom
     bytes = cut ? r.bytes.subarray(0, max) : r.bytes;
     total = String(r.size);
   }
-  const decoded = decodeLog(bytes, cut);
+  const decoded = decodeLog(bytes, cut, src.log === LOG_STDIN ? 'on stdin' : shown(logName(src)));
   if (cut) {
     info.push(`log cut at 1 MiB: read the first ${decoded.read} of ${total} bytes, to the last whole ${decoded.to}; the rest was not read`);
   }
