@@ -4,26 +4,28 @@
 // It reads only.
 
 import { CliRefusal, UsageError } from '../core/codes.js';
-import { readBuildConfig } from '../core/entries.js';
+import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import { findProject, STACK_APP_LINE, stackAround, type Project } from '../core/project.js';
 import { showInvisible } from '../core/render.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { unifiedDiff, type FileChange } from './diff.js';
+import { planIsland } from './island.js';
 import { planPage, type MainShape } from './page.js';
 import { propsArgument } from './props-map.js';
 
 /** What the caller asks for, on either door. */
 export interface AddRequest {
-  kind: 'page';
+  kind: 'page' | 'island';
   name: string;
   route?: string;
   props?: string;
   island?: string;
   layout?: boolean;
+  page?: string;
 }
 
 /** The answer's own fields about what is added. */
-export type Added = { kind: 'page'; name: string; route: string; shape: MainShape };
+export type Added = { kind: 'page'; name: string; route: string; shape: MainShape } | { kind: 'island'; name: string; page: string };
 
 export interface AddPlan {
   project: Project;
@@ -63,16 +65,33 @@ export function planAdd(req: AddRequest, cwd: string, cliVersion: string): AddPl
   }
   assertVersionsMatch(readVersions(project, cliVersion));
   const config = readBuildConfig(project);
-  const { name } = req;
-  if (req.route === undefined) throw new UsageError('forma add page needs --route, the path of the page, such as --route /settings', HELP);
-  const { route } = req;
-  const plan = planPage(project.root, config, { name, route, props: req.props, island: req.island, layout: req.layout });
-  const command = ['forma add page', name, '--route', route, ...(req.props ? ['--props', propsArgument(req.props)] : []), ...(req.island ? ['--island', req.island] : []), '--write'];
-  return finish(project, { kind: 'page', name, route, shape: plan.shape }, plan.changes, command);
+  return req.kind === 'page' ? addPage(project, config, req) : addIsland(project, config, req);
 }
 
-function finish(project: Project, added: Added, changes: FileChange[], command: string[]): AddPlan {
+function addPage(project: Project, config: BuildConfig | null, req: AddRequest): AddPlan {
+  const { name, route, props, island, layout } = req;
+  if (route === undefined) throw new UsageError('forma add page needs --route, the path of the page, such as --route /settings', HELP);
+  if (req.page !== undefined) throw new UsageError('--page is for forma add island; a page names its island with --island', HELP);
+  const { shape, changes } = planPage(project.root, config, { name, route, props, island, layout });
+  const flags = [...(props ? ['--props', propsArgument(props)] : []), ...(island ? ['--island', island] : [])];
+  return finish(project, { kind: 'page', name, route, shape }, changes, ['forma add page', name, '--route', route, ...flags, '--write'].join(' '));
+}
+
+/** A page's name that a shell line may hold as it is. */
+const PLAIN_PAGE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+function addIsland(project: Project, config: BuildConfig | null, req: AddRequest): AddPlan {
+  const { name, page } = req;
+  if (page === undefined) throw new UsageError('forma add island needs --page, the page it goes in, such as --page home (forma info lists them)', HELP);
+  const other = (['route', 'props', 'island', 'layout'] as const).find((key) => req[key] !== undefined);
+  if (other !== undefined) throw new UsageError(`--${other} is for forma add page; an island takes --page only`, HELP);
+  const change = planIsland(project, config, { name, page });
+  const command = PLAIN_PAGE.test(page) ? `forma add island ${name} --page ${page} --write` : 'Run the same forma add island command again with --write';
+  return finish(project, { kind: 'island', name, page }, [change], command);
+}
+
+function finish(project: Project, added: Added, changes: FileChange[], command: string): AddPlan {
   const { text, replaced } = shownDiff(changes.map(unifiedDiff).join(''));
   const info = replaced ? [`the diff shows ${replaced} character${replaced === 1 ? '' : 's'} of the project's lines by name, as <U+XXXX>; --write keeps the true bytes`] : [];
-  return { project, added, changes, diff: text, info, command: command.join(' ') };
+  return { project, added, changes, diff: text, info, command };
 }
