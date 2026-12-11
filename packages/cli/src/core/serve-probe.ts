@@ -345,17 +345,18 @@ function lastPanic(lines: readonly string[]): string | undefined {
   const at = lines.reduce((found, l, i) => (PANIC.test(l) ? i : found), -1);
   if (at < 0) return undefined;
   const rest = lines.slice(at + 1);
-  const end = rest.findIndex((l) => PANIC_END.test(l));
+  const end = rest.findIndex((l, i) => PANIC_END.test(l) || (i > 0 && (ERROR_START.test(l) || tracingHead(l) !== null)));
   const text = end < 0 ? rest : rest.slice(0, end);
   return [`panicked at ${PANIC.exec(lines[at])?.[1]}`, ...text].join(' ');
 }
 
 /** What stopped the server, where one stream names it (BB-093), the surest first. */
+const ERROR_START = /^[Ee]rror\b/;
 function namedCause(lines: readonly string[]): string | undefined {
   const level = (l: string) => tracingHead(l)?.level;
   return (
     lastPanic(lines) ??
-    last(lines, (l) => /^[Ee]rror\b/.test(l)) ??
+    last(lines, (l) => ERROR_START.test(l)) ??
     last(lines, (l) => level(l) === 'ERROR') ??
     last(lines, (l) => l !== '' && level(l) === undefined)
   );
