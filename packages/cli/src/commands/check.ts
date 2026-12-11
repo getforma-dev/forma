@@ -43,7 +43,7 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { parseServerLog } from '../core/bind-parse.js';
-import { callsInfo, entriesUnknown, readBuildConfig, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
@@ -149,7 +149,10 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   // Entries that are not there, or that a permission denies: findings, not skips.
   const failed: RawDiagnostic[] = [];
   const declared = ssrEntries(config);
+  const repeated = repeatedPages(config);
   for (const entry of declared) {
+    // Two entries for one page: the lint layer's finding, on build.ts (BB-127).
+    if (repeated.has(entry.page)) continue;
     const files = entry.client === entry.entry ? [entry.entry] : [entry.entry, entry.client];
     // The file that is refused is the one named, with the check's own reason (BB-029).
     let refused: ContainmentRefusal | null = null;

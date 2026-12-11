@@ -15,7 +15,7 @@ import { CODES, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { pastTheEnd } from '../core/cursor.js';
 import { distLink, manifestFile } from '../core/build-report.js';
-import { callsInfo, pagesUnread, readBuildConfig, unreadInfo, type BuildConfig } from '../core/entries.js';
+import { callsInfo, pagesUnread, readBuildConfig, repeatedOutfile, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, projectPath, projectText, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
 import { pageStruct, readInPart, routeRegistered, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
@@ -303,9 +303,11 @@ export function appShape(
       if (r.navigation.outlet !== null) outletOwners.add(`${r.navigation.owner}\u0000${route}`);
     }
   }
+  // Two entries with one outfile are no two pages (BB-127): the first is listed.
+  const entries = config.entryPoints.filter((e, i, all) => all.findIndex((first) => first.outfile === e.outfile) === i);
   // Before a build (FORMA-397): the owners of a group whose own entry declares
   // an outlet, read once per group and only when a page needs it.
-  const entryOf = new Map(config.entryPoints.map((e) => [e.page, path.resolve(base, e.entry)]));
+  const entryOf = new Map(entries.map((e) => [e.page, path.resolve(base, e.entry)]));
   const sourceLayouts = new Map<string, Set<string>>();
   const layoutsIn = (g: BuildConfig['navigationGroups'][number]): Set<string> => {
     let found = sourceLayouts.get(g.id);
@@ -315,7 +317,7 @@ export function appShape(
     }
     return found;
   };
-  const pages: InfoPage[] = config.entryPoints.map((e) => {
+  const pages: InfoPage[] = entries.map((e) => {
     const route = routeOf(e.page);
     const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
@@ -396,6 +398,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
       info.push(...callsInfo(config, project.root), ...unreadInfo(config, 'info'));
+      for (const r of config.repeated ?? []) info.push(`${projectPath(config.file, pathCtx)}:${r.line}:${r.column}: ${repeatedOutfile(r.outfile)}`);
       const manifest = readManifest(project, pathCtx, config);
       info.push(...manifest.info);
       const scan = project.mode === 'stack' ? scanRust(project.root) : null;

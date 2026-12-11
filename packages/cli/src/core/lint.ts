@@ -40,8 +40,8 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { missingEntry } from './compiler.js';
-import { BUILD_FILE_CAP, pagesUnread, type BuildConfig } from './entries.js';
+import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
+import { BUILD_FILE_CAP, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -700,6 +700,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     seen.add(k);
     layer.diagnostics.push(d);
   };
+
+  // BB-127: the build refuses this build.ts before it reads a page.
+  for (const { outfile, line, column } of config.repeated ?? []) {
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
+  }
 
   // CHECK-103: pages the reader could not find are named once, on build.ts.
   const unreadKeys = pagesUnread(config);

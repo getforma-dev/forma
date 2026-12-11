@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-127): two `entryPoints` with one `outfile` are one error,
+  at the second `outfile` in `build.ts`. `forma check` gave a false BUILD-610 or
+  BUILD-611 in a healthy page; `forma info` listed the page twice.
+
 - Bug bash round 5 (BB-126): an entry that `build.ts` names and that does not
   exist is its page's CHECK-001, at that path, exit 2. For a browser page
   `forma check` said "no findings".

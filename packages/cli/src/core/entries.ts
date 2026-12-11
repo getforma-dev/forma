@@ -70,6 +70,8 @@ export interface BuildConfig {
   notRead?: string;
   /** Where and why build.ts does not parse (then `unread` holds PARSE_FAILURE). */
   parseError?: { line: number; column: number; message: string };
+  /** Set when entries repeat the outfile of one before them (BB-127), which the build refuses: the outfile of each, and where build.ts gives it. */
+  repeated?: Array<{ outfile: string; line: number; column: number }>;
   /** Set when build.ts calls build() more than once (BB-107): how often, the line of the call this is, and the folders the other calls write. */
   calls?: { count: number; line: number; others: string[] };
   /** Where build.ts names its entries: the `entryPoints` key, else the build call (for CHECK-103). */
@@ -119,6 +121,9 @@ function isObject(v: Value): v is { [key: string]: Value } {
  * known. An object that is not here was read whole.
  */
 const OPEN = new WeakMap<object, Set<string>>();
+
+/** The literal that each object was read from. */
+const LITERAL = new WeakMap<object, Node>();
 
 /** Whether `key` of `obj` is what build.ts gives it: set (or left out) for certain, not possibly overridden by a member the reader dropped. */
 function known(obj: { [key: string]: Value }, key: string): boolean {
@@ -258,6 +263,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
       // An inherited member never stands in for a key the object has: every key read stays known.
       if (inherits && !sure) sure = new Set(Object.keys(out));
       if (sure) OPEN.set(out, sure);
+      LITERAL.set(out, node);
       return out;
     }
     default:
@@ -522,6 +528,11 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
         page: path.posix.basename(e.outfile.replace(/\\/g, '/'), '.js'),
         ssr: e.ssr !== false,
       });
+      if (config.entryPoints.slice(0, -1).some((before) => before.outfile === e.outfile)) {
+        const literal = LITERAL.get(e);
+        const key = literal.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === 'outfile');
+        (config.repeated ??= []).push({ outfile: e.outfile, ...(startOf(key?.value ?? literal) ?? { line: 0, column: 0 }) });
+      }
     }
   } else if (entries !== undefined) config.unread.push('entryPoints');
 
@@ -656,6 +667,18 @@ export function callsInfo(config: BuildConfig, root: string): string[] {
   const dir = writes(config);
   const which = dir === null ? `at line ${config.calls.line}` : `that writes ${projectPath(dir, { root })}`;
   return [`build.ts calls build() ${config.calls.count} times; forma reads the one ${which}`];
+}
+
+/** The build's refusal of an outfile that two entries give (BB-127), in its own words. */
+export function repeatedOutfile(outfile: string): string {
+  const shown = projectText(outfile);
+  return `entryPoints: duplicate outfile ${shown.startsWith('"') ? shown : `'${shown}'`}`;
+}
+
+/** The pages whose outfile two entries give (BB-127): which entry is the page's is not known. */
+export function repeatedPages(config: BuildConfig): Set<string> {
+  const outfiles = new Set(config.repeated?.map((r) => r.outfile));
+  return new Set(config.entryPoints.filter((e) => outfiles.has(e.outfile)).map((e) => e.page));
 }
 
 /**
