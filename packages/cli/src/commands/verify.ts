@@ -118,9 +118,13 @@ export const VERIFY_NEXT = Object.freeze({
   fixThenVerify: (level: 'build' | 'full', placed: boolean) => `Fix each finding${placed ? ' at its file:line' : ''}, then run forma verify ${level} again`,
   onePage:
     'The server stops at the first page whose props do not bind, so one run shows one page: fix it and run forma verify full again',
-  /** A MANIFEST code stopped the server at start: the manifest (root-relative) is the frontend build's. */
+  /**
+   * A MANIFEST code stopped the server at start (BB-179): this run's build has
+   * just written the manifest (root-relative) from build.ts, so a rebuild
+   * changes nothing; check --log has its own line, where the build may be old.
+   */
   manifest: (file: string) =>
-    `Rebuild the frontend (npm run build:ssr in admin/, or npm run build where there is no build:ssr) so ${file} matches the server, then run forma verify full again`,
+    `Correct in admin/build.ts what the finding names (for MANIFEST-102, put the Forma packages and crates on one version, which forma info lists; for MANIFEST-104, the app name) so ${file} matches the server, then run forma verify full again`,
   /** A page no route carries and a route with no script (BB-178): build.ts's routes, not a rebuild. */
   routeJs: (buildTs: string) => `Name each server-rendered page in the js list of its route under routes in ${buildTs}, then run forma verify full again`,
   /** A FRAME-1xx code stopped the server at start: its catalogue fix, which this CLI ships (a constant, not log text). */
