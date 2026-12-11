@@ -235,7 +235,7 @@ describe('forma agents --client vscode', () => {
 describe('forma agents: the README says what a file rewritten with the entry keeps', () => {
   const README = readFileSync(path.join(ownPackageDir(), 'README.md'), 'utf8').replace(/\s+/g, ' ');
   const SENTENCE =
-    'A file that is there without a `forma-stack` entry is written again with the entry in it: its other servers and keys stay, laid out anew, and a byte order mark goes. A number JavaScript cannot hold exactly changes (one past its range becomes null), and of a key written twice only the last stays.';
+    'A file that is there without a `forma-stack` entry is written again with the entry in it: its other servers and keys stay, laid out anew, and a byte order mark goes. Keys that look like integers come first, and a number may be written another way: -0 becomes 0, and one JavaScript cannot hold exactly changes (one past its range becomes null). Of a key written twice only the last stays.';
   const added = (text: string) => mergeMcpJson(text, '.mcp.json', { command: 'node', args: ['x'] });
 
   it('holds the sentence, and each of its claims is what the merge does', () => {
@@ -245,6 +245,8 @@ describe('forma agents: the README says what a file rewritten with the entry kee
     expect(JSON.parse(kept.text)).toEqual({ a: { b: [1, 'c'] }, mcpServers: { other: { command: 'y' }, 'forma-stack': { command: 'node', args: ['x'] } } });
     expect(added('{"n": 12345678901234567890}').text).toContain('"n": 12345678901234567000');
     expect(added('{"a": 1e400}').text).toContain('"a": null');
+    expect(Object.keys(JSON.parse(added('{"mcpServers":{"b":{"command":"y"},"2":{"command":"z"}}}').text).mcpServers)).toEqual(['2', 'b', 'forma-stack']);
+    expect(added('{"z": -0, "w": 1.50}').text).toMatch(/"z": 0,\n\s*"w": 1\.5,/);
     const twice = added('{"k":1,"k":2}').text;
     expect(twice).toContain('"k": 2');
     expect(twice).not.toContain('"k": 1');
