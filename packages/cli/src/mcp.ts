@@ -45,7 +45,7 @@ import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js'
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, MESSAGE_CAP, quote, quoteArg, showInvisible } from './core/render.js';
+import { capKeepEnd, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -149,6 +149,11 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
 /** The app root forma mcp serves for this bin: see mcpLaunch. */
 export function mcpRootFromBin(bin: string): string {
   return mcpLaunch(bin).root;
+}
+
+/** BB-198's stderr line: the app served and the admin/node_modules it links to, both shown as project text (BB-120). */
+export function linkedModulesLine(root: string, modules: string): string {
+  return `forma mcp: serving ${projectText(root)}; its admin/node_modules come from ${projectText(modules)}`;
 }
 
 /** The bin this process was launched with when it is this CLI's own (BB-198), else this package's bin, whose path Node has resolved through links. */
@@ -492,7 +497,7 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   const { root, modules } = mcpLaunch(opts.bin ?? ownBin());
   assertOwnInstall(root, opts.cliVersion);
   // A linked admin/node_modules (BB-198): the launch path's app is served, and the client is told once whose install it runs.
-  if (modules !== null && opts.transport === undefined) process.stderr.write(`forma mcp: serving ${quote(root)}; its admin/node_modules come from ${quote(modules)}\n`);
+  if (modules !== null && opts.transport === undefined) process.stderr.write(`${linkedModulesLine(root, modules)}\n`);
   // The server serves <root> whatever folder the client started it in (D37),
   // so it does not stay there: the client's folder may be removed while the
   // session lives, and the app's esbuild starts its service in the folder the
