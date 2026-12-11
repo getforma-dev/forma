@@ -31,7 +31,7 @@ import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { majorMinor, nextLinesFor, ownPackageDir, projectMinor, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { npmLine, readJsonFile } from './project.js';
+import { declaresPackage, npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
@@ -605,17 +605,17 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     const written = new Set(writeAllSafe(root, changes.filter(({ merge }) => merge.state !== 'current').map(({ rel, merge }) => ({ rel, text: merge.bytes }))));
     for (const file of files) file.written = written.has(file.path);
   }
-  if (client !== undefined) {
-    let installed = false;
-    try {
-      installed = statSync(absoluteBin(root)).isFile();
-    } catch {
-      installed = false;
-    }
-    // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
-    if (!installed) {
-      next.push(npmLine({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, opts.cwd ?? root, `i -D -E @getforma/cli@${opts.cliVersion}`));
-    }
+  let cli = false;
+  try {
+    cli = statSync(absoluteBin(root)).isFile();
+  } catch {
+    cli = false;
   }
+  // The block's commands need the CLI (BB-172). npm ci brings one that is declared, and takes away one that is not.
+  const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli') === true;
+  const install = `i -D -E @getforma/cli@${opts.cliVersion}`;
+  const line = opts.check ? (client !== undefined && !cli ? install : null) : !declared ? install : cli ? null : 'ci';
+  // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
+  if (line !== null) next.push(npmLine({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, opts.cwd ?? root, line));
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next };
 }

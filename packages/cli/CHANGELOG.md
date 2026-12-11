@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 6 (BB-172): `forma agents` gives the line that installs the CLI
+  in an app whose `package.json` does not declare it (`npm ci` where it does and
+  it is not installed), with `--client` or without.
+
 - Bug bash round 6 (BB-166): an app with a `Cargo.toml` in a folder above it, as a
   cargo workspace member, is not refused with CLI-001 for its own `Cargo.lock`,
   which cargo may not read; one info line says so.
