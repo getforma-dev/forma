@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-140): where TypeScript had no file of the app (a
+  `tsconfig.json` with only project references), `forma check` says the types
+  layer is n/a and why. Before: "no findings (layers run: ... types)".
+
 - Bug bash round 5 (BB-152): nothing the app's TypeScript prints (its
   `traceResolution` trace) reaches `forma check`'s stdout, and in `forma mcp`
   nothing but the server's own answers does.
