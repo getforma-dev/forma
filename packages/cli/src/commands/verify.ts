@@ -25,7 +25,8 @@
 // A build step (npm or cargo, or a rustc or linker cargo ran) ended by a
 // signal verify did not send (the OOM killer, a kill from outside) is CLI-014
 // (decision D51), never a code finding; a signal verify forwarded keeps the
-// abort path.
+// abort path: the level it stopped adds no finding, its step is `stopped`
+// (stoppable(), BB-064), and the exit is the signal's.
 //
 // Exit: 0 when everything ran and passed (warnings allowed); 2 on findings,
 // CLI-005, CLI-007 and CLI-008; 3 on CLI-006, CLI-010, CLI-011, CLI-013,
@@ -118,6 +119,8 @@ export const VERIFY_NEXT = Object.freeze({
   busy: (pid: number, file = 'target/forma-cli/verify.pid') =>
     `Wait for forma verify (pid ${pid}) to finish, then run forma verify again. If no forma verify is running (a reboot can reuse the pid), delete ${file} and run forma verify again.`,
   signalled: CODES['CLI-014'].next as string,
+  /** A signal verify forwarded stopped the run (BB-064): nothing is wrong with the app that verify knows of. */
+  again: (level: 'build' | 'full') => `Run forma verify ${level} again`,
   /**
    * The target folder came from another app folder and cargo could not clean
    * it (BB-034). Not 'cargo clean in the app root': that fails the same way.
@@ -423,11 +426,6 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.next.push(VERIFY_NEXT.signalled);
     return false;
   }
-  if (session.abortedBy && (r.signal || r.code !== 0)) {
-    // verify forwarded a signal: the abort path reports it, as for the build.
-    st.steps.cargo = 'failed';
-    return false;
-  }
   if (failure?.environment) {
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
@@ -483,12 +481,6 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo build was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
     st.next.push(VERIFY_NEXT.signalled);
-    return null;
-  }
-  if (session.abortedBy && (r.signal || r.code !== 0)) {
-    // verify forwarded a signal (it reached rustc and the linker too): the abort
-    // path reports it, nothing else runs, and no CLI-014 is made of it.
-    st.steps.cargo = 'failed';
     return null;
   }
   // The crate name only breaks a tie between bins.
@@ -646,7 +638,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
       }
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
-      complete = await runLevels(level, project.mode === 'ts-only', live, {
+      complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
           const built = await buildLevel(project, config, manifestPath, session, env, st);
           manifest = readManifest(manifestPath);
@@ -662,7 +654,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           await serveLevel(project, config, manifest, exe, session, env, st, catalogue);
           return st.steps.bind === 'ok' && st.steps.pages === 'ok';
         },
-      });
+      }));
     } catch (err) {
       if (!(err instanceof ExecTimeout)) throw err;
       const layer: VerifyLayer = err.label.startsWith('cargo') ? 'rust' : err.label.startsWith('npm') ? 'build' : 'serve';
@@ -672,8 +664,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       await session.close();
     }
     if (session.abortedBy) {
+      // The step it stopped is marked by stoppable(); what is left to say is which signal, and to run again.
       complete = false;
       st.info.push(`stopped by ${session.abortedBy}; nothing after it ran`);
+      st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = readManifest(manifestPath);
     const changed = changedInputs(before, snapshotInputs(project.root, skip, sources));
@@ -690,7 +684,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.unshift(VERIFY_NEXT.stale(files, level));
     }
     if (errors.length && !st.next.length) st.next.push(VERIFY_NEXT.fixThenVerify(level));
-    if (level === 'build' && errors.length === 0) st.next.push(VERIFY_NEXT.full);
+    if (level === 'build' && errors.length === 0 && !session.abortedBy) st.next.push(VERIFY_NEXT.full);
     const data = renderVerify({
       level,
       done,
@@ -716,6 +710,41 @@ export interface Levels {
   tsOnly(): void;
   cargo(): Promise<string | null>;
   serve(executable: string): Promise<boolean>;
+}
+
+/**
+ * The one rule for a signal verify forwarded (BB-064, D51's abort path): a
+ * level that returns once `live()` is false was stopped, whatever it made of
+ * its child's exit. What it added to the answer (findings, info and next
+ * lines, step states) is discarded, its step is `stopped`, and it reports
+ * failure so no later level starts. A killed build script is then no
+ * VERIFY-001, a killed cargo no VERIFY-002 and a killed server no VERIFY-003,
+ * and no level needs a branch of its own for it. The dist and TypeScript-only
+ * levels start no child and wait for nothing, so no signal lands inside them.
+ */
+export function stoppable(st: RunState, live: () => boolean, levels: Levels): Levels {
+  const guard = async <T>(step: VerifyStep, stoppedAs: T, run: () => Promise<T>): Promise<T> => {
+    const mark = { diagnostics: st.diagnostics.length, info: st.info.length, next: st.next.length, steps: { ...st.steps } };
+    let result = stoppedAs;
+    try {
+      result = await run();
+    } catch (err) {
+      // Stopped between two children of one level: the session refuses the next spawn by throwing.
+      if (live() || err instanceof ExecTimeout) throw err;
+    }
+    if (live()) return result;
+    st.diagnostics.length = mark.diagnostics;
+    st.info.length = mark.info;
+    st.next.length = mark.next;
+    st.steps = { ...mark.steps, [step]: 'stopped' };
+    return stoppedAs;
+  };
+  return {
+    ...levels,
+    build: () => guard('build', false, () => levels.build()),
+    cargo: () => guard<string | null>('cargo', null, () => levels.cargo()),
+    serve: (executable) => guard('bind', false, () => levels.serve(executable)),
+  };
 }
 
 /**

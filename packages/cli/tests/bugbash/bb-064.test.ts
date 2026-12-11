@@ -18,6 +18,7 @@ import { chmodSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { stoppable, type Levels, type RunState } from '../../src/commands/verify.js';
 import { tempDir, write } from '../fixtures.js';
 import { stackApp, stubCargo, verifyEnv, WRITES_MANIFEST } from './r3-verify-app.js';
 
@@ -81,4 +82,53 @@ describe.skipIf(!POSIX)('BB-064: a signal to verify is not the app failing', () 
     expect(r.body.info.some((l) => l.startsWith('server:'))).toBe(false);
     expect(r.body.next).toEqual(['Run forma verify full again']);
   }, 60_000);
+});
+
+describe('BB-064: the one rule, where the levels run', () => {
+  const finding = { layer: 'build' as const, code: 'VERIFY-001', severity: 'error' as const, file: '', line: 0, column: 0, message: 'the build script exited with an error and named no code' };
+  /** Levels whose build and cargo each report a failure of their child, as a killed child reads. */
+  const levels = (st: RunState): Levels => ({
+    build: async () => {
+      st.steps.build = 'failed';
+      st.diagnostics.push(finding);
+      st.info.push('build: npm run build:ssr failed in 4.3 s');
+      st.next.push('npm ci in admin/ (with network approval), then forma verify again');
+      return false;
+    },
+    dist: () => true,
+    tsOnly: () => {},
+    cargo: async () => {
+      st.steps.cargo = 'ok';
+      st.info.push('cargo: 1 unit compiled in 2.0 s');
+      return '/work/app/target/debug/app';
+    },
+    serve: async () => {
+      throw new Error('process session was stopped by SIGTERM');
+    },
+  });
+  const fresh = (): RunState => ({ diagnostics: [], info: ['kept'], steps: { build: 'ok' }, next: [] });
+
+  it('a level that returns after the run was stopped leaves nothing but its step, stopped', async () => {
+    const st = fresh();
+    expect(await stoppable(st, () => false, levels(st)).build()).toBe(false);
+    expect(st).toEqual({ diagnostics: [], info: ['kept'], steps: { build: 'stopped' }, next: [] });
+  });
+
+  it('a level that passed as the signal landed is stopped too, and one that threw because the session was stopped', async () => {
+    const st = fresh();
+    expect(await stoppable(st, () => false, levels(st)).cargo()).toBeNull();
+    expect(st.steps).toEqual({ build: 'ok', cargo: 'stopped' });
+    expect(await stoppable(st, () => false, levels(st)).serve('x')).toBe(false);
+    expect(st.steps).toEqual({ build: 'ok', cargo: 'stopped', bind: 'stopped' });
+    expect(st.info).toEqual(['kept']);
+  });
+
+  it('a run that was not stopped keeps what its levels said, and their errors', async () => {
+    const st = fresh();
+    const live = stoppable(st, () => true, levels(st));
+    expect(await live.build()).toBe(false);
+    expect(st.diagnostics).toEqual([finding]);
+    expect(st.steps.build).toBe('failed');
+    await expect(live.serve('x')).rejects.toThrow('stopped by SIGTERM');
+  });
 });

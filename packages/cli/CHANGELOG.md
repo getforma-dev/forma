@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Bug bash round 3 (BB-064): a SIGTERM or SIGINT sent to `forma verify` while
+  a step runs is no longer reported as the app failing. Before, the answer
+  held `VERIFY-001` "the build script exited with an error" (or `VERIFY-003`
+  "the server exited with a signal before it listened") and the next line
+  "Fix each finding at its file:line". Now the step the signal ended is
+  `stopped` (a new step state), the step adds no finding and no info line,
+  the run says `stopped by SIGTERM; nothing after it ran`, and the one next
+  line is `Run forma verify full again`. The exit is still the signal's. One
+  rule where the levels run covers the build, cargo, bind and pages steps.
+
 - Bug bash round 3 (BB-063): `forma verify` calls an input changed by its
   content, and only when a step reads it. Before, an input was every file
   under the app root, compared by its time, so a generated file the build
