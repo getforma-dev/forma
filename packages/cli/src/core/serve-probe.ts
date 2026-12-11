@@ -27,7 +27,7 @@ import { logLevel } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
 import type { ProcessSession, Spawned } from './exec.js';
 import { ExecTimeout } from './exec.js';
-import { projectText, stripUnsafe, type RawVerifyDiagnostic } from './render.js';
+import { projectText, stripUnsafe, type RawVerifyDiagnostic, type VerifyLayer } from './render.js';
 import { VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from './verify-codes.js';
 
 export const NAVIGATION_ACCEPT = 'application/vnd.forma.navigation+json';
@@ -295,7 +295,7 @@ export async function probePages(
       const status = await get(url, route, accept, session);
       if (typeof status === 'string') {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
-        return { findings: [{ layer: 'serve', code: 'CLI-010', severity: 'error', file: '', line: 0, column: 0, message: localRefusalMessage(status) }], pages, last };
+        return { findings: [localRefusalFinding('serve', status)], pages, last };
       }
       for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
       if (status === null && exited()) return { findings, pages, last };
@@ -309,8 +309,17 @@ export async function probePages(
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** CLI-010's message where a sandbox refuses the network, with the refusal Node gave (`listen EPERM`). */
-export const localRefusalMessage = (refusal: string): string => `this sandbox refuses local connections (${refusal})`;
+/** The CLI-010 of a sandbox that refuses the network, with the refusal Node gave (`listen EPERM`): its fix is not cargo fetch's. */
+export const localRefusalFinding = (layer: VerifyLayer, refusal: string): RawVerifyDiagnostic => ({
+  layer,
+  code: 'CLI-010',
+  severity: 'error',
+  file: '',
+  line: 0,
+  column: 0,
+  message: `this sandbox refuses local connections (${refusal})`,
+  fix: 'Run forma verify outside the sandbox (with approval), or let it listen and connect on this machine (127.0.0.1); nothing in the app needs a change.',
+});
 
 /** The status of one GET; null when it got no answer, or the refusal (`connect EPERM`) of a sandbox that lets no connection out. */
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<number | string | null> {

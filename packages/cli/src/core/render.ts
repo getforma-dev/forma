@@ -825,6 +825,8 @@ export interface RawVerifyDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** A constant of this CLI, where the code's own fix is not the one. */
+  fix?: string;
   page?: string;
   route?: string;
   prop_path?: string;
@@ -899,7 +901,7 @@ export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContex
     title: renderCatalogue(entry?.title),
     message: renderMessage(raw.message, ctx),
     why: renderCatalogue(entry?.why),
-    fix: renderCatalogue(entry?.fix),
+    fix: renderCatalogue(raw.fix ?? entry?.fix),
     doc: null,
   };
   if (raw.page !== undefined) out.page = cap(stripUnsafe(raw.page), 80);

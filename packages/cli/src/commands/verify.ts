@@ -85,7 +85,7 @@ import {
   type VerifyStep,
 } from '../core/render.js';
 import { embedDirs, embedReport, readInPart, scanRust } from '../core/rust-scan.js';
-import { exitCause, localRefusalMessage, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
+import { exitCause, localRefusalFinding, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED } from '../core/verify-codes.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
@@ -379,7 +379,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
     if (npmFailed || refusal) {
       st.steps.build = 'failed';
-      st.diagnostics.push(cliFinding('CLI-010', 'build', refusal ? localRefusalMessage(refusal) : `npm run ${script} failed on the network or a permission`));
+      st.diagnostics.push(refusal ? localRefusalFinding('build', refusal) : cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
       st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
       return false;
     }
