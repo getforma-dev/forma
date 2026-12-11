@@ -222,6 +222,12 @@ describe('forma add island: refusals', () => {
     // The type that goes with it, and a name that is only used.
     expect((await refusal(() => add(withAbout(`${CORE}type ClockProps = {};\n${PAGE}${END}`)))).message).toBe(`${ABOUT} already uses the name ClockProps; pick another island name`);
     expect((await refusal(() => add(withAbout(`${CORE}const all = new Map();\n${PAGE}${END}`), { name: 'Map' }))).message).toBe(`${ABOUT} already uses the name Map; pick another island name`);
+    // Under a quoted key, which is no name that stands in the file.
+    for (const list of ["{ 'Clock': Foo }", '{ "Clock": Foo, Bar }']) {
+      const text = `${CORE}import { Foo, Bar } from './foo';\n${PAGE}await activateIslands(${list});\n${END}`;
+      expect(await refusal(() => add(withAbout(text), { write: true }))).toMatchObject({ name: 'UsageError', message: `${ABOUT} already registers an island Clock; pick another island name` });
+    }
+    expect((await refusal(() => add(root, { name: 'Promise' }))).message).toBe("the island name Promise is JavaScript's own name, and no component to the build; pick another");
     // The pages of a navigation group share one build of their islands (BUILD-827).
     const router = scaffold('native-router');
     expect((await refusal(() => add(router, { name: 'LayoutCounter' }))).message).toBe(

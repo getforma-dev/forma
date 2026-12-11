@@ -17,8 +17,8 @@ import { COMMANDS } from '../src/core/commands.js';
 import { parseBuildConfig } from '../src/core/entries.js';
 import { ANSWER_CAP, CHECK_NEXT, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
-import { useNames } from '../src/gen/page.js';
 import { planProps } from '../src/gen/props-map.js';
+import { usedAsValue, useNames } from '../src/gen/rust-names.js';
 import { makeTsOnly, tempDir, write } from './fixtures.js';
 import { forma, read, refusal, scaffold } from './scaffold-app.js';
 
@@ -145,19 +145,54 @@ describe('forma add page: refusals', () => {
     }
   });
 
-  it('a snippet too long for one answer says that it is cut', async () => {
+  it('a snippet too long for one answer is cut there, says where all of it is, and the text form prints all of it', async () => {
     const root = scaffold('minimal');
     writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
     const props = Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',');
-    const text = await forma(root, ['add', 'page', 'settings', '--route', '/settings', '--props', props, '--json']);
-    expect(text.out.length).toBeLessThanOrEqual(ANSWER_CAP);
-    expect(String(JSON.parse(text.out).snippet).split('\n').at(-1)).toMatch(/^\(the snippet is cut to \d+ of its \d+ lines\)$/);
+    const argv = ['add', 'page', 'settings', '--route', '/settings', '--props', props];
+    const json = await forma(root, [...argv, '--json']);
+    expect(json.out.length).toBeLessThanOrEqual(ANSWER_CAP);
+    const cut = JSON.parse(json.out) as { snippet: string; next: string[] };
+    expect(cut.snippet.split('\n').at(-1)).toMatch(/^\(the snippet is cut to \d+ of its \d+ lines\)$/);
+    expect(cut.next).toEqual(['Run the same forma add command in a shell, without --json: it prints the whole snippet, to place by hand']);
+    const text = (await forma(root, argv)).err;
+    expect(text).toContain('next: Place the printed snippet by hand, then run forma check and forma verify full\n');
+    expect(text).not.toContain('the snippet is cut');
+    for (const part of ["    settings: 'src/settings/app.tsx',\n", `xx63: String::new()`, 'async fn settings(State(state): State<Arc<AppState>>) -> Response {']) expect(text).toContain(part);
+    expect(text.trimEnd().endsWith('}')).toBe(true);
   });
 
   it('PageProps imported in another form is imported', async () => {
     const root = scaffold('minimal');
     writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('use forma_ir::PageProps;', 'use forma_ir::{parser, PageProps};'));
     expect((await add(root)).exit).toBe(0);
+  });
+
+  it('CLI-004 where src/main.rs does not import a name that the code of the page stands on', async () => {
+    const common = ['axum::extract::State', 'axum::http::header', 'axum::http::StatusCode', 'axum::response::IntoResponse', 'axum::response::Response', 'axum::routing::get', 'forma_server::PageHandle', 'forma_server::RenderCtx', 'std::sync::Arc', 'forma_ir::PageProps'];
+    const shell = ['forma_server::PageConfig', 'forma_server::RouteMode', 'forma_server::render_browser_shell'];
+    for (const [template, paths] of [['minimal', [...common, ...shell]], ['native-router', common]] as const) {
+      const root = scaffold(template);
+      const main = read(root, 'src/main.rs');
+      const end = main.indexOf('#[derive(Embed)]');
+      for (const full of paths) {
+        const name = full.split('::').at(-1)!;
+        const uses = main.slice(0, end).replace(new RegExp(`\\b${name}\\b`), `${name} as Other`);
+        expect(uses, name).toContain(`${name} as Other`);
+        // Inside a function it is no import of the file's.
+        writeFileSync(path.join(root, 'src/main.rs'), `${uses}${main.slice(end)}\nfn other() {\n    use ${full};\n}\n`);
+        const err = (await refusal(() => add(root))) as CliRefusal;
+        expect([err.code, err.message], full).toEqual(['CLI-004', `src/main.rs does not import ${full}, which the code of the page stands on; the generator wrote nothing`]);
+        expect(err.detail?.sites).toEqual([{ file: 'src/main.rs', anchor: `use ${full};`, found: 0, where: 'at the top, with the other use lines' }]);
+        expect(String(err.detail?.snippet), full).toContain(`// src/main.rs, at the top, with the other use lines:\nuse ${full};\n`);
+      }
+      // All the ways to import them.
+      const forms = `use axum::extract::*;\nuse ::axum::{http::{self, header::{self}}, response::{Response, IntoResponse}, routing::{get}, Router};\nuse http::StatusCode;\nuse std::sync::{self, Arc};\nuse forma_server::{pages::{PageHandle}, *};\n`;
+      const rest = main.slice(0, end).replace(/use axum::\{[^;]*;\n/, '').replace(/use std::sync::Arc;\n/, '').replace('PageHandle, RenderCtx, ', '');
+      expect(rest).not.toMatch(/axum|RenderCtx|Arc/);
+      writeFileSync(path.join(root, 'src/main.rs'), `${forms}${rest}${main.slice(end)}`);
+      expect((await add(root)).exit, template).toBe(0);
+    }
   });
 
   it('what the app already has is refused before a line that has no place', async () => {
@@ -337,6 +372,54 @@ describe('forma add page: reserved names (D60)', () => {
     expect((await add(minimal, { name: 'routing', route: '/routing' })).exit).toBe(0);
   });
 
+  it('refuses a name that a pattern of src/main.rs binds, or that stands there for a value: the route would serve it', async () => {
+    // The templates' own locals.
+    for (const template of ['minimal', 'native-router'] as const) {
+      const root = scaffold(template);
+      for (const name of ['home_page', 'about_page']) {
+        expect(await refusal(() => add(root, { name, route: '/hp' }))).toMatchObject({ name: 'UsageError', message: `src/main.rs already uses the name ${name}; pick another page name or --route` });
+      }
+    }
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs');
+    const before = '    let state = Arc::new(AppState {';
+    for (const line of [
+      'let status = std::env::var("APP_STATUS").unwrap_or_else(|_| "starting".to_string());\n    println!("status: {status}");',
+      'let mut status: String = String::new();',
+      'let (status, _other) = (1, 2);',
+      'let Some(status) = std::env::args().next() else { return };',
+      'let Limits { status, .. } = limits();',
+      'let Limits { most: ref status } = limits();',
+      'for status in 0..3 {}',
+      'match 1 { 0 => {} status if status > 0 => {} _ => {} }',
+      'let f = |status: u8| ();',
+      'fn f(status: u8) {}',
+      'let r#status = 1;',
+      'tokio::select! { status = ready() => {} }',
+    ]) {
+      writeFileSync(path.join(root, 'src/main.rs'), main.replace(before, `    ${line}\n${before}`));
+      expect((await refusal(() => add(root, { name: 'status', route: '/status', write: true }))).message, line).toBe('src/main.rs already uses the name status; pick another page name or --route');
+    }
+    expect(existsSync(path.join(root, 'admin/src/status'))).toBe(false);
+    // The struct of the page, under a name that is imported.
+    writeFileSync(path.join(root, 'src/main.rs'), `use crate::props::SettingsProps;\n${main}`);
+    expect((await refusal(() => add(root))).message).toBe('src/main.rs already imports SettingsProps; pick another page name or --route');
+    // A field, a path, a macro, an attribute, a label, an argument by name, a comment or a string is no such name.
+    writeFileSync(
+      path.join(root, 'src/main.rs'),
+      main.replace(before, `    // let status = 1;\n    #[status(status, a = [status])]\n    let _s = S { status: a.status, b: status::new(), c: x::status() };\n    status!("status {}", 1, status = 2);\n    'status: loop { break 'status; }\n${before}`),
+    );
+    expect((await add(root, { name: 'status', route: '/status' })).exit).toBe(0);
+  });
+
+  it('looks for a name in one pass, whatever stands there', () => {
+    const text = `${'('.repeat(200_000)}${'a: '.repeat(200_000)}`;
+    const start = performance.now();
+    expect(usedAsValue(`${'{ a: 1 '.repeat(100_000)}`, 'a')).toBe(false);
+    expect(usedAsValue(text, 'a')).toBe(true);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   it('reads use trees: nested braces, aliases, self, globs and pub use', async () => {
     const names = useNames(
       ['use a::{b::{c, d as e}, f::{self, g}, h::*};', 'pub use x::y as _;', 'pub(crate) use std::io;', 'use r#try::r#match;', '// use not::this;', 'let used = 1;'].join('\n'),
@@ -500,6 +583,26 @@ describe('forma add page: the lines it edits', () => {
     expect(after).toMatch(/\n}\n\n\/\/\/ No icon\.\n#\[allow\(\n    dead_code,\n\)\]\nasync fn favicon\(\)/);
   });
 
+  it('what it adds before an item goes above a comment of it that has blank lines', async () => {
+    const two = '/* two\n\nlines */\n';
+    for (const [above, put] of [
+      [two, two],
+      [`/// Notes.\n${two}#[rustfmt::skip]\n`, `/// Notes.\n${two}#[rustfmt::skip]\n`],
+      // One that starts after the code of a line: below it.
+      [`const NONE: &str = "a\n\nb"; ${two}`, ''],
+    ] as const) {
+      const root = scaffold('minimal');
+      writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('struct AppState {', `${above}struct AppState {`).replace('async fn favicon()', `${above.replace('NONE', 'MORE')}async fn favicon()`));
+      await add(root, { write: true });
+      const after = read(root, 'src/main.rs');
+      expect(after).toContain(`pub struct SettingsProps {}\n${put === '' ? '' : `\n${put}`}struct AppState {`);
+      expect(after).toContain(`\n}\n\n${put}async fn favicon()`);
+      expect(after).toMatch(/\n\nasync fn settings\(|\*\/\nasync fn settings\(/);
+      expect(after.replace(/\/\*[^]*?\*\//g, '')).toContain('pub struct SettingsProps {}');
+      expect(after.replace(/\/\*[^]*?\*\//g, '')).toContain('async fn settings(');
+    }
+  });
+
   it('a file with no line feed at its end keeps it so, and the diff says it', async () => {
     const root = scaffold('minimal');
     const build = read(root, 'admin/build.ts').replace(/\n$/, '');
@@ -540,6 +643,36 @@ describe('forma add page: the lines it edits', () => {
     expect((await add(root)).data.diff).toContain("+    '/settings': { js: ['settings'], css: [STYLES] },");
     writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
     expect(String(((await refusal(() => add(root))) as CliRefusal).detail?.snippet)).toContain("    '/settings': { js: ['settings'], css: ['app'] },");
+  });
+
+  it("a route gets its neighbour's css from an entry of many lines, and the answer says when it got none", async () => {
+    const root = scaffold('minimal');
+    const build = read(root, 'admin/build.ts');
+    const about = "    '/about': { js: ['about'], css: ['app'] },\n";
+    const none = "admin/build.ts's last route does not say its css in a form forma reads, so /settings has css: [], which is no stylesheet: put its css there";
+    for (const [entry, css, info] of [
+      ["    '/about': {\n      js: ['about'],\n      css: ['app'],\n    },\n", "css: ['app']", []],
+      ["    '/about': {\n      'css': [\n        'app', // all\n        STYLES,\n      ],\n      js: ['about'],\n    }\n", "css: ['app', STYLES]", []],
+      ["    '/about': {js:['about'],css:styles('app')},\n", "css: styles('app')", []],
+      ["    '/about': { js: ['about'], css: [] },\n", 'css: []', []],
+      ["    '/about': aboutRoute,\n", 'css: []', [none]],
+      ["    '/about': {\n      ...shared,\n    },\n", 'css: []', [none]],
+      ['    ...more,\n', 'css: []', [none]],
+    ] as const) {
+      expect(build).toContain(about);
+      writeFileSync(path.join(root, 'admin/build.ts'), build.replace(about, entry));
+      const { data } = await add(root);
+      expect(data.diff, entry).toMatch(new RegExp(`^\\+    '/settings': \\{ js: \\['settings'\\], ${css.replace(/[[\]()]/g, '\\$&')} \\},$`, 'm'));
+      expect(data.info, entry).toEqual(info);
+    }
+  });
+
+  it('a page whose component would be Promise is refused: the build does not take it for one', async () => {
+    expect(await refusal(() => add(scaffold('minimal'), { name: 'promise', route: '/promise' }))).toMatchObject({
+      name: 'UsageError',
+      message: "the page name promise gives a component named Promise, which is JavaScript's own name and no component to the build; pick another",
+    });
+    expect((await refusal(() => add(scaffold('minimal'), { island: 'Promise' }))).message).toBe("--island Promise is JavaScript's own name, and no component to the build; pick another");
   });
 
   it('its next line keeps a $ of a field name from the shell', async () => {
