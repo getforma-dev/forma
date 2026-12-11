@@ -34,7 +34,7 @@ async function check(root: string) {
 /** What esbuild says of the page, as the app's build calls it. */
 async function build(root: string): Promise<string[]> {
   try {
-    await esbuild.build({ entryPoints: [path.join(root, 'admin', 'src', 'home', 'app.tsx')], bundle: true, write: false, outdir: path.join(root, 'out'), format: 'esm', packages: 'external', jsx: 'transform', jsxFactory: 'h', logLevel: 'silent' });
+    await esbuild.build({ entryPoints: [path.join(root, 'admin', 'src', 'home', 'app.tsx')], bundle: true, write: false, outdir: path.join(root, 'out'), format: 'esm', packages: 'external', jsx: 'transform', jsxFactory: 'h', minify: true, logLevel: 'silent' });
     return [];
   } catch (err) {
     return (err as { errors: Array<{ text: string }> }).errors.map((e) => e.text);
@@ -161,5 +161,48 @@ describe("BB-169: a navigation group's client file that is not there", () => {
 
   it('control: a build that renders no page on the server opens none', async () => {
     expect((await check(groupApp("[{ id: 'main', owners: ['home'], client: 'src/gone.ts' }]", false))).found).toEqual([]);
+  });
+});
+
+describe('BB-169: what the build makes of an import is what check makes of it', () => {
+  it.each([
+    ['require()', "export const a = require('./gone');\n", 1, 26],
+    ['import() with a plain template literal', 'export const later = () => import(`./gone`);\n', 1, 35],
+    ['import() on a test that the app makes', "declare const wide: boolean;\nif (wide) import('./gone');\n", 2, 18],
+    ['a name that an inner name hides in one place only', "import { A } from './gone';\nexport const f = (A: number) => A;\nexport const g = () => A;\n", 1, 19],
+  ])('%s of a file that is not there', async (_what, home, line, column) => {
+    const root = app(home);
+    expect(await build(root)).toEqual([GONE]);
+    expect((await check(root)).found.map((d) => [d[0], d[5], d[6], d[7]])).toEqual([['CHECK-001', line, column, GONE]]);
+  });
+
+  it.each([
+    ['an enum member', "import { A } from './only';\nexport enum K { A, B = A }\nexport const a: A = 1;\n"],
+    ['a parameter', "import { A } from './only';\nexport const f = (A: number): A => A;\nexport class C { constructor(private A: A) {} m(A: A) { return A; } }\n"],
+    ['an inner const', "import { A } from './only';\nexport function f() { const A: A = 1; return A; }\n"],
+    ['a declared class', "import { A } from './only';\ndeclare class K extends A {}\nexport const k = (x: K) => x;\n"],
+    ['a declared const and a declared property', "import { A } from './only';\ndeclare const b: { [A: string]: A };\nexport class C { declare A: A; [A: string]: unknown; }\nexport const c = b;\n"],
+    ['a declared module', "import { A } from './only';\ndeclare module 'x' { export const b: A; export class C extends A {} }\n"],
+    ['an overload', "import { A } from './only';\nexport function f(A: A): void;\nexport function f(...all: unknown[]) { return all; }\nexport abstract class C { abstract m(A: A): void; }\n"],
+    ['a type of that name', "import { A } from './only';\nexport type B = A;\nexport type C<A> = A[];\n"],
+    ['another name that is exported as it', "import { A } from './only';\nconst b: A = 1;\nexport { b as A };\n"],
+    ['a label', "import { A } from './only';\nexport const b: A = 1;\nA: for (;;) { break A; }\n"],
+    ['an element of the page', "import { a } from './only';\nexport const b: a = 1;\nexport const view = <a>x</a>;\n"],
+  ])('control: a type whose name is also %s', async (_what, home) => {
+    const root = app(home, { 'only.d.ts': 'export type A = number;\nexport type a = number;\n' });
+    expect(await build(root)).toEqual([]);
+    expect((await check(root)).found).toEqual([]);
+  });
+
+  it.each([
+    ['if (false)', "if (false) {\n  import('./gone');\n}\n"],
+    ['if (true) ... else', "if (true) console.log(1);\nelse import('./gone');\n"],
+    ['false &&', "false && import('./gone');\n"],
+    ['a const that is false', "const DEBUG = false;\nexport const a = DEBUG ? import('./gone') : null;\n"],
+    ['NODE_ENV', "declare const process: { env: Record<string, string> };\nif (process.env.NODE_ENV !== 'production') import('./gone');\n"],
+  ])('control: import() that the build drops, %s', async (_what, home) => {
+    const root = app(home);
+    expect(await build(root)).toEqual([]);
+    expect((await check(root)).found).toEqual([]);
   });
 });
