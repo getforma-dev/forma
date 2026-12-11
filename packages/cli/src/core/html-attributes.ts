@@ -8,7 +8,7 @@
 // strokeWidth).
 
 const HTML = `abbr accept accept-charset accesskey action allow allowfullscreen alpha alt as async
-autocapitalize autocomplete autocorrect autofocus autoplay blocking charset checked cite class closedby
+autocapitalize autocomplete autocorrect autofocus autoplay blocking capture charset checked cite class closedby
 color colorspace cols colspan command commandfor content contenteditable controls coords crossorigin data
 datetime decoding default defer dir dirname disabled download draggable enctype enterkeyhint exportparts
 fetchpriority for form formaction formenctype formmethod formnovalidate formtarget headers height hidden
@@ -36,6 +36,18 @@ clippathunits filterunits primitiveunits stddeviation in in2 result operator mod
 const fold = (name: string) => name.toLowerCase().replaceAll('-', '');
 
 const NAMES: ReadonlySet<string> = new Set(`${HTML} ${SVG}`.split(/\s+/).map(fold));
+
+/** SVG's hyphenated names by their folded form: in an <svg> the compiler reads only that spelling (BUILD-610). */
+const SVG_HYPHENATED: ReadonlyMap<string, string> = new Map(
+  SVG.split(/\s+/)
+    .filter((name) => name.includes('-'))
+    .map((name) => [fold(name), name]),
+);
+
+/** SVG's spelling of a camelCase name of a hyphenated SVG attribute (vectorEffect: vector-effect), or null. */
+export function svgSpelling(name: string): string | null {
+  return /[A-Z]/.test(name) ? (SVG_HYPHENATED.get(fold(name)) ?? null) : null;
+}
 
 /** Whether a JSX property name is a standard attribute of HTML or SVG, as HTML writes it or in its camelCase form. */
 export function standardAttribute(name: string): boolean {

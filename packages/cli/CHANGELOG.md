@@ -12,7 +12,8 @@
   is a link to another checkout's, and says once on stderr where its node_modules come from.
 
 - Bug bash round 8 (BB-197): the jsx.d.ts fix line of a TS2322 is for a standard HTML or SVG
-  attribute only; any other name (key, defaultValue, a misspelling) is to be corrected or removed.
+  attribute only (capture included); any other name (key, defaultValue, a misspelling) is to be corrected
+  or removed. A camelCase SVG name (vectorEffect) gets the line with SVG's spelling (vector-effect).
 
 - Bug bash round 7 (DOC-22): recipes/browser-page registers a new page in the
   dashboard's `PALETTE_ITEMS` too (what Cmd+K finds).
