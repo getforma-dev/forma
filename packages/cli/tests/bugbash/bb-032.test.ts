@@ -9,7 +9,7 @@
 //
 // The answer: --check lists a file over the cap as stale ('larger than forma
 // reads'), exit 2; the write door refuses with a code before the first write:
-// CLI-020 (D65b), "Cannot edit this file safely (not UTF-8 text, or larger
+// CLI-021 (D65b), "Cannot edit this file safely (not UTF-8 text, or larger
 // than forma reads)", exit 2.
 
 import { chmodSync, closeSync, existsSync, ftruncateSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -102,7 +102,7 @@ describe('agents reads its files with a cap (BB-032)', () => {
     const body = JSON.parse(r.out) as AgentsAnswer;
     expect(body.kind).not.toBe('failure');
     // D65(b): the code for a file forma cannot edit safely, not CLI-004 ("Anchor not unique").
-    expect(body.code).toBe('CLI-020');
+    expect(body.code).toBe('CLI-021');
     expect(r.exit).toBe(2);
     expect(body.message).toContain('AGENTS.md');
     expect(body.message).toContain('larger than forma reads');
@@ -113,7 +113,7 @@ describe('agents reads its files with a cap (BB-032)', () => {
     expect(existsSync(path.join(root, 'CLAUDE.md'))).toBe(false);
   });
 
-  it('the write door at the unit: one byte over the cap is CLI-020 (D65b), exit 2, for AGENTS.md and for CLAUDE.md', () => {
+  it('the write door at the unit: one byte over the cap is CLI-021 (D65b), exit 2, for AGENTS.md and for CLAUDE.md', () => {
     for (const rel of ['AGENTS.md', 'CLAUDE.md']) {
       const root = makeStack(tempDir());
       writeFileSync(path.join(root, rel), '# mine\n');
@@ -124,14 +124,14 @@ describe('agents reads its files with a cap (BB-032)', () => {
       } catch (err) {
         caught = err;
       }
-      expect(caught, rel).toMatchObject({ code: 'CLI-020', exit: 2 });
+      expect(caught, rel).toMatchObject({ code: 'CLI-021', exit: 2 });
       expect((caught as Error).message, rel).toContain(`${rel} is larger than forma reads (4 MiB)`);
       expect(statSync(path.join(root, rel)).size).toBe(SOURCE_FILE_CAP + 1);
     }
   });
 
-  it('forma explain CLI-020 names the file over the read cap as one of its sources', () => {
-    const data = explainOwnCode(loadBundle('3.2.0'), 'CLI-020')!;
+  it('forma explain CLI-021 names the file over the read cap as one of its sources', () => {
+    const data = explainOwnCode(loadBundle('3.2.0'), 'CLI-021')!;
     expect(data.why).toContain('larger than forma reads (4 MiB)');
     expect(data.why).toContain('over the read cap');
   });

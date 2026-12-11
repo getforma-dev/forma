@@ -89,7 +89,7 @@ describe('BB-050: forma agents keeps every byte outside its region', () => {
         const other = rel === 'AGENTS.md' ? 'CLAUDE.md' : 'AGENTS.md';
         for (const check of [true, false]) {
           const err = refusal(() => syncAgents(root, { cliVersion: CLI, check }));
-          expect(err.code).toBe('CLI-020');
+          expect(err.code).toBe('CLI-021');
           expect(err.message).toContain(rel);
           expect(err.next).toHaveLength(1);
           expect(err.next[0]).toContain('UTF-8');

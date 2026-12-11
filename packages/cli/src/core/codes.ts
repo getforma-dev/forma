@@ -26,7 +26,9 @@ export type CliCode =
   | 'CLI-017'
   | 'CLI-018'
   | 'CLI-019'
-  | 'CLI-020';
+  // CLI-020 is unassigned: a test on main uses it as a code nobody defines
+  // (tests/explain-own.test.ts). D65(b)'s code is CLI-021.
+  | 'CLI-021';
 
 export interface CodeInfo {
   meaning: string;
@@ -80,7 +82,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   // (BB-050), and 'larger than forma reads' is the write door's refusal of a
   // file over the read cap (BB-032: it is refused, not read whole and
   // appended to).
-  'CLI-020': {
+  'CLI-021': {
     meaning: 'Cannot edit this file safely (not UTF-8 text, or larger than forma reads)',
     exit: 2,
     next: 'Save <file> as UTF-8 text under 4 MiB, then re-run',

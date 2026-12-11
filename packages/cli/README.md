@@ -79,7 +79,7 @@ marker pair (keep one pair, then re-run); `CLI-009` when a different
 hard link; `CLI-018` when `forma new`'s folder already exists (it is left
 untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
-denied or a read-only file system); and `CLI-020` when `AGENTS.md` or
+denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
 `CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL
 bytes), or when a file `forma agents` would merge into is larger than forma
 reads (4 MiB): save it as UTF-8 text under 4 MiB, then re-run. Every code is
@@ -209,7 +209,7 @@ next line to run.
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
 | `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
-| `CLI-020` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
+| `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
 RENDER or rustc) as a `VERIFY` finding, exit 2:

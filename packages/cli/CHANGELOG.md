@@ -157,7 +157,7 @@
   client config and each skill file through one descriptor with a 4 MiB cap
   (BB-032), instead of whole. Under `--check` a file over the cap is listed
   as stale (`larger than forma reads`), exit 2; the write door refuses with
-  `CLI-020` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
+  `CLI-021` (D65b, exit 2) before it writes anything; a skill copy over the cap is a differing
   copy (`CLI-009`). A folder on the way that cannot be searched refuses with
   `CLI-019` and the root-relative path, where it was an uncoded internal error
   with an absolute path. The Rust scan and the types layer's file stamp use
@@ -754,7 +754,7 @@
   `@AGENTS.md` line) stays as it was, also in a file that is not valid UTF-8
   (Latin-1 text kept its accents as `EF BF BD` before). A file that starts
   with a UTF-16 or UTF-32 byte order mark, or holds NUL bytes, is refused with
-  `CLI-020` before any write (next: save it as UTF-8), also under `--check`.
+  `CLI-021` before any write (next: save it as UTF-8), also under `--check`.
   A `.mcp.json` that is not valid UTF-8 is `CLI-009` (merge by hand), and a
   skill copy is compared byte for byte. The region is the two markers and
   what lies between them: white space that shares a marker's line (a UTF-8
@@ -771,12 +771,12 @@
   the spread still wins. A method named like an option makes that option
   unread. Inside `ssrEntryPoints`, `routes`, `navigationGroups` and an entry
   object, a dropped member or a value that is not a literal names its key.
-- New code `CLI-020` (D65b): "Cannot edit this file safely (not UTF-8 text,
+- New code `CLI-021` (D65b): "Cannot edit this file safely (not UTF-8 text,
   or larger than forma reads)", exit 2, next "Save <file> as UTF-8 text under
   4 MiB, then re-run". `forma agents` refuses an `AGENTS.md` or `CLAUDE.md`
   that is UTF-16 or UTF-32 text, or holds NUL bytes, with it (BB-050), in
   place of `CLI-004`, whose meaning is "Anchor not unique". `forma explain
-  CLI-020` answers, and the README table lists it.
+  CLI-021` answers, and the README table lists it.
 - Bug bash round 2 (BB-052): a `tsconfig.json` the types layer could not read
   (permission denied) makes the layer n/a with one info line ("tsconfig.json
   was not read: it could not be read"), as `tsc` stops there, instead of a

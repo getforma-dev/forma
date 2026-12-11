@@ -7,7 +7,7 @@
 // - Only the region between the BEGIN and END markers of AGENTS.md is ever
 //   replaced; every byte outside it stays. CLAUDE.md gains one @AGENTS.md line
 //   when it has none, and nothing else. Both are spliced as bytes, never
-//   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-020 (D65b).
+//   decoded and re-encoded (BB-050); a UTF-16 or UTF-32 file is CLI-021 (D65b).
 // - Only named clients get files. claude: .mcp.json at the root and in admin/
 //   (D39), merging only the forma-stack key; a differing forma-stack entry is
 //   CLI-009 and nothing is written. codex and claude-desktop keep their configs
@@ -18,7 +18,7 @@
 //   gets an MCP file or entry: claude gets the block, the import and the skill;
 //   every client is told that MCP arrives in 3.2.2.
 // - Every target is checked before the first write (CLI-017, CLI-009, CLI-004,
-//   CLI-020, which is also a file over the read cap: BB-032), and every changing file is staged as a temp file beside its
+//   CLI-021, which is also a file over the read cap: BB-032), and every changing file is staged as a temp file beside its
 //   target before the first rename (CLI-019: safe-write.ts writeAllSafe,
 //   BB-035), so a refusal leaves every file as it was.
 
@@ -161,14 +161,14 @@ function eolOf(text: string): string {
  * Refuses a file forma cannot place ASCII lines in (BB-050): one that starts
  * with a UTF-16 or UTF-32 byte order mark, or holds a NUL byte (UTF-16 and
  * UTF-32 text without a mark, or a binary file). A UTF-8 line added to it
- * would leave a file valid in neither encoding. CLI-020 (D65b, in place of
+ * would leave a file valid in neither encoding. CLI-021 (D65b, in place of
  * CLI-004): the file is saved as UTF-8 text, then the command is re-run.
  */
 function refuseUnplaceable(rel: string, bytes: Buffer): void {
   const mark = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
   if (!mark && !bytes.includes(0)) return;
   throw new CliRefusal(
-    'CLI-020',
+    'CLI-021',
     `${rel} is not UTF-8 text (${mark ? 'it starts with a UTF-16 or UTF-32 byte order mark' : 'it holds NUL bytes'}); forma adds its lines only to a file it can edit byte for byte, and changed nothing`,
     [`Save ${rel} as UTF-8 text under 4 MiB, then re-run`],
   );
@@ -527,14 +527,14 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032). --check answers it as
   // stale; the write door refuses before the first write, since nothing can
-  // be merged into a file that was not read: CLI-020 (D65b), the code of a
+  // be merged into a file that was not read: CLI-021 (D65b), the code of a
   // file forma cannot edit safely. A file that was read is merged by its
   // bytes (BB-050).
   const merged = (rel: string, merge: (existing: Buffer | null) => ByteMerge): Change => {
     const existing = readSafeBytes(root, rel);
     if (existing !== TOO_LARGE) return { rel, merge: merge(existing) };
     if (opts.check) return { rel, merge: { bytes: Buffer.alloc(0), state: 'stale', detail: TOO_LARGE_DETAIL } };
-    throw new CliRefusal('CLI-020', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
+    throw new CliRefusal('CLI-021', `${rel} is ${TOO_LARGE_DETAIL} (${SAFE_READ_CAP / 1_048_576} MiB), so forma merges nothing into it and wrote nothing`, [
       `Save ${rel} as UTF-8 text under ${SAFE_READ_CAP / 1_048_576} MiB, then re-run`,
     ]);
   };

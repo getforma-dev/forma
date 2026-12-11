@@ -781,13 +781,13 @@ main.push(
     },
   },
   {
-    // D65(b): CLI-020, the code for a file forma cannot edit safely.
-    id: 'minimal/agents/oversized/CLI-020',
+    // D65(b): CLI-021, the code for a file forma cannot edit safely.
+    id: 'minimal/agents/oversized/CLI-021',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'agents-md-oversized', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      codes: ['CLI-020'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-020' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
+      codes: ['CLI-021'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-021' }, contains: { message: ['AGENTS.md is larger than forma reads (4 MiB), so forma merges nothing into it and wrote nothing'] } },
       files: { absent: ['CLAUDE.md'] },
       forbid: [NO_ABS_PATH],
     },
@@ -1343,14 +1343,14 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: ['compiler layer n/a: admin/build.ts was not read: it is larger than the CLI reads'] },
   },
 
-  // BB-050, D65(b): forma agents refuses a UTF-16 CLAUDE.md with CLI-020 before it writes anything.
+  // BB-050, D65(b): forma agents refuses a UTF-16 CLAUDE.md with CLI-021 before it writes anything.
   {
     id: 'encoding/agents/claude-md-utf16',
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: [], plant: 'claude-md-utf16', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      codes: ['CLI-020'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-020' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8 text under 4 MiB, then re-run'] } },
+      codes: ['CLI-021'],
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-021' }, contains: { message: ['CLAUDE.md is not UTF-8 text'], next: ['Save CLAUDE.md as UTF-8 text under 4 MiB, then re-run'] } },
       files: { absent: ['AGENTS.md'] },
       forbid: [NO_ABS_PATH],
     },
