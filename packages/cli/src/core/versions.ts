@@ -9,13 +9,13 @@
 // that off.
 
 import { spawn } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToml, type TomlValue } from './cargo.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
-import { cap, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
+import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -273,8 +273,43 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   };
 }
 
+/** npm's rule for a package name, scoped or not: only such a name is looked for above the app. */
+const NPM_NAME = /^(?:@[a-z0-9~][\w.~-]*\/)?[a-z0-9~][\w.~-]*$/i;
+/** The most dependencies of the app's package.json looked for. */
+const WORKSPACE_DEPS = 1024;
+
+/**
+ * BB-195: a dependency of the app's package.json that is a package of the
+ * workspace above it, by name: a link in the node_modules of a folder above
+ * the app into that folder, as npm and yarn link their members. Null when
+ * there is none. Links only: nothing above the app is read.
+ */
+export function workspaceDependency(npmDir: string): string | null {
+  const read = readJsonFile(path.join(npmDir, 'package.json'));
+  const pkg = read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
+  const names = new Set<string>();
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    const deps = pkg?.[field];
+    if (deps !== null && typeof deps === 'object' && !Array.isArray(deps)) for (const name of Object.keys(deps)) if (NPM_NAME.test(name)) names.add(name);
+  }
+  const wanted = [...names].slice(0, WORKSPACE_DEPS);
+  for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
+    for (const name of wanted) {
+      const at = path.join(dir, 'node_modules', name);
+      try {
+        if (!lstatSync(at).isSymbolicLink()) continue;
+        const rel = path.relative(realpathSync.native(dir), realpathSync.native(at));
+        if (isInsideRel(rel) && rel.split(path.sep)[0] !== 'node_modules') return name;
+      } catch {
+        // Not there, or a link that leads nowhere: no package of the workspace.
+      }
+    }
+  }
+  return null;
+}
+
 /** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
-function installedAbove(npmDir: string, name: string): boolean {
+export function installedAbove(npmDir: string, name: string): boolean {
   for (let dir = path.dirname(npmDir), below = npmDir; dir !== below; below = dir, dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, 'node_modules', '@getforma', name))) return true;
   }
@@ -335,10 +370,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     // itself; --install-strategy=nested keeps the places the lock names.
     if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
+      const member = workspaceDependency(project.npmDir);
+      // BB-195: --no-workspaces would look for a package of the workspace in the registry (E404, or a stranger's).
       throw new CliRefusal(
         'CLI-003',
-        `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`,
-        ['npm install --no-workspaces'],
+        member === null
+          ? `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line in ${where}, and again after each install at the workspace's root`
+          : `Forma is installed in node_modules above ${above} (a workspace that hoists packages), and ${where} depends on ${projectText(member, 120)}, a package of this workspace, so it cannot be installed on its own; forma ${cliVersion} reads Forma's packages from ${own} only`,
+        member === null ? ['npm install --no-workspaces'] : [],
         { dir: project.npmDir, untrusted_fields: ['dir'] },
       );
     }

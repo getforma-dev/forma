@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 7 (BB-195): in a hoisted workspace where admin/ depends on a
+  package of that workspace, CLI-003 names it and gives no `npm install
+  --no-workspaces`, which would look for it in the registry.
+
 - Bug bash round 7 (BB-194): run in an admin/ that is a link, forma takes the
   folder whose admin/ it is as the app root; with two such folders, verify full
   is CLI-003, never done.
