@@ -5,7 +5,7 @@
 // serves explain and docs only and loads no compiler, TypeScript or app code.
 
 import { z } from 'zod';
-import { CliRefusal, EXIT } from '../core/codes.js';
+import { brokenInstall, EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 
 const input = z
@@ -24,8 +24,8 @@ export const mcpCommand: CommandSpec<typeof input, null> = {
   ownsStdio: true,
   async run(args, ctx) {
     const { serveStdio } = await import('../mcp.js').catch(() => {
-      // The launcher's refusal (bin/forma.js, BB-158), for the one part of the CLI that it does not load itself.
-      throw new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it", ['npm ci']);
+      // The launcher (bin/forma.js) does not load this part of the CLI itself.
+      throw brokenInstall();
     });
     // A session that ended on a transport error, not the client's end of stdin, is a tool failure.
     const { error } = await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });

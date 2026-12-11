@@ -118,6 +118,11 @@ export class CliRefusal extends Error {
   }
 }
 
+/** A part of the CLI's own install that cannot be loaded (BB-158): what bin/forma.js says of one that it loads itself. */
+export function brokenInstall(): CliRefusal {
+  return new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it", ['npm ci']);
+}
+
 /** A command that a signal stopped (BB-151): the door prints it as a refusal, and the process dies of the signal. */
 export class StoppedError extends Error {
   readonly exit: number;

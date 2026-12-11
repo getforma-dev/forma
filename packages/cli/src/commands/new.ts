@@ -14,7 +14,7 @@ import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, StoppedError, UsageError } from '../core/codes.js';
+import { brokenInstall, CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, StoppedError, UsageError } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
@@ -111,8 +111,17 @@ function cannotCreate(name: string, errno: string): CliRefusal {
   return new CliRefusal('CLI-019', `forma new cannot create ${name}/ in this folder${why}`);
 }
 
-/** The real path of create-app's bin, refusing anything but the pinned version. */
+/** The real path of create-app's bin; CLI-003 when it is not there, or is not the pinned version (BB-158). */
 export function createAppBin(): string {
+  try {
+    return pinnedBin();
+  } catch {
+    // Whatever the reason, it names this machine's folders: it is not shown.
+    throw brokenInstall();
+  }
+}
+
+function pinnedBin(): string {
   const require = createRequire(import.meta.url);
   const pkgFile = require.resolve('@getforma/create-app/package.json');
   const read = readJsonFile(pkgFile);
