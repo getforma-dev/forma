@@ -63,7 +63,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import { cargoConfigEnv, cargoDebugDir, CARGO_ARGS, cleanPlan, crateName, embedCrates, isCargoProgress, parseCargo, parseCleanFailure, VERIFY_CARGO_FAILED, type CargoOutcome } from '../core/cargo.js';
 import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
-import { changedInputs, inBuildWorking, inputsChanged, snapshotInputs, type InputSources } from '../core/inputs.js';
+import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, readJsonFile, readRegular, type Project } from '../core/project.js';
 import {
@@ -208,6 +208,8 @@ export interface RunState {
   next: string[];
   /** What the tool of the step that failed printed, its progress left out (BB-129). */
   printed?: NonNullable<VerifyInput['output']>;
+  /** The folders cargo metadata says cargo writes (BB-150). */
+  cargoWrites?: string[];
 }
 
 /** The codes whose finding says little more than that a step's tool failed, when it has no place. */
@@ -822,6 +824,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   // A build that failed is asked about once cargo came to build: the places its errors name are from the workspace root.
   const asks = r.code === 0 || (session.abortedBy === null && /^\{/m.test(r.stdout));
   const meta = again ? again.meta : asks ? await cargoMeta(project, session, env) : null;
+  st.cargoWrites = meta?.writes ?? st.cargoWrites;
   const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };
@@ -1034,7 +1037,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = manifestOfRun();
-    let changed = changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime()));
+    let changed = outsideCargo(changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime())), project, st.cargoWrites ?? []);
     if (config?.outputUnknown) {
       // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
       const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);

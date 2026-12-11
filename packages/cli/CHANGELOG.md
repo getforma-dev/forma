@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 5 (BB-150): `forma verify full` is no longer stale because
+  cargo wrote .rs files in its own target or build folder, when that is inside
+  the app under another name.
+
 - Bug bash round 5 (BB-148): in a cargo workspace, a Rust error outside the
   app is shown as outside it. Before, it was shown in the app's file of the
   same relative path, when there was one.

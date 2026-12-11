@@ -878,6 +878,12 @@ const TARGET_NAME = /^(?!\.+$)[A-Za-z0-9_.-]{1,128}$/;
  * a build for more than one target): the caller skips the check and says so.
  */
 export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: string } | { unknown: string } {
+  const at = cargoTargetDir(root, env);
+  return 'unknown' in at ? at : { dir: path.join(at.dir, at.sub, 'debug') };
+}
+
+/** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
+export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
   const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
   let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
   let target: string | null = env.CARGO_BUILD_TARGET || null;
@@ -936,7 +942,7 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
     sub = /\.json$/i.test(target) ? path.basename(target).slice(0, -5) : target;
     if (!TARGET_NAME.test(sub)) return { unknown: 'the target cargo builds for could not be read' };
   }
-  return { dir: path.join(targetDir ?? path.resolve(root, 'target'), sub, 'debug') };
+  return { dir: targetDir ?? path.resolve(root, 'target'), sub };
 }
 
 /** The most names of one info line; the rest are counted. */

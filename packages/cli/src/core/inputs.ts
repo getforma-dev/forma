@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { cargoDebugDir, crateArtifacts, depInfoTarget } from './cargo.js';
+import { cargoTargetDir, crateArtifacts, depInfoTarget } from './cargo.js';
 import { CONFIG_FILE_CAP, readRegular, readRegularBytes } from './project.js';
 
 /** What tells one content of an input from another. */
@@ -85,14 +85,15 @@ export function depInfoFiles(text: string): string[] {
 }
 
 /**
- * What the dep-info of the root crate's targets names, with the folder cargo
+ * What the dep-info of the root crate's targets names, with the folders cargo
  * writes to; `files` is null when there is no dep-info to read (no build yet,
  * a target folder that cannot be worked out, relative paths).
  */
-function cargoRecord(root: string, env: NodeJS.ProcessEnv | undefined): { files: string[] | null; debugDir: string | null } {
-  if (!env) return { files: null, debugDir: null };
-  const debug = cargoDebugDir(root, env);
-  if ('unknown' in debug) return { files: null, debugDir: null };
+function cargoRecord(root: string, env: NodeJS.ProcessEnv | undefined): { files: string[] | null; writes: string[] } {
+  if (!env) return { files: null, writes: [] };
+  const target = cargoTargetDir(root, env);
+  if ('unknown' in target) return { files: null, writes: [] };
+  const debugDir = path.join(target.dir, target.sub, 'debug');
   let names: string[] = [];
   try {
     const toml = readRegular(path.join(root, 'Cargo.toml'), CONFIG_FILE_CAP);
@@ -102,12 +103,12 @@ function cargoRecord(root: string, env: NodeJS.ProcessEnv | undefined): { files:
   }
   let files: string[] | null = null;
   for (const name of new Set(names)) {
-    const read = readRegular(path.join(debug.dir, `${name}.d`), DEP_INFO_CAP);
+    const read = readRegular(path.join(debugDir, `${name}.d`), DEP_INFO_CAP);
     if (!read.ok) continue;
     const listed = depInfoFiles(read.text).filter((f) => path.isAbsolute(f));
     if (listed.length) (files ??= []).push(...listed);
   }
-  return { files, debugDir: debug.dir };
+  return { files, writes: [target.dir, debugDir] };
 }
 
 /**
@@ -130,6 +131,22 @@ function realish(p: string): string {
 }
 
 /**
+ * Those of the folders cargo writes that hold no input (BB-150): each is left
+ * out whole, but for one that is the app root, or holds it, its src/ or its
+ * npm folder.
+ */
+function holdNoInput(root: string, npmDir: string | undefined, folders: readonly string[]): string[] {
+  const inputs = [root, path.join(root, 'src'), npmDir ?? root].map(realish);
+  return folders.filter((dir) => !inputs.some((input) => under(realish(dir), input)));
+}
+
+/** The changed inputs without those in a folder cargo says it writes (cargo metadata, BB-150). */
+export function outsideCargo(changed: readonly string[], project: { root: string; npmDir: string }, folders: readonly string[]): string[] {
+  const left = holdNoInput(project.root, project.npmDir, folders).map(realish);
+  return changed.filter((file) => !left.some((dir) => under(dir, realish(file))));
+}
+
+/**
  * The stamp of every input as it is now. `skip` is what the run itself
  * writes (the build's output folder, its diagnostics JSON).
  *
@@ -143,9 +160,9 @@ function realish(p: string): string {
 export function snapshotInputs(root: string, skip: readonly string[] = [], sources: InputSources = {}, each: () => void = () => {}): InputSnapshot {
   const out: InputSnapshot = new Map();
   const base = path.resolve(root);
-  const record = sources.rust === false ? { files: null, debugDir: null } : cargoRecord(base, sources.env);
+  const record = sources.rust === false ? { files: null, writes: [] } : cargoRecord(base, sources.env);
   // Written by the run, never read as a source: the output, cargo's target and verify's own files under target/.
-  const written = [...skip.map((s) => path.resolve(s)), path.join(base, 'target'), ...(record.debugDir ? [record.debugDir] : [])];
+  const written = [...skip.map((s) => path.resolve(s)), path.join(base, 'target'), ...holdNoInput(base, sources.npmDir, record.writes)];
   const writtenReal = written.map(realish);
   /** Whether `file` is the build's working folder beside one of `outputs` (BB-089). */
   const working = (outputs: readonly string[], file: string) => {
