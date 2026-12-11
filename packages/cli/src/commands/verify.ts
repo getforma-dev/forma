@@ -239,6 +239,9 @@ export function writtenInRun(before: FileStamp | null, after: FileStamp | null, 
   return after.mtimeMs % 1000 === 0 && after.mtimeMs + COARSE_MTIME_MS >= started;
 }
 
+/** `<namespace>:<path>` before any slash; two characters at least, so a drive letter is not one. */
+const NAMESPACED = /^[^\\/:]{2,}:/;
+
 /**
  * The place of each finding the build reported, as the answer shows every
  * other finding's (BB-065, D68(g)): a file the build named relative to where
@@ -250,11 +253,14 @@ export function writtenInRun(before: FileStamp | null, after: FileStamp | null, 
  * `from` is where the findings came from: only the build's output holds
  * esbuild's text form (VERIFY-001 with a file); the diagnostics JSON is the
  * build's own record and its columns are 1-based.
+ * A name with a namespace (`forma-virtual:entry`, esbuild's name for a
+ * module no file holds) is not a path: it stays as printed.
  */
 export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: string, from: 'output' | 'json'): RawVerifyDiagnostic[] {
   return findings.map((d) => {
     if (!d.file) return d;
-    const file = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) ? d.file : path.resolve(npmDir, d.file);
+    const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
+    const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
     const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED;
     return { ...d, file, column: esbuild ? d.column + 1 : d.column };
   });

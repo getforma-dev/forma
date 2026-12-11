@@ -35,7 +35,9 @@
   (`src/about/app.tsx:6:26` for `admin/src/about/app.tsx:6:27`), a path that
   does not exist from the app root. Every file the build names relative to
   the npm folder, in its output or its diagnostics JSON, is now shown from the
-  app root, and the column of an esbuild error line gets 1 added.
+  app root, and the column of an esbuild error line gets 1 added. A name with
+  a namespace, esbuild's name for a module no file holds
+  (`forma-virtual:entry`), is no path and stays as the build printed it.
 
 - Bug bash round 3 (BB-064): a SIGTERM or SIGINT sent to `forma verify` while
   a step runs is no longer reported as the app failing. Before, the answer
