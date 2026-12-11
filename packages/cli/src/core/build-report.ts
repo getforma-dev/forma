@@ -75,8 +75,9 @@ export interface ScriptOutput {
 /**
  * What a failed build script said (BB-096), from its stderr, then its stdout:
  * the first line that names an error, with the lines under it that go on with
- * it; else the last line that is not npm's own; else the error npm itself
- * gives (a nested npm or npx that failed). A tsc error has its place.
+ * it; else the error npm itself gives (a nested npm or npx that could not run
+ * a command); else the last line that is not npm's own. A tsc error has its
+ * place.
  */
 function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
@@ -94,7 +95,7 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   }
   const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
   const own = printed.flat().filter((l) => l.trim() !== '' && !NPM_ECHO.test(l));
-  const message = last ?? own.find((l) => NPM_SAYS.test(l)) ?? `the build script exited with ${script.code ?? 'an error'} and printed ${own.length ? "only npm's own lines" : 'nothing'}`;
+  const message = own.find((l) => NPM_SAYS.test(l)) ?? last ?? `the build script exited with ${script.code ?? 'an error'} and printed ${own.length ? "only npm's own lines" : 'nothing'}`;
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 
