@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (BB-213): a skill copy is compared with the shipped skill with line ends folded, as AGENTS.md and
+  CLAUDE.md are: a copy that differs only by CRLF is current and is not rewritten; any other difference stays CLI-009.
+
 - Bug bash round 11 (BB-212): a server code in free text (a plain stderr line, another logger's line) fails bind only
   where the server did not listen, and pages only at ERROR level or where a page got no 200; else it is a warning.
   In check --log a line that shows no level keeps its severity, as bb-042 pins.
