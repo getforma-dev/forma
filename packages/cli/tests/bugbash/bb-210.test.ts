@@ -61,6 +61,15 @@ describe('BB-210: an install npm never finished', () => {
     expect(err.message).toContain('lib/typescript.js');
   });
 
+  it("a subpath's types file named only in exports (core's dist/http.d.ts): CLI-003 naming it", () => {
+    const root = makeStack(tempDir());
+    const core = { ...CORE, exports: { ...CORE.exports, './http': { types: './dist/http.d.ts', development: './dist/dev/http.js', default: './dist/http.js' } } };
+    installed(path.join(root, 'admin'), '@getforma/core', core, ['dist/index.cjs', 'dist/index.js', 'dist/index.d.ts', 'dist/dev/http.js', 'dist/http.js']);
+    const err = refusal(root);
+    expect(err.code).toBe('CLI-003');
+    expect(err.message).toContain('dist/http.d.ts');
+  });
+
   it('control: every named file there, or a typescript that names no main entry (TypeScript 7): no refusal', () => {
     const root = makeStack(tempDir());
     installed(path.join(root, 'admin'), '@getforma/core', CORE, ['dist/index.cjs', 'dist/index.js', 'dist/index.d.ts']);
