@@ -53,6 +53,13 @@ describe('BB-212: a code in free text fails nothing by itself', () => {
     expect((await checkLog('note: BIND-101 checks ran at startup\n')).found).toEqual([['BIND-101', 'error']]);
   });
 
+  it('check --log, a log with no ready line (stderr alone): the answer says it holds no FORMA_LISTENING', async () => {
+    const root = makeCheckApp(tempDir());
+    write(path.join(root, 'server.log'), 'note: BIND-101 checks ran at startup\n');
+    const { data } = await checkCommand.run({ noTypes: true, log: 'server.log' }, { cwd: root, cliVersion: ownVersion() });
+    expect(data.info.some((l) => l.includes('FORMA_LISTENING') && l.includes('2>&1'))).toBe(true);
+  });
+
   it('verify full: a server that listened and answered every page fails no step for a code on a plain stderr line', () => {
     const st = verifyServe('Props checked against the manifest (BIND-101 to BIND-105): ok\nRENDER-301 counter: 0\n', true);
     expect(st.steps.bind).toBe('ok');
