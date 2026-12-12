@@ -211,11 +211,11 @@ gains the type and nothing else changes, and claude takes either for its own.
 `--client cursor` merges it into `.cursor/mcp.json`, its path through
 `${workspaceFolder}`. A file that is there without a `forma-stack` entry is
 written again with the entry in it: its other servers and keys stay, laid out
-anew. String escapes may use an equivalent spelling, and a byte order mark goes.
-Keys that look like integers come first, and
+anew, and a byte order mark goes. Keys that look like integers come first, and
 a number may be written another way: -0 becomes 0, and one JavaScript cannot
 hold exactly changes (one past its range becomes null). Of a key written twice
-only the last stays. `codex` and `claude-desktop` keep their MCP config at user
+only the last stays. String escapes may also use an equivalent spelling.
+`codex` and `claude-desktop` keep their MCP config at user
 level, so forma prints an opt-in entry with the absolute path of this app's bin
 and writes none. No approval, trust or autostart setting is ever written.
 `--skill` copies the bundled `forma-stack` skill to where the client reads
