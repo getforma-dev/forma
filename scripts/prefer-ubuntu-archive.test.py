@@ -11,6 +11,9 @@ spec = importlib.util.spec_from_file_location('mirror_policy', Path(__file__).wi
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
+NO_CLOUD_MIRRORS = ('https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+                    'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+
 SOURCES = '''# Ubuntu's signed noble archive
 Types: deb
 URIs: mirror+file:/etc/apt/apt-mirrors.txt
@@ -51,6 +54,18 @@ class MirrorPreferenceTests(unittest.TestCase):
         for text in [azure.splitlines(True)[0] + aws,
                      aws.replace('us-east-2.ec2.archive', 'eu-west-1.ec2.archive'),
                      aws.replace('http://us-east-2', 'https://us-east-2')]:
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                policy.preferred_mirrors(text)
+
+    def test_layout_without_a_cloud_mirror_is_left_unchanged(self):
+        self.assertEqual(policy.preferred_mirrors(NO_CLOUD_MIRRORS), NO_CLOUD_MIRRORS)
+        self.assertNotIn('priority:1', NO_CLOUD_MIRRORS)
+
+    def test_variants_of_the_no_cloud_layout_are_rejected(self):
+        for text in [NO_CLOUD_MIRRORS.replace('priority:2', 'priority:1'),
+                     NO_CLOUD_MIRRORS + 'http://other.example/ubuntu/\tpriority:4\n',
+                     NO_CLOUD_MIRRORS.replace('https://archive', 'http://archive'),
+                     'https://security.ubuntu.com/ubuntu/\tpriority:3\n']:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 policy.preferred_mirrors(text)
 
