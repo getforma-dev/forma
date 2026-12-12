@@ -9,7 +9,7 @@ import { infoCommand } from '../../src/commands/info.js';
 import { LINT_CATALOGUE } from '../../src/core/lint.js';
 import type { CheckData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
-import { makeCheckApp } from '../check-fixtures.js';
+import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
 import { tempDir } from '../fixtures.js';
 
 const CLI = ownVersion();
@@ -108,6 +108,22 @@ describe('BB-016 round 2 (D62b): CHECK-103 when check cannot find the pages stat
       code: 'CHECK-103', severity: 'error', file: 'admin/build.ts', line, column,
     })]);
     expect(data.diagnostics[0].message).toMatch(/parse|syntax/i);
+  });
+
+  it('reads angle-bracket assertions in build.ts as TypeScript', async () => {
+    const root = makeCheckApp(tempDir(), {}, "const office = <string>'community';\n" + BUILD_TS);
+    const ctx = { cwd: root, cliVersion: CLI };
+    const { exit, data } = await checkCommand.run({ noTypes: true }, ctx);
+    expect(exit).toBe(0);
+    expect(data.diagnostics).toEqual([]);
+    const info = await infoCommand.run({}, ctx);
+    expect(info.data.pages?.map((p) => p.name)).toEqual(['home', 'about']);
+  });
+
+  it('reports JSX markup in a .ts configuration as a syntax error', async () => {
+    const { exit, data } = await run("const markup = <section />;\n" + BUILD_TS);
+    expect(exit).toBe(2);
+    expect(data.diagnostics).toEqual([expect.objectContaining({ code: 'CHECK-103', file: 'admin/build.ts', line: 1 })]);
   });
 
   it('entries named through a const object: a lint note at entryPoints in build.ts, exit 0', async () => {
