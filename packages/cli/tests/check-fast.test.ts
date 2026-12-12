@@ -11,7 +11,7 @@ import { checkCommand } from '../src/commands/check.js';
 import { CliRefusal } from '../src/core/codes.js';
 import { commandTableProblems, COMMANDS } from '../src/core/commands.js';
 import { BUNDLE_FAILURE, loadCompiler } from '../src/core/compiler.js';
-import { CHECK_NEXT, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ANSWER_CAP, CHECK_NEXT, PAGE_SIZE, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { ownVersion } from '../src/core/versions.js';
 import { BUILD_TS, makeCheckApp } from './check-fixtures.js';
 import { makeStack, makeTsOnly, tempDir, write } from './fixtures.js';
@@ -209,6 +209,11 @@ describe('check-fast: the compiler layer', () => {
   });
 
   it('pages with a cursor', async () => {
+    // The margin is under one finding: 39 of these findings make 11,697 chars of
+    // JSON, and a 40th (about 300 chars with its doc pointer) passes ANSWER_CAP
+    // (12,000), so the renderer cuts the page at 39. A small change to a
+    // finding's fields, its doc pointer lines or the info lines can move this
+    // pin; the next test pins PAGE_SIZE (40) on its own.
     const lines = Array.from({ length: 45 }, (_, i) => `// report: BUILD-501 ${i + 1} 1 finding ${i + 1}`);
     const root = makeCheckApp(tempDir(), { home: lines.join('\n') });
     const first = await check(root);
@@ -221,6 +226,24 @@ describe('check-fast: the compiler layer', () => {
     expect(second.data.diagnostics.map((d) => d.line)).toEqual([40, 41, 42, 43, 44, 45]);
     expect(second.data.truncated).toBe(false);
     expect(second.data.cursor).toBeUndefined();
+  });
+
+  it('pages at PAGE_SIZE (40) when the findings are short enough to fit the cap', async () => {
+    // BUILD-101 findings with a one-letter message: 40 make about 10,400 chars of
+    // JSON, about 1,500 under ANSWER_CAP, so only PAGE_SIZE cuts this page.
+    const lines = Array.from({ length: 45 }, (_, i) => `// report: BUILD-101 ${i + 1} 1 f`);
+    const root = makeCheckApp(tempDir(), { home: lines.join('\n') });
+    const first = await check(root);
+    expect(PAGE_SIZE).toBe(40);
+    expect(first.data.total).toBe(45);
+    expect(first.data.truncated).toBe(true);
+    expect(first.data.diagnostics).toHaveLength(PAGE_SIZE);
+    expect(first.json.length).toBeLessThan(ANSWER_CAP - 1000);
+    expect(first.data.cursor).toBe(40);
+    expect(first.data.next[0]).toBe('forma check --cursor 40');
+    const second = await check(root, 40);
+    expect(second.data.diagnostics.map((d) => d.line)).toEqual([41, 42, 43, 44, 45]);
+    expect(second.data.truncated).toBe(false);
   });
 });
 

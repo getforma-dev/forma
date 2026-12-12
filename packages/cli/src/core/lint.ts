@@ -30,28 +30,46 @@
 // @getforma/build 3.2 falls back to the entry file itself for a page without
 // a key, so the page still compiles; the table the template keeps is what is
 // out of step.
+//
+// CHECK-001 on a browser page: its entry, or a file that a module of it imports
+// by a relative path, is not there (BB-126, BB-169). A server-rendered page's
+// is the compiler layer's to find. On build.ts: a navigation group's client file
+// that is not there (BB-169).
+//
+// CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
+// so the check could not find the pages without running it (plan §10 A1: it
+// never runs build.ts). A note, located where build.ts names its entries: an
+// answer with no other finding says nothing about pages nobody read, and
+// forma verify build runs the real build.
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { CliRefusal } from './codes.js';
-import type { BuildConfig } from './entries.js';
-import { containedPath, type Project } from './project.js';
-import { isInsideRel, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
+import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { versionInText } from './versions.js';
+import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
+export const PAGES_NOT_FOUND = 'CHECK-103';
 
 export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [REACTIVE_READ]: {
     title: 'Signal read once in a reactive position',
     why: 'A component runs once, so a signal or memo that can change, called directly as a JSX child or a non-event attribute value, is read a single time while the tree is built: the page shows its first value and the DOM never updates when it changes. A signal can change when its setter is kept (const [count, setCount] = createSignal(0)); a memo can change when its function reads such a signal. The 3.2 compiler does not report this; BUILD-304 does from 3.3.',
-    fix: 'Wrap the read so core re-runs it: {() => count()} for a child, class={() => cls()} for a non-event attribute. For an intentional one-time read, assign it to a local first (const initial = count()), or drop the setter when nothing ever sets the signal.',
+    fix: 'Read the signal in a function, which core re-runs: {() => count()} for a child, class={() => cls()} for a non-event attribute. When nothing ever sets the signal, drop its setter instead: const [count] = createSignal(0). For an intentional one-time read, render the value the signal starts from (the prop or the literal).',
   },
   [MISSING_SSR_ENTRY]: {
     title: 'Mounted page missing from ssrEntryPoints',
     why: 'build.ts lists the server-rendered pages in ssrEntryPoints (page name to SSR entry), and this page is built in SSR mode and calls mount(), but has no key there. @getforma/build 3.2 then compiles the entry file itself as the SSR entry, so the page still builds; the list the template keeps of its server-rendered pages is out of step with entryPoints.',
     fix: "Add the page to ssrEntryPoints in build.ts (page: 'src/<page>/app.tsx'; in the minimal template, inside the --ssr spread), or mark its entry ssr: false if the page is meant to render in the browser.",
+  },
+  [PAGES_NOT_FOUND]: {
+    title: 'Pages not found without running build.ts',
+    why: 'forma check reads build.ts without running it, to find the pages it checks. Here build.ts parses, but its entries are not a plain literal (a call, a loop, a value read through a member or an import) or its build() call holds no entryPoints, so the check could not find those pages statically: the compiler and lint layers did not see them, and an answer with no other finding says nothing about them.',
+    fix: 'Run forma verify build: it runs the real build and reports what the compiler finds on every page. To let forma check see the pages, write entryPoints in build.ts as a literal array of { entry, outfile } objects with string values (a top-level const bound to a literal, and a spread of one, are read).',
   },
 });
 
@@ -59,6 +77,7 @@ const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
 const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs']);
+const NODE_MODULES = /[\\/]node_modules[\\/]/;
 /** The reference's bound on one entry's module graph. */
 const MAX_GRAPH_FILES = 5000;
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'extra', 'comments', 'leadingComments', 'trailingComments', 'innerComments', 'range', 'tokens']);
@@ -89,12 +108,24 @@ export interface ReactiveReadFinding {
   position: { kind: 'child' } | { kind: 'attribute'; name: string };
 }
 
+interface RequiredImport {
+  specifier: string;
+  line: number;
+  column: number;
+  /** It has import attributes (`with { type: 'text' }`), which choose how the build loads the file (BB-184). */
+  attributes?: boolean;
+}
+
 interface FileAnalysis {
   findings: ReactiveReadFinding[];
   /** Relative specifiers this file imports or re-exports at runtime. */
   imports: string[];
+  /** The relative imports the build must resolve, or it fails (BB-169), each where it is written; none of a file that was not read. */
+  required?: RequiredImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
+  /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
+  parseError?: { line: number; column: number };
 }
 
 function isFunction(node: Node): boolean {
@@ -399,12 +430,75 @@ class FileScope {
     return false;
   }
 
+  /** Whether an import() handles its own failure (a try, a .catch, a .then with two functions): the build then lets it fail. */
+  failureHandled(node: Node): boolean {
+    for (let at = node, parent = this.parents.get(at); parent; at = parent, parent = this.parents.get(at)) {
+      if (parent.type === 'TryStatement' && parent.block === at) return true;
+      if (parent.type !== 'CallExpression' || parent.callee !== at || at.type !== 'MemberExpression') continue;
+      const method = at.property?.name;
+      if (method === 'catch' || (method === 'then' && parent.arguments.length > 1)) return true;
+    }
+    return false;
+  }
+
+  /** Whether a call stands in a branch that the build may drop: its test is of literals and of what the build sets (`if (false)`, `process.env.NODE_ENV`). */
+  mayBeDropped(node: Node): boolean {
+    for (let at = node, parent = this.parents.get(at); parent; at = parent, parent = this.parents.get(at)) {
+      const test = parent.type === 'LogicalExpression' ? parent.left : parent.type === 'IfStatement' || parent.type === 'ConditionalExpression' ? parent.test : null;
+      if (test && test !== at && this.setByBuild(test)) return true;
+    }
+    return false;
+  }
+
+  private setByBuild(test: Node): boolean {
+    let set = true;
+    walk(test, (node) => {
+      if (!set || node.type === 'MetaProperty') return false;
+      if (node.type === 'MemberExpression' && !node.computed) {
+        if (!this.setByBuild(node.object)) set = false;
+        return false;
+      }
+      if (node.type === 'Identifier' && node.name !== 'process' && !/^__\w+__$/.test(node.name)) {
+        const d = this.resolve(node.name, node);
+        if (d?.declKind !== 'const' || d.declarator.id !== d.id || !/Literal$/.test(d.declarator.init?.type)) set = false;
+      } else if (node.type === 'CallExpression' || node.type === 'ThisExpression') set = false;
+      return set;
+    });
+    return set;
+  }
+
   everyEnclosingFunctionRunsOnce(read: Node): boolean {
     for (let cur = this.parents.get(read); cur; cur = this.parents.get(cur)) {
       if (isFunction(cur) && !this.runsOnce(cur)) return false;
     }
     return true;
   }
+}
+
+const TYPE_KEYS = new Set(['typeAnnotation', 'typeParameters', 'typeArguments', 'superTypeParameters', 'superTypeArguments', 'returnType', 'implements']);
+/** What holds no use of an import, or may name something of its own as one: types, declarations with no code, and an enum's or a namespace's body. */
+const NO_VALUES = new Set(['ImportDeclaration', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSDeclareMethod', 'TSIndexSignature', 'TSEnumDeclaration', 'TSModuleDeclaration', 'TSImportEqualsDeclaration', 'PrivateName', 'JSXNamespacedName']);
+
+/** The import specifiers whose names a file uses as values: not in a type, not as a property's name, not a name of an inner scope. */
+function usedImports(program: Node, scope: FileScope): Set<Node> {
+  const used = new Set<Node>();
+  const stack: Node[] = [program];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (Array.isArray(node)) for (const n of node) stack.push(n);
+    if (typeof node?.type !== 'string' || NO_VALUES.has(node.type) || node.declare) continue;
+    if (node.exportKind === 'type' || (node.type === 'ExportNamedDeclaration' && node.source)) continue;
+    if ((node.type === 'Identifier' || node.type === 'JSXIdentifier') && scope.resolve(node.name, program)?.kind === 'import') {
+      const decl = scope.resolve(node.name, node);
+      if (decl?.kind === 'import') used.add(decl.specifier);
+    }
+    const element = node.type === 'JSXOpeningElement' || node.type === 'JSXClosingElement';
+    for (const key of Object.keys(node)) {
+      const label = !node.computed && (['property', 'key', 'label', 'exported'].includes(key) || (key === 'name' && (node.type === 'JSXAttribute' || (element && isIntrinsicJsxName(node.name)))));
+      if (!label && !SKIP_KEYS.has(key) && !TYPE_KEYS.has(key)) stack.push(node[key]);
+    }
+  }
+  return used;
 }
 
 function isIntrinsicJsxName(name: Node): boolean {
@@ -436,35 +530,59 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   let ast: Node;
   try {
     ast = parse(source, { sourceType: 'module', plugins: parserPlugins(filename), errorRecovery: false });
-  } catch {
-    // A syntax error is the compiler's or TypeScript's to report, with its own position.
-    return { findings: [], imports: [], mount: null };
+  } catch (err) {
+    // A syntax error is the compiler's or TypeScript's to report, with its own
+    // position. Where neither reads the file (a browser entry, BB-073), the
+    // layer's caller needs to know this one was not read: findings stay empty.
+    const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
+    return { findings: [], imports: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
   }
   const scope = new FileScope(ast.program);
   const findings: ReactiveReadFinding[] = [];
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
+  const required: RequiredImport[] = [];
   const relative = (value: unknown) => {
     if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/'))) imports.push(value);
   };
+  /** The module of an import() or a require(), which the build looks for unless it drops the call or the code handles its failure. */
+  const called = (call: Node, arg: Node) => {
+    const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
+    if (typeof value !== 'string') return;
+    relative(value);
+    const attributes = (call.arguments?.length ?? 0) > 1 || !!call.options;
+    must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call), attributes);
+  };
+  const must = (source: Node, kept: () => boolean = () => true, attributes = false) => {
+    if (/^\.\.?(?:\/|$)/.test(source.value) && source.loc && kept()) {
+      required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...(attributes ? { attributes } : {}) });
+    }
+  };
+  const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
+  // In TypeScript, esbuild drops an import none of whose names is used as a value.
+  const script = /\.[cm]?jsx?$/i.test(filename);
+  let used: Set<Node> | null = null;
+  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
   walk(ast.program, (node) => {
     switch (node.type) {
       case 'ImportDeclaration':
-        if (node.importKind !== 'type') relative(node.source.value);
+        if (node.importKind === 'type') break;
+        relative(node.source.value);
+        must(node.source, () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue), declared(node));
         break;
       case 'ExportNamedDeclaration':
-        if (node.source && node.exportKind !== 'type') relative(node.source.value);
-        break;
       case 'ExportAllDeclaration':
-        if (node.exportKind !== 'type') relative(node.source.value);
+        if (!node.source || node.exportKind === 'type') break;
+        relative(node.source.value);
+        must(node.source, undefined, declared(node));
         break;
       case 'ImportExpression':
-        if (node.source?.type === 'StringLiteral') relative(node.source.value);
+        called(node, node.source);
         break;
       case 'CallExpression': {
         const { callee, arguments: args } = node;
-        if (callee?.type === 'Import') {
-          if (args[0]?.type === 'StringLiteral') relative(args[0].value);
+        if (callee?.type === 'Import' || (callee?.type === 'Identifier' && callee.name === 'require' && args.length === 1 && !scope.resolve('require', node))) {
+          called(node, args[0]);
           break;
         }
         if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
@@ -483,7 +601,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, mount };
+  return { findings, imports, required, mount };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -495,18 +613,25 @@ export function reactiveReadMessage(f: ReactiveReadFinding, where: string): stri
 
 const fileCache = new Map<string, { source: string; analysis: FileAnalysis }>();
 
-function analyzeCached(file: string): FileAnalysis | null {
-  let source: string;
-  try {
-    source = readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
+/** The most of one source file the lint pass reads (BB-002). */
+export const LINT_FILE_CAP = 4 * 1024 * 1024;
+
+/** One file's analysis, or why the bounded read gave no text. */
+function readAnalysis(file: string): FileAnalysis | { why: NotRead } {
+  // Regular files only, capped: a FIFO or device never blocks or fills memory (BB-002).
+  const read = readRegular(file, LINT_FILE_CAP);
+  if (!read.ok) return { why: read.why };
+  const source = read.text;
   const cached = fileCache.get(file);
   if (cached && cached.source === source) return cached.analysis;
   const analysis = analyzeFile(source, file);
   fileCache.set(file, { source, analysis });
   return analysis;
+}
+
+function analyzeCached(file: string): FileAnalysis | null {
+  const read = readAnalysis(file);
+  return 'why' in read ? null : read;
 }
 
 function isFile(p: string): boolean {
@@ -524,34 +649,120 @@ export function resolveRelative(fromDir: string, specifier: string): string | nu
   return candidates.find(isFile) ?? null;
 }
 
-function insideRoot(root: string, file: string): boolean {
+/** Whether a file is at `p`; a path that may not be looked at counts as one. */
+function maybeFile(p: string): boolean {
   try {
-    return isInsideRel(path.relative(root, realpathSync.native(file)));
-  } catch {
-    return false;
+    return !statSync(p).isDirectory();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
   }
 }
 
+/** What esbuild tries after a relative import's path, and what it takes for a script's extension in TypeScript. */
+const BUILD_EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.css', '.json'];
+const TS_FOR_JS: ReadonlyArray<[RegExp, string[]]> = [
+  [/\.jsx?$/, ['.ts', '.tsx']],
+  [/\.mjs$/, ['.mts']],
+  [/\.cjs$/, ['.cts']],
+];
+
+/** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
+function buildResolves(fromDir: string, specifier: string): boolean {
+  // A `?query` or `#hash` is tried as part of the name, and then without.
+  return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
+    const base = path.resolve(fromDir, name);
+    const typed = TS_FOR_JS.flatMap(([js, ts]) => (js.test(base) ? ts.map((ext) => base.replace(js, ext)) : []));
+    const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
+    return [...BUILD_EXTENSIONS.map((ext) => base + ext), ...typed, ...index, path.join(base, 'package.json')].some(maybeFile);
+  });
+}
+
+/** The extensions esbuild loads with no `loader` option, as it compares them: by case (BB-184). */
+const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
+
+/**
+ * The file a relative import names as written, when the app's build has no
+ * loader for its extension (BB-184); null when it names none, or esbuild finds
+ * the module by an extension it adds. @getforma/build 3.2 takes no loader or
+ * plugin from build.ts. A file with no extension is loaded as JavaScript.
+ */
+function unloadable(fromDir: string, specifier: string): string | null {
+  for (const name of [specifier, specifier.replace(/[?#].*$/, '')]) {
+    const file = path.resolve(fromDir, name);
+    if (!isFile(file)) continue;
+    const ext = path.extname(file);
+    return ext && !BUILD_LOADERS.has(ext) ? file : null;
+  }
+  return null;
+}
+
+/**
+ * What a walk tells of the files it did not check (BB-073): one this parser
+ * could not read, with the place it stopped; one the bounded read refused (not
+ * a regular file, over the cap, unreadable); one whose real path, given, is
+ * outside the app root (BB-167); and the bound itself, when modules were left
+ * unvisited past it.
+ */
+export interface WalkHooks {
+  /** A relative import that resolves to no file, in a module that was read (BB-169). */
+  onUnresolved?: (file: string, at: RequiredImport) => void;
+  /** A relative import that the build keeps, of a file it has no loader for (BB-184), in a module that was read. */
+  onNoLoader?: (file: string, at: RequiredImport, loaded: string) => void;
+  onOutside?: (real: string) => void;
+  onUnparsed?: (file: string, at: { line: number; column: number }) => void;
+  onUnread?: (file: string, why: NotRead) => void;
+  onBound?: (max: number) => void;
+}
+
 /** Every module an entry reaches through relative imports inside the app root, with its findings. */
-export function reactiveReadsFrom(entry: string, root: string): Array<{ file: string; findings: ReactiveReadFinding[] }> {
+export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks = {}, max: number = MAX_GRAPH_FILES): Array<{ file: string; findings: ReactiveReadFinding[] }> {
   const seen = new Set<string>();
+  const modules = new Set<string>();
   const queue = [entry];
   const results: Array<{ file: string; findings: ReactiveReadFinding[] }> = [];
-  while (queue.length > 0 && seen.size < MAX_GRAPH_FILES) {
+  while (queue.length > 0 && seen.size < max) {
     const file = queue.shift()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!insideRoot(root, file)) continue;
-    const analysis = analyzeCached(file);
-    if (!analysis) continue;
+    let real: string;
+    try {
+      real = realpathSync.native(file);
+    } catch {
+      continue;
+    }
+    if (!isInsideRel(path.relative(root, real))) {
+      // A linked package's file is passed over without a word, as the types layer does.
+      if (!NODE_MODULES.test(real)) hooks.onOutside?.(real);
+      continue;
+    }
+    // As the build has it: one module however it is reached, and its imports are from where it really is.
+    if (modules.has(real)) continue;
+    modules.add(real);
+    const dir = path.dirname(real);
+    const analysis = readAnalysis(file);
+    if ('why' in analysis) {
+      hooks.onUnread?.(file, analysis.why);
+      continue;
+    }
+    if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
+    for (const at of analysis.required ?? []) {
+      if (hooks.onUnresolved && !buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
+      else if (hooks.onNoLoader && !at.attributes) {
+        const loaded = unloadable(dir, at.specifier);
+        if (loaded) hooks.onNoLoader(file, at, loaded);
+      }
+    }
     for (const specifier of analysis.imports) {
-      const resolved = resolveRelative(path.dirname(file), specifier);
-      if (!resolved || seen.has(resolved) || /[\\/]node_modules[\\/]/.test(resolved)) continue;
+      const resolved = resolveRelative(dir, specifier);
+      if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
       if (!SOURCE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) continue;
       queue.push(resolved);
     }
   }
+  // Stopped at the bound with modules still to visit: they were not checked.
+  if (queue.some((file) => !seen.has(file))) hooks.onBound?.(max);
   return results;
 }
 
@@ -559,10 +770,26 @@ export function reactiveReadsFrom(entry: string, root: string): Array<{ file: st
 // The layer
 // ---------------------------------------------------------------------------
 
+/** A file of a browser page that the lint layer's parser could not read (BB-073). */
+export interface UnparsedFile {
+  page: string;
+  file: string;
+  line: number;
+  column: number;
+}
+
 export interface LintLayer {
   state: LayerState;
   info: string[];
   diagnostics: RawDiagnostic[];
+  /**
+   * The browser entries (not server-rendered, so the compiler layer never
+   * reads them) and the modules they import that this parser rejected, each
+   * once. The command asks the installed esbuild about each (D68c).
+   */
+  unparsed: UnparsedFile[];
+  /** The modules outside the app root that pages import, which are not read (BB-167): each one's info line, without the layer's name. */
+  outside: Set<string>;
 }
 
 export interface LintOptions {
@@ -571,6 +798,24 @@ export interface LintOptions {
    * (it exports analyzeReactiveReadsFrom): CHECK-101 is then skipped.
    */
   compilerReportsReactiveReads?: string | null;
+}
+
+/** A name of build.ts in a message: in quotes, projectText's own when it has them. */
+function named(name: string): string {
+  const shown = projectText(name);
+  return shown.startsWith('"') ? shown : `'${shown}'`;
+}
+
+/** esbuild's words for a file it has no loader for, with the file's path in the app. */
+function noLoader(file: string, ctx: PathContext): string {
+  const ext = projectText(path.extname(file));
+  return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
+}
+
+/** esbuild's words for a file that is not there. */
+function notResolved(specifier: string): string {
+  const shown = projectText(specifier);
+  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
 }
 
 /** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
@@ -587,25 +832,34 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
 
 /** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
 export function lintLayer(project: Project, config: BuildConfig | null, ctx: PathContext, options: LintOptions = {}): LintLayer {
-  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [] };
+  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], unparsed: [], outside: new Set() };
   if (!config) {
     layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
+    return layer;
+  }
+  if (config.notRead) {
+    layer.info.push(`lint layer n/a: ${config.notRead}`);
     return layer;
   }
   const base = path.dirname(config.file);
   const contained = (page: string, file: string): boolean => {
     try {
       containedPath(project.root, file);
-      return true;
     } catch (err) {
-      if (!(err instanceof CliRefusal)) throw err;
-      layer.info.push(skippedEntryInfo(page, file, ctx));
+      if (!(err instanceof ContainmentRefusal)) throw err;
+      layer.info.push(skippedEntryInfo(page, file, ctx, containmentReason(err.why)));
       return false;
     }
+    if (existsNotRegular(file)) {
+      layer.info.push(notRegularEntryInfo(page, file, ctx));
+      return false;
+    }
+    return true;
   };
   const ssrBuild = config.ssrMode !== 'off';
   // Every entry file and SSR entry file build.ts declares, with its page.
-  const files: Array<{ page: string; file: string }> = [];
+  // `browser`: the page is not server-rendered, so only this layer reads it.
+  const files: Array<{ page: string; file: string; browser: boolean }> = [];
   const seenFiles = new Set<string>();
   for (const e of config.entryPoints) {
     const own = [path.resolve(base, e.entry)];
@@ -614,7 +868,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const file of own) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
-      if (contained(e.page, file)) files.push({ page: e.page, file });
+      if (!contained(e.page, file)) continue;
+      const browser = !(ssrBuild && e.ssr);
+      if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
+      else files.push({ page: e.page, file, browser });
     }
   }
 
@@ -626,13 +883,66 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     layer.diagnostics.push(d);
   };
 
+  // BB-127: the build refuses this build.ts before it reads a page.
+  for (const { outfile, line, column } of config.repeated ?? []) {
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
+  }
+
+  // BB-169: a navigation group's client file, which the build bundles with the
+  // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
+  for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
+    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
+  }
+
+  // CHECK-103: pages the reader could not find are named once, on build.ts.
+  const unreadKeys = pagesUnread(config);
+  if (unreadKeys.length) {
+    add({
+      layer: 'lint',
+      code: PAGES_NOT_FOUND,
+      strict: false,
+      page: '',
+      file: config.file,
+      // No build call at all: the finding is on the file, at its first character.
+      line: config.entriesAt?.line ?? 1,
+      column: config.entriesAt?.column ?? 1,
+      message: pagesNotFound(unreadKeys),
+    });
+  }
+
   if (options.compilerReportsReactiveReads) {
     layer.info.push(
-      `CHECK-101 skipped: the installed @getforma/compiler ${options.compilerReportsReactiveReads} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
+      `CHECK-101 skipped: the installed @getforma/compiler ${versionInText(options.compilerReportsReactiveReads)} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
     );
   } else {
-    for (const { page, file } of files) {
-      for (const result of reactiveReadsFrom(file, project.root)) {
+    const unparsed = new Set<string>();
+    for (const { page, file, browser } of files) {
+      const hooks: WalkHooks = {
+        onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
+        onOutside: (real) => layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`),
+        // A browser page's files are read by this layer alone: each one it
+        // could not check is said (a server-rendered page's are the compiler layer's).
+        ...(browser
+          ? {
+              onUnparsed: (unread, at) => {
+                if (unparsed.has(unread)) return;
+                unparsed.add(unread);
+                layer.unparsed.push({ page, file: unread, ...at });
+              },
+              onUnresolved: (importer, { specifier, line, column }) => {
+                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
+              },
+              onNoLoader: (importer, { line, column }, loaded) => {
+                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
+              },
+              onUnread: (unread, why) => {
+                if (why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
+              },
+            }
+          : {}),
+      };
+      for (const result of reactiveReadsFrom(file, project.root, hooks)) {
         for (const f of result.findings) {
           add({
             layer: 'lint',
@@ -642,7 +952,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             file: result.file,
             line: f.line,
             column: f.column,
-            message: reactiveReadMessage(f, `${result.file}:${f.line}:${f.column}`),
+            message: reactiveReadMessage(f, `${projectPath(result.file, ctx)}:${f.line}:${f.column}`),
           });
         }
       }
@@ -659,7 +969,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       if (!files.some((f) => f.file === entry)) continue;
       const analysis = existsSync(entry) ? analyzeCached(entry) : null;
       if (!analysis?.mount) continue;
-      source ??= readFileSync(config.file, 'utf8');
+      if (source === null) {
+        // build.ts again, for the line of the outfile: the same bounded read (BB-026).
+        const again = readRegular(config.file, BUILD_FILE_CAP);
+        source = again.ok ? again.text : '';
+      }
       const at = outfileLocation(source, e.outfile);
       add({
         layer: 'lint',
@@ -669,7 +983,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         file: config.file,
         line: at.line,
         column: at.column,
-        message: `page '${e.page}' (${entry}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map((k) => `'${k}'`).join(', ')}`,
+        message: `page ${named(e.page)} (${projectPath(entry, ctx)}) calls mount() at line ${analysis.mount.line} and is built in SSR mode, but ssrEntryPoints lists only ${keys.map(named).join(', ')}`,
       });
     }
   }

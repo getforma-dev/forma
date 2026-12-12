@@ -23,6 +23,9 @@
 //                      the mono docs from the tag, and the site guides as last
 //                      vendored, each verified against its sha256 in
 //                      docs/SOURCES.json (offline; only --vendor-site changes them);
+//   recipes/           the hand-written recipes (step 3.4), carried from the
+//                      bundle folder like the vendored guides, with their
+//                      index (scripts/docs-bundle.mjs buildRecipes);
 //   manifest.json      {forma_version, source_ref, source_sha, files[{path, sha256}]}.
 //
 // The exceptions are diagnostics-json.mjs's text inputs, read from the working
@@ -44,7 +47,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDocs, readSiteGuides, readVendored } from './docs-bundle.mjs';
+import { buildDocs, buildRecipes, readRecipes, readSiteGuides, readVendored } from './docs-bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** The @getforma/cli package directory. */
@@ -58,6 +61,30 @@ const PAIR_FILE = new RegExp(`^${CONFORMANCE}/(BUILD-\\d{3})/(fail|pass)/(.+)$`)
 
 function git(root, args, encoding = 'utf8') {
   return execFileSync('git', args, { cwd: root, encoding, maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/**
+ * The bytes of each blob `oids` names, in order, from one `git cat-file
+ * --batch`. One git process a blob made tests/knowledge-bundle.test.ts start
+ * over two hundred of them, more than its 30 s on a busy Windows runner.
+ */
+function blobs(root, oids) {
+  if (oids.length === 0) return [];
+  const out = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: `${oids.join('\n')}\n`, maxBuffer: 256 << 20, stdio: ['pipe', 'pipe', 'pipe'] });
+  const found = [];
+  let at = 0;
+  for (const oid of oids) {
+    // `<oid> blob <size>\n<bytes>\n`, or `<oid> missing\n`.
+    const eol = out.indexOf(0x0a, at);
+    const head = out.toString('utf8', at, eol === -1 ? out.length : eol);
+    const [name, type, size] = head.split(' ');
+    const end = eol + 1 + Number(size);
+    if (name !== oid || type !== 'blob' || !Number.isInteger(end) || end >= out.length) throw new Error(`git cat-file --batch answered ${JSON.stringify(head)} for ${oid}`);
+    found.push(out.subarray(eol + 1, end));
+    at = end + 1;
+  }
+  if (at !== out.length) throw new Error(`git cat-file --batch answered ${out.length - at} bytes more than its ${oids.length} blobs`);
+  return found;
 }
 
 /** `v3.2.0` → `3.2.0`; anything else throws. */
@@ -101,10 +128,11 @@ function writeFile(dir, rel, bytes) {
 /**
  * Writes the bundle for `tag` into `outDir` (which must not exist or be empty).
  * `vendored`: the site guides to carry (readVendored entries); `site`: a site
- * checkout and commit to vendor them from instead. Returns what it wrote and
- * the diagnostics codes that have no pair.
+ * checkout and commit to vendor them from instead; `recipes`: the recipes to
+ * carry (readRecipes entries). Returns what it wrote and the diagnostics codes
+ * that have no pair.
  */
-export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], site = null }) {
+export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], site = null, recipes = [] }) {
   const version = versionOfTag(tag);
   const sha = tagSha(root, tag);
   mkdirSync(outDir, { recursive: true });
@@ -130,6 +158,7 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
 
   // pairs/: every blob under the conformance pair directories, byte for byte.
   const sides = new Map();
+  const pairFiles = [];
   const listing = git(root, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', CONFORMANCE]).split('\0').filter(Boolean);
   for (const line of listing) {
     const tab = line.indexOf('\t');
@@ -140,9 +169,11 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) throw new Error(`${file}: mode ${mode} ${type} is not a plain file`);
     const [, code, side, rest] = m;
     if (!known.has(code)) throw new Error(`${file}: ${code} is not in the ${tag} diagnostics`);
-    writeFile(outDir, `pairs/${code}/${side}/${rest}`, git(root, ['cat-file', 'blob', oid], 'buffer'));
+    pairFiles.push({ rel: `pairs/${code}/${side}/${rest}`, oid });
     sides.set(code, new Set([...(sides.get(code) ?? []), side]));
   }
+  const bytesOf = blobs(root, pairFiles.map((f) => f.oid));
+  pairFiles.forEach((f, i) => writeFile(outDir, f.rel, bytesOf[i]));
   for (const [code, seen] of sides) {
     if (!seen.has('fail') || !seen.has('pass')) throw new Error(`${CONFORMANCE}/${code} at ${tag} lacks a fail or pass directory`);
   }
@@ -154,11 +185,15 @@ export function generateBundle({ root = REPO_ROOT, tag, outDir, vendored = [], s
   const docs = buildDocs({ root, tag, sha, version, fresh, vendored });
   for (const [rel, bytes] of docs.files) writeFile(outDir, rel, bytes);
 
+  // recipes/: carried as written, with their index.
+  const recipeFiles = buildRecipes({ tag, version, entries: recipes });
+  for (const [rel, bytes] of recipeFiles.files) writeFile(outDir, rel, bytes);
+
   // manifest.json: every other file with its SHA-256.
   const files = listFiles(outDir).map((rel) => ({ path: rel, sha256: sha256(readFileSync(path.join(outDir, ...rel.split('/')))) }));
   const manifest = { forma_version: version, source_ref: tag, source_sha: sha, files };
   writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, docs: docs.documents, files: files.length + 1 };
+  return { version, sha, codes: diagnostics.codes.length, pairs, withoutPair, docs: docs.documents, recipes: recipeFiles.documents, files: files.length + 1 };
 }
 
 /** Every difference between two bundle folders; empty when byte-identical. */
@@ -185,8 +220,9 @@ export function checkBundle({ root = REPO_ROOT, tag, dir }) {
   const temp = mkdtempSync(path.join(tmpdir(), 'forma-knowledge-'));
   try {
     const vendored = readVendored(dir, readFileSync);
-    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle'), vendored: vendored.entries });
-    if (vendored.problems.length) return { ...result, problems: vendored.problems };
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    const result = generateBundle({ root, tag, outDir: path.join(temp, 'bundle'), vendored: vendored.entries, recipes: recipes.entries });
+    if (vendored.problems.length || recipes.problems.length) return { ...result, problems: [...vendored.problems, ...recipes.problems] };
     let problems;
     try {
       statSync(dir);
@@ -212,7 +248,9 @@ export function writeBundle({ root = REPO_ROOT, tag, dir, site = null }) {
       if (read.problems.length) throw new Error(read.problems.join('; '));
       vendored = read.entries;
     }
-    const result = generateBundle({ root, tag, outDir: staging, vendored, site });
+    const recipes = readRecipes(dir, readdirSync, readFileSync);
+    if (recipes.problems.length) throw new Error(recipes.problems.join('; '));
+    const result = generateBundle({ root, tag, outDir: staging, vendored, site, recipes: recipes.entries });
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);
     return result;
@@ -251,7 +289,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const site = options.site ? { root: path.resolve(options.site), commit: options.commit } : null;
     const result = options.check ? checkBundle({ tag: options.tag, dir }) : writeBundle({ tag: options.tag, dir, site });
-    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.docs} docs, ${result.files} files at ${options.tag} (${result.sha})`;
+    const summary = `${result.codes} codes, ${result.pairs.length} pairs, ${result.docs} docs, ${result.recipes} recipes, ${result.files} files at ${options.tag} (${result.sha})`;
     console.log(`bundle-knowledge: ${result.withoutPair.length} codes without a pair: ${result.withoutPair.join(' ')}`);
     if (options.check && result.problems.length) {
       for (const problem of result.problems) console.error(`bundle-knowledge: ${problem}`);

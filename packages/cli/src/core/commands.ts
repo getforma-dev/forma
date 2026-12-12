@@ -6,17 +6,38 @@
 
 import type { z } from 'zod';
 import type { ExitCode } from './codes.js';
+import type { Toolchain } from './toolchain.js';
 import { infoCommand } from '../commands/info.js';
 import { explainCommand } from '../commands/explain.js';
 import { checkCommand } from '../commands/check.js';
 import { docsCommand } from '../commands/docs.js';
 import { mcpCommand } from '../commands/mcp.js';
+import { verifyCommand } from '../commands/verify.js';
+import { agentsCommand } from '../commands/agents.js';
+import { newCommand } from '../commands/new.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
   cwd: string;
   /** This CLI's own version. */
   cliVersion: string;
+  /** The environment the command runs with (children inherit it); process.env when absent. */
+  env?: NodeJS.ProcessEnv;
+  /**
+   * The app's compiler, esbuild and typescript as this door loads them. The
+   * shell door leaves it unset (resolved per run); the MCP door passes its
+   * session's, resolved once (src/core/toolchain.ts).
+   */
+  toolchain?: Toolchain;
+  /**
+   * Set by the shell door when this run is the process itself (bin/forma.js,
+   * not a test or the MCP door calling in): the command may move the process
+   * out of the folder it was launched in (BB-031, project.ts leaveLaunchFolder).
+   * `cwd` above stays the launch folder, as a string, for path arguments.
+   */
+  ownsProcess?: boolean;
+  /** The shell door's stdin, for `forma check --log -`; the MCP door has none (its stdin is the protocol). */
+  stdin?: () => NodeJS.ReadableStream;
 }
 
 export interface CommandResult<O> {
@@ -41,9 +62,21 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
    * (`forma explain CODE`); that key gets no flag.
    */
   positional?: string;
+  /**
+   * The string flag whose value, in the shell door, goes on over the bare
+   * words after it, up to the next flag: `forma docs --search shared signal`
+   * searches "shared signal" (BB-201).
+   */
+  words?: string;
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;
+  /**
+   * Answers from the bundled knowledge alone (and the installed package.json
+   * versions): it loads no compiler, no TypeScript and no app module, so
+   * `forma mcp --docs-only` serves it. Every other tool answers CLI-005 there.
+   */
+  knowledgeOnly?: boolean;
   /** The command owns stdin and stdout while it runs (the MCP server); the CLI door prints no result. */
   ownsStdio?: boolean;
   run(input: z.infer<I>, ctx: CommandContext): CommandResult<O> | Promise<CommandResult<O>>;
@@ -59,7 +92,16 @@ export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyCommandSpec = CommandSpec<z.ZodObject, any>;
 
-export const COMMANDS: readonly AnyCommandSpec[] = [infoCommand, checkCommand, explainCommand, docsCommand, mcpCommand];
+export const COMMANDS: readonly AnyCommandSpec[] = [
+  infoCommand,
+  checkCommand,
+  explainCommand,
+  docsCommand,
+  mcpCommand,
+  verifyCommand,
+  agentsCommand,
+  newCommand,
+];
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {

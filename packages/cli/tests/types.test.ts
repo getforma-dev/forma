@@ -200,3 +200,56 @@ describe('types: a failing types layer keeps the other layers', () => {
     expect(typesLayer(project).state).toBe('n/a');
   });
 });
+
+describe('types: links out of the app root (plan §10 A1, D58.2)', () => {
+  // admin/src holds a linked directory and a linked file whose real paths are
+  // outside the app root; both outside files carry a type error. The layer
+  // neither type-checks nor reports them: one info line names each as
+  // <outside-root>/<basename>, as the compiler layer names a skipped entry.
+  it('skips a file whose real path is outside the root, with one info line each (sorted), and still checks the rest', async () => {
+    const root = makeCheckApp(tempDir());
+    const admin = path.join(root, 'admin');
+    cpSync(OWN_TS, path.join(admin, 'node_modules', 'typescript'), { recursive: true });
+    write(path.join(admin, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, lib: ['ES2022'], types: [] }, include: ['src/**/*.ts'] }));
+    write(path.join(admin, 'src', 'rows.ts'), ROWS_BAD);
+    const outside = tempDir();
+    write(path.join(outside, 'dir', 'outside-rows.ts'), ROWS_BAD);
+    write(path.join(outside, 'outside-file.ts'), ROWS_BAD);
+    symlinkSync(path.join(outside, 'dir'), path.join(admin, 'src', 'linked'));
+    symlinkSync(path.join(outside, 'outside-file.ts'), path.join(admin, 'src', 'linked-file.ts'));
+    const r = await check(root);
+    const types = r.data.diagnostics.filter((d) => d.layer === 'types');
+    expect(types.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['TS2322 admin/src/rows.ts:4:20']);
+    expect(r.data.info.filter((l) => l.startsWith('types layer'))).toEqual([
+      'types layer skipped "<outside-root>/outside-file.ts": its real path is outside the app root',
+      'types layer skipped "<outside-root>/outside-rows.ts": its real path is outside the app root',
+    ]);
+    expect(JSON.stringify(r.data)).not.toContain(outside);
+  });
+
+  // A hoisted package (real path under an outside node_modules) and a linked
+  // package (admin/node_modules/<pkg> is a link out of the root, npm link) both
+  // ship .ts sources with a type error. They are skipped like any outside
+  // file, but without an info line, so such packages cannot flood the answer.
+  it('skips an outside package under node_modules without an info line', async () => {
+    const root = makeCheckApp(tempDir());
+    const admin = path.join(root, 'admin');
+    cpSync(OWN_TS, path.join(admin, 'node_modules', 'typescript'), { recursive: true });
+    write(path.join(admin, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, lib: ['ES2022'], types: [] }, include: ['src/**/*.ts'] }));
+    const outside = tempDir();
+    const pkg = (dir: string, name: string) => {
+      write(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', types: './index.ts' }));
+      write(path.join(dir, 'index.ts'), ROWS_BAD);
+    };
+    pkg(path.join(outside, 'node_modules', 'hoisted-pkg'), 'hoisted-pkg');
+    pkg(path.join(outside, 'linked-src'), 'linked-pkg');
+    symlinkSync(path.join(outside, 'node_modules', 'hoisted-pkg'), path.join(admin, 'node_modules', 'hoisted-pkg'));
+    symlinkSync(path.join(outside, 'linked-src'), path.join(admin, 'node_modules', 'linked-pkg'));
+    write(path.join(admin, 'src', 'rows.ts'), `import { rows as a } from 'hoisted-pkg';\nimport { rows as b } from 'linked-pkg';\n\nexport const all = [...a(), ...b()];\nexport const bad: number = 'x';\n`);
+    const r = await check(root);
+    const types = r.data.diagnostics.filter((d) => d.layer === 'types');
+    expect(types.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['TS2322 admin/src/rows.ts:5:14']);
+    expect(r.data.info.filter((l) => l.startsWith('types layer'))).toEqual([]);
+    expect(JSON.stringify(r.data)).not.toContain(outside);
+  });
+});

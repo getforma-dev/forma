@@ -12,6 +12,7 @@
     "dist",
     "knowledge",
     "templates",
+    "skills",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
@@ -32,6 +33,7 @@
     "test": "npm run build && vitest run",
     "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
     "check:skill": "node scripts/check-skill.mjs",
+    "check:recipes": "node scripts/check-recipes.mjs",
     "bundle-knowledge": "node scripts/bundle-knowledge.mjs",
     "test:slow": "vitest run --config vitest.slow.config.ts"
   },
@@ -40,6 +42,7 @@
   },
   "dependencies": {
     "@babel/parser": "7.29.18",
+    "@getforma/create-app": "3.2.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

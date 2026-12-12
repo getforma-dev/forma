@@ -55,7 +55,8 @@ describe('mcp: the server', () => {
     const mcp = COMMANDS.find((c) => c.name === 'mcp');
     expect(mcp?.caps).toEqual({ writes: false, execs: false });
     expect(mcp?.mcpTool).toBeUndefined();
-    expect(Object.keys(mcp?.input.shape ?? {})).toEqual([]);
+    // Its one flag is --docs-only (step 5.2); never a root (D53).
+    expect(Object.keys(mcp?.input.shape ?? {})).toEqual(['docsOnly']);
   });
 });
 
@@ -87,6 +88,24 @@ describe('mcp: results (D40)', () => {
     expect(s).toMatchObject({ done: false, schema: 'forma-info/1', root, match: true });
   });
 
+  it('docs answers the index, a page and a search with done and next first (#244 meets #245)', async () => {
+    const client = await connect(makeStack(tempDir()));
+    const index = await call(client, 'docs');
+    expect(index.isError).toBeFalsy();
+    expect(Object.keys(sc(index)).slice(0, 2)).toEqual(['done', 'next']);
+    expect(sc(index)).toMatchObject({ done: false, schema: 'forma-docs/1', kind: 'index', forma_version: '3.2.0' });
+    const page = await call(client, 'docs', { target: 'diagnostics' });
+    expect(page.isError).toBeFalsy();
+    const p = sc(page);
+    expect(Object.keys(p).slice(0, 2)).toEqual(['done', 'next']);
+    expect(p).toMatchObject({ done: false, schema: 'forma-docs/1', kind: 'document', ref: 'diagnostics' });
+    expect(String(p.text).length).toBeGreaterThan(0);
+    expect(textOf(page)).toContain(String(p.text).split('\n')[0]);
+    const search = sc(await call(client, 'docs', { search: 'hydrate' }));
+    expect(Object.keys(search).slice(0, 2)).toEqual(['done', 'next']);
+    expect(search).toMatchObject({ done: false, schema: 'forma-docs/1', kind: 'search' });
+  });
+
   it('explain answers with done and next first', async () => {
     const s = sc(await call(await connect(makeStack(tempDir())), 'explain', { code: 'BUILD-601' }));
     expect(Object.keys(s).slice(0, 2)).toEqual(['done', 'next']);
@@ -115,6 +134,14 @@ describe('mcp: refusals carry their code and next line', () => {
     const root = makeStack(tempDir(), { core: '3.1.0', build: '3.1.0', compiler: '3.1.0' });
     const s = expectRefusal(await call(await connect(root), 'check'), 'CLI-001');
     expect(s.next.join('\n')).toMatch(/npm i -D -E @getforma\/cli@/);
+  });
+
+  it('CLI-016: an unknown docs slug or anchor, with the index or the document as the next line', async () => {
+    const client = await connect(makeStack(tempDir()));
+    const slug = expectRefusal(await call(client, 'docs', { target: 'nope-xyz' }), 'CLI-016');
+    expect(slug.next).toEqual(['forma docs']);
+    const anchor = expectRefusal(await call(client, 'docs', { target: 'diagnostics#nope' }), 'CLI-016');
+    expect(anchor.next).toEqual(['forma docs diagnostics']);
   });
 
   it('usage: an unknown code, a bad argument, an unknown argument and an unknown tool', async () => {

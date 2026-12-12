@@ -1,6 +1,8 @@
 // The bundled docs, read side (plan §6 "Bundled docs", step 3.1, D48):
 // knowledge/<version>/docs/<slug>.md and docs/index.json, written by
-// scripts/bundle-knowledge.mjs (scripts/docs-bundle.mjs). Nothing here reads
+// scripts/bundle-knowledge.mjs (scripts/docs-bundle.mjs). The recipes (step
+// 3.4) are knowledge/<version>/recipes/<name>.md with their own
+// recipes/index.json; their slugs are `recipes/<name>`. Nothing here reads
 // anything but the bundle.
 //
 // Doc pointers: a diagnostic code's `doc` is, in this order, the shortest
@@ -12,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Bundle } from './knowledge.js';
+import { parseJson } from './json.js';
 
 /** The most lines a doc pointer may span (plan §15 step 3.1). */
 export const DOC_POINTER_MAX_LINES = 60;
@@ -57,25 +60,43 @@ export interface DocPointer extends DocLines {
   see: string;
 }
 
+/** The slug prefix of a recipe (`recipes/add-page`). */
+export const RECIPE_PREFIX = 'recipes/';
+
 const indexCache = new Map<string, DocsIndex | null>();
 
-/** The docs index of a bundle; null when the bundle ships no docs. */
-export function docsIndex(bundle: Bundle): DocsIndex | null {
-  if (!indexCache.has(bundle.dir)) {
+function readIndex(bundle: Bundle, folder: 'docs' | 'recipes'): DocsIndex | null {
+  const key = `${bundle.dir}\0${folder}`;
+  if (!indexCache.has(key)) {
     let index: DocsIndex | null = null;
     try {
-      index = JSON.parse(readFileSync(path.join(bundle.dir, 'docs', 'index.json'), 'utf8')) as DocsIndex;
+      index = parseJson(readFileSync(path.join(bundle.dir, folder, 'index.json'), 'utf8')) as DocsIndex;
     } catch {
       index = null;
     }
-    indexCache.set(bundle.dir, index);
+    indexCache.set(key, index);
   }
-  return indexCache.get(bundle.dir) ?? null;
+  return indexCache.get(key) ?? null;
 }
 
-/** The text of a bundled document, LF line breaks. */
+/** The docs index of a bundle; null when the bundle ships no docs. */
+export function docsIndex(bundle: Bundle): DocsIndex | null {
+  return readIndex(bundle, 'docs');
+}
+
+/** The recipes index of a bundle (slugs `recipes/<name>`); null when the bundle ships no recipes. */
+export function recipesIndex(bundle: Bundle): DocsIndex | null {
+  return readIndex(bundle, 'recipes');
+}
+
+/** A document's file inside the bundle folder: `docs/<slug>.md`, or `recipes/<name>.md` for a recipe. */
+export function docFile(slug: string): string {
+  return slug.startsWith(RECIPE_PREFIX) ? `recipes/${slug.slice(RECIPE_PREFIX.length)}.md` : `docs/${slug}.md`;
+}
+
+/** The text of a bundled document or recipe, LF line breaks. */
 export function docText(bundle: Bundle, slug: string): string {
-  return readFileSync(path.join(bundle.dir, 'docs', `${slug}.md`), 'utf8').replace(/\r\n/g, '\n');
+  return readFileSync(path.join(bundle.dir, ...docFile(slug).split('/')), 'utf8').replace(/\r\n/g, '\n');
 }
 
 function escapeRegExp(s: string): string {

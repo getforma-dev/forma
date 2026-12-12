@@ -53,6 +53,7 @@ import _traverse, { type Binding, type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
 import { dirname, extname } from 'node:path';
 
+import { neverReassigned } from './binding';
 import { makeDiagnostic, type Diagnostic } from './diagnostics.js';
 import { resolveFilePath } from './module-loader.js';
 import { readSourceFile } from './source-snapshot.js';
@@ -93,7 +94,7 @@ function coreImport(callee: t.Node, scope: NodePath['scope']): string | undefine
   if (!t.isIdentifier(callee)) return undefined;
   const binding = scope.getBinding(callee.name);
   const declaration = binding?.path.node;
-  if (!binding?.constant || !t.isImportSpecifier(declaration) || declaration.importKind === 'type') return undefined;
+  if (!neverReassigned(binding) || !t.isImportSpecifier(declaration) || declaration.importKind === 'type') return undefined;
   const owner = binding.path.parentPath?.node;
   if (!t.isImportDeclaration(owner) || owner.importKind === 'type' || !CORE_SOURCES.has(owner.source.value)) return undefined;
   return importedName(declaration);
@@ -108,7 +109,7 @@ function unwrap(node: t.Node): t.Node {
 
 /** The creator call a `const` binding is declared by, with its core export name, when the binding is never reassigned. */
 function creatorOf(binding: Binding | undefined): { declarator: NodePath<t.VariableDeclarator>; creator: string } | undefined {
-  if (!binding || !binding.constant || binding.constantViolations.length > 0) return undefined;
+  if (!neverReassigned(binding)) return undefined;
   const declarator = binding.path;
   if (!declarator.isVariableDeclarator() || !declarator.node.init) return undefined;
   const owner = declarator.parentPath?.node;

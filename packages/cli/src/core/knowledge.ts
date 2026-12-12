@@ -13,6 +13,7 @@ import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { findProject } from './project.js';
 import { assertVersionsMatch, majorMinor, ownPackageDir, readVersions } from './versions.js';
+import { parseJson } from './json.js';
 
 export interface DiagnosticRow {
   code: string;
@@ -107,8 +108,17 @@ export function loadBundle(version: string, root: string = knowledgeRoot()): Bun
   const picked = pickBundle(version, bundledVersions(root));
   if (picked === null) throw new Error(`this CLI ships no knowledge for Forma ${version} (looked in ${root})`);
   const dir = path.join(root, picked);
-  const diagnostics = JSON.parse(readFileSync(path.join(dir, 'diagnostics.json'), 'utf8')) as DiagnosticsDoc;
+  const diagnostics = parseJson(readFileSync(path.join(dir, 'diagnostics.json'), 'utf8')) as DiagnosticsDoc;
   return { version: picked, dir, rel: `knowledge/${picked}`, diagnostics };
+}
+
+/** The codes of the bundle that serves `version` (BB-190); null when this CLI ships none for it. */
+export function bundleCodes(version: string): ReadonlySet<string> | null {
+  try {
+    return new Set(loadBundle(version).diagnostics.codes.map((r) => r.code));
+  } catch {
+    return null;
+  }
 }
 
 /** Every file under `dir`, as sorted `/`-separated relative paths; [] when it does not exist. */

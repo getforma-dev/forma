@@ -3,6 +3,7 @@
 import {parse} from '@babel/parser';
 import _traverse,{type Binding,type NodePath} from '@babel/traverse';
 import * as t from '@babel/types';
+import {neverReassigned} from './binding';
 import {resolveExportedFunction,type ComponentFunction} from './export-resolver';
 import type {ModuleLoader} from './module-loader';
 import {PropsSchemaError} from './props-schema';
@@ -22,12 +23,12 @@ export function createIslandRootProofs(load:ModuleLoader,isRegistered:(identity:
  function fail(mod:Module,node:t.Node,detail:string):never {throw new PropsSchemaError(mod.file,node.loc?.start.line??1,(node.loc?.start.column??0)+1,detail,'BUILD-621');}
  function binding(mod:Module,node:t.Node):Binding {
   const key=name(node),value=key?mod.paths.get(node)?.scope.getBinding(key):undefined;
-  if(!value||!value.constant||value.constantViolations.length)fail(mod,node,'island root needs an immutable lexical helper or an intrinsic Element');
+  if(!neverReassigned(value))fail(mod,node,'island root needs an immutable lexical helper or an intrinsic Element');
   return value;
  }
  function core(mod:Module,node:t.Node):string|undefined {
   const key=name(node),value=key?mod.paths.get(node)?.scope.getBinding(key):undefined,decl=value?.path.node,owner=value?.path.parentPath?.node;
-  return value?.constant&&t.isImportSpecifier(decl)&&decl.importKind!=='type'&&t.isImportDeclaration(owner)&&owner.importKind!=='type'&&['@getforma/core','formajs'].includes(owner.source.value)?name(decl.imported):undefined;
+  return neverReassigned(value)&&t.isImportSpecifier(decl)&&decl.importKind!=='type'&&t.isImportDeclaration(owner)&&owner.importKind!=='type'&&['@getforma/core','formajs'].includes(owner.source.value)?name(decl.imported):undefined;
  }
  function resolve(mod:Module,input:t.Node,seen=new Set<Binding>()):{mod:Module;fn:ComponentFunction} {
   const node=unwrap(input);if(callable(node))return {mod,fn:node};

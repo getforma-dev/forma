@@ -8,8 +8,28 @@ import { afterEach } from 'vitest';
 
 const made: string[] = [];
 
-afterEach(() => {
-  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+/**
+ * Removes `dir`. Windows keeps a program's file for a moment after the process
+ * that ran it was told to stop (a session's esbuild, copied into the app):
+ * EPERM, then free. Tried for up to 5 s; rmSync's own maxRetries is no help,
+ * since Node 24 throws a "Permission denied" at once. A process that never
+ * ends still fails the test.
+ */
+async function remove(dir: string): Promise<void> {
+  for (let left = 50; ; left--) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      const busy = ['EPERM', 'EBUSY', 'ENOTEMPTY'].includes((err as NodeJS.ErrnoException).code ?? '');
+      if (!busy || left === 0) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+afterEach(async () => {
+  for (const dir of made.splice(0)) await remove(dir);
 });
 
 /** A new empty directory (real path), removed after the test. */

@@ -318,8 +318,10 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node-version: [22, 24]
     runs-on: ${{ matrix.os }}
-    # Locally: install 5s, build 2s, suite 2s. 15 bounds a cold Windows runner.
-    timeout-minutes: 15
+    # Locally: install 5s, build 2s, suite 2s. The slow suite's verify tests
+    # build three scaffolded apps with cargo (one shared target dir; about 15 s
+    # cold locally, several minutes on a cold Windows runner), so 40 bounds it.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: packages/cli
@@ -340,8 +342,9 @@ jobs:
       - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
       - run: npm run bundle-knowledge -- --tag v3.2.0 --check
       - run: npm test
-      # forma check on the published 3.2.0 templates, scaffolded and installed
-      # in a temp directory (registry access; locally about 6 s with a warm cache).
+      # forma check and forma verify on the published 3.2.0 templates,
+      # scaffolded and installed in a temp directory (registry access; verify
+      # also needs the runner's cargo and crates.io).
       - run: npm run test:slow
       - run: node scripts/check-block.mjs
       - run: node scripts/check-block.mjs --v0
