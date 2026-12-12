@@ -47,9 +47,10 @@ export interface CargoOutcome {
   findings: RawVerifyDiagnostic[];
   /**
    * CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one;
-   * `withoutRustup` in place of a `next` that only rustup can follow, where rustup is not on the PATH cargo runs with (BB-187, rustupOnPath).
+   * `withoutRustup` in place of a `next` that only rustup can follow, where rustup is not on the PATH cargo runs with (BB-187, rustupOnPath);
+   * `offline` where cargo said it is in offline mode (BB-206, cargoOfflineBy).
    */
-  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string; withoutRustup?: string } | null;
+  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string; withoutRustup?: string; offline?: true } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
   /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
@@ -102,6 +103,8 @@ const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|can
  * and rustup's words: CLI-010, each kind with the next line that fits it
  * (null: CLI-010's own, for the network).
  */
+/** cargo's own words for its offline mode: the resolver's reminder, a git source's, and a download's. */
+const OFFLINE = /you're using offline mode \(--offline\)|you are in the offline mode|--offline was (?:passed|specified)/i;
 const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
   { says: /No space left on device|not enough space on the disk|quota exceeded|\b(?:ENOSPC|EDQUOT)\b/i, next: 'Free disk space, then run forma verify full again' },
   {
@@ -109,9 +112,11 @@ const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
     next: 'Let cargo write what the message names (its permissions, or approval outside the sandbox), then run forma verify full again',
   },
   {
-    says: /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response|lookup address information)|could not download|error sending request|dns error|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|--offline was passed|unable to get packages from source/i,
+    says: /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response|lookup address information)|could not download|error sending request|dns error|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|unable to get packages from source/i,
     next: null,
   },
+  // cargo in offline mode, which cannot get what Cargo.lock records (BB-206).
+  { says: OFFLINE, next: null },
 ];
 
 /** The last of these lines that says the machine failed, and the next line for it; null when none does. */
@@ -1011,12 +1016,8 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
   return 'unknown' in at ? at : { dir: path.join(at.dir, at.sub, 'debug') };
 }
 
-/** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
-export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
-  const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
-  let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
-  let target: string | null = env.CARGO_BUILD_TARGET || null;
-
+/** The folders cargo reads its configs from for `root`, the nearest first: each `.cargo` up from the app root, then CARGO_HOME. */
+function configFolders(root: string, env: NodeJS.ProcessEnv): Array<{ cargo: string; base: string; shown: string }> {
   let start = path.resolve(root);
   try {
     start = realpathSync.native(root);
@@ -1037,8 +1038,35 @@ export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: str
     // No home folder to name: no config there.
   }
   if (home !== null && !folders.some((f) => f.cargo === home)) folders.push({ cargo: home, base: path.dirname(home), shown: 'CARGO_HOME' });
+  return folders;
+}
 
-  for (const folder of folders) {
+/**
+ * What turns cargo's offline mode on for `root` (BB-206), as cargo decides it:
+ * CARGO_NET_OFFLINE, else `net.offline` of the nearest cargo config that sets
+ * it; null where neither does (an --offline flag of the user's own).
+ */
+export function cargoOfflineBy(root: string, env: NodeJS.ProcessEnv): string | null {
+  if (env.CARGO_NET_OFFLINE !== undefined) return env.CARGO_NET_OFFLINE === 'true' ? 'CARGO_NET_OFFLINE=true' : null;
+  for (const folder of configFolders(root, env)) {
+    for (const file of ['config', 'config.toml']) {
+      const read = readRegular(path.join(folder.cargo, file), CARGO_TOML_CAP);
+      if (!read.ok) continue;
+      const offline = tableOf(readToml(read.text)?.net)?.offline;
+      if (offline !== undefined) return offline === true ? `net.offline in ${folder.shown}/${file}` : null;
+      break;
+    }
+  }
+  return null;
+}
+
+/** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
+export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
+  const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
+  let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
+  let target: string | null = env.CARGO_BUILD_TARGET || null;
+
+  for (const folder of configFolders(root, env)) {
     if (targetDir !== null && target !== null) break;
     // Where both are there cargo reads the one with no extension.
     for (const file of ['config', 'config.toml']) {
@@ -1115,7 +1143,12 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
 function machineEnvironment(error: string, lines: readonly string[]): CargoOutcome['environment'] {
   const machine = machineError(lines);
   if (machine === null) return null;
-  return { code: 'CLI-010', message: machine.line === error ? error : `${error} (${machine.line})`, ...(machine.next === null ? {} : { next: machine.next }) };
+  return {
+    code: 'CLI-010',
+    message: machine.line === error ? error : `${error} (${machine.line})`,
+    ...(machine.next === null ? {} : { next: machine.next }),
+    ...(lines.some((l) => OFFLINE.test(l)) ? { offline: true as const } : {}),
+  };
 }
 
 /** The `rust-version` of the Cargo.toml in `root`, its own or its workspace's; null when it gives none. */

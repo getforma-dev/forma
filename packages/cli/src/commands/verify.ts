@@ -68,6 +68,7 @@ import {
   cargoDebugDir,
   cargoTargetDir,
   CARGO_ARGS,
+  cargoOfflineBy,
   cleanPlan,
   crateName,
   depsBuiltElsewhere,
@@ -274,10 +275,15 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
   return { layer, code, severity: 'error', file: '', line: 0, column: 0, message, ...extra };
 }
 
-/** The next line for a cargo command the environment refused; rustup's only where rustup is on the PATH cargo ran with (BB-187). */
-function cargoNext({ code, next, withoutRustup }: NonNullable<CargoOutcome['environment']>, env: NodeJS.ProcessEnv): string {
-  if (withoutRustup !== undefined && !rustupOnPath(env)) return withoutRustup;
-  return next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+/**
+ * The next lines for a cargo command the environment refused; rustup's only where rustup is on the PATH cargo ran with (BB-187).
+ * Offline cargo's fetch is followed by what turns its offline mode on, where a setting does (BB-206).
+ */
+function cargoNext({ code, next, withoutRustup, offline }: NonNullable<CargoOutcome['environment']>, env: NodeJS.ProcessEnv, root: string): string[] {
+  if (withoutRustup !== undefined && !rustupOnPath(env)) return [withoutRustup];
+  const by = offline ? cargoOfflineBy(root, env) : null;
+  const line = next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
+  return by === null ? [line] : [line, `cargo is offline by ${by}: turn that off for the fetch`];
 }
 
 /** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */
@@ -675,7 +681,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     // The lock file, the network or a permission: the build would be refused the same way (CLI-011, CLI-010).
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(failure.environment.code, 'rust', failure.environment.message));
-    st.next.push(cargoNext(failure.environment, env));
+    st.next.push(...cargoNext(failure.environment, env, project.root));
     return false;
   }
   // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
@@ -930,7 +936,7 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   if (outcome.environment) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding(outcome.environment.code, 'rust', outcome.environment.message), ...outcome.findings);
-    st.next.push(cargoNext(outcome.environment, env));
+    st.next.push(...cargoNext(outcome.environment, env, project.root));
     return null;
   }
   st.diagnostics.push(...outcome.findings);
