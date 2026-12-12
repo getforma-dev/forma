@@ -5,7 +5,8 @@
 // thin doors). Every tool is readOnlyHint:true and openWorldHint:false, and the
 // server refuses to start if a served command may write or execute (plan §10 A1).
 //
-// The root comes from the realpath of this CLI's bin, which must sit at
+// The root comes from the path of this CLI's bin as it was launched, with no
+// link inside it followed (BB-198); the bin, and its realpath too, must sit at
 // <root>/admin/node_modules/@getforma/cli/bin/forma.js (D37); anything else (an
 // npx cache, a global install, a repo checkout) refuses with CLI-015. The root
 // is never an input and never process.cwd().
@@ -30,13 +31,13 @@
 // opens a socket or a listener: stdin and stdout are the only channel.
 
 import { Console } from 'node:console';
-import { realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
@@ -44,7 +45,7 @@ import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js'
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, MESSAGE_CAP, quote, quoteArg, showInvisible } from './core/render.js';
+import { capKeepEnd, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -84,32 +85,112 @@ function binMessage(head: string, label: string, bin: string): string {
 /** Tool names are unprefixed: the platform MCP owns forma_* (plan §5). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 
+/** The folder a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js names as its root, or null for a bin anywhere else. */
+function rootAbove(bin: string): string | null {
+  let dir = bin;
+  for (const name of [...BIN_UNDER_ROOT].reverse()) {
+    if (path.basename(dir) !== name) return null;
+    dir = path.dirname(dir);
+  }
+  return dir;
+}
+
 /**
- * The app root of a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js,
- * from its real path. Refuses with CLI-015 when the bin sits anywhere else.
+ * The launch path of a bin: absolute, and only a link at the bin itself
+ * followed (node_modules/.bin/forma), so that a link inside admin/node_modules
+ * never moves the root (BB-198).
  */
-export function mcpRootFromBin(bin: string): string {
+function launchPath(bin: string): string {
+  let at = path.resolve(bin);
+  for (let n = 0; n < 8; n++) {
+    let target: string;
+    try {
+      if (!lstatSync(at).isSymbolicLink()) break;
+      target = readlinkSync(at);
+    } catch {
+      break;
+    }
+    at = path.resolve(path.dirname(at), target);
+  }
+  return at;
+}
+
+/** The first part of the bin's path under `root` that is a link (admin/node_modules), or null when none is. */
+function linkBelow(root: string): string | null {
+  for (let n = 1; n <= BIN_UNDER_ROOT.length; n++) {
+    try {
+      if (lstatSync(path.join(root, ...BIN_UNDER_ROOT.slice(0, n))).isSymbolicLink()) return BIN_UNDER_ROOT.slice(0, n).join('/');
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where forma mcp serves, for a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js:
+ * the app root its launch path names (BB-198), as a real path, and the real
+ * admin/node_modules folder when it belongs to another app root (a worktree
+ * that links another checkout's node_modules), else null. The bin's real path
+ * must sit at an app's admin/node_modules too: anywhere else (an npx cache, a
+ * global install, a repo checkout) refuses with CLI-015 (D37).
+ */
+export function mcpLaunch(bin: string): { root: string; modules: string | null } {
   let real: string;
   try {
     real = realpathSync.native(bin);
   } catch {
     throw new CliRefusal('CLI-015', binMessage("cannot resolve this CLI's bin", '', bin));
   }
-  let dir = real;
-  for (const name of [...BIN_UNDER_ROOT].reverse()) {
-    if (path.basename(dir) !== name) {
+  const realRoot = rootAbove(real);
+  const launched = rootAbove(launchPath(bin));
+  if (realRoot === null && launched !== null) {
+    // BB-209: launched as it should be, through a link to a folder in no app; launching it again changes nothing.
+    const link = linkBelow(launched);
+    if (link !== null) {
+      // An install mends a linked admin/node_modules only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
+      const lock = ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(path.join(launched, 'admin', f)));
       throw new CliRefusal(
         'CLI-015',
-        binMessage(
-          `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
-          'the bin is at ',
-          real,
-        ),
+        binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`] : [],
       );
     }
-    dir = path.dirname(dir);
   }
-  return dir;
+  if (realRoot === null) {
+    throw new CliRefusal(
+      'CLI-015',
+      binMessage(
+        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+        'the bin is at ',
+        real,
+      ),
+    );
+  }
+  const root = launched === null ? realRoot : realpathSync.native(launched);
+  return { root, modules: root === realRoot ? null : path.join(realRoot, ...BIN_UNDER_ROOT.slice(0, 2)) };
+}
+
+/** The app root forma mcp serves for this bin: see mcpLaunch. */
+export function mcpRootFromBin(bin: string): string {
+  return mcpLaunch(bin).root;
+}
+
+/** BB-198's stderr line: the app served and the admin/node_modules it links to, both shown as project text (BB-120). */
+export function linkedModulesLine(root: string, modules: string): string {
+  return `forma mcp: serving ${projectText(root)}; its admin/node_modules come from ${projectText(modules)}`;
+}
+
+/** The bin this process was launched with when it is this CLI's own (BB-198), else this package's bin, whose path Node has resolved through links. */
+function ownBin(): string {
+  const own = path.join(ownPackageDir(), 'bin', 'forma.js');
+  const launched = process.argv[1];
+  if (launched === undefined) return own;
+  try {
+    return realpathSync.native(launched) === realpathSync.native(own) ? launched : own;
+  } catch {
+    return own;
+  }
 }
 
 /** The commands the server serves: those with an mcpTool, in table order. */
@@ -285,7 +366,9 @@ export function createMcpServer(opts: McpServerOptions): Server {
   // toolchain.ts).
   server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
-  server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
+  // Every answer goes out as well-formed text: no lone surrogate in it, through toJson (BB-217).
+  server.setRequestHandler(CallToolRequestSchema, async (req) => JSON.parse(toJson(await callTool(req))) as CallToolResult);
+  async function callTool(req: CallToolRequest): Promise<CallToolResult> {
     const { name, arguments: args = {} } = req.params;
     const spec = byTool.get(name);
     try {
@@ -308,13 +391,13 @@ export function createMcpServer(opts: McpServerOptions): Server {
       if (err instanceof CliRefusal || err instanceof UsageError) return refusalResult(err);
       return failureResult(err);
     }
-  });
+  }
   return server;
 }
 
 export interface ServeOptions {
   cliVersion: string;
-  /** This CLI's bin; its realpath fixes the root (D37). */
+  /** This CLI's bin; its launch path fixes the root (D37, BB-198). */
   bin?: string;
   /** forma mcp --docs-only: serve explain and docs only. */
   docsOnly?: boolean;
@@ -438,8 +521,10 @@ export interface ServeResult {
  * quietly()'s, and the compiler's next line went to the JSON-RPC channel.
  */
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
-  const root = mcpRootFromBin(opts.bin ?? path.join(ownPackageDir(), 'bin', 'forma.js'));
+  const { root, modules } = mcpLaunch(opts.bin ?? ownBin());
   assertOwnInstall(root, opts.cliVersion);
+  // A linked admin/node_modules (BB-198): the launch path's app is served, and the client is told once whose install it runs.
+  if (modules !== null && opts.transport === undefined) process.stderr.write(`${linkedModulesLine(root, modules)}\n`);
   // The server serves <root> whatever folder the client started it in (D37),
   // so it does not stay there: the client's folder may be removed while the
   // session lives, and the app's esbuild starts its service in the folder the

@@ -112,7 +112,7 @@ general one.
 | `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
 | `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
 | `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
-| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build |
+| `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build, or name the page in its route's `js` in `build.ts` |
 | `CLI-008` | 2 | Server listened off loopback | Fix the bind in `src/main.rs` |
 | `CLI-009` | 2 | Differing forma-stack entry in a client config, or a differing skill copy | Merge the forma-stack entry by hand |
 | `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
@@ -140,12 +140,8 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 ## Development
 
-**Release state: Unreleased.** `package.json` is marked `private` until the
-release wiring lands (plan step 4.1), so the install lines above do not work
-from npm yet. The change that removes `private` removes this paragraph too
-(`tests/readme.test.ts` fails until it does). The package stays outside the
-repository's npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json`
-and CI job.
+The package stays outside the repository's npm workspaces until 3.3.0, with
+its own `npm-shrinkwrap.json` and CI job.
 
 ```sh
 npm ci --ignore-scripts
@@ -180,7 +176,10 @@ client launches it from the app root with
 else (an npx cache, a global install, this checkout) it refuses with `CLI-015`.
 It has no `--root` flag (D53): a client that needs an absolute line uses the
 absolute path of the app's `admin/node_modules/@getforma/cli/bin/forma.js`,
-and that path fixes the root.
+and that path fixes the root. In a worktree whose `admin/node_modules` links to
+another checkout's, it still serves the worktree the path names, and prints
+one line to stderr at startup that names where its `admin/node_modules` come
+from.
 
 The server speaks stdio only: it opens no socket and no listener, and never
 re-executes another CLI (if the bin's version is not the one installed in
@@ -212,15 +211,16 @@ gains the type and nothing else changes, and claude takes either for its own.
 `--client cursor` merges it into `.cursor/mcp.json`, its path through
 `${workspaceFolder}`. A file that is there without a `forma-stack` entry is
 written again with the entry in it: its other servers and keys stay, laid out
-anew, and a byte order mark goes. Keys that look like integers come first, and
+anew. String escapes may use an equivalent spelling, and a byte order mark goes.
+Keys that look like integers come first, and
 a number may be written another way: -0 becomes 0, and one JavaScript cannot
 hold exactly changes (one past its range becomes null). Of a key written twice
 only the last stays. `codex` and `claude-desktop` keep their MCP config at user
 level, so forma prints an opt-in entry with the absolute path of this app's bin
 and writes none. No approval, trust or autostart setting is ever written.
 `--skill` copies the bundled `forma-stack` skill to where the client reads
-project skills: `.claude/skills/` for claude, `.agents/skills/` for codex and
-cursor, `.github/skills/` for vscode; claude-desktop has none. `--check` writes
+project skills: `.claude/skills/forma-stack/` for claude,
+`.agents/skills/forma-stack/` for codex and cursor, `.github/skills/forma-stack/` for vscode; claude-desktop has none. `--check` writes
 nothing and exits 2 when a file is missing or stale. It runs nothing.
 
 `forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
@@ -264,10 +264,13 @@ in the table below.
   could not find the pages without running it and points to `forma verify build`;
   `CHECK-001`, a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
-  group's client;
+  group's client; and a relative import the build keeps of a file esbuild has
+  no loader for (`.svg`), in esbuild's words;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
-  warm on a second call in the same process; `--no-types` skips it.
+  warm on a second call in the same process; `--no-types` skips it. It uses
+  TypeScript's JavaScript API, which TypeScript 5 and 6 have and 7 has not:
+  with `typescript` 7 the layer is `n/a`.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no

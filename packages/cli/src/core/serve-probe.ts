@@ -6,8 +6,9 @@
 // Environment: FORMA_PORT=0 and FORMA_HOST=127.0.0.1 (only dashboard reads
 // FORMA_HOST; minimal and native-router bind 127.0.0.1 always), and
 // FORMA_CLI_CHECK=1, which nothing reads at 3.2.0. Layout owners (a manifest
-// route whose navigation.outlet is set, native-router's /_layout) are not HTTP
-// routes and get no GET. The navigation Accept goes only to routes with a
+// route whose navigation.outlet is set, native-router's /_layout; or, in a group
+// with no outlet, an owner main.rs does not route) are not HTTP routes and get
+// no GET. The navigation Accept goes only to routes with a
 // navigation entry.
 //
 // Loopback only: the listen line is parsed as a URL and accepted only when it
@@ -152,11 +153,19 @@ export function parameterRoutes(manifest: Manifest): string[] {
   return Object.entries(manifest.routes).flatMap(([route, r]) => (isLocalRoute(route) && PARAMETER.test(route) && !layoutOwner(r) ? [route] : []));
 }
 
-/** The routes to GET: local, parameterless, not a layout owner; navigation entries flagged. */
-export function probeRoutes(manifest: Manifest): ProbeRoute[] {
+/**
+ * The routes to GET: local, parameterless, not a layout owner; navigation
+ * entries flagged. `registered` is whether main.rs routes a path ('unknown'
+ * where the Rust sources were not read whole): a navigation owner it does not
+ * route, in a group where no owner has an outlet, is the layout that lost its
+ * outlet, and no page (BB-182).
+ */
+export function probeRoutes(manifest: Manifest, registered?: (route: string) => boolean | 'unknown'): ProbeRoute[] {
   const out: ProbeRoute[] = [];
+  const withOutlet = new Set(Object.values(manifest.routes).flatMap((r) => (layoutOwner(r) ? [r?.navigation?.group] : [])));
   for (const [route, r] of Object.entries(manifest.routes)) {
     if (!isLocalRoute(route) || PARAMETER.test(route) || layoutOwner(r)) continue;
+    if (r?.navigation && !withOutlet.has(r.navigation.group) && registered?.(route) === false) continue;
     out.push({ route, navigation: !!r?.navigation });
   }
   return out;
@@ -199,6 +208,7 @@ export async function serveAndProbe(
   cwd: string,
   env: NodeJS.ProcessEnv,
   manifest: Manifest | null,
+  registered?: (route: string) => boolean | 'unknown',
 ): Promise<ServeResult> {
   let listenLine: string | null = null;
   let onListen: (() => void) | null = null;
@@ -263,7 +273,7 @@ export async function serveAndProbe(
       });
       return result;
     }
-    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null, { root: cwd, printed: () => [proc.stderr(), proc.stdout()] });
+    const probed = await probePages(await loopbackBase(origin), manifest, session, () => proc.ended() !== null, { root: cwd, printed: () => [proc.stderr(), proc.stdout()], registered });
     result.pages = probed.pages;
     result.elsewhere = probed.elsewhere;
     // Let a RENDER line logged for the last request reach the pipe.
@@ -294,7 +304,7 @@ export async function probePages(
   manifest: Manifest | null,
   session: Pick<ProcessSession, 'remainingMs'>,
   exited: () => boolean = () => false,
-  app: { root: string; printed: () => string[] } = { root: '', printed: () => [] },
+  app: { root: string; printed: () => string[]; registered?: (route: string) => boolean | 'unknown' } = { root: '', printed: () => [] },
 ): Promise<{ findings: RawVerifyDiagnostic[]; pages: number; last: string | null; elsewhere: Elsewhere[] }> {
   const findings: RawVerifyDiagnostic[] = [];
   const elsewhere: Elsewhere[] = [];
@@ -315,7 +325,7 @@ export async function probePages(
     const why = route.endsWith(' ') ? `${quoteExact(route)} ends in a space, which no address keeps` : `${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash)`;
     findings.push(finding(route, `route ${why}; verify sent it no request`));
   }
-  for (const { route, navigation } of manifest ? probeRoutes(manifest) : []) {
+  for (const { route, navigation } of manifest ? probeRoutes(manifest, app.registered) : []) {
     const url = probeUrl(base, route);
     if (!url) {
       findings.push(finding(route, `route ${projectText(route)} resolves outside the server's origin; verify sent it no request`));

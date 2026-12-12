@@ -50,6 +50,7 @@ import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
+import { eventHandler, standardAttribute, svgSpelling } from './html-attributes.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
 import { isInsideRel, projectPath, projectText, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
@@ -62,8 +63,18 @@ const TYPES_CATALOGUE_ENTRY: CatalogueEntry = Object.freeze({
   fix: "Fix the type error the message names at its file:line; the code (TS<number>) is TypeScript's own.",
 });
 
+/** The property a TS2322 says one of jsx.d.ts's attribute types lacks, or null. */
+function lackingAttribute(message: string): string | null {
+  return /Property '([^']+)' does not exist on type '\w*(?:HTML|SVG)Attributes\b/.exec(message)?.[1] ?? null;
+}
+
+/** Whether that type is one of an SVG element's (SVGAttributes<SVGPathElement>), not an HTML element's. */
+function onSvgType(message: string): boolean {
+  return /does not exist on type '\w*SVG\w*Attributes\b/.test(message);
+}
+
 /** The errors Forma 3.2's own types give for code its rules ask for, by a part of their message, and the form that passes (BB-117, BB-118). */
-const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fix: string }[] = [
+const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | ((message: string) => boolean); fix: string | ((message: string) => string) }[] = [
   {
     // TS2345 where the row is a function with a block body.
     codes: ['TS2322', 'TS2345'],
@@ -75,12 +86,59 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string; fi
     message: "Its return type 'unknown' is not a valid JSX element",
     fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
   },
+  {
+    // A camelCase SVG name (vectorEffect): in an <svg> the compiler refuses it (BUILD-610), so the line names SVG's spelling.
+    codes: ['TS2322'],
+    message: (message) => onSvgType(message) && svgSpelling(lackingAttribute(message) ?? '') !== null,
+    fix: (message) =>
+      `Write it ${svgSpelling(lackingAttribute(message) ?? '')}, as SVG does (in an <svg> the compiler reads only that spelling); if TypeScript still lacks it, declare that spelling in admin/src/jsx.d.ts as \`forma docs recipes/form-post\` shows`,
+  },
+  {
+    // A standard attribute the page still renders (inputmode, datetime), on one of jsx.d.ts's attribute types.
+    codes: ['TS2322'],
+    message: (message) => standardAttribute(lackingAttribute(message) ?? '', onSvgType(message)),
+    fix: "Forma 3.2's JSX types lack some standard attributes; use the spelling TypeScript suggests, or declare it in admin/src/jsx.d.ts as `forma docs recipes/form-post` shows",
+  },
+  {
+    // An event handler Forma wires that its types lack (onToggle, onDragStart): kept, and declared (BB-214).
+    codes: ['TS2322'],
+    message: (message) => eventHandler(lackingAttribute(message) ?? ''),
+    fix: (message) => {
+      const name = lackingAttribute(message);
+      // A spelling TypeScript suggests (onMousemove: 'Did you mean onMouseMove?') is the fix it names first.
+      const suggested = /Did you mean '([A-Za-z][\w-]*)'\?/.exec(message)?.[1];
+      const wired = `Forma wires ${name} as an event handler, but its JSX types lack it: keep it, and declare it on HTMLAttributes in admin/src/jsx.d.ts as a function (${name}?: (e: Event) => void), as \`forma docs recipes/form-post\` shows`;
+      return suggested === undefined ? wired : `Write it ${suggested}, the spelling TypeScript suggests. If ${name} is the one you mean, ${wired}`;
+    },
+  },
+  {
+    // Any other name there (React's key and defaultValue, a misspelt name): the page would ship it dead (BB-197).
+    codes: ['TS2322'],
+    message: (message) => lackingAttribute(message) !== null,
+    fix: "This is no attribute of HTML that Forma renders: correct its spelling, or remove it; React's defaultValue is value= in Forma, and a row's key is createList's key function",
+  },
 ];
 
-/** The catalogue entry of a TypeScript error. */
-export function typesCatalogue(code: string, message = ''): CatalogueEntry {
-  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && message.includes(f.message));
-  return known ? { ...TYPES_CATALOGUE_ENTRY, fix: known.fix } : TYPES_CATALOGUE_ENTRY;
+/**
+ * Forma's own JSX file compiles clean: an error placed in it (TS2430 'incorrectly
+ * extends', TS2717) comes of a name the app declares in its jsx.d.ts (BB-205).
+ */
+const FORMA_JSX_FIX =
+  "Your admin/src/jsx.d.ts causes this error in Forma's jsx.d.ts: a name on the base HTMLAttributes must take a type every element's own type for it fits (for max and value: string | number | (() => string | number)), or declare it on the element's own interface";
+
+/** Whether a file is @getforma/core's dist/jsx.d.ts, in a node_modules folder. */
+function inFormaJsx(file: string): boolean {
+  return /(?:^|[\\/])node_modules[\\/]@getforma[\\/]core[\\/]dist[\\/]jsx\.d\.ts$/.test(file);
+}
+
+/** The catalogue entry of a TypeScript error; a TypeScript-only app has no admin/ folder, so its fix lines name src/ at the app root. */
+export function typesCatalogue(code: string, message = '', mode?: Project['mode'], file = ''): CatalogueEntry {
+  const known = ['TS2430', 'TS2717'].includes(code) && inFormaJsx(file)
+    ? { fix: FORMA_JSX_FIX }
+    : FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
+  if (!known) return TYPES_CATALOGUE_ENTRY;
+  const fix = typeof known.fix === 'string' ? known.fix : known.fix(message);
+  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? fix.replaceAll('admin/src/', 'src/') : fix };
 }
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */
@@ -204,8 +262,14 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     const why = read.why === 'not-json' ? 'it is not valid JSON' : notReadReason(read.why === 'missing' ? 'unreadable' : read.why);
     throw new TypesUnavailable(`node_modules/typescript/package.json was not read: ${why}`);
   }
-  const main = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown }).main : undefined;
-  if (typeof main !== 'string' || main === '') throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  const { main, version } = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown; version?: unknown }) : {};
+  if (typeof main !== 'string' || main === '') {
+    // TypeScript 7 (the native compiler) ships no entry: it has no JavaScript API.
+    if (typeof version === 'string' && Number(/^(\d+)\./.exec(version)?.[1]) >= 7) {
+      throw new TypesUnavailable(`TypeScript ${projectText(stripUnsafe(version), 80)} has no JavaScript API for forma; TypeScript 5 or 6 has one`);
+    }
+    throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+  }
   const shownMain = projectText(stripUnsafe(main), 80);
   let file: string;
   let realModules: string;
@@ -332,6 +396,7 @@ function toRaw(ts: TypeScript, d: TS.Diagnostic, configPath: string): RawDiagnos
   };
   if (d.file) {
     out.file = path.resolve(d.file.fileName);
+    out.quotes = out.file;
     if (d.start !== undefined) {
       const p = d.file.getLineAndCharacterOfPosition(d.start);
       out.line = p.line + 1;
@@ -369,7 +434,7 @@ function realOrNull(file: string): string | null {
 }
 
 /** Whether a file's real path is outside the real app root (memoized for one call). */
-function outsideRoot(root: string): (file: string) => string | null {
+export function outsideRoot(root: string): (file: string) => string | null {
   const realRoot = realOrNull(root) ?? root;
   const memo = new Map<string, string | null>();
   return (file) => {

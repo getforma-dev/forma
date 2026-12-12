@@ -167,7 +167,8 @@ export function parseArgv(argv: string[]): Parsed {
 /**
  * Parses one command's flags, generated from its zod input: `--flag value`,
  * `--flag=value`, booleans as bare `--flag`; `--json` and `--help` anywhere.
- * A spec with `positional` takes one bare argument for that key. Throws
+ * A spec with `positional` takes one bare argument for that key; the bare
+ * words right after the value of a spec's `words` flag join that value. Throws
  * UsageError (exit 2) on an unknown, repeated or valueless flag, or a
  * stray argument.
  */
@@ -178,13 +179,21 @@ export function parseCommandFlags(
   const name = spec.name;
   const parsed = { raw: {} as Record<string, unknown>, json: false, help: false };
   const flags = new Map(flagsFor(spec).map((f) => [f.flag, f]));
+  // Set while the bare words that follow are more words of the `words` flag.
+  let wordsOpen = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const global = globalFlag(arg, name);
     if (global === 'json' || global === 'help') {
       parsed[global] = true;
+      wordsOpen = false;
       continue;
     }
+    if (wordsOpen && spec.words !== undefined && !arg.startsWith('-')) {
+      parsed.raw[spec.words] = `${parsed.raw[spec.words]} ${arg}`;
+      continue;
+    }
+    wordsOpen = false;
     if (!arg.startsWith('-')) {
       if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
       if (Object.hasOwn(parsed.raw, spec.positional)) {
@@ -213,6 +222,7 @@ export function parseCommandFlags(
       i++;
     }
     parsed.raw[flag.key] = flag.kind === 'number' ? parseNumberFlag(name, flag.key, value) : value;
+    wordsOpen = flag.key === spec.words;
   }
   return parsed;
 }
@@ -236,7 +246,8 @@ function helpText(spec?: AnyCommandSpec): string {
   if (flags.length) {
     lines.push('', 'Flags:');
     for (const f of flags) {
-      const value = f.kind === 'boolean' ? '' : f.values ? ` <${f.values.join('|')}>` : ` <${f.kind === 'number' ? 'n' : 'value'}>`;
+      // A `words` flag takes the bare words after it too (BB-201): its value is <words>.
+      const value = f.kind === 'boolean' ? '' : f.values ? ` <${f.values.join('|')}>` : ` <${f.kind === 'number' ? 'n' : f.key === spec.words ? 'words' : 'value'}>`;
       lines.push(`  ${f.flag}${value}${f.description ? `  ${f.description}` : ''}`);
     }
   }

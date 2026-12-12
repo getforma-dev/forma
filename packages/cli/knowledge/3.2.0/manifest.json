@@ -573,7 +573,7 @@
     },
     {
       "path": "recipes/add-layout.md",
-      "sha256": "70ec3ebdd5fe3fa88d1a7b4d6aab0c63da6f8f32cb53c3b474d2bade0b17ff59"
+      "sha256": "03e12cce923cce3f642456d3cf92a7adab0f8fdec878c1d5fdcb8d58c52d366a"
     },
     {
       "path": "recipes/add-page.md",
@@ -581,27 +581,27 @@
     },
     {
       "path": "recipes/add-prop-field.md",
-      "sha256": "63ab3728d9a4a4b96ee1e87e55cd7ff523506dbb3f6f0ca7da34cfe00670a55f"
+      "sha256": "4a16ef0349ff8572d391fb72994958d286e095d523ef2787eab9ae210615ce30"
     },
     {
       "path": "recipes/browser-page.md",
-      "sha256": "b816a2e5b863de9a3b2410ff2d88128225d4e28c7de4ef9e648343aa9c0a647b"
+      "sha256": "481ca6967e6f9801e5b150985c98b722fdc93b21bce8c3f766bbb4277049139b"
     },
     {
       "path": "recipes/deploy.md",
-      "sha256": "ae6cebce7307934baf7c236c1588100ab47e7236c17d578012b1b3d653e3bd83"
+      "sha256": "eb9e1d417f899ffbca179d6ea07a50fdf6631621801eaf0b948c8465f0a85d76"
     },
     {
       "path": "recipes/form-post.md",
-      "sha256": "1b556f922dc11686067f343716e5b62d5a3a6b1cd1329a0dfa8deba63786d8fa"
+      "sha256": "3cfc5882bb95161a5df05e70ea96cdee1cc34a0d59fd99a08ebf0541460c2c0e"
     },
     {
       "path": "recipes/index.json",
-      "sha256": "e59ad38766c381bb537005aebb85a9ffe45b56b8d0a654ff4afe70936173bd81"
+      "sha256": "1c4c7921264f71a963b2b4d47a009a85d99705f41b216a3676e7a3a37f161f04"
     },
     {
       "path": "recipes/testing.md",
-      "sha256": "3f1fb2e0d1c30b4ff6608ec85bac1ff7f3788dbdf20818a4d32134c76f035ad0"
+      "sha256": "86b8b82b59d7a6f08ed02f89a31f7de98cd7622597b5d04341a38954bdedf4a1"
     }
   ]
 }
