@@ -111,7 +111,7 @@ describe('forma agents --client cursor', () => {
     const { exit, data } = agents(root, { client: 'cursor', check: true });
     expect(exit).toBe(2);
     expect(states(data)).toEqual(['.cursor/mcp.json:missing:-']);
-    expect(data.next[0]).toBe('npx --offline --no-install @getforma/cli agents --client cursor');
+    expect(data.next[0]).toBe('cd admin && npx --offline --no-install @getforma/cli agents --client cursor');
     expect(existsSync(path.join(root, '.cursor'))).toBe(false);
   });
 });
