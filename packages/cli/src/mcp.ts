@@ -604,6 +604,17 @@ export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
   if (stdio) quietWhenReaderGoes(process.stdout);
   try {
     const transport = opts.transport ?? new StdioServerTransport(process.stdin, replies, { maxBufferSize: MAX_FRAME_BYTES });
+    if (stdio) {
+      // The SDK consumes each bad line before reporting its parse/validation error.
+      // The frame has no usable request id. Keep the next valid request readable.
+      transport.onerror = (err) => {
+        let error;
+        if (err instanceof SyntaxError) error = { code: -32700, message: 'Parse error' };
+        else if (err instanceof z.ZodError) error = { code: -32600, message: 'Invalid Request' };
+        else return;
+        replies.write(JSON.stringify({ jsonrpc: '2.0', id: null, error }) + '\n');
+      };
+    }
     await server.connect(transport);
     if (stdio) {
       calls = trackCalls(transport);

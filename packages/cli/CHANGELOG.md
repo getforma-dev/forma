@@ -4,6 +4,8 @@
 
 ## [3.2.2]
 
+- Invalid JSON and invalid JSON-RPC requests receive a standard error reply with a null ID. The same connection accepts the next valid request.
+
 - 3.2.2, the MCP door (D56, D77): `forma agents --client claude` and
   `forma new --agents claude` write the project's `.mcp.json`, so that Claude
   Code offers forma's read-only tools (`info`, `check`, `explain`, `docs`) in
