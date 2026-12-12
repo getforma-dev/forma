@@ -41,7 +41,7 @@ describe("DOC-28: RENDER-601's owner reuse key", () => {
   });
 
   it('recipes/add-layout gives the key form beside its sentence on reuse keys', () => {
-    const line = recipeText('add-layout').split('\n').find((l) => l.includes('reuse key the same')) ?? '';
+    const line = recipeText('add-layout').split('\n').find((l) => l.includes('reuse key') && l.includes('every route')) ?? '';
     expect(line).toContain('128');
   });
 });
