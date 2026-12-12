@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (BB-214): a TS2322 lacking name of the form on + an HTML or DOM event (onToggle, onDragStart)
+  gets the line to keep the handler and declare it in admin/src/jsx.d.ts as a function, as recipes/form-post shows;
+  only a name that is neither a standard attribute nor a handler is to be corrected or removed.
+
 - Bug bash round 11 (BB-213): a skill copy is compared with the shipped skill with line ends folded, as AGENTS.md and
   CLAUDE.md are: a copy that differs only by CRLF is current and is not rewritten; any other difference stays CLI-009.
 
