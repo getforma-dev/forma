@@ -95,6 +95,24 @@ describe('BB-200: a stale install is not an old app', () => {
     expect(read(root).next.includes('npm ci')).toBe(canRepair);
   });
 
+  it.each([true, false])('a local CLI tarball with a numbered path agrees with the lock: %s', (same) => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    const admin = path.join(root, 'admin');
+    const saved = 'file:../forma416-review/cli-3.2.1.tgz';
+    const live = same ? saved : 'file:../forma417-review/cli-3.2.1.tgz';
+    const dependencies = { '@getforma/core': '~3.2.0' };
+    write(path.join(admin, 'package.json'), JSON.stringify({ dependencies, devDependencies: { '@getforma/cli': live } }));
+    write(path.join(admin, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: {
+      '': { dependencies, devDependencies: { '@getforma/cli': saved } },
+      'node_modules/@getforma/core': { version: '3.2.0' },
+      'node_modules/@getforma/cli': { version: '3.2.1', resolved: saved },
+    } }));
+    expect(read(root).next.includes('npm ci')).toBe(same);
+    let refusal: unknown;
+    try { syncAgents(root, { cliVersion: '3.2.1', check: true, skill: false }); } catch (err) { refusal = err; }
+    expect((refusal as CliRefusal).next.includes('npm ci')).toBe(same);
+  });
+
   it('checks the live declarations of the other direct dependencies when only core is stale', () => {
     const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
     const admin = path.join(root, 'admin');
