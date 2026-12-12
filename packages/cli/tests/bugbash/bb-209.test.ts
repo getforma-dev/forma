@@ -43,6 +43,23 @@ describe.skipIf(process.platform === 'win32')('BB-209: CLI-015 next line changes
     expect(r.next[0]).toContain('npm install');
   });
 
+  it('a link elsewhere (admin itself, or the CLI alone) is not mended by an install: no npm line', () => {
+    const outside = path.join(tempDir(), 'frontend');
+    write(path.join(outside, 'node_modules', ...BIN_UNDER_ROOT.slice(2)), '');
+    const app = makeStack(path.join(tempDir(), 'app'));
+    rmSync(path.join(app, 'admin'), { recursive: true, force: true });
+    symlinkSync(outside, path.join(app, 'admin'), 'junction');
+    const cli = path.join(tempDir(), 'cli');
+    write(path.join(cli, 'bin', 'forma.js'), '');
+    const other = makeStack(path.join(tempDir(), 'app'));
+    symlinkSync(cli, path.join(other, ...BIN_UNDER_ROOT.slice(0, 4)), 'junction');
+    for (const root of [app, other]) {
+      const r = refusal(path.join(root, ...BIN_UNDER_ROOT));
+      expect(r.code).toBe('CLI-015');
+      expect(r.next.join('\n')).not.toContain('npm');
+    }
+  });
+
   it('with a package-lock.json in admin/: npm ci', () => {
     const app = linkedApp();
     write(path.join(app, 'admin', 'package-lock.json'), '{}');

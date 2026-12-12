@@ -10,7 +10,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
 import { parseCargo } from '../../src/core/cargo.js';
-import { tempDir, write } from '../fixtures.js';
+import { cargoLock, tempDir, write } from '../fixtures.js';
 import { CLI, stackApp, stubCargo, verifyEnv, WRITES_MANIFEST } from './r3-verify-app.js';
 
 const ROOT = path.resolve('/work/app');
@@ -43,6 +43,13 @@ describe('BB-206: offline cargo is the machine', () => {
     expect(r.findings).toEqual([]);
   });
 
+  it('a name Cargo.lock does not record is the code, offline too', () => {
+    const root = tempDir();
+    write(path.join(root, 'Cargo.lock'), cargoLock({ 'forma-ir': '3.2.0' }));
+    expect(parseCargo('', RESOLVER.replace('forma-ir', 'serdee'), 101, root).environment).toBeNull();
+    expect(parseCargo('', RESOLVER, 101, root).environment).toMatchObject({ code: 'CLI-010' });
+  });
+
   it('control: a package missing online is still the code', () => {
     const online = 'error: no matching package named `serdee` found\nlocation searched: crates.io index\nrequired by package `app v0.1.0 (/work/app)`';
     expect(parseCargo('', online, 101, ROOT).environment).toBeNull();
@@ -65,8 +72,9 @@ describe.skipIf(process.platform === 'win32')('BB-206: the answer of verify full
     });
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['CLI-010']);
     expect(r.exit).toBe(3);
-    expect(r.data.next[0]).toContain('cargo fetch --locked');
-    expect(r.data.next.join('\n')).toContain('CARGO_NET_OFFLINE');
+    // The setting first: the fetch, run where it is printed, is offline until it is off.
+    expect(r.data.next[0]).toContain('CARGO_NET_OFFLINE');
+    expect(r.data.next[1]).toContain('cargo fetch --locked');
   }, 60_000);
 
   it('net.offline in a cargo config: a line naming it', async () => {

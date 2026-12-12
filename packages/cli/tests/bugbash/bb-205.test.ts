@@ -57,6 +57,8 @@ describe('BB-205: no fix line points into node_modules', () => {
     expect(found?.fix).not.toContain('node_modules');
     expect(found?.fix).not.toContain('admin/');
     expect(found?.fix).toContain('() => string | number');
+    // Its only error is in node_modules: the next line sends no one to its file:line.
+    expect(data.next.join('\n')).not.toContain('file:line');
     expect(exit).toBe(2);
   }, 60_000);
 
