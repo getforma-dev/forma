@@ -55,6 +55,40 @@ describe('BB-200: a stale install is not an old app', () => {
     expect(refusal).toMatchObject({ code: 'CLI-001', next: ['npm install'] });
   });
 
+  it.each([
+    ['3.1.0', '3.2.0', false],
+    ['3.2.1', '3.2.0', false],
+    ['>=3.2.1 <3.3', '3.2.0', false],
+    ['~3.2.0', '3.2.1', true],
+    ['3.1.x || 3.2.1', '3.2.0', false],
+    ['npm:@getforma/core@3.2.0', '3.2.0', true],
+    ['^3.2.0', '3.2.0-rc.2', false],
+  ])('compares live declaration %s to exact shrinkwrap version %s before promising npm ci', (declared, locked, compatible) => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    const admin = path.join(root, 'admin');
+    write(path.join(admin, 'package.json'), JSON.stringify({ dependencies: { '@getforma/core': declared } }));
+    lock(admin, '3.2.1');
+    write(path.join(admin, 'npm-shrinkwrap.json'), JSON.stringify({ lockfileVersion: 3, packages: {
+      '': { dependencies: { '@getforma/core': '3.2.0' } },
+      'node_modules/@getforma/core': { version: locked },
+    } }));
+    expect(read(root).next.includes('npm ci')).toBe(compatible);
+    let refusal: unknown;
+    try { syncAgents(root, { cliVersion: '3.2.1', check: true, skill: false }); } catch (err) { refusal = err; }
+    expect(refusal).toBeInstanceOf(CliRefusal);
+    expect((refusal as CliRefusal).next.includes('npm ci')).toBe(compatible);
+  });
+
+  it('checks the live declarations of the other direct dependencies when only core is stale', () => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    const admin = path.join(root, 'admin');
+    write(path.join(admin, 'package.json'), JSON.stringify({
+      dependencies: { '@getforma/core': '3.2.0' }, devDependencies: { '@getforma/build': '3.2.1' },
+    }));
+    lock(admin, '3.2.0');
+    expect(read(root).next).not.toContain('npm ci');
+  });
+
   it('does not call an install stale when the range allows its current minor', () => {
     const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
     write(path.join(root, 'admin/package.json'), JSON.stringify({ dependencies: { '@getforma/core': '^3.1.0' } }));
