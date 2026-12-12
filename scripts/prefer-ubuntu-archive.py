@@ -31,6 +31,11 @@ def _prefer_archive(original):
 ORIGINALS = tuple(_layout(mirror) for mirror in CLOUD_MIRRORS)
 PREFERREDS = tuple(_prefer_archive(original) for original in ORIGINALS)
 ORIGINAL, PREFERRED = ORIGINALS[0], PREFERREDS[0]
+# When the runner's sources name neither cloud mirror, GitHub's image script
+# writes no priority-1 line (configure-apt-sources.sh at ubuntu24/20261129.29):
+# the official archive is already the top choice, so the preference is a no-op.
+NO_CLOUD = ('https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+            'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
 ACQUIRE_KEYS = ('Acquire::Retries', 'Acquire::http::Timeout', 'Acquire::https::Timeout')
 
 
@@ -38,6 +43,8 @@ def preferred_mirrors(text):
     for original, preferred in zip(ORIGINALS, PREFERREDS):
         if text in (original, preferred):
             return preferred
+    if text == NO_CLOUD:
+        return NO_CLOUD
     raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
 
 
