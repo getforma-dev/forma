@@ -2,6 +2,12 @@
 // source whose comments and strings are blanked): what its `use` declarations
 // bring in, the items it declares, and any other name that stands for a value.
 
+/** The surrounding Rust block, from its opening brace through its closing brace. */
+interface Scope {
+  start: number;
+  end: number;
+}
+
 /** One leaf of a `use` declaration. */
 interface UseLeaf {
   /** The name it brings into scope; `*` for a glob. */
@@ -10,8 +16,8 @@ interface UseLeaf {
   path: string;
   /** The declaration, as one line. */
   statement: string;
-  /** Where the declaration starts. */
-  at: number;
+  /** Absent for a module-level import. */
+  scope?: Scope;
 }
 
 /** A `use` declaration: where an item may start, at a line's start or after another item or an attribute. */
@@ -20,7 +26,22 @@ const USE = /(?<=^|[;{}\]])[ \t]*(?:pub(?:\([^)\n]*\))?\s+)?use\s+[^;]*;/gm;
 /** The leaves of the `use` declarations: an `as` alias instead of its path's name, a `self` leaf as the module it names. */
 function useLeaves(source: string): UseLeaf[] {
   const leaves: UseLeaf[] = [];
+  const blocks: Scope[] = [];
+  let offset = 0;
+  function advance(to: number): void {
+    for (; offset < to; offset++) {
+      if (source[offset] === '{') blocks.push({ start: offset, end: source.length });
+      if (source[offset] === '}') {
+        const block = blocks.pop();
+        if (block) block.end = offset;
+      }
+    }
+  }
   for (const m of source.matchAll(USE)) {
+    advance(m.index);
+    const scope = blocks.at(-1);
+    // Braces in this declaration group leaves of the use tree.
+    offset = m.index + m[0].length;
     const statement = m[0].trim().replace(/\s+/g, ' ');
     const body = m[0].replace(/\/\/[^\n]*/g, '').replace(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+/, '');
     const tokens = (body.match(/(?:r#)?[A-Za-z_][A-Za-z0-9_]*|::|[{},*]/g) ?? []).map((t) => t.replace(/^r#/, ''));
@@ -29,7 +50,7 @@ function useLeaves(source: string): UseLeaf[] {
     let path: string[] = [];
     let pending = false;
     const leaf = (name: string | undefined) => {
-      if (name !== undefined) leaves.push({ name, path: path.join('::'), statement, at: m.index });
+      if (name !== undefined) leaves.push({ name, path: path.join('::'), statement, scope });
       pending = false;
     };
     for (let i = 0; i < tokens.length; i++) {
@@ -53,24 +74,27 @@ function useLeaves(source: string): UseLeaf[] {
     }
     if (pending) leaf(path.at(-1));
   }
+  advance(source.length);
   return leaves;
 }
 
-/** The names the `use` declarations of a Rust source bring into scope, each with its declaration. `as _` and globs bring no name. */
-export function useNames(source: string): Map<string, string> {
+/** A module-level import is always visible. A block import can only shadow an edit in its own block. */
+function visibleAt(scope: Scope | undefined, sites: readonly number[]): boolean {
+  return !scope || sites.some((at) => scope.start < at && at <= scope.end);
+}
+
+/** Imports visible at the edit sites. An alias gives its own name. Globs and `as _` give none. */
+export function useNames(source: string, sites: readonly number[] = []): Map<string, string> {
   const names = new Map<string, string>();
-  for (const { name, statement } of useLeaves(source)) if (name !== '_' && name !== '*' && !names.has(name)) names.set(name, statement);
+  for (const { name, statement, scope } of useLeaves(source)) {
+    if (visibleAt(scope, sites) && name !== '_' && name !== '*' && !names.has(name)) names.set(name, statement);
+  }
   return names;
 }
 
 /** Those of `paths` (`axum::extract::State`) that no `use` declaration of the file's own level imports, by its own name. */
 export function notImported(source: string, paths: readonly string[]): string[] {
-  let depth = 0;
-  let read = 0;
-  const top = useLeaves(source).filter(({ at }) => {
-    for (; read < at; read++) depth += source[read] === '{' ? 1 : source[read] === '}' ? -1 : 0;
-    return depth === 0;
-  });
+  const top = useLeaves(source).filter((leaf) => !leaf.scope);
   const brings = (leaf: UseLeaf, path: string): boolean => {
     const cut = path.lastIndexOf('::');
     const [parent, name] = [path.slice(0, cut), path.slice(cut + 2)];
@@ -93,6 +117,23 @@ export function itemNames(source: string): Map<string, string> {
     if (!names.has(name)) names.set(name, m[3] !== undefined ? `macro_rules! ${name}` : `${m[1]} ${name}`);
   }
   return names;
+}
+
+/** References inside a block with its own import of the name still resolve to that import after the page is added. */
+export function outsideLocalImports(source: string, name: string, sites: readonly number[]): string {
+  const blocks = useLeaves(source)
+    .filter((leaf) => leaf.name === name && !visibleAt(leaf.scope, sites))
+    .map((leaf) => leaf.scope!)
+    .sort((a, b) => a.start - b.start);
+  if (!blocks.length) return source;
+  const kept: string[] = [];
+  let start = 0;
+  for (const block of blocks) {
+    if (block.start < start) continue; // Already covered by an enclosing block.
+    kept.push(source.slice(start, block.start), '{}');
+    start = block.end + 1;
+  }
+  return kept.join('') + source.slice(start);
 }
 
 /**

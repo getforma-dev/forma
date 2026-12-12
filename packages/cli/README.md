@@ -86,7 +86,9 @@ Without `--write`, each prints the diff and writes nothing; its paths start at
 the app root, so that is where `git apply` takes it. With `--write`, all the
 files are written or none, and the answer holds `forma check`'s, with its exit
 status. Neither runs anything of the app. A coding agent with the MCP tools
-gets the same diff from `scaffold`, which never writes.
+gets the same diff from `scaffold`, which never writes. If the diff exceeds the
+answer cap, `next` gives the app-local `npx --offline --no-install @getforma/cli`
+command to apply the complete edit from the app root.
 
 `forma add page` makes `admin/src/<name>/app.tsx`, its three lines in
 `admin/build.ts`, and in `src/main.rs` the props struct, the bind, the route
@@ -144,7 +146,7 @@ general one.
 | `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
 | `CLI-002` | 2 | Path outside the root | |
 | `CLI-003` | 3 | No app, or no install | `npm ci` |
-| `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
+| `CLI-004` | 2 | Cannot place the edit for certain | Place the printed snippet by hand |
 | `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
 | `CLI-006` | 3 | Timeout (default 540 s) | Re-run the command in the background |
 | `CLI-007` | 2 | Stale or browser-mode dist for an SSR page | Run the SSR build, or name the page in its route's `js` in `build.ts` |
@@ -315,7 +317,9 @@ type (D31). On native-router the page is a standalone page outside the
 navigation layout. An existing page folder is `CLI-018`; a name or route
 already in use (routes compared as `forma info` compares them), a name
 `src/main.rs` imports, binds or uses for a value (the route would serve that
-local), a Rust keyword or an item it declares is a usage refusal.
+local), a Rust keyword or an item it declares is a usage refusal. An import
+local to an unrelated function remains available inside that function and
+leaves the generated page name available at the edit sites.
 
 An island (`src/gen/island.ts`) is put in by the page's syntax tree
 (`src/gen/page-file.ts`): one `mount` of a function, whose page is one element.

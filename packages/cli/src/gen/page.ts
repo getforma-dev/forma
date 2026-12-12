@@ -33,7 +33,7 @@ import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
 import { activateLine, isIslandName, islandLines, islandUse, isTakenByJavaScript } from './island-source.js';
 import { planProps, rustDefault, tsDefault, type PropField } from './props-map.js';
-import { itemNames, notImported, useNames, usedAsValue } from './rust-names.js';
+import { itemNames, notImported, outsideLocalImports, useNames, usedAsValue } from './rust-names.js';
 import { isCrlf, readSource, refuseUnparsed, rustSource, tsSource } from './source.js';
 
 export interface PageRequest {
@@ -395,9 +395,9 @@ function lastCss(entries: string): string | null {
 }
 
 /** Refuses a name or route the app already uses (exit 2, usage); `main` and `build` are code without its comments. */
-function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, door: Door): void {
+function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, sites: readonly number[], door: Door): void {
   const props = `${pascal(req.name)}Props`;
-  const imports = useNames(main);
+  const imports = useNames(main, sites);
   const imported = imports.get(req.name);
   const item = itemNames(main).get(req.name);
   // As axum compares two routes, and forma info (BB-142, BB-164).
@@ -418,7 +418,7 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     [imported !== undefined, `the page name ${req.name} clashes with ${req.name}, which src/main.rs imports (${projectText(imported ?? '', 120)})`],
     [item !== undefined, `the page name ${req.name} clashes with the item ${projectText(item ?? '', 80)} in src/main.rs`],
     // The route's `get(<name>)` would serve a local of that name, not the page.
-    [usedAsValue(main, req.name), `src/main.rs already uses the name ${req.name}`],
+    [usedAsValue(outsideLocalImports(main, req.name, sites), req.name), `src/main.rs already uses the name ${req.name}`],
     [new RegExp(`\\b${req.name}_page\\b`).test(main), `src/main.rs already uses ${req.name}_page`],
     [new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(stateBlock), `AppState already has a field ${req.name}`],
     [routed !== undefined, `${routed === undefined ? '' : projectPath(routed.file, { root })} already routes ${req.route}`],
@@ -496,7 +496,9 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(req.route)]);
   }
   const stateBlock = state === null ? '' : mainSource.code.slice(state.start, state.end + 1).join('\n');
-  collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, door);
+  const starts = lineStarts(code);
+  const sites = [finalize, favicon, faviconFn, state?.start].flatMap((line) => line === undefined || line < 0 ? [] : [starts[line]!]);
+  collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, sites, door);
 
   const lastRoute = routes === null ? '' : (buildSource.code.slice(routes.start + 1, routes.end).filter((l) => l.trim() !== '').at(-1) ?? '');
   const quote = /^\s*"/.test(lastRoute) ? '"' : "'";

@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { CliRefusal, EXIT, type ExitCode } from '../core/codes.js';
 import type { CommandContext, CommandSpec } from '../core/commands.js';
+import { npxLine } from '../core/project.js';
 import { failureJson, failureMessage, refusalJson } from '../core/refusal.js';
 import { ANSWER_CAP, CHECK_NEXT, CHECK_UNTRUSTED_FIELDS, displayPath, findingLines, projectText, quote, toJson, UNTRUSTED_BANNER, type CheckData } from '../core/render.js';
 import { writeAllSafe } from '../core/safe-write.js';
@@ -88,8 +89,12 @@ export function addText(data: AddData): string {
  * The answer within ANSWER_CAP (plan §10): fewer of the check's findings
  * first, which forma check lists, then fewer lines of the diff.
  */
-function fit(data: AddData): AddData {
-  const over = () => toJson(data).length - ANSWER_CAP;
+function fit(data: AddData, clippedToolNext?: string): AddData {
+  // MCP adds done to structuredContent. Budget both forms with the final next line.
+  const over = () => {
+    const json = clippedToolNext ? JSON.stringify({ done: false, ...data }) : toJson(data);
+    return Math.max(json.length, addText(data).length) - ANSWER_CAP;
+  };
   const { check } = data;
   while (check?.schema === 'forma-check/1' && check.diagnostics.length > 0 && over() > 0) {
     check.diagnostics.pop();
@@ -99,14 +104,18 @@ function fit(data: AddData): AddData {
     data.next = check.next;
   }
   if (over() <= 0) return data;
+  if (clippedToolNext) data.next = [clippedToolNext];
   const lines = data.diff.split('\n');
   const total = lines.length;
+  const action = data.written ? 'the files hold' : clippedToolNext ? 'the next command writes' : 'forma add --write writes';
   data.info.push('');
   do {
     lines.length -= Math.max(1, Math.min(lines.length - 1, Math.ceil(over() / 200)));
     data.diff = `${lines.join('\n')}\n`;
-    data.info[data.info.length - 1] = `the diff is cut to ${lines.length} of its ${total} lines, so it cannot be applied; ${data.written ? 'the files hold' : 'forma add --write writes'} all of it`;
+    data.info[data.info.length - 1] = `the diff is cut to ${lines.length} of its ${total} lines, so it cannot be applied; ${action} all of it`;
   } while (over() > 0 && lines.length > 1);
+  // Shell JSON escapes every dollar in a prop name. Even the command by itself can exceed the cap.
+  if (!clippedToolNext && !data.written && over() > 0) data.next = ['Run the same forma add command again with --write'];
   return data;
 }
 
@@ -170,9 +179,11 @@ export const scaffoldTool: CommandSpec<typeof toolInput, AddData> = {
   caps: { writes: false, execs: false },
   run(request, ctx) {
     const { plan, data } = planned(request, ctx, TOOL);
-    const answer = fit({ ...data, next: ['Apply the diff with your own edit tool, then call check'] });
-    // One that is cut cannot be applied: the shell line writes it.
-    if (answer.diff !== plan.diff) answer.next = [plan.command];
+    const local = (args: string) => npxLine(plan.project, ctx.cwd, args);
+    const clippedNext = plan.command.startsWith('forma ')
+      ? local(plan.command.slice('forma '.length))
+      : `Run ${local(`add island ${request.name} --write`)} with --page set to the same page argument`;
+    const answer = fit({ ...data, next: ['Apply the diff with your own edit tool, then call check'] }, clippedNext);
     return { exit: EXIT.ok, data: answer };
   },
   text: addText,

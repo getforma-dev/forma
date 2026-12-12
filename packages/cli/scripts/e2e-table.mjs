@@ -999,7 +999,7 @@ main.push(
       exit: 2,
       codes: ['CLI-004'],
       text: [
-        'forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing',
+        'forma: CLI-004 Cannot place the edit for certain: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing',
         'next: Place the printed snippet by hand, then run forma check and forma verify full',
         'snippet:',
         // All of the page, not only the line whose place is gone.
