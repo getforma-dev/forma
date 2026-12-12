@@ -52,6 +52,14 @@ describe('BB-218: a CLI older than the install the app records is a stale instal
     expect(r.next).toEqual(['npm install']);
   });
 
+  it("echoes the project's versions, so its message is marked untrusted, as CLI-001's is", () => {
+    const root = makeStack(tempDir());
+    lockCli(root, '3.2.2');
+    const r = refusal(root, { check: true });
+    expect(r.code).toBe('CLI-003');
+    expect(r.detail?.untrusted_fields).toContain('message');
+  });
+
   it('guard: a block stamped by an older CLI is still stale, and the lock at this version is no fault', () => {
     const root = makeStack(tempDir());
     lockCli(root, '3.2.1');
