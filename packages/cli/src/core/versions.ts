@@ -386,11 +386,11 @@ function unfinishedInstall(npmDir: string): [string, string] | null {
     if (!read.ok || read.value === null || typeof read.value !== 'object') continue;
     const pkg = read.value as Record<string, unknown>;
     const named: string[] = [];
-    // Within exports, a types condition is not looked for: TypeScript alone
-    // reads it, and an app's import finds the file the top's types names.
+    // Every condition within exports is looked for, types included: TypeScript
+    // reads a subpath's types condition (@getforma/core/http) and no other.
     const collect = (value: unknown): void => {
       if (typeof value === 'string') named.push(value);
-      else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) if (key !== 'types') collect(inner);
+      else if (value !== null && typeof value === 'object') for (const inner of Object.values(value)) collect(inner);
     };
     collect([pkg.types, pkg.typings, pkg.main]);
     collect(pkg.exports);
