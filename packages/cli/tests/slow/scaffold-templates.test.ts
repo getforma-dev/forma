@@ -119,6 +119,7 @@ describe('forma add --write, then check and verify full, on the 3.2.0 templates'
     const verified = await verifyCommand.run({ level: 'full' }, { cwd: app, cliVersion: ownVersion(), env });
     expect(verified.data.diagnostics).toEqual([]);
     expect(verified.exit).toBe(0);
+    expect(verified.data.done).toBe(true);
     expect(verified.data.info).toContain('server: listened on loopback; 3 GETs');
   }, 900_000);
 
