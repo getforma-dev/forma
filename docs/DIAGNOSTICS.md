@@ -4,7 +4,7 @@ The current [server-renderable subset and build diagnostic catalogue](../package
 
 The text for Rust codes (BIND, LOAD, MANIFEST, RENDER, HEAD and FRAME) lives in [diagnostics-rust.json](diagnostics-rust.json). Its `codes` array must match the identifiers emitted by `crates/*/src`. Update the row in the same commit as the code. When removing a diagnostic, move its full row from `codes` to `retired` and keep its identifier reserved.
 
-`node scripts/diagnostics-json.mjs [--ref <tag>] [--check]` combines the Rust explanations with the compiler's BUILD catalogue and the `FORMA_E_*` codes below. Each ref includes only the Rust identifiers its source emits. A release from before retirement retains the original explanation and anchor for `forma explain` and the site's diagnostics page.
+`node scripts/diagnostics-json.mjs [--ref <tag>] [--check]` combines the Rust explanations with the compiler's BUILD catalogue and the `FORMA_E_*` codes below. Each ref includes only the Rust identifiers its source emits. Earlier releases use the archived explanation and keep the same anchor. Like active rows, archived rows take their text from the working tree. Keep the remedy accurate for each release that emitted the code. If a remedy changed, label the instructions by version in the row.
 
 Every `FORMA_E_*` code that a file under `packages/*/src` names (tests excluded) has one entry below: a `### FORMA_E_X Title` section with its why, its fix and an `#### Example`, or a row of the island adoption table with an example line under it. `packages/compiler/tests/conformance-coverage.test.ts` and `packages/cli/tests/runtime-codes.test.ts` fail until a new code has its entry, and while an entry names a code no source does.
 
