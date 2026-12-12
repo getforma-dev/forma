@@ -186,6 +186,10 @@ export function ownCodes(): string[] {
   ];
 }
 
+export function findingExplainDoc(code: string): { see: string } | null {
+  return ownCodeEntry(code) ? { see: `forma explain ${code}` } : null;
+}
+
 /** The families of the CLI's own codes: an unknown code of one is nearest to an own code, not a bundle code. */
 const OWN_FAMILY = /^(CLI|CHECK|VERIFY)-/;
 
