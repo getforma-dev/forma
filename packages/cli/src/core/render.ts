@@ -918,7 +918,7 @@ function renderLocation(loc: SourceLocation | null | undefined, ctx: PathContext
 /** Renders one verify finding: quoted fields through the strip, catalogue fields by code. */
 export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContext, catalogue: CatalogueLookup): VerifyDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
-  const entry = code === 'UNKNOWN' ? null : catalogue(code);
+  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
   const out: VerifyDiagnostic = {
     layer: raw.layer,
     code,

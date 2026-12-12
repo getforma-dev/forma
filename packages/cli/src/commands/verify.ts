@@ -39,7 +39,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { CLI_CATALOGUE, esbuildColumn, sourceLine } from '../core/compiler.js';
+import { CLI_CATALOGUE, esbuildColumn, sourceLine, withMessageFix } from '../core/compiler.js';
 import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
@@ -189,14 +189,14 @@ export const VERIFY_NEXT = Object.freeze({
   otherFolder: 'Run cargo clean in the app root, then forma verify full again; if the finding stays, make the #[folder = "..."] it names resolve inside this app',
 });
 
-function catalogueFor(coreVersion: string): CatalogueLookup {
+export function catalogueFor(coreVersion: string): CatalogueLookup {
   let rows = new Map<string, CatalogueEntry>();
   try {
     rows = new Map(loadBundle(coreVersion).diagnostics.codes.map((r) => [r.code, r]));
   } catch {
     // No bundle for this version: codes keep their message, without why and fix.
   }
-  return (code) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? rows.get(code) ?? null;
+  return (code, message) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? withMessageFix(rows.get(code) ?? null, code, message);
 }
 
 /**

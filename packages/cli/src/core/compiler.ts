@@ -192,8 +192,9 @@ function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry
 }
 
 /**
- * Compiler findings whose message names a rule a recipe states: their fix line
- * gives that rule first, then the catalogue's own fix (DOC-23).
+ * Findings whose message names a rule a recipe states: their fix line gives
+ * that rule first, then the catalogue's own fix (DOC-23); the compiler's, and
+ * the server's in verify and a log (DOC-28).
  */
 const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] = [
   {
@@ -206,15 +207,23 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: 'unsupported pre-return expression or mutation',
     fix: "Code that runs in the browser on load (a timer, onMount, localStorage, a createEffect that sets something) goes in an element's `ref`, not before return (`forma docs recipes/add-island`).",
   },
+  {
+    // forma-server 3.2.0's check of render_owner's reuse key (DOC-28).
+    code: 'RENDER-601',
+    message: 'owner reuse key requires',
+    fix: "render_owner's reuse key (its third argument) is 1 to 128 of A-Z a-z 0-9 - _ . : (no / or space): a fixed name per owner, never the route path.",
+  },
 ];
+
+/** `entry` with the fix line of the rule its finding's message names first (MESSAGE_FIXES). */
+export function withMessageFix(entry: CatalogueEntry | null, code: string, message = ''): CatalogueEntry | null {
+  const known = entry && MESSAGE_FIXES.find((f) => f.code === code && message.includes(f.message));
+  return known ? { ...entry, fix: entry.fix ? `${known.fix} ${entry.fix}` : known.fix } : entry;
+}
 
 /** The lookup over a compiler's rows and the CLI's own. */
 export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): CatalogueLookup {
-  return (code, message = '') => {
-    const entry = rows.get(code) ?? CLI_CATALOGUE[code] ?? null;
-    const known = entry && MESSAGE_FIXES.find((f) => f.code === code && message.includes(f.message));
-    return known ? { ...entry, fix: entry.fix ? `${known.fix} ${entry.fix}` : known.fix } : entry;
-  };
+  return (code, message = '') => withMessageFix(rows.get(code) ?? CLI_CATALOGUE[code] ?? null, code, message);
 }
 
 export const NOT_INSTALLED = '@getforma/compiler is not installed';
