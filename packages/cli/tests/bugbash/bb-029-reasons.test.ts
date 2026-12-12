@@ -535,7 +535,7 @@ describe('BB-029: forma check --log refuses a log it will not read with the true
         ok: false,
         code: 'CLI-019',
         message: `forma cannot read the log file ${log}: permission was denied on its path`,
-        next: ["Fix the file's permissions, or pick a folder you can write to"],
+        next: ["Fix the permissions on that path, or pick another path"],
       });
     });
   }
@@ -716,7 +716,7 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
       expect(answer.ok).toBe(false);
       expect(answer.total).toBe(1);
       expect(findings(answer)).toEqual([DENIED]);
-      expect(answer.diagnostics[0]).toMatchObject({ title: 'An SSR entry could not be compiled' });
+      expect(answer.diagnostics[0]).toMatchObject({ title: 'An entry could not be compiled' });
       // The page is not skipped by the compiler layer; the lint layer, which reads the file itself, says it did not.
       expect(pageLines(answer)).toEqual([LINT_LINE]);
       // The other page is still compiled.
@@ -731,7 +731,7 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
       const { exit, out } = await forma(root);
       expect(exit).toBe(2);
       expect(out).toContain('forma check (fast, static): 1 finding (layers run: compiler, lint)');
-      expect(out).toContain(`${ENTRY} CHECK-001 An SSR entry could not be compiled\n  message: "permission was denied on its path"`);
+      expect(out).toContain(`${ENTRY} CHECK-001 An entry could not be compiled\n  message: "permission was denied on its path"`);
     });
   });
 
@@ -800,16 +800,30 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
     });
   });
 
-  // The other refusals keep the skip with an info line, and the exit status of a clean check.
-  for (const kind of ['dangling', 'loop', 'chain'] as const) {
-    it.skipIf(skipKind(kind))(`an entry that is a ${kind} link is still skipped with an info line: exit 0, ok true, no finding`, async () => {
-      const root = makeCheckApp(tempDir());
-      breakLink(kind, root, path.join(root, ENTRY));
+  for (const mode of ['ssr', 'browser'] as const) {
+    const config = mode === 'browser' ? BUILD_TS.replace("outfile: 'about.js'", "outfile: 'about.js', ssr: false") : BUILD_TS;
+    for (const kind of ['dangling', 'loop', 'chain'] as const) {
+      it.skipIf(skipKind(kind))(`a ${mode} page with a ${kind} entry link fails at the entry`, async () => {
+        const root = makeCheckApp(tempDir(), {}, config);
+        breakLink(kind, root, path.join(root, ENTRY));
+        const { exit, answer, compiled } = await check(root);
+        expect(exit).toBe(2);
+        expect(answer.ok).toBe(false);
+        expect(answer.diagnostics).toEqual([expect.objectContaining({
+          code: 'CHECK-001', severity: 'error', page: 'about', file: ENTRY, message: expect.stringContaining(ENTRY_WHY(kind)),
+        })]);
+        expect(compiled).toEqual(['home']);
+      });
+    }
+    it(`a directory as a ${mode} entry fails without handing it to the compiler`, async () => {
+      const root = makeCheckApp(tempDir(), {}, config);
+      rmSync(path.join(root, ENTRY));
+      mkdirSync(path.join(root, ENTRY));
       const { exit, answer, compiled } = await check(root);
-      expect(exit).toBe(0);
-      expect(answer.ok).toBe(true);
-      expect(findings(answer)).toEqual([]);
-      expect(pageLines(answer)).toEqual([`page about skipped: its entry ${ENTRY} ${ENTRY_WHY(kind)}`]);
+      expect(exit).toBe(2);
+      expect(answer.diagnostics).toEqual([expect.objectContaining({
+        code: 'CHECK-001', severity: 'error', page: 'about', file: ENTRY, message: expect.stringContaining('directory'),
+      })]);
       expect(compiled).toEqual(['home']);
     });
   }

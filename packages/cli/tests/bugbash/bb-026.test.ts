@@ -185,7 +185,7 @@ describe('readJsonFile: the bounded read behind every JSON file the CLI reads (B
     expect(err).toBeInstanceOf(CliRefusal);
     expect((err as CliRefusal).code).toBe('CLI-003');
     expect((err as CliRefusal).message).toBe(
-      'Forma is not installed in admin/: admin/node_modules/@getforma/core/package.json was not read: it is not a regular file; run npm ci in admin/',
+      'Forma is not installed in admin/: admin/node_modules/@getforma/core/package.json was not read: it is not a regular file; run npm install in admin/',
     );
     const other = app();
     fifoAt(other, 'admin/node_modules/@getforma/compiler/package.json');
@@ -197,6 +197,6 @@ describe('readJsonFile: the bounded read behind every JSON file the CLI reads (B
 
   it('a missing required package keeps its message', () => {
     const root = makeStack(tempDir(), { build: '3.2.0' });
-    expect(() => readVersions(findProject(root), ownVersion())).toThrow('Forma is not installed in admin/: missing @getforma/core; run npm ci in admin/');
+    expect(() => readVersions(findProject(root), ownVersion())).toThrow('Forma is not installed in admin/: missing @getforma/core; run npm install in admin/');
   });
 });

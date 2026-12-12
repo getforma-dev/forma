@@ -227,9 +227,14 @@ describe('a bare tracing line whose timer is not RFC 3339 parses as it does with
     expect(warn).toEqual(parseServerOutput(`${RFC} ${BIND_WARN}\n`, '', ctx));
   });
 
-  it.each(TIMERS)('%s: a tracing line on stderr is the stdout pass\'s, never a stderr refusal', (_name, timer) => {
+  it.each(TIMERS)('%s: tracing produces the same findings on stderr and stdout, including when both capture it', (_name, timer) => {
     const ctx = context();
-    for (const rest of [RENDER, BIND_WARN, LOAD, CODED, ...QUIET]) expect(parseServerOutput('', `${timer} ${rest}\n`, ctx), rest).toEqual([]);
+    for (const rest of [RENDER, BIND_WARN, LOAD, CODED, ...QUIET]) {
+      const line = `${timer} ${rest}\n`;
+      const expected = parseServerOutput(line, '', ctx);
+      expect(parseServerOutput('', line, ctx), rest).toEqual(expected);
+      expect(parseServerOutput(line, line, ctx), rest).toEqual(expected);
+    }
   });
 
   it.each(TIMERS)('%s: check --log\'s parser gives the findings the default timer\'s line gives', (_name, timer) => {
