@@ -19,6 +19,7 @@ import _traverse, { type NodePath } from '@babel/traverse';
 import type { ModuleLoader } from './module-loader';
 import { originalPosition, reportDiagnostic } from './diagnostics.js';
 import { PropsSchemaError } from './props-schema';
+import { neverReassigned } from './binding';
 import { isCoreCall, refuseEntry } from './entry-policy';
 import {
   readImportBindings,
@@ -152,14 +153,14 @@ export class ComponentAnalyzer {
       if (!binding) return null;
       const importPath = importMap.get(name);
       if (importPath && (importPath.startsWith('.') || importPath.startsWith('/'))) {
-        if (!binding.constant) refuse(`mounted component ${name} is reassigned`);
+        if (!neverReassigned(binding)) refuse(`mounted component ${name} is reassigned`);
         return { componentName: name, importPath };
       }
       const declaration = binding.path.node;
       const localFunction = t.isFunctionDeclaration(declaration) || (t.isVariableDeclarator(declaration)
         && (t.isArrowFunctionExpression(declaration.init) || t.isFunctionExpression(declaration.init)));
       if (!localFunction) return null;
-      if (!binding.constant) refuse(`mounted component ${name} is reassigned; its declared contract cannot select the later function`);
+      if (!neverReassigned(binding)) refuse(`mounted component ${name} is reassigned; its declared contract cannot select the later function`);
       return { componentName: name, importPath: '', localComponent: true };
     };
 

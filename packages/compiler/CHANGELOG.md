@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.1] - Prepared
+
+- Fix false BUILD-611 refusals for valid SSR pages when the compiler uses
+  `@babel/traverse` 7.29.16 or later in the supported 7.x range. Imported
+  bindings are accepted when the importing module never reassigns them.
+
 ## [Unreleased]
 
 Current source prepares **3.2.0-rc.3**, which is not yet published. Stable
