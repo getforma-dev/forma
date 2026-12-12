@@ -8,19 +8,26 @@
 import { CODES, CliRefusal, StoppedError, type UsageError } from './codes.js';
 import { cap, MESSAGE_CAP, quote, stripKeepSpaces, stripUnsafe } from './render.js';
 
+/** Detail keys whose value names a location: stripped, never cut (BB-219, BB-220). */
+const PATH_KEYS: ReadonlySet<string> = new Set(['dir']);
+
 /**
  * A refusal's detail as the JSON carries it (BB-048): every string in it, at
- * any depth, is stripped and capped like a message, since a detail may hold a
- * path or other project text (CLI-003's `dir`). Numbers and booleans pass.
+ * any depth, is stripped, since a detail may hold a path or other project text
+ * (CLI-003's `dir`), and capped like a message, except a path (PATH_KEYS): a
+ * cut path names a folder that does not exist. Numbers and booleans pass.
  * Rendering here, where the JSON is built, covers any detail added later.
  * Stripped, never folded or trimmed: a folded `dir` for an app under `my  app`
  * named a folder that does not exist, and a folded ' 3.2.0' read as 3.2.0.
  */
-function renderDetail(value: unknown): unknown {
-  if (typeof value === 'string') return cap(stripKeepSpaces(value), MESSAGE_CAP);
-  if (Array.isArray(value)) return value.map(renderDetail);
+function renderDetail(value: unknown, key?: string): unknown {
+  if (typeof value === 'string') {
+    const stripped = stripKeepSpaces(value);
+    return key !== undefined && PATH_KEYS.has(key) ? stripped : cap(stripped, MESSAGE_CAP);
+  }
+  if (Array.isArray(value)) return value.map((inner) => renderDetail(inner));
   if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, renderDetail(inner)]));
+    return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, renderDetail(inner, name)]));
   }
   return value;
 }
@@ -37,7 +44,7 @@ export function refusalJson(err: CliRefusal | StoppedError | UsageError): Record
     };
     // A detail adds fields; it never replaces one of the refusal's own.
     for (const [key, value] of Object.entries(err.detail ?? {})) {
-      if (!Object.hasOwn(json, key)) json[key] = renderDetail(value);
+      if (!Object.hasOwn(json, key)) json[key] = renderDetail(value, key);
     }
     return json;
   }

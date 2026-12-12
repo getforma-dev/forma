@@ -352,22 +352,61 @@ function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
  * asks it too, so the two doors give one next line for one app.
  */
 export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
+  if (mismatched.length === 0) return false;
+  const locked = lockedVersions(project);
+  if (locked === null) return false;
+  return mismatched.every(({ name, version }) => {
+    const installed = projectMinor(version);
+    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+    const given = locked(name);
+    return given !== null && projectMinor(given) === cliMinor;
+  });
+}
+
+/**
+ * The npm folder's package-lock.json as a reader of the version it gives a
+ * package (null when it gives none); null when there is no lock that parses.
+ */
+export function lockedVersions(project: Project): ((name: string) => string | null) | null {
   const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
-  if (!read.ok || mismatched.length === 0) return false;
+  if (!read.ok) return null;
   let doc: unknown;
   try {
     doc = parseJson(read.text);
   } catch {
-    return false;
+    return null;
   }
   const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
-  return mismatched.every(({ name, version }) => {
-    const installed = projectMinor(version);
-    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+  return (name) => {
     // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
     const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
-    return typeof locked === 'string' && projectMinor(locked) === cliMinor;
-  });
+    return typeof locked === 'string' ? locked : null;
+  };
+}
+
+/**
+ * Whether strict semver `a` is older than strict semver `b` by semver's order
+ * (build metadata ignored); false when either is not strict semver.
+ */
+export function olderVersion(a: string, b: string): boolean {
+  if (!STRICT_SEMVER.test(a) || !STRICT_SEMVER.test(b)) return false;
+  const split = (v: string): [number[], string[]] => {
+    const [core, ...pre] = v.split('+')[0].split('-');
+    return [core.split('.').map(Number), pre.length ? pre.join('-').split('.') : []];
+  };
+  const [ac, ap] = split(a);
+  const [bc, bp] = split(b);
+  for (let i = 0; i < 3; i++) if (ac[i] !== bc[i]) return ac[i] < bc[i];
+  // A prerelease is older than its release; two prereleases compare field by field.
+  if (ap.length === 0 || bp.length === 0) return ap.length > bp.length;
+  for (let i = 0; i < Math.min(ap.length, bp.length); i++) {
+    if (ap[i] === bp[i]) continue;
+    const [an, bn] = [/^\d+$/.test(ap[i]), /^\d+$/.test(bp[i])];
+    if (an && bn) return Number(ap[i]) < Number(bp[i]);
+    if (an !== bn) return an;
+    return ap[i] < bp[i];
+  }
+  return ap.length < bp.length;
 }
 
 /** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
@@ -575,6 +614,8 @@ export function assertVersionsMatch(report: VersionReport): void {
 
 /** Clears the bad pair below: the last @babel/traverse that @getforma/compiler 3.2.0 reads right. */
 const BABEL_NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
+/** The same for an app that declares @babel/traverse itself: npm's scoped override pins the compiler's copy and leaves the app's own (BB-216). */
+const BABEL_NEXT_SCOPED = 'npm pkg set "overrides.@getforma/compiler.@babel/traverse=7.29.15" && npm install';
 /** The same where pnpm or yarn installed: a dependency of the app's own may leave the compiler's as it is, so these pin it there. pnpm's is a sentence: no one command does it in both pnpm 10 and pnpm 12. Before 10.6, pnpm does not read overrides there. */
 const BABEL_NEXT_PNPM =
   "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile (pnpm 10.6 or later)";
@@ -620,7 +661,12 @@ export function babelMisread(project: Project, again?: string): { message: strin
   const release = babel && /^7\.(\d{1,9})\.(\d{1,9})$/.exec(babel.version);
   if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
   const pnpm = babel.pnpm || isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
-  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : BABEL_NEXT;
+  const pkg = readJson(path.join(project.npmDir, 'package.json'));
+  const declared = ['dependencies', 'devDependencies'].some((field) => {
+    const deps = pkg?.[field];
+    return deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@babel/traverse');
+  });
+  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : declared ? BABEL_NEXT_SCOPED : BABEL_NEXT;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   return {
     message: `@babel/traverse ${babel.version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,

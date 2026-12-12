@@ -71,7 +71,8 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
   explains each code. The README lists them.
 - `--json` gives machine output, `--help` lists a command's flags.
 - Text read from the app (names, paths, log lines) is cleaned before it is
-  printed, and long answers are cut with a cursor to continue.
+  printed. JSON output preserves valid Unicode. File locations are shown in
+  full, and paged results include a cursor to continue.
 - Never run `npx forma` or install `forma`: that unscoped npm package is not
   Forma.
 
@@ -80,12 +81,16 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
 - A page declared server-rendered but built in browser mode is flagged
   `CLI-007`, with the build line that fixes it. The exit status stays 0.
 - The Rust side is read as text and never built. When it cannot be read for
-  sure, the answer says `unknown` rather than guess.
+  sure, the answer says `unknown`. For a page with multiple routes, the
+  report checks each route and lists the ones the Rust app does not serve.
 
 **forma check**
 
 - `admin/build.ts` is read, never run. Each page goes through the app's own
   compiler and esbuild.
+- When the installed Babel version prevents the Forma 3.2 compiler from
+  building a page, the suggested npm command preserves a Babel dependency
+  that the app declares itself.
 - `--no-types` skips the TypeScript layer.
 - `--log <file|->` reads a captured server log and reports its BIND, LOAD,
   RENDER and other coded lines, the same way `verify full` does.
@@ -123,6 +128,8 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
 - It writes only between its markers in `AGENTS.md`, so the rest of the file
   stays as it is. A second run changes nothing.
 - `--check` writes nothing and exits 2 when the files are missing or stale.
+- If the lockfile calls for a newer CLI than the one running, the command
+  reports the stale install and leaves the agent files in place.
 - `--skill` also copies the `forma-stack` skill into `.claude/skills/`.
 - All files are written, or none: a file it cannot write refuses before any
   change. It refuses to write through a symlink or a hard link (`CLI-017`).
@@ -133,4 +140,4 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
 - An existing folder is refused (`CLI-018`) and left untouched.
 - `--agents <client>` writes the agent files too.
 
-Before release the CLI went through an eleven-round bug bash.
+The first fourteen bug bash rounds covered the packed CLI on Forma 3.2.0 apps.

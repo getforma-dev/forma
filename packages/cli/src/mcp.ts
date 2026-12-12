@@ -37,7 +37,7 @@ import { Writable } from 'node:stream';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
@@ -45,7 +45,7 @@ import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js'
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible } from './core/render.js';
+import { capKeepEnd, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -366,7 +366,9 @@ export function createMcpServer(opts: McpServerOptions): Server {
   // toolchain.ts).
   server.onclose = () => void toolchain?.close?.();
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
-  server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
+  // Every answer goes out as well-formed text: no lone surrogate in it, through toJson (BB-217).
+  server.setRequestHandler(CallToolRequestSchema, async (req) => JSON.parse(toJson(await callTool(req))) as CallToolResult);
+  async function callTool(req: CallToolRequest): Promise<CallToolResult> {
     const { name, arguments: args = {} } = req.params;
     const spec = byTool.get(name);
     try {
@@ -389,7 +391,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
       if (err instanceof CliRefusal || err instanceof UsageError) return refusalResult(err);
       return failureResult(err);
     }
-  });
+  }
   return server;
 }
 
