@@ -77,8 +77,8 @@ describe('BB-096: VERIFY-001 says what the build script said', () => {
     expect(d).toEqual({ message: "error TS2322: Type 'string' is not assignable to type 'number'. Detail under it.", place: 'admin/src/bad.ts:1:14' });
   }, 60_000);
 
-  it('an esbuild location stays as it is', async () => {
+  it('an esbuild line outside the available source keeps its file and line', async () => {
     const d = await failed('✘ [ERROR] 1 error\nsrc/home/app.tsx:3:11: ERROR: Could not resolve "./gone"\n');
-    expect(d).toEqual({ message: 'Could not resolve "./gone"', place: 'admin/src/home/app.tsx:3:12' });
+    expect(d).toEqual({ message: 'Could not resolve "./gone"', place: 'admin/src/home/app.tsx:3:0' });
   }, 60_000);
 });

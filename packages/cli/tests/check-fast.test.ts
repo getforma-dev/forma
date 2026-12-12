@@ -151,7 +151,7 @@ describe('check-fast: the compiler layer', () => {
   });
 
   it('reports an uncoded esbuild error as CHECK-001 at its place, from the CLI catalogue', async () => {
-    const root = makeCheckApp(tempDir(), { about: '// esbuild: 4 7 Could not resolve "./missing"\n' });
+    const root = makeCheckApp(tempDir(), { about: '// esbuild: 4 7 Could not resolve "./missing"\n\n\nimport "./missing";\n' });
     const r = await check(root);
     expect(r.exit).toBe(2);
     const [d] = r.data.diagnostics;
