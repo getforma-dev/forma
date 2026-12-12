@@ -532,7 +532,10 @@ function refuseOlderCli(root: string, cliVersion: string): void {
   ].filter((part) => part !== null);
   if (newer.length === 0) return;
   const line = existsSync(path.join(npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than ${newer.join(' and ')}: the install is stale; run the next line in admin/`, [line]);
+  // The lock's version and the block's stamp are read from the project, so the message is marked as CLI-001's is.
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than ${newer.join(' and ')}: the install is stale; run the next line in admin/`, [line], {
+    untrusted_fields: ['message'],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -573,6 +576,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     }
   }
   if (installed === null) refuseDeclared(root, cliMinor);
+  // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
   refuseOlderCli(root, opts.cliVersion);
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032), and nothing can be
