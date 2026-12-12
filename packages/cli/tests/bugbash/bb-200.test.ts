@@ -79,6 +79,22 @@ describe('BB-200: a stale install is not an old app', () => {
     expect((refusal as CliRefusal).next.includes('npm ci')).toBe(compatible);
   });
 
+  it.each([
+    [{ dependencies: '3.2.0', devDependencies: '3.1.0' }, false],
+    [{ dependencies: '3.1.0', devDependencies: '3.2.0' }, true],
+    [{ optionalDependencies: '3.2.0', devDependencies: '3.1.0' }, false],
+    [{ dependencies: '3.2.0', optionalDependencies: '3.1.0' }, false],
+  ] as const)('uses npm’s effective range when core is declared in multiple fields: %j', (groups, canRepair) => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    const admin = path.join(root, 'admin');
+    write(path.join(admin, 'package.json'), JSON.stringify(Object.fromEntries(
+      Object.entries(groups).map(([group, version]) => [group, { '@getforma/core': version }]),
+    )));
+    expect(read(root).next.includes('npm install')).toBe(canRepair);
+    lock(admin, '3.2.0');
+    expect(read(root).next.includes('npm ci')).toBe(canRepair);
+  });
+
   it('checks the live declarations of the other direct dependencies when only core is stale', () => {
     const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
     const admin = path.join(root, 'admin');
