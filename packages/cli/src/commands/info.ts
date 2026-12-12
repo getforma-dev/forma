@@ -542,7 +542,7 @@ export function infoText(data: InfoData): string {
     .join(', ');
   const lines: string[] = [];
   if (data.pages) lines.push(UNTRUSTED_BANNER);
-  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(cap(stripKeepSpaces(data.root), MESSAGE_CAP))}`, `versions: ${versions}`);
+  lines.push(`${data.mode === 'stack' ? 'Forma Stack app' : 'Forma TypeScript-only app'} at ${quote(stripKeepSpaces(data.root))}`, `versions: ${versions}`);
   if (data.match) {
     lines.push('match: yes');
   } else {
