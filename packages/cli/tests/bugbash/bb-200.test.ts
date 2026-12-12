@@ -63,6 +63,14 @@ describe('BB-200: a stale install is not an old app', () => {
     ['3.1.x || 3.2.1', '3.2.0', false],
     ['npm:@getforma/core@3.2.0', '3.2.0', true],
     ['^3.2.0', '3.2.0-rc.2', false],
+    ['^3.2.0-rc.1', '3.2.0', true],
+    ['~3.2.0-rc.1', '3.2.1', true],
+    ['>3.2.0-rc.1 <3.3', '3.2.0-rc.10', true],
+    ['>3.2.0-rc.10 <3.3', '3.2.0-rc.2', false],
+    ['^3.2.0-rc.1', '3.2.1-rc.2', false],
+    ['<=3.2.0-rc.1', '3.2.0', false],
+    ['3.1.0 - 3.2.0-rc.2', '3.2.0-rc.1', true],
+    ['3.1.0 - 3.2.0-rc.2', '3.2.0', false],
   ])('compares live declaration %s to exact shrinkwrap version %s before promising npm ci', (declared, locked, compatible) => {
     const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
     const admin = path.join(root, 'admin');
