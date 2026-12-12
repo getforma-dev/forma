@@ -137,12 +137,8 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 ## Development
 
-**Release state: Unreleased.** `package.json` is marked `private` until the
-release wiring lands (plan step 4.1), so the install lines above do not work
-from npm yet. The change that removes `private` removes this paragraph too
-(`tests/readme.test.ts` fails until it does). The package stays outside the
-repository's npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json`
-and CI job.
+The package stays outside the repository's npm workspaces until 3.3.0, with
+its own `npm-shrinkwrap.json` and CI job.
 
 ```sh
 npm ci --ignore-scripts
