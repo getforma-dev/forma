@@ -919,9 +919,18 @@ const LISTENING_LINE = /(?:^|[\s|:])FORMA_LISTENING https?:\/\/\S+\s*$/m;
  * reads it, so the findings are those verify full gives for the same lines.
  */
 export function parseServerLog(text: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
-  const lines = text.split(/\r?\n/).flatMap(collectorLines).join('\n');
+  const lines = logLines(text);
   // No page was requested: only the log's own lines show a step failed.
   return parseServerOutput(lines, lines, { ...ctx, run: { listened: LISTENING_LINE.test(lines) } });
+}
+
+/** Whether a captured log holds the ready line, which the server prints to stdout (BB-212). */
+export function logListened(text: string): boolean {
+  return LISTENING_LINE.test(logLines(text));
+}
+
+function logLines(text: string): string {
+  return text.split(/\r?\n/).flatMap(collectorLines).join('\n');
 }
 
 /**

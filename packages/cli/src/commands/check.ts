@@ -43,7 +43,7 @@ import {
 import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
-import { parseServerLog } from '../core/bind-parse.js';
+import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
@@ -369,7 +369,12 @@ export function logLayer(project: Project, config: BuildConfig | null, { text, i
     ...(d.ts !== undefined ? { ts: d.ts } : {}),
     ...(d.rust !== undefined ? { rust: d.rust } : {}),
   }));
-  return { info, diagnostics };
+  // A bind code is an error where the log shows no listening (BB-212); a log of stderr alone never shows it.
+  const noReadyLine =
+    found.some((d) => d.layer === 'bind' && d.severity === 'error') && !logListened(text)
+      ? ["The log holds no FORMA_LISTENING line, so its BIND codes are read as a server that did not listen; the server prints that line to stdout, so if it listened, capture both streams (2>&1) and check again"]
+      : [];
+  return { info: [...info, ...noReadyLine], diagnostics };
 }
 
 /**
