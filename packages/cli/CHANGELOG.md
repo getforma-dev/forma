@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (BB-212): a server code in free text (a plain stderr line, another logger's line) fails bind only
+  where the server did not listen, and pages only at ERROR level or where a page got no 200; else it is a warning.
+  In check --log a line that shows no level keeps its severity, as bb-042 pins.
+
 - Bug bash round 11 (BB-211): an app whose own Forma npm packages are at two minors gets the disagreement answer
   with or without crates: each side named, and the npm line that brings the off packages to the CLI's minor,
   never the install line of the CLI that is answering.
