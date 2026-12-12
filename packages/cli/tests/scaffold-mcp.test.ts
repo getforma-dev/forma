@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, commandTableProblems, findCommand, SHELL_COMMANDS } from '../src/core/commands.js';
-import { ANSWER_CAP, UNTRUSTED_BANNER } from '../src/core/render.js';
+import { ANSWER_CAP, toJson, UNTRUSTED_BANNER } from '../src/core/render.js';
 import { makeStack, tempDir } from './fixtures.js';
 import { call, connect, textOf } from './mcp-client.js';
 import { forma, read, scaffold } from './scaffold-app.js';
@@ -118,7 +118,18 @@ describe('mcp: scaffold', () => {
     writeFileSync(path.join(root, 'src/main.rs'), main.replace('struct AppState {', `// ${'x'.repeat(20_000)}\nstruct AppState {`));
     const cut = sc(await call(client, 'scaffold', PAGE));
     expect(cut.info).toEqual([expect.stringMatching(/^the diff is cut to .* so it cannot be applied; forma add --write writes all of it$/)]);
-    expect(cut.next).toEqual(['forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write']);
+    expect(cut.next).toEqual(['cd admin && npx --offline --no-install @getforma/cli add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write']);
+  });
+
+  it('budgets the complete clipped answer with the shell command that applies all its props', async () => {
+    const root = scaffold('minimal');
+    const props = Array.from({ length: 64 }, (_, i) => `field${'x'.repeat(50)}${i}:String`).join(',');
+    const result = await call(await connect(root), 'scaffold', { ...PAGE, props });
+    expect(result.isError).toBeFalsy();
+    expect(toJson(sc(result)).length).toBeLessThanOrEqual(ANSWER_CAP);
+    expect(textOf(result).length).toBeLessThanOrEqual(ANSWER_CAP);
+    expect(sc(result).next).toEqual([`cd admin && npx --offline --no-install @getforma/cli add page settings --route /settings --props "${props}" --island Toggle --write`]);
+    expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
   });
 
   it('answers CLI-005 under --docs-only, with the shell line that does its work', async () => {

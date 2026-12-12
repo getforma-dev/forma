@@ -93,7 +93,7 @@ describe('forma add page: refusals', () => {
     const before = snapshot(root);
     const text = await forma(root, [...SETTINGS, '--write']);
     expect(text.exit).toBe(2);
-    expect(text.err).toContain('forma: CLI-004 Anchor not unique: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing');
+    expect(text.err).toContain('forma: CLI-004 Cannot place the edit for certain: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing');
     expect(text.err).toContain('next: Place the printed snippet by hand, then run forma check and forma verify full');
     expect(text.err).toContain("\nsnippet:\n// admin/src/settings/app.tsx, a new file:\nimport { h, mount, activateIslands, createSignal } from '@getforma/core';\n\ntype SettingsProps = ");
     expect(text.err.split('\n').filter((l) => /^\/\/ (src|admin)\//.test(l))).toEqual([
@@ -411,6 +411,25 @@ describe('forma add page: reserved names (D60)', () => {
       main.replace(before, `    // let status = 1;\n    #[status(status, a = [status])]\n    let _s = S { status: a.status, b: status::new(), c: x::status() };\n    status!("status {}", 1, status = 2);\n    'status: loop { break 'status; }\n${before}`),
     );
     expect((await add(root, { name: 'status', route: '/status' })).exit).toBe(0);
+  });
+
+  it('allows an import and its calls in another function but refuses imports visible to the new route or bind', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs');
+    const file = path.join(root, 'src/main.rs');
+    const helper = 'fn unrelated() { use std::env::current_dir as settings; let _ = settings(); }';
+    writeFileSync(file, `${main}\n${helper}\n`);
+    expect((await add(root)).exit).toBe(0);
+    for (const code of [
+      `use std::env::current_dir as settings;\n${main}`,
+      main.replace('async fn main() {', 'async fn main() {\n    use std::env::current_dir as settings;'),
+      main.replace('async fn main() {', 'async fn main() {\n    use std::path::PathBuf as SettingsProps;'),
+    ]) {
+      writeFileSync(file, code);
+      expect((await refusal(() => add(root, { write: true }))).message).toMatch(/imports/);
+      expect(existsSync(path.join(root, 'admin/src/settings'))).toBe(false);
+      expect(read(root, 'src/main.rs')).toBe(code);
+    }
   });
 
   it('looks for a name in one pass, whatever stands there', () => {
