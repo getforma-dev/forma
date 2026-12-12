@@ -148,11 +148,12 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
     // BB-209: launched as it should be, through a link to a folder in no app; launching it again changes nothing.
     const link = linkBelow(launched);
     if (link !== null) {
+      // An install mends a linked admin/node_modules only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
       const lock = ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(path.join(launched, 'admin', f)));
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`],
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`] : [],
       );
     }
   }
