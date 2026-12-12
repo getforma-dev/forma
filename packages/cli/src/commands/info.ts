@@ -48,8 +48,10 @@ export interface InfoPage {
   entry: string;
   /** The `#[derive(PageProps)]` struct the page binds; null when none is bound; 'unknown' when the scan cannot tell. */
   rust_struct: InfoRustStruct | null | 'unknown';
-  /** Whether the Rust sources register the route; null when the page has no route. */
+  /** Whether the Rust sources register every route of the page: false when one is not, unknown when one may be; null when the page has no route (BB-215). */
   rust_route: boolean | null | 'unknown';
+  /** The routes of `routes` that the Rust sources do not register; absent when there are none, or one route (BB-215). */
+  rust_unrouted?: string[];
   /** CLI-007 when declared ssr and built browser. */
   flag: 'CLI-007' | null;
   /**
@@ -111,6 +113,7 @@ export const INFO_UNTRUSTED_FIELDS: readonly string[] = Object.freeze([
   'pages[].name',
   'pages[].route',
   'pages[].routes',
+  'pages[].rust_unrouted',
   'pages[].entry',
   'pages[].rust_struct',
   'navigation_groups[]',
@@ -332,7 +335,11 @@ export function appShape(
     const routes = routesOf(e.page);
     const route = routes[0] ?? null;
     if (routes.length > INFO_CAPS.routes) cut.push(`page ${shownName(e.page)}: ${routes.length - INFO_CAPS.routes} of ${routes.length} routes were left out (at most ${INFO_CAPS.routes})`);
-    const rustRoute = !scan || route === null ? null : route === 'unknown' ? 'unknown' : routeRegistered(scan, route);
+    // main.rs is asked about every route (BB-215); the layout rule below keeps the first one's answer.
+    const answers = !scan || route === null ? [] : routes.map((r) => (r === 'unknown' ? ('unknown' as const) : routeRegistered(scan, r)));
+    const unrouted = routes.filter((_, i) => answers[i] === false);
+    const rustRoute = answers.length === 0 ? null : unrouted.length ? false : answers.includes('unknown') ? 'unknown' : true;
+    const shownUnrouted = routes.slice(0, INFO_CAPS.routes).filter((_, i) => answers[i] === false);
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
     // its outlet. Before a build the same fact is in the owner's entry: one
@@ -347,7 +354,7 @@ export function appShape(
     const layout =
       (route !== null && outletOwners.has(`${e.page}\u0000${route}`)) ||
       (unbuilt && groups.some((g) => layoutsIn(g).has(e.page))) ||
-      (groups.length > 0 && rustRoute === false && groups.every(noOutlet));
+      (groups.length > 0 && answers[0] === false && groups.every(noOutlet));
     const declared: DeclaredMode = config.ssrMode !== 'off' && e.ssr ? 'ssr' : 'browser';
     const built: BuiltMode = route === 'unknown' ? 'unknown' : manifest.routes && route !== null ? (manifest.routes.get(route)?.mode ?? 'missing') : 'missing';
     return {
@@ -359,6 +366,7 @@ export function appShape(
       entry: displayPath(path.resolve(base, e.entry), ctx),
       rust_struct: structFor(scan, config, e.page, ctx, cut),
       rust_route: rustRoute,
+      ...(routes.length > 1 && shownUnrouted.length ? { rust_unrouted: shownUnrouted.map(value) } : {}),
       flag: declared === 'ssr' && built === 'browser' ? 'CLI-007' : null,
       ...(layout ? { layout_owner: true as const } : {}),
     };
@@ -477,7 +485,13 @@ export function fitInfo(
   const routeTotal = (p: InfoPage | undefined) => p?.routes?.length ?? 0;
   for (;;) {
     const cutPages = fields === null ? pages : pages.map((p) => fieldsCut(p, fields ?? 0));
-    const shown = routes === null ? cutPages : cutPages.map((p) => ({ ...p, routes: p.routes?.slice(0, routes ?? 0) }));
+    const shown =
+      routes === null
+        ? cutPages
+        : cutPages.map((p) => {
+            const kept = p.routes?.slice(0, routes ?? 0);
+            return { ...p, routes: kept, ...(p.rust_unrouted ? { rust_unrouted: p.rust_unrouted.filter((r) => kept?.includes(r)) } : {}) };
+          });
     const end = start + shown.length;
     const lines = [...shape.cut];
     const groupsLeft = shape.navigation_groups.length - groups.length;
@@ -535,8 +549,6 @@ export function infoText(data: InfoData): string {
                   : `{${p.rust_struct.fields.map((f) => `${quote(f.name)}: ${quote(f.type)}`).join(', ')}}`
               }${p.rust_struct.file ? ` (${quote(p.rust_struct.file)}:${p.rust_struct.line})` : ''}`;
       const route = p.route === null ? 'no route' : p.routes ? `routes ${p.routes.map(quote).join(', ')}` : `route ${quote(p.route)}`;
-      // The one main.rs was asked about, where there are several.
-      const asked = p.routes && p.route !== null ? `route ${quote(p.route)}` : 'route';
       const built = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
       // What is known to be a layout is said first: the note on the route is for pages (BB-170).
       const served = built
@@ -545,7 +557,11 @@ export function infoText(data: InfoData): string {
           ? `, layout (not a route): ${p.rust_route === false ? 'a navigation owner main.rs does not route' : 'its entry declares the navigation outlet'}`
           : p.rust_route === null || p.rust_route === true
             ? ''
-            : `, ${asked} ${p.rust_route === 'unknown' ? 'in main.rs unknown' : 'not in main.rs'}`;
+            : p.rust_route === 'unknown'
+              ? ', route in main.rs unknown'
+              : p.rust_unrouted?.length
+                ? p.rust_unrouted.map((r) => `, route ${quote(r)} not in main.rs`).join('')
+                : ', route not in main.rs';
       lines.push(
         `  ${quote(p.name)}: ${route}, declared ${p.mode_declared}, built ${p.mode_built}, entry ${quote(p.entry)}, rust ${rust}${served}`,
       );
