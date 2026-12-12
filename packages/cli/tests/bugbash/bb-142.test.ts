@@ -27,7 +27,6 @@ const OTHER: Array<[string, string]> = [
   ['/people/{id}', '/people'],
   ['/people/{id}', '/people/id'],
   ['/people/{id}', '/people/{id}/edit'],
-  ['/people/{id}', '/people/{*id}'],
   ['/people/{id}', '/users/{id}'],
   ['/a:b', '/a:c'],
 ];

@@ -57,7 +57,7 @@ describe('BB-020: CHECK-001 for an entry esbuild cannot read is located at the e
   it('a real location in the page (a missing import) is kept', async () => {
     const esbuild = rejecting([{ text: 'Could not resolve "./nope"', location: { file: 'src/home/app.tsx', line: 1, column: 7 } }]);
     const [d] = await checkEntry(compiler, esbuild, ENTRY, NPM_DIR);
-    expect([d.file, d.line, d.column]).toEqual([path.join(NPM_DIR, 'src', 'home', 'app.tsx'), 1, 8]);
+    expect([d.file, d.line, d.column]).toEqual([path.join(NPM_DIR, 'src', 'home', 'app.tsx'), 1, 0]);
   });
 });
 

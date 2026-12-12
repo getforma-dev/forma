@@ -11,7 +11,7 @@ import { CODES, UsageError } from '../src/core/codes.js';
 import { loadBundle } from '../src/core/knowledge.js';
 import { LINT_CATALOGUE } from '../src/core/lint.js';
 import { VERIFY_CATALOGUE } from '../src/core/verify-codes.js';
-import { tempDir } from './fixtures.js';
+import { makeStack, tempDir } from './fixtures.js';
 
 const bundle = loadBundle('3.2.0');
 const EXPECTED = [
@@ -30,14 +30,31 @@ const EXPECTED = [
   'VERIFY-005',
 ];
 
-async function door(args: string[]) {
+async function door(args: string[], cwd = tempDir()) {
   let out = '';
   let err = '';
-  const exit = await run(args, { cwd: tempDir(), reexec: false, stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (err += s) } });
+  const exit = await run(args, { cwd, reexec: false, stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (err += s) } });
   return { exit, out, err };
 }
 
 describe('explain: the CLI\'s own codes (D50)', () => {
+  for (const [state, installed, refusal] of [
+    ['before install', {}, 'CLI-003'],
+    ['during a version mismatch', { core: '3.1.0', build: '3.2.0' }, 'CLI-001'],
+  ] as const) {
+    it(`explains its own diagnostics ${state} and preserves the runtime knowledge gate`, async () => {
+      const root = makeStack(tempDir(), installed);
+      for (const code of ['cli-001', 'CLI-003', 'CHECK-001', 'VERIFY-004']) {
+        const answer = await door(['explain', code, '--json'], root);
+        expect(answer.exit).toBe(0);
+        expect(JSON.parse(answer.out)).toMatchObject({ schema: 'forma-explain/1', code: code.toUpperCase() });
+      }
+      const runtime = await door(['explain', 'BUILD-610', '--json'], root);
+      expect(runtime.exit).toBe(3);
+      expect(JSON.parse(runtime.out).code).toBe(refusal);
+    });
+  }
+
   it('covers every CLI, CHECK and VERIFY code, each within 1,500 characters as JSON and as text', () => {
     expect(ownCodes().sort()).toEqual([...EXPECTED].sort());
     for (const code of EXPECTED) {
@@ -51,6 +68,10 @@ describe('explain: the CLI\'s own codes (D50)', () => {
       expect(explainText(data)).toContain(`doc: forma explain ${code}`);
       for (const f of [data.title, data.why, data.fix]) expect(f.length, code).toBeGreaterThan(0);
     }
+  });
+
+  it('explains CLI-002 for a path that cannot be resolved', () => {
+    expect(explainOwnCode(bundle, 'CLI-002')?.title).toContain('not resolvable');
   });
 
   it('gives a CLI code its meaning, exit status and next line from codes.ts', () => {
@@ -108,7 +129,7 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'forma check --log', 'exit 3']) {
       expect(data.why, part).toContain(part);
     }
-    expect(data.fix).toContain("The refusal's next line: Fix the file's permissions, or pick a folder you can write to");
+    expect(data.fix).toContain("The refusal's next line: Fix the permissions on that path, or pick another path");
     expect(JSON.stringify(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     expect(explainText(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     const json = await door(['explain', 'cli-019', '--json']);
@@ -121,12 +142,12 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(text.out).toContain('CLI-019 (CLI): Permission denied (cannot read or write here)');
   });
 
-  it('answers CHECK-103 with D62(b)\'s note: pages not found without running build.ts, exit 0', async () => {
+  it('explains CHECK-103 for both a syntax error and a dynamic configuration', async () => {
     const data = explainOwnCode(bundle, 'CHECK-103')!;
     expect(data).toMatchObject({ code: 'CHECK-103', family: 'CHECK', title: LINT_CATALOGUE['CHECK-103'].title, fix: LINT_CATALOGUE['CHECK-103'].fix });
     expect(data.why).toContain('could not find those pages statically');
     expect(data.why).toContain('forma check lists it as a note (exit 0, D45).');
-    expect(data.why).not.toContain('error (exit 2)');
+    expect(data.why).toContain('error (exit 2)');
     expect(data.fix).toContain('forma verify build');
     expect(JSON.stringify(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     expect(explainText(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);

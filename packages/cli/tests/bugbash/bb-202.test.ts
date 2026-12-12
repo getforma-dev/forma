@@ -59,6 +59,13 @@ describe('BB-202: a column counts characters, not bytes', () => {
     expect(placed.map((d) => d.column)).toEqual([0]);
   });
 
+  it('verify places a first-line byte column in a file with a BOM and multibyte characters', () => {
+    const npmDir = tempDir();
+    write(path.join(npmDir, 'src', 'a.tsx'), '\uFEFF' + LINE);
+    const placed = placeBuildFindings(parseBuildOutput('src/a.tsx:1:45: ERROR: Expected ")" but found ";"\n', true, npmDir), npmDir, 'output');
+    expect(placed[0].column).toBe(AT + 1);
+  });
+
   it('an ASCII line keeps its column', () => {
     const npmDir = tempDir();
     write(path.join(npmDir, 'src', 'a.tsx'), 'const x = (1;\n');

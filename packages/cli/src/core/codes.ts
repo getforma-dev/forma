@@ -39,7 +39,7 @@ export interface CodeInfo {
 
 export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-001': { meaning: 'Version mismatch', exit: 3, next: 'npm i -D -E @getforma/cli@<version>' },
-  'CLI-002': { meaning: 'Path outside the root', exit: 2, next: null },
+  'CLI-002': { meaning: 'Path outside the root or not resolvable', exit: 2, next: null },
   'CLI-003': { meaning: 'No app, or no install', exit: 3, next: 'npm ci' },
   'CLI-004': { meaning: 'Anchor not unique', exit: 2, next: 'Place the printed snippet by hand' },
   'CLI-005': { meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null },
@@ -51,7 +51,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
   'CLI-013': {
-    meaning: 'Another forma verify is running in this app',
+    meaning: 'Another forma verify is using this app or its Cargo target directory',
     exit: 3,
     next: 'Wait for its pid; if none runs, delete target/forma-cli/verify.pid (or .lock)',
   },
@@ -74,7 +74,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-019': {
     meaning: 'Permission denied (cannot read or write here)',
     exit: 3,
-    next: "Fix the file's permissions, or pick a folder you can write to",
+    next: "Fix the permissions on that path, or pick another path",
   },
   // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
   // that it cannot edit byte for byte.

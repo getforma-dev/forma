@@ -322,7 +322,7 @@ export async function probePages(
   });
   for (const route of Object.keys(manifest?.routes ?? {})) {
     if (!unsafeRoute(route)) continue;
-    const why = route.endsWith(' ') ? `${quoteExact(route)} ends in a space, which no address keeps` : `${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash)`;
+    const why = route.endsWith(' ') ? `${quoteExact(route)} ends in a space, which a URL drops` : `${projectText(route)} is not a path on the server (one leading /, no //, scheme or backslash)`;
     findings.push(finding(route, `route ${why}; verify sent it no request`));
   }
   for (const { route, navigation } of manifest ? probeRoutes(manifest, app.registered) : []) {

@@ -97,7 +97,7 @@ export interface LoadedEsbuild {
 export const BUNDLE_FAILURE = 'CHECK-001';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
-    title: 'An SSR entry could not be compiled',
+    title: 'An entry could not be compiled',
     why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },
@@ -386,15 +386,16 @@ function foreignLocation(file: string, text: string): boolean {
 function authoredLine(file: string, line: number, lineText: string): number {
   const lines = sourceLines(file);
   if (lines === null) return line;
+  if (lines.length) lines[0] = lines[0].replace(/^\uFEFF/, '');
   if (lines[line - 1] === lineText) return line;
   const at = lines.indexOf(lineText);
   return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
 }
 
-/** The lines of source file `file`, as esbuild splits them, its BOM not in the first; null when it cannot be read. */
+/** The lines of source file `file`, as esbuild splits them, retaining the first line’s byte order mark; null when it cannot be read. */
 function sourceLines(file: string): string[] | null {
   const read = readRegular(file, SOURCE_FILE_CAP);
-  return read.ok ? read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/) : null;
+  return read.ok ? read.text.split(/\r\n|[\r\n\u2028\u2029]/) : null;
 }
 
 /** Line `line` (from 1) of source file `file`; null when it cannot be read. */
@@ -406,13 +407,21 @@ export function sourceLine(file: string, line: number): string | null {
  * The column a finding shows for esbuild's, which counts UTF-8 bytes from 0
  * (BB-202): the 1-based character column of `lineText`, the line it is on
  * (UTF-16 code units, as TypeScript and Babel count), and 0 (no column) when
- * the line is shorter than that. A line not known keeps esbuild's column plus 1
- * (BB-020, BB-065 pin it).
+ * the line is shorter than that or unavailable.
  */
 export function esbuildColumn(byteColumn: number, lineText: string | null): number {
-  if (lineText === null) return byteColumn + 1;
+  if (lineText === null) return 0;
   const bytes = Buffer.from(lineText, 'utf8');
   return byteColumn > bytes.length ? 0 : bytes.subarray(0, byteColumn).toString('utf8').length + 1;
+}
+
+function esbuildSourceLine(file: string, line: number, quoted?: unknown): string | null {
+  if (typeof quoted !== 'string') return sourceLine(file, line);
+  if (line === 1) {
+    const first = sourceLine(file, line);
+    if (first === '\uFEFF' + quoted) return first;
+  }
+  return quoted;
 }
 
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
@@ -440,7 +449,7 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     file,
     line: Number(loc?.line) || 0,
     // esbuild's own column counts bytes (BB-202); a plugin's is the plugin's, in characters.
-    column: loc?.column === undefined ? 0 : coded || m.pluginName ? (Number(loc.column) || 0) + 1 : esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)),
+    column: loc?.column === undefined ? 0 : coded || m.pluginName ? (Number(loc.column) || 0) + 1 : esbuildColumn(Number(loc.column) || 0, esbuildSourceLine(file, Number(loc.line) || 0, loc.lineText)),
     message: coded ? text.replace(LEADING_CODE, '') : text,
     ...(quotes !== undefined ? { quotes } : {}),
   };
@@ -856,7 +865,7 @@ export async function transformVerdict(esbuild: LoadedEsbuild, file: string, dea
   if (thrown === null) return { verdict: 'accepted' };
   const first = thrownMessages(thrown)[0];
   const loc = first?.location ?? null;
-  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)) : 0, text: String(first?.text ?? '') };
+  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, esbuildSourceLine(file, Number(loc.line) || 0, loc.lineText)) : 0, text: String(first?.text ?? '') };
 }
 
 /** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */

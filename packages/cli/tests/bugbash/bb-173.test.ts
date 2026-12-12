@@ -1,3 +1,4 @@
+import { chmodSync } from 'node:fs';
 // BB-173 (bug bash round 6, D.5): a Rust older than the app needs stopped
 // cargo before it compiled, and verify said VERIFY-002 "The Rust build
 // failed", exit 2, "Fix the error the message names": to weaken a correct
@@ -83,7 +84,10 @@ describe('BB-173: a Rust older than the app needs is the environment', () => {
   });
 
   it.skipIf(process.platform === 'win32')('verify full: CLI-003, exit 3', async () => {
-    const r = await verify(stackApp(WRITES_MANIFEST()), 'full', stubCargo(`cat >&2 <<'X'\n${TOO_OLD[3][1]}\nX\nexit 101`));
+    const bin = stubCargo(`cat >&2 <<'X'\n${TOO_OLD[3][1]}\nX\nexit 101`);
+    write(path.join(bin, 'rustup'), '#!/bin/sh\nexit 0\n');
+    chmodSync(path.join(bin, 'rustup'), 0o755);
+    const r = await verify(stackApp(WRITES_MANIFEST()), 'full', bin);
     expect(r.data.diagnostics.map((d) => [d.layer, d.code])).toEqual([['rust', 'CLI-003']]);
     expect(r.data.next).toEqual(['rustup update stable']);
     expect(r.data.steps).toEqual({ build: 'ok', dist: 'ok', cargo: 'failed' });
