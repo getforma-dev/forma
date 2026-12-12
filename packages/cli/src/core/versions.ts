@@ -373,6 +373,9 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
 /** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
 const NAMED_FILES_OF = ['@getforma/core', '@getforma/build', '@getforma/compiler', 'typescript'] as const;
 
+/** Of those, the ones an app's own code imports, whose exports' types conditions TypeScript reads (BB-210). */
+const APP_IMPORTS: ReadonlySet<string> = new Set(['@getforma/core', '@getforma/build']);
+
 /**
  * BB-210: the first file that a package the CLI gates or loads names in its
  * package.json (types, typings, main or an exports target) and that is not
@@ -386,11 +389,14 @@ function unfinishedInstall(npmDir: string): [string, string] | null {
     if (!read.ok || read.value === null || typeof read.value !== 'object') continue;
     const pkg = read.value as Record<string, unknown>;
     const named: string[] = [];
-    // Every condition within exports is looked for, types included: TypeScript
-    // reads a subpath's types condition (@getforma/core/http) and no other.
+    // Within exports, a types condition is looked for in a package the app's
+    // own code imports: TypeScript reads a subpath's types condition
+    // (@getforma/core/http) and no other file for it. The compiler and
+    // typescript the CLI loads at run time, where no types condition is read.
+    const typesRead = APP_IMPORTS.has(name);
     const collect = (value: unknown): void => {
       if (typeof value === 'string') named.push(value);
-      else if (value !== null && typeof value === 'object') for (const inner of Object.values(value)) collect(inner);
+      else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) if (typesRead || key !== 'types') collect(inner);
     };
     collect([pkg.types, pkg.typings, pkg.main]);
     collect(pkg.exports);
