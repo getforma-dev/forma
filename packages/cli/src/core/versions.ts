@@ -352,22 +352,61 @@ function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
  * asks it too, so the two doors give one next line for one app.
  */
 export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
+  if (mismatched.length === 0) return false;
+  const locked = lockedVersions(project);
+  if (locked === null) return false;
+  return mismatched.every(({ name, version }) => {
+    const installed = projectMinor(version);
+    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+    const given = locked(name);
+    return given !== null && projectMinor(given) === cliMinor;
+  });
+}
+
+/**
+ * The npm folder's package-lock.json as a reader of the version it gives a
+ * package (null when it gives none); null when there is no lock that parses.
+ */
+export function lockedVersions(project: Project): ((name: string) => string | null) | null {
   const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
-  if (!read.ok || mismatched.length === 0) return false;
+  if (!read.ok) return null;
   let doc: unknown;
   try {
     doc = parseJson(read.text);
   } catch {
-    return false;
+    return null;
   }
   const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
-  return mismatched.every(({ name, version }) => {
-    const installed = projectMinor(version);
-    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
+  return (name) => {
     // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
     const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
-    return typeof locked === 'string' && projectMinor(locked) === cliMinor;
-  });
+    return typeof locked === 'string' ? locked : null;
+  };
+}
+
+/**
+ * Whether strict semver `a` is older than strict semver `b` by semver's order
+ * (build metadata ignored); false when either is not strict semver.
+ */
+export function olderVersion(a: string, b: string): boolean {
+  if (!STRICT_SEMVER.test(a) || !STRICT_SEMVER.test(b)) return false;
+  const split = (v: string): [number[], string[]] => {
+    const [core, ...pre] = v.split('+')[0].split('-');
+    return [core.split('.').map(Number), pre.length ? pre.join('-').split('.') : []];
+  };
+  const [ac, ap] = split(a);
+  const [bc, bp] = split(b);
+  for (let i = 0; i < 3; i++) if (ac[i] !== bc[i]) return ac[i] < bc[i];
+  // A prerelease is older than its release; two prereleases compare field by field.
+  if (ap.length === 0 || bp.length === 0) return ap.length > bp.length;
+  for (let i = 0; i < Math.min(ap.length, bp.length); i++) {
+    if (ap[i] === bp[i]) continue;
+    const [an, bn] = [/^\d+$/.test(ap[i]), /^\d+$/.test(bp[i])];
+    if (an && bn) return Number(ap[i]) < Number(bp[i]);
+    if (an !== bn) return an;
+    return ap[i] < bp[i];
+  }
+  return ap.length < bp.length;
 }
 
 /** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */

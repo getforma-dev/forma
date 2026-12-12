@@ -23,13 +23,13 @@
 //   rename (CLI-019: safe-write.ts writeAllSafe, BB-035), so a refusal leaves
 //   every file as it was. --check refuses the same targets the same way (D67).
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { hoistedNext, installedAbove, majorMinor, nextLinesFor, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
+import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { declaresPackage, npmLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
@@ -508,6 +508,33 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
   throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
 }
 
+/** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
+function blockCli(root: string): string | null {
+  const bytes = readSafeBytes(root, 'AGENTS.md');
+  if (bytes === null || bytes === TOO_LARGE) return null;
+  const begins = linesOf(viewOfBytes(bytes)).filter((l) => l.text.trim().startsWith(BEGIN_PREFIX.trim()));
+  return begins.length === 1 ? (STAMP.exec(stampOf(begins[0].text))?.[2] ?? null) : null;
+}
+
+/**
+ * BB-218: refuses with CLI-003 when this CLI is older than the @getforma/cli
+ * admin/package-lock.json gives, or than the cli= stamp of the block in
+ * AGENTS.md. The install is stale, as BB-200 says it for Forma's packages:
+ * no newer file is called stale, and no block is written back older.
+ */
+function refuseOlderCli(root: string, cliVersion: string): void {
+  const npmDir = path.join(root, 'admin');
+  const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
+  const stamped = blockCli(root);
+  const newer = [
+    locked !== null && olderVersion(cliVersion, locked) ? `the ${locked} that admin/package-lock.json gives` : null,
+    stamped !== null && olderVersion(cliVersion, stamped) ? `the block in AGENTS.md, stamped cli=${stamped}` : null,
+  ].filter((part) => part !== null);
+  if (newer.length === 0) return;
+  const line = existsSync(path.join(npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than ${newer.join(' and ')}: the install is stale; run the next line in admin/`, [line]);
+}
+
 // ---------------------------------------------------------------------------
 // Plan and apply
 // ---------------------------------------------------------------------------
@@ -546,6 +573,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     }
   }
   if (installed === null) refuseDeclared(root, cliMinor);
+  refuseOlderCli(root, opts.cliVersion);
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032), and nothing can be
   // merged into a file that was not read: CLI-021 (D65b), the code of a file
