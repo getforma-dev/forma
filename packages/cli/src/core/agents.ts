@@ -23,7 +23,7 @@
 //   rename (CLI-019: safe-write.ts writeAllSafe, BB-035), so a refusal leaves
 //   every file as it was. --check refuses the same targets the same way (D67).
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
@@ -79,6 +79,8 @@ export interface AgentsOutcome {
   steps: string[];
   entry: ClientEntry | null;
   next: string[];
+  /** D85c: a block stamped by a newer @getforma/cli, named in one line. */
+  info: string[];
 }
 
 export interface AgentsOptions {
@@ -518,24 +520,27 @@ function blockCli(root: string): string | null {
 
 /**
  * BB-218: refuses with CLI-003 when this CLI is older than the @getforma/cli
- * admin/package-lock.json gives, or than the cli= stamp of the block in
- * AGENTS.md. The install is stale, as BB-200 says it for Forma's packages:
- * no newer file is called stale, and no block is written back older.
+ * admin/package-lock.json gives. The install is stale, as BB-200 says it for
+ * Forma's packages: no newer file is called stale, and no block is written
+ * back older. A block stamped by a newer CLI alone is no stale install (D85c):
+ * npm ci would bring this CLI back, so the block is judged as before, and the
+ * caller gives newerStampInfo's line.
  */
 function refuseOlderCli(root: string, cliVersion: string): void {
   const npmDir = path.join(root, 'admin');
   const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
-  const stamped = blockCli(root);
-  const newer = [
-    locked !== null && olderVersion(cliVersion, locked) ? `the ${locked} that admin/package-lock.json gives` : null,
-    stamped !== null && olderVersion(cliVersion, stamped) ? `the block in AGENTS.md, stamped cli=${stamped}` : null,
-  ].filter((part) => part !== null);
-  if (newer.length === 0) return;
-  const line = existsSync(path.join(npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
-  // The lock's version and the block's stamp are read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than ${newer.join(' and ')}: the install is stale; run the next line in admin/`, [line], {
+  if (locked === null || !olderVersion(cliVersion, locked)) return;
+  // The lock's version is read from the project, so the message is marked as CLI-001's is.
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/`, ['npm ci'], {
     untrusted_fields: ['message'],
   });
+}
+
+/** D85c: the info line for a block in AGENTS.md stamped by a newer CLI than this one; none otherwise. */
+function newerStampInfo(root: string, cliVersion: string): string[] {
+  const stamped = blockCli(root);
+  if (stamped === null || !olderVersion(cliVersion, stamped)) return [];
+  return [`the block in AGENTS.md was written by a newer @getforma/cli (cli=${projectText(stamped, 60)}); this CLI, ${cliVersion}, writes its own block`];
 }
 
 // ---------------------------------------------------------------------------
@@ -578,6 +583,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   if (installed === null) refuseDeclared(root, cliMinor);
   // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
   refuseOlderCli(root, opts.cliVersion);
+  const info = newerStampInfo(root, opts.cliVersion);
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032), and nothing can be
   // merged into a file that was not read: CLI-021 (D65b), the code of a file
@@ -666,5 +672,5 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
   for (const args of lines) next.push(npmLine({ root, mode: 'stack', npmDir }, opts.cwd ?? root, args));
-  return { block: stampOf(block.split('\n')[0]), files, steps, entry, next };
+  return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
 }
