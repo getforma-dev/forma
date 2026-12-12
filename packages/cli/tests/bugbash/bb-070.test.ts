@@ -64,6 +64,7 @@ describe('BB-070: a page named after an Object.prototype member', () => {
       expect(r.exit).toBe(0);
       const body = JSON.parse(r.out) as { ok: boolean; diagnostics: Array<{ code: string; page?: string; severity: string }> };
       expect(body.diagnostics.map((d) => `${d.code} ${d.page} ${d.severity}`)).toEqual([`CHECK-102 ${name} note`]);
+      expect(body.diagnostics[0]).toMatchObject({ doc: { see: 'forma explain CHECK-102' } });
     });
   }
 
