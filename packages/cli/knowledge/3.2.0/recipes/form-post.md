@@ -1,6 +1,6 @@
 # Recipe: post a form to the server
 
-Template: minimal. A plain HTML form posts to an Axum handler, which changes server state and redirects (post, redirect, get). It works without JavaScript, and the page's CSP already allows it (`form-action 'self'`: post only to the same origin).
+Template: minimal. A plain HTML form posts to an Axum handler, which changes server state and redirects (post, redirect, get). It works without JavaScript, and the page's CSP already allows it (`form-action 'self'`: post only to the same origin). A dashboard app saves through a JSON route: [browser-page section 5](recipes/browser-page#5-save-data-and-refresh).
 
 Example: the home page posts an amount; the server adds it to a count and redirects to `/`, which renders the new count.
 
