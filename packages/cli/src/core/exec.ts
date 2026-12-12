@@ -30,7 +30,9 @@
 //   close() unlinks the pidfile, then the lock.
 // - A run that builds into a cargo target folder other than the app's target/
 //   takes the same lock there too (<folder>/forma-cli/verify.pid.lock, BB-203),
-//   after the app's, by the same rules, and releases it with the app's.
+//   after the app's, by the same rules, and releases it with the app's. Where
+//   that folder cannot be made for a reason other than permissions (a file, a
+//   missing root), the run holds the app's lock alone and cargo says the rest.
 // - A watchdog (a small node process holding a pipe from this one) kills every
 //   registered group when that pipe reaches EOF, which happens even when this
 //   process is killed with SIGKILL (spike 0.2: 0 survivors).
@@ -45,6 +47,7 @@ import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node
 import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
+import { isPermissionError } from './codes.js';
 
 export const NO_EXEC_ENV = 'FORMA_CLI_NO_EXEC';
 /** The default bound on one verify run (plan §5, CLI-006). */
@@ -771,7 +774,7 @@ export async function claimSession(
     releaseTarget();
   };
   try {
-    if (targetLock !== undefined) releaseTarget = acquireLock(targetLock, { schema: 'forma-cli-lock/1', ...me }, platform, read, opts);
+    if (targetLock !== undefined) releaseTarget = targetLockOrNone(targetLock, me, platform, read, opts);
     const reap = await reapStale(pidfile, me.owner, platform, read);
     if (reap.busyOwner) throw new SessionBusy(reap.busyOwner, pidfile);
     // Under the lock no run of this CLI writes the pidfile; a file here now is another tool's.
@@ -782,6 +785,22 @@ export async function claimSession(
   } catch (err) {
     release();
     throw err;
+  }
+}
+
+/**
+ * The cargo target folder's lock (BB-203), or none when that folder cannot be
+ * made for a reason other than permissions (a file, a folder under a file, a
+ * missing root): the folder cannot be worked out, so the run holds the app's
+ * lock alone, and cargo meets the folder and says what it says. A live holder
+ * (SessionBusy) and a folder it may not write (CLI-019) still refuse.
+ */
+function targetLockOrNone(lock: string, me: Owner, platform: NodeJS.Platform, read: IdentityReader, opts: LockOptions): () => void {
+  try {
+    return acquireLock(lock, { schema: 'forma-cli-lock/1', ...me }, platform, read, opts);
+  } catch (err) {
+    if (err instanceof SessionBusy || isPermissionError(err) || typeof (err as NodeJS.ErrnoException).code !== 'string') throw err;
+    return () => {};
   }
 }
 
