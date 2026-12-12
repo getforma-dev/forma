@@ -56,7 +56,7 @@ describe('BB-218: a CLI older than the install the app records is a stale instal
       const opts = { cliVersion: '3.2.1', skill: false };
       const check = syncAgents(root, { ...opts, check: true });
       expect(check.files[0]).toMatchObject({ path: 'AGENTS.md', state: 'stale', written: false });
-      expect(check.next).toEqual(['npx --offline --no-install @getforma/cli agents']);
+      expect(check.next).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents']);
       expect(check.info).toHaveLength(1);
       expect(check.info[0]).toContain('newer @getforma/cli');
       expect(check.info[0]).toContain('cli=3.2.2');

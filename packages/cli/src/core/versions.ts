@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -542,14 +542,15 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run npm ci in ${where}`, ['npm ci'], {
+    const line = `npm ${npmInstallVerb(project.npmDir)}`;
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${line} in ${where}`, [line], {
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
   }
   const unfinished = unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
-    const line = existsSync(path.join(project.npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
+    const line = `npm ${npmInstallVerb(project.npmDir)}`;
     throw new CliRefusal(
       'CLI-003',
       `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${line} in ${where}`,

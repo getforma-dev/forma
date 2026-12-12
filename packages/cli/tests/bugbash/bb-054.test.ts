@@ -33,7 +33,7 @@ describe('BB-054: forma explain answers CHECK-001', () => {
   it('through the door, as text and as JSON, exit 0', async () => {
     const text = await door(['explain', 'CHECK-001']);
     expect(text.exit).toBe(0);
-    expect(text.out.startsWith('CHECK-001 (CHECK): An SSR entry could not be compiled')).toBe(true);
+    expect(text.out.startsWith('CHECK-001 (CHECK): An entry could not be compiled')).toBe(true);
     const json = await door(['explain', 'check-001', '--json']);
     expect(json.exit).toBe(0);
     expect(JSON.parse(json.out)).toMatchObject({ schema: 'forma-explain/1', code: 'CHECK-001', family: 'CHECK', title: CLI_CATALOGUE['CHECK-001'].title, fix: CLI_CATALOGUE['CHECK-001'].fix });

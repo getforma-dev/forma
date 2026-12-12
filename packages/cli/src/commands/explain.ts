@@ -155,8 +155,9 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   }
   const lint = LINT_CATALOGUE[code];
   if (lint && code.startsWith('CHECK-')) {
-    // CHECK-103 is a note (D62b): the build.ts parses, but its entries are not a plain literal.
-    const how = code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
+    const how = code === 'CHECK-103'
+      ? 'A syntax failure is an error (exit 2). For valid dynamic entries, forma check lists it as a note (exit 0, D45).'
+      : code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }
   // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.
@@ -183,6 +184,10 @@ export function ownCodes(): string[] {
     ...Object.keys(LINT_CATALOGUE),
     ...Object.keys(VERIFY_CATALOGUE).filter((c) => c.startsWith('VERIFY-')),
   ];
+}
+
+export function findingExplainDoc(code: string): { see: string } | null {
+  return ownCodeEntry(code) ? { see: `forma explain ${code}` } : null;
 }
 
 /** The families of the CLI's own codes: an unknown code of one is nearest to an own code, not a bundle code. */

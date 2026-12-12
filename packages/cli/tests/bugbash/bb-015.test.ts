@@ -39,6 +39,7 @@ describe('BB-015: verify proves this run wrote admin/dist', () => {
   it('a build script that exits 0 but writes no manifest is CLI-007 on a stale dist, never a pass', async () => {
     const r = await verifyBuild(app('node -e 0'));
     expect(r.data.diagnostics.map((d) => d.code)).toContain('CLI-007');
+    expect(r.data.diagnostics.find((d) => d.code === 'CLI-007')).toMatchObject({ doc: { see: 'forma explain CLI-007' } });
     expect(r.data.ok).toBe(false);
     expect(r.data.done).toBe(false);
     expect(r.exit).toBe(2);
