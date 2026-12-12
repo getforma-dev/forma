@@ -247,6 +247,9 @@ describe('forma agents: the README says what a file rewritten with the entry kee
     expect(added('{"a": 1e400}').text).toContain('"a": null');
     expect(Object.keys(JSON.parse(added('{"mcpServers":{"b":{"command":"y"},"2":{"command":"z"}}}').text).mcpServers)).toEqual(['2', 'b', 'forma-stack']);
     expect(added('{"z": -0, "w": 1.50}').text).toMatch(/"z": 0,\n\s*"w": 1\.5,/);
+    const escaped = added('{"label":"\\u0041"}').text;
+    expect(JSON.parse(escaped).label).toBe('A');
+    expect(escaped).toContain('"label": "A"');
     const twice = added('{"k":1,"k":2}').text;
     expect(twice).toContain('"k": 2');
     expect(twice).not.toContain('"k": 1');

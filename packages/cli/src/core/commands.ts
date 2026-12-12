@@ -74,6 +74,12 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
    * no flag. A spec sets `positional` or `positionals`, not both.
    */
   positionals?: readonly string[];
+  /**
+   * The string flag whose value, in the shell door, goes on over the bare
+   * words after it, up to the next flag: `forma docs --search shared signal`
+   * searches "shared signal" (BB-201).
+   */
+  words?: string;
   /** Flags; the CLI door derives `--kebab-case` flags from the object's keys. */
   input: I;
   caps: CommandCaps;

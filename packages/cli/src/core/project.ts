@@ -206,6 +206,18 @@ function forStackMembers(dir: string, doc: TomlTable | null): boolean {
 }
 
 /**
+ * The folders near a TypeScript-only app that serverNear looks into: up to
+ * four above it, no further than the repository's root, then those directly
+ * in the app's folder and in its parent, at most NEAR_FOLDERS.
+ */
+function nearFolders(root: string): string[] {
+  const above: string[] = [];
+  for (let dir = root; above.length < 4 && !existsSync(path.join(dir, '.git')) && path.dirname(dir) !== dir; dir = path.dirname(dir)) above.push(path.dirname(dir));
+  const beside = [root, ...above.slice(0, 1)].flatMap(subfolders).slice(0, NEAR_FOLDERS);
+  return [...above, ...beside];
+}
+
+/**
  * The line about a Rust server of this TypeScript-only app's, which forma does
  * not build (BB-156); null when there is none. `sure` is false when the server
  * may be a Forma Stack app's: that is an info line, never an error. It is looked for in the app's
@@ -217,15 +229,13 @@ function forStackMembers(dir: string, doc: TomlTable | null): boolean {
 export function serverNear(project: Project): { line: string; sure: boolean } | null {
   if (project.mode === 'stack' || stackAround(project) !== null) return null;
   const { root } = project;
-  const above: string[] = [];
-  for (let dir = root; above.length < 4 && !existsSync(path.join(dir, '.git')) && path.dirname(dir) !== dir; dir = path.dirname(dir)) above.push(path.dirname(dir));
-  const beside = [root, ...above.slice(0, 1)].flatMap(subfolders).slice(0, NEAR_FOLDERS);
   let maybe: { line: string; sure: boolean } | null = null;
-  for (const dir of [root, ...above, ...beside]) {
+  for (const dir of [root, ...nearFolders(root)]) {
     let crate: string | null = null;
     let sure = false;
     try {
-      const doc = isStackRoot(dir) ? null : cargoToml(dir);
+      // One whose admin/ is this package is this app's, not another's (BB-194).
+      const doc = isStackRoot(dir) && !sameFolder(path.join(dir, 'admin'), root) ? null : cargoToml(dir);
       crate = formaCrate(doc);
       sure = crate !== null && !forStackMembers(dir, doc);
     } catch {
@@ -257,7 +267,11 @@ export function findProject(cwd: string): Project {
     if (declaresPackage(path.join(dir, 'package.json'), (name) => name === '@getforma/core') !== true) continue;
     // admin/, or a package inside it, belongs to the stack app above.
     const above = chain.find((folder, j) => j > i && isFormaStack(folder) && sameFolder(path.join(folder, 'admin'), chain[j - 1]));
-    return above === undefined ? { root: dir, mode: 'ts-only', npmDir: dir } : stack(above);
+    if (above !== undefined) return stack(above);
+    // BB-194: a Cargo.toml in a folder near it whose admin/ is, by real path, this package is its
+    // Stack app, as if forma ran there. Two such folders: neither is chosen, and serverNear names them.
+    const linked = nearFolders(dir).filter((folder) => isStackRoot(folder) && sameFolder(path.join(folder, 'admin'), dir));
+    return linked.length === 1 ? stack(linked[0]) : { root: dir, mode: 'ts-only', npmDir: dir };
   }
   const bare = chain.find(isStackRoot);
   if (bare !== undefined) return stack(bare);

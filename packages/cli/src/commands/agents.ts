@@ -57,7 +57,7 @@ export function agentsText(data: AgentsData): string {
   const head = data.check
     ? `forma agents --check: ${data.ok ? 'current' : 'missing or stale'} (block ${data.block})`
     : `forma agents: ${written} file${written === 1 ? '' : 's'} written (block ${data.block})`;
-  return [stripUnsafe(head), ...data.files.map((f) => fileLine(f, f.path)), ...outcomeTail(data)].join('\n');
+  return [stripUnsafe(head), ...data.files.map((f) => fileLine(f, f.path)), ...data.info.map((line) => `info: ${stripUnsafe(line)}`), ...outcomeTail(data)].join('\n');
 }
 
 export const agentsCommand: CommandSpec<typeof input, AgentsData> = {

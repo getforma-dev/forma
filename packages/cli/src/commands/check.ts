@@ -34,6 +34,7 @@ import {
   missingEntry,
   NOT_INSTALLED,
   transformVerdict,
+  withMessageFix,
   type LoadedCompiler,
   type OnUnread,
   type RunBounds,
@@ -42,7 +43,7 @@ import {
 import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
-import { parseServerLog } from '../core/bind-parse.js';
+import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
@@ -81,7 +82,7 @@ import {
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
-import { TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
+import { outsideRoot, TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
 const input = z
@@ -351,9 +352,9 @@ interface LogLayer {
  * verify full parses the server's output, each a finding of layer log. An
  * error stays an error (exit 2); a warning (BIND-201) is a note (D45).
  */
-export function logLayer(project: Project, config: BuildConfig | null, { text, info }: LogText): LogLayer {
+export function logLayer(project: Project, config: BuildConfig | null, { text, info }: LogText, codes: ReadonlySet<string> | null = null): LogLayer {
   const manifest = readManifest(manifestFile(project, config));
-  const found = parseServerLog(text, { manifest, config, root: project.root });
+  const found = parseServerLog(text, { manifest, config, root: project.root, codes });
   const diagnostics: RawDiagnostic[] = found.map((d) => ({
     layer: 'log',
     code: d.code,
@@ -368,7 +369,28 @@ export function logLayer(project: Project, config: BuildConfig | null, { text, i
     ...(d.ts !== undefined ? { ts: d.ts } : {}),
     ...(d.rust !== undefined ? { rust: d.rust } : {}),
   }));
-  return { info, diagnostics };
+  // A bind code is an error where the log shows no listening (BB-212); a log of stderr alone never shows it.
+  const noReadyLine =
+    found.some((d) => d.layer === 'bind' && d.severity === 'error') && !logListened(text)
+      ? ["The log holds no FORMA_LISTENING line, so its BIND codes are read as a server that did not listen; the server prints that line to stdout, so if it listened, capture both streams (2>&1) and check again"]
+      : [];
+  return { info: [...info, ...noReadyLine], diagnostics };
+}
+
+/**
+ * BB-177: a message of esbuild or TypeScript placed in a file whose real path
+ * is outside the app root may quote that file (a link, an `extends`, the
+ * resolver's own reads of package.json or tsconfig.json): the finding keeps its
+ * code and place, and its message is forma's own, with none of the file's text.
+ */
+function withoutOutsideText(diagnostics: RawDiagnostic[], project: Project): RawDiagnostic[] {
+  const outside = outsideRoot(project.root);
+  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  return diagnostics.map(({ quotes, ...d }) => {
+    if (quotes === undefined || outside(quotes) === null) return d;
+    const tool = d.layer === 'types' ? 'TypeScript' : 'esbuild';
+    return { ...d, message: `${tool} could not use this file, which is outside the app root, so its text is not shown; npx tsc --noEmit -p . in ${where} shows its words` };
+  });
 }
 
 export const checkCommand: CommandSpec<typeof input, CheckData> = {
@@ -418,12 +440,12 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
       await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
-      const log = logText ? logLayer(project, config, logText) : null;
       const bundle = bundleFor(report.versions.core);
+      const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-      const catalogue: CatalogueLookup = (code, message) =>
-        compiler.catalogue(code) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message) : null) ?? (log ? (rows.get(code) ?? null) : null);
+      const catalogue: CatalogueLookup = (code, message, file) =>
+        compiler.catalogue(code, message) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ?? (log ? withMessageFix(rows.get(code) ?? null, code, message) : null);
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },
@@ -435,7 +457,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
           ...new Set([...(report.info ?? []), ...(config ? callsInfo(config, project.root) : []), ...(log?.info ?? []), ...compiler.info, ...lint.info, ...types.info]),
           ...[...lint.outside].filter((line) => !types.info.includes(`types layer ${line}`)).map((line) => `lint layer ${line}`),
         ],
-        diagnostics: [...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])],
+        diagnostics: withoutOutsideText([...compiler.diagnostics, ...lint.diagnostics, ...types.diagnostics, ...(log?.diagnostics ?? [])], project),
         cursor: args.cursor ?? 0,
         ctx: pathCtx,
         catalogue,

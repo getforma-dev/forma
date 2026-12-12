@@ -257,6 +257,7 @@ export function esbuildProgramFailure(text: string): string | null {
 export interface ManifestRoute {
   mode?: string;
   ir?: string;
+  js?: unknown;
   navigation?: { group?: string; owner?: string; outlet?: string | null } | null;
 }
 
@@ -367,4 +368,21 @@ export function browserRoutesForSsrPages(manifest: Manifest, config: BuildConfig
     if (page) out.push({ route, page });
   }
   return out;
+}
+
+/**
+ * CLI-007 (BB-178): browser routes with no js at all (a shell with no script
+ * stays blank) while a page build.ts declares server-rendered is carried by no
+ * route (none has its .ir, none names it in build.ts's `routes[...].js`, and
+ * it owns no navigation). Both facts, or none: a page with no route yet is no
+ * finding. Several of either are named together, never paired; nothing when
+ * build.ts was not read whole.
+ */
+export function blankRoutesForUnroutedPages(manifest: Manifest, config: BuildConfig): { routes: string[]; pages: string[] } | null {
+  if (config.unread.length) return null;
+  const named = new Set(Object.values(config.routes).flat());
+  const carried = new Set(Object.keys(manifest.routes).flatMap((route) => routePages(manifest, route)));
+  const pages = [...new Set(ssrEntries(config).map((e) => e.page))].filter((page) => !named.has(page) && !carried.has(page));
+  const routes = Object.entries(manifest.routes).flatMap(([route, r]) => (r?.mode === 'browser' && !r.ir && !(Array.isArray(r.js) && r.js.length) ? [route] : []));
+  return pages.length && routes.length ? { routes, pages } : null;
 }
