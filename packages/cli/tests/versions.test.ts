@@ -112,6 +112,12 @@ describe('versions', () => {
     }
   });
 
+  it.each(['package-lock.json', 'npm-shrinkwrap.json'])('offers npm ci for missing packages beside %s', (file) => {
+    const root = makeTsOnly(tempDir(), {});
+    write(path.join(root, file), '{"lockfileVersion":3}');
+    expect(refusal(() => versionsOf(root)).next).toEqual(['npm ci']);
+  });
+
   it('parses Cargo.lock by line, CRLF included, keeping every version of a crate', () => {
     const text = cargoLock({ 'forma-server': '3.2.0' }).replace(/\n/g, '\r\n') + '\r\n[[package]]\r\nname = "forma-server"\r\nversion = "3.1.0"\r\n';
     const crates = parseCargoLock(text);

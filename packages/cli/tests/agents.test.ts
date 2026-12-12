@@ -70,6 +70,21 @@ const ROOT_ENTRY = { command: 'node', args: ['admin/node_modules/@getforma/cli/b
 const ADMIN_ENTRY = { command: 'node', args: ['node_modules/@getforma/cli/bin/forma.js', 'mcp'] };
 
 describe('forma agents on the three templates', () => {
+  it('BB-207: agents and info give a usable install line before a first install without a lockfile', async () => {
+    const root = scaffold();
+    const admin = path.join(root, 'admin');
+    rmSync(path.join(admin, 'package-lock.json'));
+    const manifest = JSON.parse(read(root, 'admin/package.json'));
+    manifest.devDependencies['@getforma/cli'] = CLI;
+    writeFileSync(path.join(admin, 'package.json'), JSON.stringify(manifest));
+
+    let output = '';
+    const stdout = { write: (s: string) => (output += s) };
+    expect(await run(['info', '--json'], { cwd: admin, reexec: false, stdout })).toBe(3);
+    expect.soft(JSON.parse(output)).toMatchObject({ code: 'CLI-003', next: ['npm install'] });
+    expect(agents(root).data.next).toContain('npm --prefix admin install');
+  });
+
   for (const template of TEMPLATES) {
     it(`${template}: writes the block and @AGENTS.md, a second run is a no-op, unnamed clients get nothing`, () => {
       const root = scaffold(template);
