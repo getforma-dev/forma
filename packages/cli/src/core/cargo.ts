@@ -1230,8 +1230,7 @@ function rustTooOld(stderr: string, firstError: string, root: string): CargoOutc
     code: 'CLI-003',
     message: `this Rust is older than ${others ? 'a crate the app uses' : 'the app'} asks for${version === null ? '' : ` (rust-version ${projectText(version, 40)} in Cargo.toml)`}: ${(lines[at] === firstError ? said : `${firstError} (${said})`).replace(/^error: /, '')}`,
     next: moves ? `rustup update ${moves}` : `Raise the channel in ${pinned!.file} (it pins ${projectText(pinned!.channel, 40)}), then run forma verify full again`,
-    // Only rustup reads the pin. `rustup update` keeps its line without rustup too: bb-173.test.ts pins it so in verify full.
-    ...(moves ? {} : { withoutRustup: INSTALL_RUST }),
+    withoutRustup: INSTALL_RUST,
   };
 }
 

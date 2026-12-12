@@ -338,7 +338,7 @@ export function installedAbove(npmDir: string, name: string): boolean {
  * cargo may take the app for a member of its workspace, and use a Cargo.lock
  * there. Existence only: nothing there is read.
  */
-function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
+function fileAbove(root: string, file: 'Cargo.toml'): boolean {
   for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, file))) return true;
   }
@@ -564,12 +564,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const doc = cargo.ok ? readToml(cargo.text) : null;
     // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read the app's own.
     const compared = doc?.workspace !== undefined || !fileAbove(project.root, 'Cargo.toml');
-    // BB-199: a member with no Cargo.lock of its own builds with the one above it, which is not read.
-    if (!compared && !read.ok && read.why === 'missing' && fileAbove(project.root, 'Cargo.lock')) info.push(LOCK_NOT_COMPARED);
+    if (!compared) info.push(LOCK_NOT_COMPARED);
     if (lock !== null) {
       const own = doc?.package;
       const crates = parseCargoLock(lock, typeof own === 'object' && own !== null && !Array.isArray(own) && typeof own.name === 'string' ? own.name : undefined);
-      if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);
       if (compared) for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
