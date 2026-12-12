@@ -2,7 +2,9 @@
 // build.ts route only. A later route that main.rs does not serve was never
 // said, and rust_route stayed true. Every route of the page is asked now.
 
+import { cpSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { INFO_CAPS, infoCommand, infoText, type InfoData } from '../../src/commands/info.js';
 import { ownVersion } from '../../src/core/versions.js';
@@ -69,5 +71,38 @@ describe('BB-215: info asks main.rs about every route of a page', () => {
     expect(about(data)?.rust_route).toBe(false);
     expect(line(data).split('not in main.rs').length - 1).toBe(INFO_CAPS.routes);
     expect(line(data)).not.toContain(`route /r${INFO_CAPS.routes} not`);
+  });
+
+  it('an unserved route past the cap is counted where the routes left out are said', () => {
+    const routes = Array.from({ length: INFO_CAPS.routes + 3 }, (_, i) => `/r${i}`);
+    const data = info(routes, routes.slice(0, INFO_CAPS.routes + 1).map((r) => `.route("${r}", get(a))`).join(''));
+    expect(about(data)?.rust_route).toBe(false);
+    expect(about(data)?.rust_unrouted).toBeUndefined();
+    expect(data.info?.find((l) => l.includes('not in main.rs'))).toMatch(/\b2\b[^,]*not in main\.rs/);
+  });
+
+  it('when the answer-size cut drops every named unserved route, rust_unrouted is absent and the count is said', () => {
+    const routes = Array.from({ length: INFO_CAPS.routes }, (_, i) => `/${'a'.repeat(250)}${i}`);
+    const data = info(routes, routes.slice(0, -1).map((r) => `.route("${r}", get(a))`).join(''));
+    expect(data.truncated).toBe(true);
+    expect(about(data)?.routes?.length).toBeLessThan(INFO_CAPS.routes);
+    expect(about(data)?.rust_route).toBe(false);
+    expect(about(data) ?? {}).not.toHaveProperty('rust_unrouted');
+    expect(data.info?.find((l) => l.includes('not in main.rs'))).toMatch(/\b1\b[^,]*not in main\.rs/);
+  });
+
+  it('a layout owner whose first route is served reads by its entry, whatever a later route', () => {
+    const template = fileURLToPath(new URL('../../../create-app/templates/native-router/', import.meta.url));
+    const root = makeStack(tempDir());
+    cpSync(path.join(template, 'admin', 'src'), path.join(root, 'admin', 'src'), { recursive: true });
+    const build = readFileSync(path.join(template, 'admin', 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'app');
+    write(path.join(root, 'admin', 'build.ts'), build.replace("'/_layout': { js: ['shell'], css: ['app'] },", "$&\n    '/_frame': { js: ['shell'], css: ['app'] },"));
+    const mainRs = readFileSync(path.join(template, 'src', 'main.rs'), 'utf8');
+    write(path.join(root, 'src', 'main.rs'), mainRs.replace('.with_state(state)', '.route("/_layout", get(home)).with_state(state)'));
+    const data = (infoCommand.run({}, { cwd: root, cliVersion: ownVersion() }) as { data: InfoData }).data;
+    const shell = data.pages?.find((p) => p.name === 'shell');
+    expect(shell?.routes).toEqual(['/_layout', '/_frame']);
+    expect(shell?.layout_owner).toBe(true);
+    expect(infoText(data).split('\n').find((l) => l.startsWith('  shell:'))).toContain('entry declares');
   });
 });
