@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 12 (BB-217): quoted project text leaves the renderer well-formed, a lone surrogate as U+FFFD; the
+  --json writer and the MCP answers never write an unpaired \ud800-\udfff escape, so strict JSON readers take them.
+
 - Bug bash round 12 (BB-216): where admin/package.json declares @babel/traverse itself, BUILD-611's npm line is npm's
   scoped override, which pins only the compiler's copy; the app's own dependency is no longer rewritten.
 

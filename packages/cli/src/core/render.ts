@@ -51,12 +51,18 @@ const SPACES = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
 // U+E0000-E0FFF, assigned or not (the tag block is in it). Unicode keeps the
 // property; no range is listed by hand. Node 22 and later know it.
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/gu;
+// A surrogate without its other half: invalid UTF-16, which no reader of an
+// answer can decode. Quoted text holds U+FFFD in its place (BB-217).
+export const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+// The same in JSON.stringify's output, which writes a lone surrogate as an
+// escape and never a pair as one: an escape not itself escaped by a backslash.
+const LONE_ESCAPE = /(?<=(?:^|[^\\])(?:\\\\)*)\\ud[89a-f][0-9a-f]{2}/g;
 const CODE_TOKEN = /\b([A-Z]{2,8}-\d{3})\b(?:[\s:]+\1\b)+/g;
 const SAFE_BARE = /^[A-Za-z0-9._/@+-]+$/;
 
 /** Strips escapes and invisible characters and folds whitespace to single spaces. */
 export function stripUnsafe(text: string): string {
-  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '').replace(/ {2,}/g, ' ').trim();
+  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '').replace(LONE_SURROGATE, '\ufffd').replace(/ {2,}/g, ' ').trim();
 }
 
 /**
@@ -64,7 +70,7 @@ export function stripUnsafe(text: string): string {
  * stripUnsafe, but indentation and inner spacing kept (code blocks stay code).
  */
 export function stripUnsafeLine(text: string): string {
-  return String(text).replace(ANSI, '').replace(/\t/g, '  ').replace(SPACES, ' ').replace(INVISIBLE, '').trimEnd();
+  return String(text).replace(ANSI, '').replace(/\t/g, '  ').replace(SPACES, ' ').replace(INVISIBLE, '').replace(LONE_SURROGATE, '\ufffd').trimEnd();
 }
 
 /**
@@ -75,7 +81,7 @@ export function stripUnsafeLine(text: string): string {
  * as the site wrote it (BB-049).
  */
 export function stripKeepSpaces(text: string): string {
-  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '');
+  return String(text).replace(ANSI, '').replace(SPACES, ' ').replace(INVISIBLE, '').replace(LONE_SURROGATE, '\ufffd');
 }
 
 // A code point's name as showInvisible writes it, `<U+200B>`: at most 10 characters.
@@ -387,10 +393,11 @@ export function renderCatalogue(text: string | undefined): string {
 
 /**
  * JSON for any door: JSON.stringify, with `$` and the backtick escaped as
- * \u0024 and \u0060 (still valid JSON, the same values when parsed).
+ * \u0024 and \u0060 (still valid JSON, the same values when parsed), and a
+ * lone surrogate, in a value or a key, written as \ufffd (BB-217).
  */
 export function toJson(value: unknown): string {
-  return JSON.stringify(value).replace(/\$/g, '\\u0024').replace(/`/g, '\\u0060');
+  return JSON.stringify(value).replace(LONE_ESCAPE, '\\ufffd').replace(/\$/g, '\\u0024').replace(/`/g, '\\u0060');
 }
 
 /** A quoted value for the text form: bare when plainly safe, else a JSON string. */

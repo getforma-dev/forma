@@ -35,7 +35,7 @@ import path from 'node:path';
 import { codePlaces, codesShown, parseServerLog, SERVER_CODE } from './bind-parse.js';
 import { CliRefusal, isPermissionError, UsageError } from './codes.js';
 import { containedPath, containmentReason, ContainmentRefusal, PATH_DENIED_REASON } from './project.js';
-import { displayPath, quoteExact } from './render.js';
+import { displayPath, LONE_SURROGATE, quoteExact } from './render.js';
 
 /** The most bytes of a log that are read (1 MiB). */
 export const LOG_MAX_BYTES = 1024 * 1024;
@@ -233,9 +233,6 @@ export function logEncoding(bytes: Uint8Array): LogEncoding {
   if (even >= pairs * 0.4 && odd <= pairs * 0.1) return 'utf-16be';
   return 'utf-8';
 }
-
-// A surrogate without its other half: invalid UTF-16.
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 interface Decoded {
   text: string;
