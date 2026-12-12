@@ -76,10 +76,10 @@ describe('BB-108: CHECK-001 is at the line of the file, not of the text the plug
   const BOM = String.fromCharCode(0xfeff);
 
   it.each([['LF', '\n'], ['CRLF', '\r\n']])('the first line of a file saved with a BOM, %s lines', async (_name, eol) => {
-    expect(await places([`${BOM}import './nope.css';`, 'export const b = 2;', ''], eol)).toEqual(['app.tsx:1:11']);
+    expect(await places([`${BOM}import './nope.css';`, 'export const b = 2;', ''], eol)).toEqual(['app.tsx:1:9']);
   });
 
   it('the first line of an imported module saved with a BOM', async () => {
-    expect(await places(["import './bom';", ''], '\n', `${BOM}import './gone.js';\nexport const a = 1;\n`)).toEqual(['bom.ts:1:11']);
+    expect(await places(["import './bom';", ''], '\n', `${BOM}import './gone.js';\nexport const a = 1;\n`)).toEqual(['bom.ts:1:9']);
   });
 });

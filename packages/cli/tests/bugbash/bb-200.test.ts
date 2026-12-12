@@ -45,6 +45,22 @@ describe('BB-200: a stale install is not an old app', () => {
     expect(read(root).next[0]).toBe(UPGRADE_GUIDE_LINE);
   });
 
+  it.each(['^3.2.0', '~3.2.0', '=3.2.0'])('an installed minor below the declared range %s, without a lock, needs npm install', (range) => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    write(path.join(root, 'admin/package.json'), JSON.stringify({ dependencies: { '@getforma/core': range } }));
+    expect(read(root).next).toEqual(['npm install']);
+    expect(read(root).message).toContain('package.json');
+    let refusal: unknown;
+    try { syncAgents(root, { cliVersion: '3.2.1', check: true, skill: false }); } catch (err) { refusal = err; }
+    expect(refusal).toMatchObject({ code: 'CLI-001', next: ['npm install'] });
+  });
+
+  it('does not call an install stale when the range allows its current minor', () => {
+    const root = makeStack(tempDir(), { core: '3.1.0', build: '3.2.0', compiler: '3.2.0' }, null);
+    write(path.join(root, 'admin/package.json'), JSON.stringify({ dependencies: { '@getforma/core': '^3.1.0' } }));
+    expect(read(root).next).toContain(UPGRADE_GUIDE_LINE);
+  });
+
   it('two stale packages: the message says are, not is', () => {
     const root = makeStack(tempDir(), OLD);
     lock(path.join(root, 'admin'), '3.2.0');

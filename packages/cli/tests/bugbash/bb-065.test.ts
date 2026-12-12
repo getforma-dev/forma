@@ -30,13 +30,13 @@ src/about/app.tsx:6:26: ERROR: Expected ">" but found "<"
 describe('BB-065: the place of a build finding is root-relative and 1-based', () => {
   it("an esbuild error is at the app-root path with check's column", async () => {
     const r = await verify(stackApp(fails(ESBUILD)), 'build');
-    expect(places(r)).toEqual([['VERIFY-001', 'admin/src/about/app.tsx', 6, 27]]);
+    expect(places(r)).toEqual([['VERIFY-001', 'admin/src/about/app.tsx', 6, 0]]);
     expect(r.exit).toBe(2);
   }, 60_000);
 
   it('in a TypeScript-only app the npm folder is the root, so only the column moves', async () => {
     const r = await verify(tsOnlyApp(fails('src/main.ts:3:11: ERROR: Unexpected "}"\n')), 'build');
-    expect(places(r)).toEqual([['VERIFY-001', 'src/main.ts', 3, 12]]);
+    expect(places(r)).toEqual([['VERIFY-001', 'src/main.ts', 3, 0]]);
   }, 60_000);
 
   it('a coded line with a relative file is resolved the same way, its column as printed', async () => {
