@@ -40,8 +40,22 @@ const IDLE_TREE = [
   'setInterval(() => {}, 1000);',
 ].join('\n');
 
-/** A child that prints its pid and exits 0 after 2.5 s. */
-const SHORT_JOB = "console.log(String(process.pid)); setTimeout(() => process.exit(0), 2500);";
+/** The file, in the parent's directory, whose creation lets the 'finish' job end. */
+const FINISH_GATE = 'finish.go';
+
+/**
+ * A child that prints its pid and exits 0 once the file named by its argument
+ * exists. The test creates that file, so the first run stays alive for as long
+ * as the second start takes: on Windows each identity read is a synchronous
+ * tasklist plus PowerShell, and a fixed 2.5 s job could end first.
+ */
+const GATED_JOB = [
+  "const fs = require('node:fs');",
+  'console.log(String(process.pid));',
+  'setInterval(() => {',
+  '  if (fs.existsSync(process.argv[1])) process.exit(0);',
+  '}, 50);',
+].join('\n');
 
 // The first line a parent prints carries the watchdog's pid, so the cleanup can
 // wait for it: on Windows a live process whose cwd is a temp dir keeps that
@@ -52,7 +66,7 @@ const [mode, pidfile] = process.argv.slice(2);
 const s = new ProcessSession({ pidfile, deadline: Date.now() + 120000, watchdog: mode !== 'no-watchdog', forwardSignals: mode === 'signals' });
 await s.start();
 if (mode === 'finish') {
-  const r = await s.run('the short job', process.execPath, ['-e', ${JSON.stringify(SHORT_JOB)}], {
+  const r = await s.run('the short job', process.execPath, ['-e', ${JSON.stringify(GATED_JOB)}, ${JSON.stringify(FINISH_GATE)}], {
     cwd: process.cwd(),
     env: process.env,
     onStdoutLine: (line) => console.log(JSON.stringify({ child: Number(line), grandchild: 0, watchdog: s.watchdogPid })),
@@ -212,7 +226,7 @@ async function startParent(mode: 'watchdog' | 'no-watchdog' | 'signals' | 'finis
   // the dir busy while taskkill /T is still tearing the tree down).
   if (ids.grandchild > 0) waitOnly.push(ids.grandchild);
   const exited = new Promise<NodeJS.Signals | null>((resolve) => parent.on('exit', (_c, sig) => resolve(sig)));
-  return { parent, pidfile, exited, lines, ...ids };
+  return { parent, dir, pidfile, exited, lines, ...ids };
 }
 
 describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no child', () => {
@@ -272,6 +286,9 @@ describe.skipIf(!strips)('lifecycle: a killed or signalled parent leaves no chil
     // Nothing of the first run was stopped or rewritten.
     expect(pidAlive(p.child)).toBe(true);
     expect(readFileSync(p.pidfile, 'utf8')).toBe(before);
+    expect(p.lines.length).toBe(1);
+    // Only now may the first run's job end.
+    writeFileSync(path.join(p.dir, FINISH_GATE), '');
     expect(await waitFor(() => p.lines.length > 1, 15_000)).toBe(true);
     expect(JSON.parse(p.lines[1])).toEqual({ finished: 0, signal: null });
     await p.exited;
