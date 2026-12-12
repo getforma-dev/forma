@@ -115,7 +115,7 @@ describe('forma verify full on the published 3.2.0 templates', () => {
     expect(r.exit).toBe(0);
     expect(r.data).toMatchObject({ done: true, ok: true, stale: false, dist_mode: 'ssr', schema: 'forma-verify/1' });
     expect(r.data.steps).toEqual({ build: 'ok', dist: 'ok', cargo: 'ok', bind: 'ok', pages: 'ok' });
-    expect(r.data.info).toContain('server: listened on loopback; 2 GETs');
+    expect(r.data.info).toContain('server: started in the app root and listened on loopback; 2 GETs');
     expect(Object.keys(r.data).slice(0, 2)).toEqual(['done', 'next']);
     expect(verifyCommand.text(r.data).split('\n')[0]).toBe(UNTRUSTED_BANNER);
     expect(existsSync(pidfileFor(apps.minimal))).toBe(false);
@@ -127,7 +127,7 @@ describe('forma verify full on the published 3.2.0 templates', () => {
     expect(r.exit).toBe(0);
     expect(r.data.done).toBe(true);
     // '/' and '/about', each with and without the navigation Accept; '/_layout' skipped.
-    expect(r.data.info).toContain('server: listened on loopback; 4 GETs');
+    expect(r.data.info).toContain('server: started in the app root and listened on loopback; 4 GETs');
   }, 900_000);
 
   it("clean dashboard: its declared browser '/' is no CLI-007, and the dist is stated browser", async () => {

@@ -36,6 +36,7 @@ describe("BB-159: esbuild's own program is not there for this machine", () => {
   it('a build that also names an error of the code keeps it', async () => {
     const r = await verify(stackApp(fails(`src/home/app.tsx:1:8: ERROR: Could not resolve "./nope"\n${OTHER}`)), 'build');
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['VERIFY-001']);
+    expect(r.data.diagnostics[0]).toMatchObject({ doc: { see: 'forma explain VERIFY-001' } });
     expect(r.exit).toBe(2);
   }, 60_000);
 });

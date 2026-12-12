@@ -147,9 +147,9 @@ describe('paging lines carry every flag of the run: the rest of the class (BB-03
     const past = await forma(root, ['check', '--cursor', '9']);
     expect(past.body.info[0]).toMatch(/^cursor 9 is past the end: \d+ findings? in all; run forma check for the first page$/);
     expect(pastTheEnd(9, 3, 'finding', 'check')).toBe('cursor 9 is past the end: 3 findings in all; run forma check for the first page');
-    // With --no-types alone the first-page line stays the bare command (bb-021.test.ts pins it): that first page loses nothing.
+    // Returning to the first page keeps the original choice of layers.
     const noTypes = await forma(root, ['check', '--no-types', '--cursor', '9']);
-    expect(noTypes.body.info[0]).toMatch(/; run forma check for the first page$/);
+    expect(noTypes.body.info[0]).toMatch(/; run forma check --no-types for the first page$/);
   });
 
   it('info pages with its cursor alone: it has no other flag to carry', () => {

@@ -39,7 +39,7 @@ describe('BB-168: a route with a space', () => {
     try {
       const r = await probePages(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, manifest('/about', '/about '), { remainingMs: () => 60_000 });
       expect(seen).toEqual(['/about']);
-      expect(r.findings.map((d) => d.message)).toEqual(['route "/about " ends in a space, which no address keeps; verify sent it no request']);
+      expect(r.findings.map((d) => d.message)).toEqual(['route "/about " ends in a space, which a URL drops; verify sent it no request']);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

@@ -410,7 +410,7 @@ describe('exec helpers', () => {
 
   it('CLI-013 refuses a second verify in the same app with exit 3', () => {
     expect(CODES['CLI-013']).toEqual({
-      meaning: 'Another forma verify is running in this app',
+      meaning: 'Another forma verify is using this app or its Cargo target directory',
       exit: 3,
       next: 'Wait for its pid; if none runs, delete target/forma-cli/verify.pid (or .lock)',
     });

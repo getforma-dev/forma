@@ -180,7 +180,7 @@ describe('types: a failing types layer keeps the other layers', () => {
 
   it.each([
     ['throws', "types layer n/a: the app's typescript threw an error (RangeError)"],
-    ['noApi', 'types layer n/a: the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)'],
+    ['noApi', 'types layer n/a: TypeScript 9.9.9 has no JavaScript API for forma; TypeScript 5 or 6 has one'],
   ] as const)('a typescript that %s: types n/a with one info line, compiler and lint findings kept', async (kind, info) => {
     const root = makeCheckApp(tempDir(), { home: PAGE });
     fakeTypeScript(path.join(root, 'admin'), kind);

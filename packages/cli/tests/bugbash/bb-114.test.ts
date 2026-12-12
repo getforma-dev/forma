@@ -62,9 +62,9 @@ describe('BB-114: Forma hoisted to a node_modules above the app', () => {
     expect(refusal(root).message).toMatch(/^Forma is installed in node_modules above admin\//);
   });
 
-  it('control: installed nowhere, the refusal is npm ci as before', () => {
+  it('control: installed nowhere and no lockfile, the refusal gives npm install', () => {
     const err = refusal(makeStack(tempDir(), {}));
-    expect(err.message).toBe('Forma is not installed in admin/: missing @getforma/core, @getforma/build; run npm ci in admin/');
-    expect(err.next).toEqual(['npm ci']);
+    expect(err.message).toBe('Forma is not installed in admin/: missing @getforma/core, @getforma/build; run npm install in admin/');
+    expect(err.next).toEqual(['npm install']);
   });
 });

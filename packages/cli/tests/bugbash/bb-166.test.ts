@@ -47,7 +47,7 @@ describe("BB-166: a workspace member's own Cargo.lock", () => {
     }
   });
 
-  it('guard: no Cargo.lock, no line', () => {
-    expect(read(member(null)).info).toBeUndefined();
+  it('a workspace manifest above the app explains the unknown crate versions even before its lock exists', () => {
+    expect(read(member(null)).info).toEqual([LINE]);
   });
 });

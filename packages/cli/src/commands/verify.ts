@@ -114,6 +114,7 @@ import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SER
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
+import { findingExplainDoc } from './explain.js';
 
 const input = z
   .object({
@@ -384,8 +385,12 @@ export function inNpmFolder(project: Project): string {
 }
 
 /** The app's build as a next line gives it: the script verify ran, where it ran; an app without build:ssr has no other to name (BB-130). */
+function ownScript(project: Project): 'build' | 'build:ssr' {
+  return buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build';
+}
+
 function ownBuild(project: Project): string {
-  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), buildScript(readJson(path.join(project.npmDir, 'package.json')).value) ?? 'build');
+  return VERIFY_NEXT.ssrBuildIn(inNpmFolder(project), ownScript(project));
 }
 
 /** The folder the build writes, as a line of the answer names it: from the app root, under the configured outputDir (BB-067). */
@@ -560,7 +565,11 @@ function distLevel(project: Project, manifest: Manifest | null, config: BuildCon
   }
   const failed = browser.length > 0 || blank !== null;
   st.steps.dist = failed ? 'failed' : 'ok';
-  if (browser.length) st.next.push(ownBuild(project));
+  if (browser.length) {
+    st.next.push(ownScript(project) === 'build'
+      ? `Make npm run build ${inNpmFolder(project)} enable SSR for the declared server-rendered pages, then run forma verify full`
+      : ownBuild(project));
+  }
   return !failed;
 }
 
@@ -1058,11 +1067,11 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   if (r.findings.some((d) => d.code === 'CLI-010')) st.next.push(VERIFY_NEXT.sandbox('full'));
   const pageErrors = [...r.findings, ...fromOutput].filter((d) => d.layer === 'serve' && d.severity === 'error');
   st.steps.pages = r.died || pageErrors.length ? 'failed' : 'ok';
-  st.info.push(`server: listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
+  st.info.push(`server: started in the app root and listened on loopback; ${r.pages} GET${r.pages === 1 ? '' : 's'}`);
   const elsewhere = (r.elsewhere ?? []).map((e) => `${projectText(e.route, 80)} answered ${e.status}${e.to === null ? '' : ` to ${projectText(e.to, 80)}`}`);
   if (elsewhere.length) {
     const it = elsewhere.length === 1 ? 'that page' : 'those pages';
-    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify asks as a visitor who is not signed in, so it did not see ${it}`));
+    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify follows no redirect and is not signed in, so it did not see ${it}`));
   }
   const unasked = ctx.manifest ? parameterRoutes(ctx.manifest).map((route) => projectText(route, 80)) : [];
   if (unasked.length) {
@@ -1227,6 +1236,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       output: printedOf(st),
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
       catalogue,
+      docs: findingExplainDoc,
     });
     return { exit: exitFor(data, st.diagnostics), data };
   },

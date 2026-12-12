@@ -416,7 +416,7 @@ export function parseBuildConfig(source: string, file: string, embedded: () => s
   const config = emptyConfig(file);
   let ast: Node;
   try {
-    ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx', 'topLevelAwait'], errorRecovery: true });
+    ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'topLevelAwait'] });
   } catch (err) {
     config.unread.push(PARSE_FAILURE);
     config.outputUnknown = true;

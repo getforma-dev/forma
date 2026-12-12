@@ -139,12 +139,18 @@ Notes and warnings never change the exit status.
 Every refusal names its code and the next line to run, and
 `forma explain <CODE>` explains each one. The next line a command prints is
 written for the fault and the folder at hand; the table gives each code's
-general one.
+general one. Explanations for CLI, CHECK and VERIFY codes are available before
+installing app dependencies and while fixing a version mismatch.
+Check and verify findings for CHECK, VERIFY and CLI codes also include a
+`doc.see` command, such as `forma explain CHECK-102`.
+
+When Forma dependencies are missing, run `npm ci` if the install directory
+contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
 | `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
-| `CLI-002` | 2 | Path outside the root | |
+| `CLI-002` | 2 | Path outside the root or not resolvable | |
 | `CLI-003` | 3 | No app, or no install | `npm ci` |
 | `CLI-004` | 2 | Cannot place the edit for certain | Place the printed snippet by hand |
 | `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
@@ -155,13 +161,13 @@ general one.
 | `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
-| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
+| `CLI-013` | 3 | Another forma verify is using this app or its Cargo target directory | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
 | `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
 | `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
-| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
+| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the permissions on that path, or pick another path |
 | `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB (1 MiB for `forma add`), then re-run |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
@@ -350,10 +356,10 @@ snippet, except in the shell's text form, which prints all of it.
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
   entry and the modules it imports (one outside the app root is named in an info
   line, not read); `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
+  missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
-  `CHECK-001`, a file that the build will open and that is not there: a browser
+  `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
   group's client; and a relative import the build keeps of a file esbuild has
   no loader for (`.svg`), in esbuild's words;
@@ -373,7 +379,7 @@ lint findings are kept.
 `forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
 server startup log the agent captured (the app binary's stderr, or both streams
 as `2>&1` writes them). Its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines
-become findings through verify's parser (`src/core/bind-parse.ts`), so
+become findings from tracing on either stdout or stderr through verify's parser (`src/core/bind-parse.ts`), so
 `forma verify full` and `forma check --log` give the same findings for the same
 lines, a BIND finding with its route, props path and both locations (`ts` and
 `rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
