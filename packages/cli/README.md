@@ -253,7 +253,7 @@ in the table below.
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
   entry and the modules it imports (one outside the app root is named in an info
   line, not read); `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
+  missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
   `CHECK-001`, a file that the build will open and that is not there: a browser

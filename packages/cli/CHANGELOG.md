@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `forma check` reports a syntax error in `build.ts` as CHECK-103 at its line and column and exits 2. A valid dynamic page configuration still gets a CHECK-103 note.
+
 - Bug bash round 13 (BB-218): forma agents (and --check) run by a CLI older than the @getforma/cli the package-lock.json
   gives, or than AGENTS.md's cli= stamp, refuses CLI-003 (stale install, next npm ci in admin/); nothing is rewritten older.
 

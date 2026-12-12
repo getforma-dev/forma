@@ -15,7 +15,7 @@
 //   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, a dynamic-config CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
