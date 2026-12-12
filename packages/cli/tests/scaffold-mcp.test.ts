@@ -117,7 +117,7 @@ describe('mcp: scaffold', () => {
     // A diff that is cut cannot be applied.
     writeFileSync(path.join(root, 'src/main.rs'), main.replace('struct AppState {', `// ${'x'.repeat(20_000)}\nstruct AppState {`));
     const cut = sc(await call(client, 'scaffold', PAGE));
-    expect(cut.info).toEqual([expect.stringMatching(/^the diff is cut to .* so it cannot be applied; forma add --write writes all of it$/)]);
+    expect(cut.info).toEqual([expect.stringMatching(/^the diff is cut to .* so it cannot be applied; the next command writes all of it$/)]);
     expect(cut.next).toEqual(['cd admin && npx --offline --no-install @getforma/cli add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write']);
   });
 

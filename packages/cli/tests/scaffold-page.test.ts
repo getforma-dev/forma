@@ -413,6 +413,14 @@ describe('forma add page: reserved names (D60)', () => {
     expect((await add(root, { name: 'status', route: '/status' })).exit).toBe(0);
   });
 
+  it('keeps the shell JSON within the cap when escaping the write command alone would exceed it', async () => {
+    const props = Array.from({ length: 64 }, (_, i) => `f${'$'.repeat(54)}b${i}:String`).join(',');
+    const result = await forma(scaffold('minimal'), ['add', 'page', 'probe', '--route', '/probe', '--props', props, '--json']);
+    expect(result.exit).toBe(0);
+    expect(result.out.length).toBeLessThanOrEqual(ANSWER_CAP);
+    expect(JSON.parse(result.out).next).toEqual(['Run the same forma add command again with --write']);
+  });
+
   it('allows an import and its calls in another function but refuses imports visible to the new route or bind', async () => {
     const root = scaffold('minimal');
     const main = read(root, 'src/main.rs');
