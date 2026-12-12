@@ -6,12 +6,10 @@
 // 3.2.0 checks (1 to 128 bytes of A-Z a-z 0-9 - _ . :), through the same table
 // as DOC-23 and DOC-25, and verify's findings look it up with their message.
 
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { catalogueFor } from '../../src/commands/verify.js';
 import { catalogueOf } from '../../src/core/compiler.js';
-import { renderVerifyDiagnostic } from '../../src/core/render.js';
 import { recipeText } from '../recipe-code.js';
+import { listens, verifyServer } from './r4-verify-app.js';
 
 const REUSE = '/: owner reuse key requires 1..128 ASCII identifier bytes';
 
@@ -33,12 +31,13 @@ describe("DOC-28: RENDER-601's owner reuse key", () => {
     expect(catalogueOf(new Map([['RENDER-601', row]]))('RENDER-601', '/: missing navigation context')?.fix).toBe(row.fix);
   });
 
-  it("verify's serve finding looks the fix up with its message", () => {
-    const raw = { layer: 'serve' as const, code: 'RENDER-601', severity: 'error' as const, file: '', line: 0, column: 0, message: REUSE };
-    const fix = renderVerifyDiagnostic(raw, { root: path.resolve('/work/app') }, catalogueFor('3.2.0')).fix;
+  // Through verify full itself (a server that logs the finding), so the lookup is verify's own.
+  it.skipIf(process.platform === 'win32')("verify's serve finding looks the fix up with its message", async () => {
+    const r = await verifyServer(`console.error(${JSON.stringify(`ERROR forma_server: RENDER-601 ${REUSE}`)});\n${listens("res.end('ok');")}`);
+    const fix = r.data.diagnostics.find((d) => d.code === 'RENDER-601')?.fix ?? '';
     expect(fix).toContain('128');
     expect(fix).toContain('route path');
-  });
+  }, 60_000);
 
   it('recipes/add-layout gives the key form beside its sentence on reuse keys', () => {
     const line = recipeText('add-layout').split('\n').find((l) => l.includes('reuse key') && l.includes('every route')) ?? '';
