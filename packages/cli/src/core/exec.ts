@@ -47,7 +47,6 @@ import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node
 import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { isPermissionError } from './codes.js';
 
 export const NO_EXEC_ENV = 'FORMA_CLI_NO_EXEC';
 /** The default bound on one verify run (plan §5, CLI-006). */
@@ -799,10 +798,17 @@ function targetLockOrNone(lock: string, me: Owner, platform: NodeJS.Platform, re
   try {
     return acquireLock(lock, { schema: 'forma-cli-lock/1', ...me }, platform, read, opts);
   } catch (err) {
-    if (err instanceof SessionBusy || isPermissionError(err) || typeof (err as NodeJS.ErrnoException).code !== 'string') throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    if (err instanceof SessionBusy || typeof code !== 'string' || DENIED_ERRNOS.has(code)) throw err;
     return () => {};
   }
 }
+
+/**
+ * codes.ts's PERMISSION_ERRNOS (CLI-019): this file imports no module of its
+ * own, as the lifecycle tests run it alone under node's type stripping.
+ */
+const DENIED_ERRNOS: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS']);
 
 /** Unlinks the pidfile when this owner wrote it (the lock's holder only). */
 function unlinkOwnPidfile(pidfile: string, owner: number): void {
