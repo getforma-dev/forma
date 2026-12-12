@@ -277,13 +277,13 @@ function cliFinding(code: CliCode, layer: VerifyLayer, message: string, extra: P
 
 /**
  * The next lines for a cargo command the environment refused; rustup's only where rustup is on the PATH cargo ran with (BB-187).
- * Offline cargo's fetch is followed by what turns its offline mode on, where a setting does (BB-206).
+ * Offline cargo's fetch comes after what turns its offline mode on, where a setting does (BB-206): run first, the fetch would be offline still.
  */
 function cargoNext({ code, next, withoutRustup, offline }: NonNullable<CargoOutcome['environment']>, env: NodeJS.ProcessEnv, root: string): string[] {
   if (withoutRustup !== undefined && !rustupOnPath(env)) return [withoutRustup];
   const by = offline ? cargoOfflineBy(root, env) : null;
   const line = next ?? (code === 'CLI-010' ? VERIFY_NEXT.cargoFetch : code === 'CLI-011' ? VERIFY_NEXT.cargoLock : VERIFY_NEXT.signalled);
-  return by === null ? [line] : [line, `cargo is offline by ${by}: turn that off for the fetch`];
+  return by === null ? [line] : [`cargo is offline by ${by}: turn that off, then run the next line`, line];
 }
 
 /** cargo is not there at all: a refusal, as it always was (bb-033.test.ts). */

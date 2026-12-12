@@ -27,7 +27,7 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { fileInside, readRegular, rustFile } from './project.js';
+import { fileInside, readContained, readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, MESSAGE_CAP, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
@@ -98,13 +98,43 @@ interface CargoMessage {
 const LOCK_MISSING = /cannot create the lock file .* because --locked was passed/i;
 /** Cargo.lock exists but does not record what Cargo.toml asks for. */
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
+/** cargo's own words for its offline mode: the resolver's reminder, a git source's, and a download's. */
+const OFFLINE = /you're using offline mode \(--offline\)|you are in the offline mode|--offline was (?:passed|specified)/i;
+/** The package an error of offline cargo names: the resolver's words, a git source's and a download's. */
+const OFFLINE_NAMED = /no matching package named `([^`\s]+)`|failed to select a version for (?:the requirement )?`([^`\s=]+)|failed to get `([^`\s]+)` as a dependency|failed to download `([^`\s]+)/;
+
+/** The most of Cargo.lock the CLI reads (BB-002); a large app's is a few hundred KB. */
+export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
+
+/**
+ * Whether offline cargo failed on a package that Cargo.lock records (BB-206):
+ * every name its lines give is one the app's Cargo.lock lists. A name it does
+ * not list (a typo, a dependency not yet locked) is the code's, offline or not,
+ * and so is an error that names none. A Cargo.lock that is not there or not
+ * read (a workspace's, above the app root) says nothing against it.
+ */
+function offlineLocked(lines: readonly string[], root: string): boolean {
+  const names = lines.flatMap((l) => {
+    const m = OFFLINE_NAMED.exec(l);
+    return m ? [m.slice(1).find((n) => n !== undefined)!] : [];
+  });
+  if (names.length === 0) return false;
+  let read: ReturnType<typeof readContained>;
+  try {
+    read = readContained(root, path.join(root, 'Cargo.lock'), CARGO_LOCK_CAP);
+  } catch {
+    return true;
+  }
+  if (!read.ok) return true;
+  const recorded = new Set(read.text.split(/\r?\n/).flatMap((l) => /^name = "([^"]+)"$/.exec(l.trim())?.slice(1) ?? []));
+  return names.every((n) => recorded.has(n));
+}
+
 /**
  * The errors of the machine and not of the code (BB-146), in cargo's, rustc's
  * and rustup's words: CLI-010, each kind with the next line that fits it
  * (null: CLI-010's own, for the network).
  */
-/** cargo's own words for its offline mode: the resolver's reminder, a git source's, and a download's. */
-const OFFLINE = /you're using offline mode \(--offline\)|you are in the offline mode|--offline was (?:passed|specified)/i;
 const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
   { says: /No space left on device|not enough space on the disk|quota exceeded|\b(?:ENOSPC|EDQUOT)\b/i, next: 'Free disk space, then run forma verify full again' },
   {
@@ -119,10 +149,11 @@ const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
   { says: OFFLINE, next: null },
 ];
 
-/** The last of these lines that says the machine failed, and the next line for it; null when none does. */
-function machineError(lines: readonly string[]): { line: string; next: string | null } | null {
+/** The last of these lines that says the machine failed, and the next line for it; null when none does. Offline words count only of a locked package (offlineLocked). */
+function machineError(lines: readonly string[], root: string): { line: string; next: string | null } | null {
+  let offline: boolean | undefined;
   for (const line of [...lines].reverse()) {
-    const error = MACHINE_ERRORS.find((e) => e.says.test(line));
+    const error = MACHINE_ERRORS.find((e) => e.says.test(line) && (e.says !== OFFLINE || (offline ??= offlineLocked(lines, root))));
     if (error) return { line, next: error.next };
   }
   return null;
@@ -1140,8 +1171,8 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
 }
 
 /** The CLI-010 of `error` where it, or a line under it, is an error of the machine's; else null. */
-function machineEnvironment(error: string, lines: readonly string[]): CargoOutcome['environment'] {
-  const machine = machineError(lines);
+function machineEnvironment(error: string, lines: readonly string[], root: string): CargoOutcome['environment'] {
+  const machine = machineError(lines, root);
   if (machine === null) return null;
   return {
     code: 'CLI-010',
@@ -1241,7 +1272,7 @@ function stderrFailure(stderr: string, fallback: string, root: string): { enviro
     return { environment: toolMissing(message, NEVER_EXECUTED.exec(plain[never])![1]), firstError, all };
   }
   // What cargo warned of and got past (a download it tried again) is not what stopped it.
-  return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l))), firstError, all };
+  return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l)), root), firstError, all };
 }
 
 /** cargo's line for a unit's progress: a word at the right of twelve columns, "   Compiling app v0.1.0". */
@@ -1433,7 +1464,7 @@ export function parseCargo(
   if (exitCode !== 0) {
     const failure = stderrFailure(stderr, 'cargo build failed', root);
     out.environment = failure.environment ?? machine;
-    for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text]);
+    for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text], root);
     // Every error with no place is the machine's then; one with a place is the code's, and stays.
     if (out.environment) out.findings = out.findings.filter((d) => d.file !== '');
     else if (out.findings.length === 0) out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', ...cargoError(stderr, failure.firstError, root) });
