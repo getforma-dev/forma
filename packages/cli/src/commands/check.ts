@@ -21,6 +21,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { findingExplainDoc } from './explain.js';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
@@ -334,9 +335,11 @@ function bundleFor(coreVersion: string): Bundle | null {
   }
 }
 
-/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
+/** CLI codes have an explain command. Runtime codes use the app's version-matched bundle. */
 function docLookup(bundle: Bundle | null): DocLookup {
   return (code) => {
+    const own = findingExplainDoc(code);
+    if (own) return own;
     const pointer = bundle ? docPointer(bundle, code) : null;
     return pointer ? { path: pointer.path, lines: pointer.lines } : null;
   };
