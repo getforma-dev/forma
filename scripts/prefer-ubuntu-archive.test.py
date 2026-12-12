@@ -61,6 +61,18 @@ class MirrorPreferenceTests(unittest.TestCase):
         self.assertEqual(policy.preferred_mirrors(NO_CLOUD_MIRRORS), NO_CLOUD_MIRRORS)
         self.assertNotIn('priority:1', NO_CLOUD_MIRRORS)
 
+    def test_configure_requires_lf_in_the_official_no_cloud_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mirrors = Path(directory) / 'mirrors'
+            sources = Path(directory) / 'sources'
+            sources.write_text(SOURCES)
+            for endings in [('\r\n', '\r\n'), ('\r', '\r'), ('\n', '\r\n')]:
+                raw = ''.join(line + end for line, end in zip(NO_CLOUD_MIRRORS.splitlines(), endings)).encode()
+                mirrors.write_bytes(raw)
+                with self.subTest(endings=endings), self.assertRaisesRegex(ValueError, 'Unexpected Ubuntu mirror list'):
+                    policy.configure(mirrors, sources, lambda *args, **kwargs: self.fail('apt-config was reached'))
+                self.assertEqual(mirrors.read_bytes(), raw)
+
     def test_variants_of_the_no_cloud_layout_are_rejected(self):
         for text in [NO_CLOUD_MIRRORS.replace('priority:2', 'priority:1'),
                      NO_CLOUD_MIRRORS + 'http://other.example/ubuntu/\tpriority:4\n',
