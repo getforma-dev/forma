@@ -121,12 +121,12 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(text.out).toContain('CLI-019 (CLI): Permission denied (cannot read or write here)');
   });
 
-  it('answers CHECK-103 with D62(b)\'s note: pages not found without running build.ts, exit 0', async () => {
+  it('explains CHECK-103 for both a syntax error and a dynamic configuration', async () => {
     const data = explainOwnCode(bundle, 'CHECK-103')!;
     expect(data).toMatchObject({ code: 'CHECK-103', family: 'CHECK', title: LINT_CATALOGUE['CHECK-103'].title, fix: LINT_CATALOGUE['CHECK-103'].fix });
     expect(data.why).toContain('could not find those pages statically');
     expect(data.why).toContain('forma check lists it as a note (exit 0, D45).');
-    expect(data.why).not.toContain('error (exit 2)');
+    expect(data.why).toContain('error (exit 2)');
     expect(data.fix).toContain('forma verify build');
     expect(JSON.stringify(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     expect(explainText(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);

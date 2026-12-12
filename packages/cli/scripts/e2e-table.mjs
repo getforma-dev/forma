@@ -1252,13 +1252,14 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: [INJECTION] },
   },
   {
-    // A build.ts that does not parse is skipped with a notice, never a silent clean.
+    // A build.ts that does not parse reports the syntax error at its location.
     id: 'hand-edited/check/build-ts',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-build-ts',
     expect: {
-      exit: 0,
-      findings: [],
-      json: { ...CHECK_JSON, equal: { total: 0, 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
+      exit: 2,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:3:1 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: false, total: 1, 'diagnostics.0.severity': 'error', 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
       text: ['does not parse', 'skipped'],
     },
   },
@@ -1267,8 +1268,9 @@ const adversarial = [
     id: 'hand-edited/check/build-ts/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-build-ts',
     expect: {
-      exit: 0,
-      findings: [],
+      exit: 2,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:3:1 CHECK-103'],
       text: ['info: build.ts (does not parse) at ', 'compiler layer n/a: it could not run, because build.ts does not parse'],
       forbid: ['declares no server-rendered entry', 'is not a literal'],
     },

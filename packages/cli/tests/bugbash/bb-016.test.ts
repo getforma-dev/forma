@@ -98,6 +98,18 @@ async function run(buildTs?: string): Promise<{ exit: number; data: CheckData }>
 const where = (data: CheckData) => data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`);
 
 describe('BB-016 round 2 (D62b): CHECK-103 when check cannot find the pages statically', () => {
+  it.each([
+    [BROKEN_BUILD_TS, 3, 1],
+    ["const app = 'one';\nconst app = 'two';", 2, 7],
+  ] as const)('a syntax error in build.ts is an error finding at the parser location', async (source, line, column) => {
+    const { data, exit } = await run(source);
+    expect(exit).toBe(2);
+    expect(data.diagnostics).toEqual([expect.objectContaining({
+      code: 'CHECK-103', severity: 'error', file: 'admin/build.ts', line, column,
+    })]);
+    expect(data.diagnostics[0].message).toMatch(/parse|syntax/i);
+  });
+
   it('entries named through a const object: a lint note at entryPoints in build.ts, exit 0', async () => {
     const r = await run(CONST_OBJECT_BUILD_TS);
     expect(where(r.data)).toEqual(['CHECK-103 admin/build.ts:8:3']);
