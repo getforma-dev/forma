@@ -17,7 +17,7 @@ import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
-import { rangeAdmitsMinor } from './semver-range.js';
+import { rangeAdmitsMinor, rangeAdmitsVersion } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -351,6 +351,28 @@ function field(value: unknown, key: string): unknown {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
 }
 
+function dependencyRange(name: string, requested: string): string {
+  const prefix = `npm:${name}@`;
+  return requested.startsWith(prefix) ? requested.slice(prefix.length) : requested;
+}
+
+/** npm ci requires live declarations to agree with the actual resolutions. */
+function lockAccepts(doc: unknown, name: string, requested: string): boolean {
+  const version = lockedVersion(doc, name);
+  const spec = dependencyRange(name, requested);
+  if (version !== null) {
+    const fits = rangeAdmitsVersion(spec, version);
+    if (fits !== null) return fits;
+  }
+  // A modern lock records the original request for a tag, tarball, or link.
+  // A registry range still needs a real version to compare.
+  if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
+  const packages = field(doc, 'packages');
+  const root = field(packages, '');
+  const saved = field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name) ?? field(field(root, 'devDependencies'), name);
+  return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
+}
+
 /** The install that repairs every mismatched npm dependency without changing
  * the declarations. A lock is authoritative. Without one, the declared range
  * must allow the requested minor and exclude the installed one. */
@@ -360,24 +382,38 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
     return name.startsWith('@getforma/') && installed !== null && compareMinor(installed, cliMinor) < 0;
   })) return null;
 
-  for (const source of ['npm-shrinkwrap.json', 'package-lock.json'] as const) {
-    // Check for a lock without reading its contents twice. A refused or
-    // malformed lock cannot justify a fallback to unlocked declarations.
-    const probe = readContained(project.root, path.join(project.npmDir, source), 0);
-    if (!probe.ok && probe.why === 'missing') continue;
-    const locked = lockedVersions(project, source);
-    return locked && mismatched.every(({ name }) => projectMinor(locked(name) ?? '') === cliMinor) ? { source, next: 'npm ci' } : null;
-  }
-
   const read = readContained(project.root, path.join(project.npmDir, 'package.json'), CONFIG_FILE_CAP);
   if (!read.ok) return null;
   let pkg: unknown;
   try { pkg = parseJson(read.text); } catch { return null; }
+  const declared = new Map<string, string>();
+  for (const group of ['devDependencies', 'dependencies', 'optionalDependencies']) {
+    const values = field(pkg, group);
+    if (values === undefined) continue;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return null;
+    for (const [name, spec] of Object.entries(values)) {
+      if (typeof spec !== 'string') return null;
+      declared.set(name, spec);
+    }
+  }
+
+  for (const source of ['npm-shrinkwrap.json', 'package-lock.json'] as const) {
+    const lock = readContained(project.root, path.join(project.npmDir, source), CARGO_LOCK_CAP);
+    if (!lock.ok) {
+      if (lock.why === 'missing') continue;
+      return null;
+    }
+    let doc: unknown;
+    try { doc = parseJson(lock.text); } catch { return null; }
+    if (!mismatched.every(({ name }) => projectMinor(lockedVersion(doc, name) ?? '') === cliMinor)) return null;
+    for (const [name, requested] of declared) if (!lockAccepts(doc, name, requested)) return null;
+    return { source, next: 'npm ci' };
+  }
+
   const stale = mismatched.every(({ name, version }) => {
-    const declared = field(field(pkg, 'optionalDependencies'), name) ?? field(field(pkg, 'dependencies'), name) ?? field(field(pkg, 'devDependencies'), name);
-    if (typeof declared !== 'string') return false;
-    const prefix = `npm:${name}@`;
-    const spec = declared.startsWith(prefix) ? declared.slice(prefix.length) : declared;
+    const requested = declared.get(name);
+    if (requested === undefined) return false;
+    const spec = dependencyRange(name, requested);
     return rangeAdmitsMinor(spec, cliMinor)?.admits === true && rangeAdmitsMinor(spec, projectMinor(version)!)?.admits === false;
   });
   return stale ? { source: 'package.json', next: 'npm install' } : null;
@@ -396,11 +432,13 @@ export function lockedVersions(project: Project, source: NpmLock = 'package-lock
   } catch {
     return null;
   }
-  return (name) => {
-    // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
-    const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
-    return typeof locked === 'string' ? locked : null;
-  };
+  return (name) => lockedVersion(doc, name);
+}
+
+/** Lockfile versions 2 and 3 name each package by its path; version 1 by its name. */
+function lockedVersion(doc: unknown, name: string): string | null {
+  const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
+  return typeof locked === 'string' ? locked : null;
 }
 
 /**

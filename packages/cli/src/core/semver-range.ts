@@ -107,6 +107,25 @@ function alternative(text: string): Interval | null {
 
 const empty = (i: Interval): boolean => i.hi !== null && cmp(i.lo, i.hi) >= 0;
 
+/**
+ * Whether an npm comparator set admits this exact stable version. For a
+ * prerelease, only an exact pin proves compatibility here: the minor-range
+ * grammar below intentionally drops prerelease identifiers.
+ */
+export function rangeAdmitsVersion(spec: string, version: string): boolean | null {
+  const text = spec.trim();
+  if (text.length > 200) return null;
+  const stable = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+[0-9A-Za-z.+-]+)?$/.exec(version);
+  if (!stable || /\d-[0-9A-Za-z]/.test(text)) {
+    const pin = text.replace(/^[=v]\s*/, '').split('+')[0];
+    return pin === version.split('+')[0];
+  }
+  const value: Triple = [Number(stable[1]), Number(stable[2]), Number(stable[3])];
+  const intervals = text.split('||').map((alt) => alternative(alt.trim()));
+  if (intervals.some((interval) => interval === null)) return null;
+  return intervals.some((interval) => interval !== null && cmp(value, interval.lo) >= 0 && (interval.hi === null || cmp(value, interval.hi) < 0));
+}
+
 export interface RangeVerdict {
   /** Whether the range can resolve to a version of the minor asked about. */
   admits: boolean;
