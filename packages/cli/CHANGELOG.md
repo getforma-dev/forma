@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `forma check` reports CHECK-001 when a declared page entry is a directory or its path goes through a dangling link or link loop. It names the entry and exits 2.
+
 - `forma check` reports a syntax error in `build.ts` as CHECK-103 at its line and column and exits 2. A valid dynamic page configuration still gets a CHECK-103 note.
 
 - Bug bash round 13 (BB-218): forma agents (and --check) run by a CLI older than the @getforma/cli the package-lock.json

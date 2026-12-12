@@ -848,15 +848,28 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     return layer;
   }
   const base = path.dirname(config.file);
+  // This layer sees both browser and SSR entries, including apps without an
+  // installed compiler. Preserve each guard's refusal and classify only the
+  // entry failures the app's own build also reports.
+  const entryError = (page: string, file: string, reason: string) => {
+    layer.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: `the declared entry ${reason}` });
+  };
   const contained = (page: string, file: string): boolean => {
     try {
       containedPath(project.root, file);
     } catch (err) {
       if (!(err instanceof ContainmentRefusal)) throw err;
-      layer.info.push(skippedEntryInfo(page, file, ctx, containmentReason(err.why)));
+      const reason = containmentReason(err.why);
+      if (err.why === 'dangling-link' || err.why === 'link-loop') entryError(page, file, reason);
+      layer.info.push(skippedEntryInfo(page, file, ctx, reason));
       return false;
     }
     if (existsNotRegular(file)) {
+      // A directory fails as the declared entry. Devices, sockets and FIFOs
+      // keep the safety skip. A concurrent removal keeps the original skip.
+      try {
+        if (statSync(file).isDirectory()) entryError(page, file, 'is a directory');
+      } catch { /* It changed since the guard checked it. */ }
       layer.info.push(notRegularEntryInfo(page, file, ctx));
       return false;
     }
