@@ -716,7 +716,8 @@ export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic
 function checkNext(errors: readonly CheckDiagnostic[], nextCursor: number | undefined, flags?: CheckFlags): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor, flags));
-  const placed = errors.some((d) => d.file !== '' && d.line > 0);
+  // A place in node_modules is not the app's to edit (BB-205): each such finding's fix line says where.
+  const placed = errors.some((d) => d.file !== '' && d.line > 0 && !/(?:^|[\\/])node_modules[\\/]/.test(d.file));
   next.push(!errors.length ? CHECK_NEXT.verifyFull : placed ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.fixUnplaced);
   if (errors.some((d) => d.layer === 'log')) next.push(CHECK_NEXT.newLog);
   next.push(CHECK_NEXT.oneAtATime);
