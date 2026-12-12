@@ -80,7 +80,7 @@ describe('BB-021: the words of the cursor lines', () => {
   it('check: the past-the-end line names the command that gives the first page', async () => {
     const root = makeCheckApp(tempDir(), { home: "import { mount } from '@getforma/core';\n// report: BUILD-610 2 1 bad props\n" });
     const r = await checkCommand.run({ cursor: 5, noTypes: true }, { cwd: root, cliVersion: CLI });
-    expect(r.data.info).toContainEqual('cursor 5 is past the end: 1 finding in all; run forma check for the first page');
+    expect(r.data.info).toContainEqual('cursor 5 is past the end: 1 finding in all; run forma check --no-types for the first page');
   });
 
   it('docs keeps its refusal for a line past the end (D62a): a line cursor is a position in one document', async () => {

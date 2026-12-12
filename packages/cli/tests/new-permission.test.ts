@@ -50,7 +50,7 @@ describe('forma new where it cannot write (BB-005)', () => {
       expect(body.code).toBe('CLI-019');
       expect(body.message).toContain('good');
       expect(body.message).not.toMatch(/: \}$/);
-      expect(body.next).toEqual(["Fix the file's permissions, or pick a folder you can write to"]);
+      expect(body.next).toEqual(["Fix the permissions on that path, or pick another path"]);
     } finally {
       chmodSync(cwd, 0o755);
     }
@@ -65,7 +65,7 @@ describe('forma new where it cannot write (BB-005)', () => {
     expect(r.exit).toBe(3);
     expect(r.err).toContain('CLI-019');
     expect(r.err).not.toContain('internal error');
-    expect(r.err).toContain("next: Fix the file's permissions, or pick a folder you can write to");
+    expect(r.err).toContain("next: Fix the permissions on that path, or pick another path");
     // The line says "permission denied" once: in the code's meaning, not again in the message.
     expect(r.err.match(/permission denied/gi)).toHaveLength(1);
   });

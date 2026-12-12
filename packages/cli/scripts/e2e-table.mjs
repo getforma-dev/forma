@@ -630,7 +630,7 @@ main.push(
     expect: {
       exit: 0,
       codes: ['CHECK-001'],
-      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An SSR entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
+      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
       maxChars: 1501,
     },
   },
@@ -781,7 +781,7 @@ main.push(
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-block-hand-edit', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'npx --offline --no-install @getforma/cli agents' } },
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'cd admin && npx --offline --no-install @getforma/cli agents' } },
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
@@ -1472,7 +1472,7 @@ const adversarial = [
           expect: {
             exit: 3,
             codes: ['CLI-019'],
-            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
+            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the permissions on that path, or pick another path"] } },
             files: { absent: ['AGENTS.md'] },
             forbid: [NO_ABS_PATH],
           },
