@@ -216,11 +216,10 @@ function sideInText(side: readonly Mismatch[]): string {
 }
 
 /**
- * The Forma crates the app's Cargo.toml asks for at versions that leave out
- * the Forma minor `minor` (BB-147: `=3.1.0`), or in words this does not read:
- * cargo refuses to move those.
+ * Cargo can move a crate to the exact version in the suggested update only
+ * when the manifest requirement admits it, including its prerelease suffix.
  */
-function pinnedCrates(project: Project, minor: string): string[] {
+function pinnedCrates(project: Project, targetVersion: string): string[] {
   const read = readContained(project.root, path.join(project.root, 'Cargo.toml'), CONFIG_FILE_CAP);
   const found = new Set<string>();
   const tables: TomlValue[] = [read.ok ? readToml(read.text) : null];
@@ -232,7 +231,7 @@ function pinnedCrates(project: Project, minor: string): string[] {
       if (typeof crate !== 'string' || !(RELEASE_CRATES as readonly string[]).includes(crate) || typeof version !== 'string') continue;
       // cargo joins comparators with a comma, and reads a bare version as npm reads `^`, but not one with a wildcard (BB-174).
       const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)(?!\d+(?:\.\d+)*\.[*xX])/, '^')).join(' ');
-      if (!rangeAdmitsMinor(range, minor)?.admits) found.add(crate);
+      if (!rangeAdmitsVersion(range, targetVersion)) found.add(crate);
     }
   }
   return RELEASE_CRATES.filter((name) => found.has(name));
@@ -262,7 +261,7 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
   // this one. With no crate, that line is the CLI that is answering, and changes nothing (BB-211).
   if (old && npmIsOff && crates.length > 0) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
-  const pinned = npmIsOff ? [] : pinnedCrates(project, npmMinor);
+  const pinned = npmIsOff ? [] : pinnedCrates(project, npm[0].version);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
     next: [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
