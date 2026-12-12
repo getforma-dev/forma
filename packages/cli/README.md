@@ -101,6 +101,9 @@ Every refusal names its code and the next line to run, and
 written for the fault and the folder at hand; the table gives each code's
 general one.
 
+When Forma dependencies are missing, run `npm ci` if the install directory
+contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
+
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
 | `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |

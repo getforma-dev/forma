@@ -101,13 +101,13 @@ describe('versions', () => {
     expect(report.next[0]).toBe(UPGRADE_GUIDE_LINE);
   });
 
-  it('refuses missing core or build with CLI-003, exit 3, next npm ci', () => {
+  it('refuses missing core or build with CLI-003, exit 3, next npm install without a lockfile', () => {
     for (const installed of [{ build: '3.2.0' }, { core: '3.2.0' }, {}]) {
       const root = makeStack(tempDir(), installed);
       const err = refusal(() => versionsOf(root));
       expect(err.code).toBe('CLI-003');
       expect(err.exit).toBe(3);
-      expect(err.next).toEqual(['npm ci']);
+      expect(err.next).toEqual(['npm install']);
       expect(err.message).toContain('admin/');
     }
   });

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.
+  With `package-lock.json` or `npm-shrinkwrap.json` in the install directory it recommends `npm ci`.
+  The same rule applies when `forma agents` needs the app's declared CLI (BB-207).
+
 - Bug bash round 13 (BB-218): forma agents (and --check) run by a CLI older than the @getforma/cli the package-lock.json
   gives, or than AGENTS.md's cli= stamp, refuses CLI-003 (stale install, next npm ci in admin/); nothing is rewritten older.
 
