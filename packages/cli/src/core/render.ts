@@ -625,14 +625,8 @@ export function checkAgain(flags: CheckFlags = {}): string | null {
   return parts.join(' ');
 }
 
-/**
- * The words that send the caller back to the first page of a log check, for
- * pastTheEnd; undefined without --log, where pastTheEnd's own "run forma
- * check" stands (tests/bugbash/bb-021.test.ts pins it, with --no-types too:
- * the first page of the fuller check loses nothing).
- */
-function checkFirstPage(flags: CheckFlags | undefined): string | undefined {
-  if (flags?.log === undefined) return undefined;
+/** Reconstruct the first page of this same check, with its original flags. */
+function checkFirstPage(flags: CheckFlags | undefined): string {
   const again = checkAgain(flags);
   return again !== null ? `run ${again} for the first page` : 'run the same forma check --log command without --cursor for the first page';
 }

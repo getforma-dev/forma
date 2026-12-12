@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Check keeps its flags when returning to the first page. An agents repair command now starts in the app’s npm folder. CLI-002, CLI-019 and CHECK-001 describe unresolved paths, read or write permissions, and both browser and SSR entries.
+
 - Bug bash round 13 (BB-218): forma agents (and --check) run by a CLI older than the @getforma/cli the package-lock.json
   gives, or than AGENTS.md's cli= stamp, refuses CLI-003 (stale install, next npm ci in admin/); nothing is rewritten older.
 
