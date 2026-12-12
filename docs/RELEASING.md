@@ -68,7 +68,7 @@ nine packages.
   0a. An admin-only tag ruleset covers `cli-v*`, like the one for `v*`: only
      admins may create, update or delete `cli-v*` tags.
   0b. The `npm-publish` environment's deployment rules allow `cli-v*` tags.
-  1. Just before tagging, Victor creates a granular publish-only token scoped
+  1. Just before tagging, the maintainer creates a granular publish-only token scoped
      to `@getforma`, expiring within a day, in his own terminal, entering the
      password and OTP only at npm's prompts:
      `npm token create --name forma-cli-first-publish --scopes @getforma
@@ -85,7 +85,7 @@ nine packages.
      trusted publishing (OIDC) only, even if the secret were left behind; with
      neither it fails.
   4. After the first publish (and `npm view @getforma/cli@3.2.1
-     dist.attestations` shows provenance), Victor adds the trusted publisher on
+     dist.attestations` shows provenance), the maintainer adds the trusted publisher on
      npmjs.com (`getforma-dev/forma`, workflow `release.yml`, environment
      `npm-publish`, **Allow npm publish**) and sets the package to require 2FA
      and disallow tokens. The new trust entry must publish within two days or

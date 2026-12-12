@@ -35,9 +35,10 @@ tested with.
   and TypeScript. Each finding names its file and line.
 - `forma verify build` runs the frontend build and reports its findings.
 - `forma verify full` builds the frontend, runs `cargo build --locked`, starts
-  the server and requests each route. It is the done command.
+  the server and requests each route of build.ts that has no parameter. It is
+  the done command.
 - `forma explain <CODE>` says why a code fires and how to fix it, with a
-  failing and a passing example.
+  failing and a passing example (a runtime code: its documented example).
 - `forma docs` reads the Forma 3.2 docs and eight recipes bundled with the
   CLI, with no network.
 - `forma agents` writes the Forma rules for coding agents into `AGENTS.md`,
@@ -51,8 +52,9 @@ tested with.
 The work is done only when
 `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`.
 A clean `forma check` is not done: only `verify full` builds the app, starts
-its server and requests its routes. Open a route with a parameter (such as
-`/blog/:slug`) yourself.
+its server and requests the routes of build.ts that have no parameter. Open a
+route with a parameter (such as `/blog/:slug`), and the other routes of
+`src/main.rs`, yourself.
 
 ### What to know
 
@@ -62,7 +64,7 @@ its server and requests its routes. Open a route with a parameter (such as
   Forma 3.2.x and refuses any other with `CLI-001`, giving the install line
   that matches.
 - When the app has another version of the CLI installed, the command hands
-  over to that one.
+  over to that one (except `forma mcp`, which never does).
 - Exit statuses: 0 clean, 1 the tool failed, 2 error findings or a refusal,
   3 the environment is wrong. Notes and warnings never change the status.
 - Every refusal names its code and the next line to run. `forma explain`
