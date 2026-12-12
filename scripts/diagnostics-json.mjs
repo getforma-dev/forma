@@ -6,8 +6,8 @@
 //              parsed (never imported) at the requested ref;
 //   BIND-*, LOAD-*, MANIFEST-*, RENDER-*, HEAD-*, FRAME-*
 //              docs/diagnostics-rust.json, hand-authored and committed; at an
-//              older ref only the codes whose literal exists in crates/*/src at
-//              that ref are kept;
+//              each ref only includes codes its Rust source emits. Retired text
+//              stays available for refs that predate the retirement;
 //   FORMA_E_*  docs/DIAGNOSTICS.md (its `### FORMA_E_X` sections and FORMA_E_*
 //              table rows), read from the working tree; at any ref only the
 //              codes named in packages/*/src at that ref are kept (FORMA-388,
@@ -525,10 +525,26 @@ export function readRuntimeDoc(root = ROOT) {
   return parseRuntimeDoc(readFileSync(join(root, RUNTIME_DOC_PATH), 'utf8'));
 }
 
-export function readRustJson(root = ROOT) {
-  const doc = JSON.parse(readFileSync(join(root, RUST_JSON_PATH), 'utf8'));
+function parseRustJson(text) {
+  const doc = JSON.parse(text);
   if (doc.schema !== RUST_SCHEMA || !Array.isArray(doc.codes)) throw new Error(`${RUST_JSON_PATH}: expected schema ${RUST_SCHEMA} with a codes array`);
+  if (doc.retired !== undefined && !Array.isArray(doc.retired)) throw new Error(`${RUST_JSON_PATH}: retired must be an array`);
+  const used = new Set(doc.codes.map(({ code }) => code));
+  for (const entry of doc.retired ?? []) {
+    if (!entry || typeof entry.code !== 'string' || !/^[A-Z]+-\d{3}$/.test(entry.code) || entry.family !== entry.code.split('-')[0]) {
+      throw new Error(`${RUST_JSON_PATH}: invalid retired Rust diagnostic`);
+    }
+    if (used.has(entry.code)) throw new Error(`${RUST_JSON_PATH}: duplicate code ${entry.code}`);
+    used.add(entry.code);
+    for (const field of ['title', 'why', 'fix', 'source']) {
+      if (typeof entry[field] !== 'string' || !entry[field].trim()) throw new Error(`${RUST_JSON_PATH}: retired ${entry.code} needs ${field}`);
+    }
+  }
   return doc;
+}
+
+export function readRustJson(root = ROOT) {
+  return parseRustJson(readFileSync(join(root, RUST_JSON_PATH), 'utf8'));
 }
 
 /**
@@ -540,7 +556,22 @@ export function buildDiagnostics({ root = ROOT, ref } = {}) {
   const version = JSON.parse(source.read(VERSION_PATH)).version;
   const build = parseBuildCatalogue(source.read(CATALOGUE_PATH)).map((entry) => ({ ...entry, family: 'BUILD' }));
   const present = rustCodes(source);
-  const authored = readRustJson(root).codes;
+  const { codes, retired = [] } = readRustJson(root);
+  const historical = retired.filter(({ code }) => present.has(code));
+  if (historical.length) {
+    // v3.2.0 predates the authored catalogue. A later ref which already
+    // recorded the retirement must never reuse the reserved identifier.
+    let reserved = retired;
+    if (ref !== undefined) {
+      const hasCatalogue = git(root, ['ls-tree', '--name-only', source.sha, '--', RUST_JSON_PATH]).trim();
+      reserved = hasCatalogue ? parseRustJson(source.read(RUST_JSON_PATH)).retired ?? [] : [];
+    }
+    const reservedIds = new Set(reserved.map(({ code }) => code));
+    for (const { code } of historical) {
+      if (reservedIds.has(code)) throw new Error(`${code}: Rust source at ${source.ref} emits a retired diagnostic`);
+    }
+  }
+  const authored = [...codes, ...historical];
   const rust = authored
     .filter((entry) => present.has(entry.code))
     .map(({ code, family, title, why, fix }) => ({ code, family, title, why, fix }));

@@ -101,15 +101,21 @@ describe('versions', () => {
     expect(report.next[0]).toBe(UPGRADE_GUIDE_LINE);
   });
 
-  it('refuses missing core or build with CLI-003, exit 3, next npm ci', () => {
+  it('refuses missing core or build with CLI-003, exit 3, next npm install without a lockfile', () => {
     for (const installed of [{ build: '3.2.0' }, { core: '3.2.0' }, {}]) {
       const root = makeStack(tempDir(), installed);
       const err = refusal(() => versionsOf(root));
       expect(err.code).toBe('CLI-003');
       expect(err.exit).toBe(3);
-      expect(err.next).toEqual(['npm ci']);
+      expect(err.next).toEqual(['npm install']);
       expect(err.message).toContain('admin/');
     }
+  });
+
+  it.each(['package-lock.json', 'npm-shrinkwrap.json'])('offers npm ci for missing packages beside %s', (file) => {
+    const root = makeTsOnly(tempDir(), {});
+    write(path.join(root, file), '{"lockfileVersion":3}');
+    expect(refusal(() => versionsOf(root)).next).toEqual(['npm ci']);
   });
 
   it('parses Cargo.lock by line, CRLF included, keeping every version of a crate', () => {
