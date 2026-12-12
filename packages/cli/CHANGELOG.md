@@ -9,16 +9,19 @@
 - Bug bash round 10 (DOC-27): recipes/form-post's template line points a dashboard app to browser-page section 5.
 
 - Bug bash round 10 (BB-209): forma mcp launched through an admin/node_modules that links to a folder in
-  no app refuses CLI-015 naming the link, with a next line to replace it with a real install.
+  no app refuses CLI-015 naming the link, with a next line to replace it with a real install (none where
+  the link is admin itself or the CLI alone, which an install does not mend).
 
 - Bug bash round 10 (BB-208): a BIND or RENDER line whose props key holds a space (`["first name"]`)
   keeps its route, props path and both places, in the line and in a tracing `path=` field.
 
 - Bug bash round 10 (BB-206): offline cargo (its offline-mode reminder, CARGO_NET_OFFLINE, net.offline)
-  that cannot get a locked package is CLI-010, exit 3, with the fetch line and a line naming the setting.
+  that cannot get a package Cargo.lock records is CLI-010, exit 3, with a line naming the setting and then
+  the fetch line; a name the lock does not record stays the code's.
 
 - Bug bash round 10 (BB-205): a TS2430 or TS2717 in @getforma/core's jsx.d.ts names the app's src/jsx.d.ts
-  and the type every element's own fits; recipes/form-post says the same for max, min, value, type, name.
+  and the type every element's own fits, and check's next line sends no one to a file:line in node_modules;
+  recipes/form-post says the same for max, min, value, type, name.
 
 - Bug bash round 9 (DOC-26): recipes/testing says verify full sends a navigation route a plain GET and one
   with `Accept: application/vnd.forma.navigation+json` (both 200), with the two curl lines; add-layout points there.
