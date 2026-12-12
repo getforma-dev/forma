@@ -9,7 +9,8 @@
   scoped override, which pins only the compiler's copy; the app's own dependency is no longer rewritten.
 
 - Bug bash round 12 (BB-215): info asks main.rs about every route of a page, not only the first: rust_route is false
-  when any is unserved (each named in the text and in rust_unrouted), unknown when one may be, true when all are.
+  when any is unserved (each named in the text and in rust_unrouted), unknown when one may be, true when all are. A cut
+  of routes says how many of those it left out are unserved; the layout note follows the first route, as the rule does.
 
 - Bug bash round 11 (DOC-29): recipes/browser-page section 5 says that after a refetch a row whose key stays the same
   keeps its old content unless createList gets `{ updateOnItemChange: 'rerender' }`, with the one-line form.

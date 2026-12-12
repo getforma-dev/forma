@@ -50,7 +50,7 @@ export interface InfoPage {
   rust_struct: InfoRustStruct | null | 'unknown';
   /** Whether the Rust sources register every route of the page: false when one is not, unknown when one may be; null when the page has no route (BB-215). */
   rust_route: boolean | null | 'unknown';
-  /** The routes of `routes` that the Rust sources do not register; absent when there are none, or one route (BB-215). */
+  /** The routes of `routes` that the Rust sources do not register; absent when none is named (none, one route, or all cut) (BB-215). */
   rust_unrouted?: string[];
   /** CLI-007 when declared ssr and built browser. */
   flag: 'CLI-007' | null;
@@ -289,6 +289,9 @@ function declaresOutlet(entry: string, root: string): boolean {
   }
 }
 
+/** The line a cut of routes adds when some of the routes it left out are not in main.rs (BB-215); none when none is. */
+const unservedLeftOut = (page: string, count: number): string[] => (count > 0 ? [`page ${shownName(page)}: ${count} of the routes left out are not in main.rs`] : []);
+
 /** The pages and navigation groups of a build.ts, with built modes and Rust facts. */
 export function appShape(
   config: BuildConfig,
@@ -334,12 +337,15 @@ export function appShape(
   const pages: InfoPage[] = entries.map((e) => {
     const routes = routesOf(e.page);
     const route = routes[0] ?? null;
-    if (routes.length > INFO_CAPS.routes) cut.push(`page ${shownName(e.page)}: ${routes.length - INFO_CAPS.routes} of ${routes.length} routes were left out (at most ${INFO_CAPS.routes})`);
     // main.rs is asked about every route (BB-215); the layout rule below keeps the first one's answer.
     const answers = !scan || route === null ? [] : routes.map((r) => (r === 'unknown' ? ('unknown' as const) : routeRegistered(scan, r)));
     const unrouted = routes.filter((_, i) => answers[i] === false);
     const rustRoute = answers.length === 0 ? null : unrouted.length ? false : answers.includes('unknown') ? 'unknown' : true;
     const shownUnrouted = routes.slice(0, INFO_CAPS.routes).filter((_, i) => answers[i] === false);
+    if (routes.length > INFO_CAPS.routes) {
+      cut.push(`page ${shownName(e.page)}: ${routes.length - INFO_CAPS.routes} of ${routes.length} routes were left out (at most ${INFO_CAPS.routes})`);
+      cut.push(...unservedLeftOut(e.page, unrouted.length - shownUnrouted.length));
+    }
     const groups = config.navigationGroups.filter((g) => g.owners.includes(e.page));
     // A layout owner is never an HTTP route. The built manifest says so through
     // its outlet. Before a build the same fact is in the owner's entry: one
@@ -490,14 +496,23 @@ export function fitInfo(
         ? cutPages
         : cutPages.map((p) => {
             const kept = p.routes?.slice(0, routes ?? 0);
-            return { ...p, routes: kept, ...(p.rust_unrouted ? { rust_unrouted: p.rust_unrouted.filter((r) => kept?.includes(r)) } : {}) };
+            const named = (p.rust_unrouted ?? []).filter((r) => kept?.includes(r));
+            const page: InfoPage = { ...p, routes: kept };
+            // Absent when none is left to name, as when there are none (BB-215).
+            if (named.length) page.rust_unrouted = named;
+            else delete page.rust_unrouted;
+            return page;
           });
     const end = start + shown.length;
     const lines = [...shape.cut];
     const groupsLeft = shape.navigation_groups.length - groups.length;
     if (groupsLeft > 0) lines.push(`${groupsLeft} of ${shape.navigation_groups.length} navigation groups shown here were left out to keep the answer within ${ANSWER_CAP} characters`);
     if (fields !== null) lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${fieldTotal(pages[0]) - fields} of ${fieldTotal(pages[0])} Rust fields were left out to keep the answer within ${ANSWER_CAP} characters`);
-    if (routes !== null) lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${routeTotal(pages[0]) - routes} of ${routeTotal(pages[0])} routes were left out to keep the answer within ${ANSWER_CAP} characters`);
+    if (routes !== null) {
+      const dropped = (pages[0]?.rust_unrouted?.length ?? 0) - (shown[0]?.rust_unrouted?.length ?? 0);
+      lines.push(`page ${shownName(pages[0]?.name ?? '')}: ${routeTotal(pages[0]) - routes} of ${routeTotal(pages[0])} routes were left out to keep the answer within ${ANSWER_CAP} characters`);
+      lines.push(...unservedLeftOut(pages[0]?.name ?? '', dropped));
+    }
     if (past) lines.push(past);
     else if (end < total || start > 0) lines.push(`showing pages ${total === 0 ? 0 : start + 1}-${end} of ${total}${end < total ? `; the rest with ${INFO_MORE(end)}` : ''}`);
     const infoCut = lines.length + info.length > INFO_CAPS.info;
@@ -550,11 +565,13 @@ export function infoText(data: InfoData): string {
               }${p.rust_struct.file ? ` (${quote(p.rust_struct.file)}:${p.rust_struct.line})` : ''}`;
       const route = p.route === null ? 'no route' : p.routes ? `routes ${p.routes.map(quote).join(', ')}` : `route ${quote(p.route)}`;
       const built = (data.navigation_groups ?? []).some((g) => g.outlets !== 'unknown' && g.outlets.some((o) => o.route === p.route && o.owner === p.name));
+      // The layout rule asks main.rs about the first route only (BB-215).
+      const firstUnserved = p.rust_route === false && (!p.routes || (p.route !== null && (p.rust_unrouted ?? []).includes(p.route)));
       // What is known to be a layout is said first: the note on the route is for pages (BB-170).
       const served = built
         ? ', a layout owner (not an HTTP route)'
         : p.layout_owner
-          ? `, layout (not a route): ${p.rust_route === false ? 'a navigation owner main.rs does not route' : 'its entry declares the navigation outlet'}`
+          ? `, layout (not a route): ${firstUnserved ? 'a navigation owner main.rs does not route' : 'its entry declares the navigation outlet'}`
           : p.rust_route === null || p.rust_route === true
             ? ''
             : p.rust_route === 'unknown'
