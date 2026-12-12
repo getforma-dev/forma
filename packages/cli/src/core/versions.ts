@@ -17,7 +17,8 @@ import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
-import { rangeAdmitsMinor, rangeAdmitsVersion } from './semver-range.js';
+import { rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
+export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -27,13 +28,6 @@ export const UPGRADE_GUIDE_LINE =
   'Upgrade the app to Forma 3.2 first: https://github.com/getforma-dev/forma/blob/v3.2.0/docs/UPGRADING-3.2.md';
 
 export const LIST_VERSIONS_LINE = 'npm view @getforma/cli versions';
-
-/**
- * A version the CLI may use or echo: semver, no shell metacharacters, at most
- * 64 characters. Every version read from the project (installed package.json,
- * Cargo.lock) is checked against it before any use (plan §10 "Untrusted output").
- */
-export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /** Cap on a version that is not strict semver, as the doors show it. */
 export const VERSION_CAP = 40;
@@ -442,30 +436,6 @@ function lockedVersion(doc: unknown, name: string): string | null {
   return typeof locked === 'string' ? locked : null;
 }
 
-/**
- * Whether strict semver `a` is older than strict semver `b` by semver's order
- * (build metadata ignored); false when either is not strict semver.
- */
-export function olderVersion(a: string, b: string): boolean {
-  if (!STRICT_SEMVER.test(a) || !STRICT_SEMVER.test(b)) return false;
-  const split = (v: string): [number[], string[]] => {
-    const [core, ...pre] = v.split('+')[0].split('-');
-    return [core.split('.').map(Number), pre.length ? pre.join('-').split('.') : []];
-  };
-  const [ac, ap] = split(a);
-  const [bc, bp] = split(b);
-  for (let i = 0; i < 3; i++) if (ac[i] !== bc[i]) return ac[i] < bc[i];
-  // A prerelease is older than its release; two prereleases compare field by field.
-  if (ap.length === 0 || bp.length === 0) return ap.length > bp.length;
-  for (let i = 0; i < Math.min(ap.length, bp.length); i++) {
-    if (ap[i] === bp[i]) continue;
-    const [an, bn] = [/^\d+$/.test(ap[i]), /^\d+$/.test(bp[i])];
-    if (an && bn) return Number(ap[i]) < Number(bp[i]);
-    if (an !== bn) return an;
-    return ap[i] < bp[i];
-  }
-  return ap.length < bp.length;
-}
 
 /** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
 const NAMED_FILES_OF = ['@getforma/core', '@getforma/build', '@getforma/compiler', 'typescript'] as const;
