@@ -48,6 +48,10 @@ nine packages.
 - **Procedure for a bridge release.**
   1. The bug bash gate (plan D35): the packed tarball's bash is dry for two
      rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
+     For 3.2.1 only, the release owner accepted the fourteen completed
+     rounds on 2026-12-12. The last round found one defect, fixed in #285.
+     Two consecutive dry rounds are still required to close the bug bash
+     and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
      main; `cli-bridge` and `node packages/cli/scripts/qualify-bridge.mjs` pass
      on that commit.
