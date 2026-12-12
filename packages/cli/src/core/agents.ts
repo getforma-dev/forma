@@ -31,7 +31,7 @@ import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, npmLine, readJsonFile } from './project.js';
+import { declaresPackage, npmInstallVerb, npmLine, npxLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop'] as const;
@@ -575,7 +575,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       throw new CliRefusal(
         'CLI-001',
         `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        stale ? ['npm ci'] : nextLinesFor(minor),
+        stale ? [stale.next] : nextLinesFor(minor),
         { untrusted_fields: ['message'] },
       );
     }
@@ -606,6 +606,8 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     for (const { rel, entry } of claudeEntries()) changes.push(merged(rel, (existing) => mergeMcpJsonBytes(existing, rel, entry)));
   }
   const steps: string[] = [];
+  const npmDir = path.join(root, 'admin');
+  const project = { root, mode: 'stack' as const, npmDir };
   const next: string[] = [];
   if (opts.skill && client !== undefined) {
     const dest = SKILL_DIRS[client];
@@ -642,7 +644,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   if (opts.check) {
     if (files.some((f) => f.state !== 'current')) {
       const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
-      next.push(`npx --offline --no-install @getforma/cli agents${flags ? ` ${flags}` : ''}`);
+      next.push(npxLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`));
     }
   } else {
     // Staged, then renamed (BB-035): a target that cannot be written (a
@@ -658,19 +660,18 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     cli = false;
   }
   // BB-196: as the version gate reads it, a CLI in a node_modules above admin/ is installed too.
-  const npmDir = path.join(root, 'admin');
   cli ||= installedAbove(npmDir, 'cli');
-  // The block's commands need the CLI (BB-172). npm ci brings one that is declared, and takes away one that is not.
+  // The block's commands need the CLI (BB-172). Install a declared package with the app's other dependencies.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
   const install = `i -D -E @getforma/cli@${opts.cliVersion}`;
   let line: string | null;
-  if (opts.check) line = client === undefined || cli ? null : declared === null ? 'ci' : install;
-  else line = declared === false ? install : cli ? null : 'ci';
+  if (opts.check) line = client === undefined || cli ? null : declared === null ? npmInstallVerb(npmDir) : install;
+  else line = declared === false ? install : cli ? null : npmInstallVerb(npmDir);
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
-  for (const args of lines) next.push(npmLine({ root, mode: 'stack', npmDir }, opts.cwd ?? root, args));
+  for (const args of lines) next.push(npmLine(project, opts.cwd ?? root, args));
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
 }

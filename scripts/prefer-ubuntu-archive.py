@@ -31,6 +31,11 @@ def _prefer_archive(original):
 ORIGINALS = tuple(_layout(mirror) for mirror in CLOUD_MIRRORS)
 PREFERREDS = tuple(_prefer_archive(original) for original in ORIGINALS)
 ORIGINAL, PREFERRED = ORIGINALS[0], PREFERREDS[0]
+# When the runner's sources name neither cloud mirror, GitHub's image script
+# writes no priority-1 line (configure-apt-sources.sh at ubuntu24/20261129.29):
+# the official archive is already the top choice, so the preference is a no-op.
+NO_CLOUD = ('https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+            'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
 ACQUIRE_KEYS = ('Acquire::Retries', 'Acquire::http::Timeout', 'Acquire::https::Timeout')
 
 
@@ -38,6 +43,8 @@ def preferred_mirrors(text):
     for original, preferred in zip(ORIGINALS, PREFERREDS):
         if text in (original, preferred):
             return preferred
+    if text == NO_CLOUD:
+        return NO_CLOUD
     raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
 
 
@@ -83,8 +90,17 @@ def validate_sources(text):
         raise ValueError('Unexpected Ubuntu suites; refusing mirror change')
 
 
+def read_mirrors(path):
+    with path.open() as stream:
+        text = stream.read()
+        # Universal newlines are part of the existing cloud-layout handling.
+        if text == NO_CLOUD and stream.newlines != '\n':
+            raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
+        return text
+
+
 def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
-    before, sources = mirrors.read_text(), sources_file.read_text()
+    before, sources = read_mirrors(mirrors), sources_file.read_text()
     after = preferred_mirrors(before)
     validate_sources(sources)
     # Query only these public numeric settings; never dump proxy/credential config.
@@ -97,7 +113,7 @@ def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
     if before != after:
         run(['sudo', 'tee', str(mirrors)], input=after, text=True,
             stdout=subprocess.DEVNULL, check=True, timeout=10)
-    if mirrors.read_text() != after or sources_file.read_text() != sources:
+    if read_mirrors(mirrors) != after or sources_file.read_text() != sources:
         raise RuntimeError('Unexpected apt configuration change during mirror preference')
     print('apt mirror preference after:\n' + after, end='', flush=True)
 

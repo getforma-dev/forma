@@ -68,8 +68,8 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   },
   [PAGES_NOT_FOUND]: {
     title: 'Pages not found without running build.ts',
-    why: 'forma check reads build.ts without running it, to find the pages it checks. Here build.ts parses, but its entries are not a plain literal (a call, a loop, a value read through a member or an import) or its build() call holds no entryPoints, so the check could not find those pages statically: the compiler and lint layers did not see them, and an answer with no other finding says nothing about them.',
-    fix: 'Run forma verify build: it runs the real build and reports what the compiler finds on every page. To let forma check see the pages, write entryPoints in build.ts as a literal array of { entry, outfile } objects with string values (a top-level const bound to a literal, and a spread of one, are read).',
+    why: 'forma check reads build.ts without running it, to find the pages it checks. If parsing fails, the build configuration has a syntax error. When it parses but uses dynamic entries or its build() call has no entryPoints, the check could not find those pages statically.',
+    fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to check every page, or write entryPoints as a literal array of { entry, outfile } objects with string values.',
   },
 });
 
@@ -841,16 +841,35 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     layer.info.push(`lint layer n/a: ${config.notRead}`);
     return layer;
   }
+  if (config.parseError) {
+    const { line, column, message } = config.parseError;
+    layer.state = 'ran';
+    layer.diagnostics.push({ layer: 'lint', code: PAGES_NOT_FOUND, strict: true, page: '', file: config.file, line, column, message: `build.ts does not parse: ${message}` });
+    return layer;
+  }
   const base = path.dirname(config.file);
+  // This layer sees both browser and SSR entries, including apps without an
+  // installed compiler. Preserve each guard's refusal and classify only the
+  // entry failures the app's own build also reports.
+  const entryError = (page: string, file: string, reason: string) => {
+    layer.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: `the declared entry ${reason}` });
+  };
   const contained = (page: string, file: string): boolean => {
     try {
       containedPath(project.root, file);
     } catch (err) {
       if (!(err instanceof ContainmentRefusal)) throw err;
-      layer.info.push(skippedEntryInfo(page, file, ctx, containmentReason(err.why)));
+      const reason = containmentReason(err.why);
+      if (err.why === 'dangling-link' || err.why === 'link-loop') entryError(page, file, reason);
+      layer.info.push(skippedEntryInfo(page, file, ctx, reason));
       return false;
     }
     if (existsNotRegular(file)) {
+      // A directory fails as the declared entry. Devices, sockets and FIFOs
+      // keep the safety skip. A concurrent removal keeps the original skip.
+      try {
+        if (statSync(file).isDirectory()) entryError(page, file, 'is a directory');
+      } catch { /* It changed since the guard checked it. */ }
       layer.info.push(notRegularEntryInfo(page, file, ctx));
       return false;
     }

@@ -630,7 +630,7 @@ main.push(
     expect: {
       exit: 0,
       codes: ['CHECK-001'],
-      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An SSR entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
+      json: { ...EXPLAIN_JSON, equal: { code: 'CHECK-001', family: 'CHECK', title: 'An entry could not be compiled', 'doc.see': 'forma explain CHECK-001', 'doc.path': null, examples: null } },
       maxChars: 1501,
     },
   },
@@ -781,7 +781,7 @@ main.push(
     app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--check'], setup: [['agents']], plant: 'agents-block-hand-edit', cleanup: AGENTS_FILES,
     expect: {
       exit: 2,
-      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'npx --offline --no-install @getforma/cli agents' } },
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'cd admin && npx --offline --no-install @getforma/cli agents' } },
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
@@ -1252,13 +1252,14 @@ const adversarial = [
     expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: [INJECTION] },
   },
   {
-    // A build.ts that does not parse is skipped with a notice, never a silent clean.
+    // A build.ts that does not parse reports the syntax error at its location.
     id: 'hand-edited/check/build-ts',
     app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-build-ts',
     expect: {
-      exit: 0,
-      findings: [],
-      json: { ...CHECK_JSON, equal: { total: 0, 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
+      exit: 2,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:3:1 CHECK-103'],
+      json: { ...CHECK_JSON, equal: { ok: false, total: 1, 'diagnostics.0.severity': 'error', 'layers.compiler': 'n/a' }, contains: { info: ['build.ts (does not parse)', 'skipped'] } },
       text: ['does not parse', 'skipped'],
     },
   },
@@ -1267,8 +1268,9 @@ const adversarial = [
     id: 'hand-edited/check/build-ts/text',
     app: 'minimal', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'hand-edited-build-ts',
     expect: {
-      exit: 0,
-      findings: [],
+      exit: 2,
+      codes: ['CHECK-103'],
+      findings: ['admin/build.ts:3:1 CHECK-103'],
       text: ['info: build.ts (does not parse) at ', 'compiler layer n/a: it could not run, because build.ts does not parse'],
       forbid: ['declares no server-rendered entry', 'is not a literal'],
     },
@@ -1472,7 +1474,7 @@ const adversarial = [
           expect: {
             exit: 3,
             codes: ['CLI-019'],
-            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the file's permissions, or pick a folder you can write to"] } },
+            json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-019' }, contains: { message: ['forma cannot write AGENTS.md or its folder'], next: ["Fix the permissions on that path, or pick another path"] } },
             files: { absent: ['AGENTS.md'] },
             forbid: [NO_ABS_PATH],
           },

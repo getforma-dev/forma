@@ -204,13 +204,7 @@ export interface TracingHead {
   level: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
   /** Where the message starts: after the level and every part of the head that follows it. */
   message: number;
-  /**
-   * The head starts as tracing's default settings write it: a timer of one
-   * word (the line's first word, or an RFC 3339 time behind a prefix), the
-   * level, the target. verify full leaves this line on stderr to the stdout
-   * pass, as it always did (bb-042.test.ts); in any other shape a WARN or
-   * ERROR line on stderr is read there, by its level.
-   */
+  /** A timer, level and target using the default tracing format. */
   plain: boolean;
 }
 
@@ -445,8 +439,6 @@ interface TracingEvent {
   whole: string;
   /** The lines after the first of a JSON event's message and fields: `message` and `whole` hold their first lines. */
   later: string[];
-  /** The default format's plain head (TracingHead.plain). */
-  plain: boolean;
   /** The event of a JSON line. */
   json: boolean;
 }
@@ -493,7 +485,7 @@ function jsonEvent(line: string): TracingEvent | null {
       later.push(...more);
     }
     if (![whole, ...later].some((l) => SERVER_CODE.test(l))) whole = line;
-    return { level: level as TracingHead['level'], message, whole, later, plain: false, json: true };
+    return { level: level as TracingHead['level'], message, whole, later, json: true };
   } catch {
     // No JSON, or a value nested too deep to print: a plain line.
     return null;
@@ -507,7 +499,7 @@ function tracingEvent(line: string): TracingEvent | null {
   const head = tracingHead(line);
   if (!head) return null;
   const whole = line.slice(head.message);
-  return { level: head.level, message: cutAt(stripFields(whole), PRETTY_CODE), whole, later: [], plain: head.plain, json: false };
+  return { level: head.level, message: cutAt(stripFields(whole), PRETTY_CODE), whole, later: [], json: false };
 }
 
 /** The level of a line that is a tracing event in either format (BB-093); null when it is no tracing line. */
@@ -870,17 +862,8 @@ function tracingFindings(t: TracingEvent, ctx: ResolveContext): RawVerifyDiagnos
 }
 
 /**
- * Findings in the server's output: stderr refusals (BIND, LOAD) as errors,
- * stdout tracing WARN lines with a code as warnings (BIND-201), tracing ERROR
- * lines with a code as errors (RENDER at request time). A BIND-2xx is a
- * warning in both passes (severityOf).
- * A tracing line on stderr whose head starts as the default one is the
- * stdout pass's, as it always was. One with any other head (a level and no
- * timer, a thread's name or a file after the level) was read on stderr
- * before there was a recognizer, and a line that only looks like one may be
- * a refusal: it is never dropped there, and
- * is read by its level (the same finding the stdout pass gives, so a log
- * that holds both streams counts it once).
+ * Read bare startup refusals from stderr and tracing events from either stream.
+ * Both streams share severity rules and the same set of reported findings.
  */
 export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveContext): RawVerifyDiagnostic[] {
   const out: RawVerifyDiagnostic[] = [];
@@ -898,7 +881,7 @@ export function parseServerOutput(stdout: string, stderr: string, ctx: ResolveCo
     const tracing = tracingEvent(line);
     // A tracing line is read by its level; INFO and below are never findings.
     if (!tracing) bareFindings(line, 'error', ctx, panicked, true).forEach(add);
-    else if (!tracing.plain) tracingFindings(tracing, ctx).forEach(add);
+    else tracingFindings(tracing, ctx).forEach(add);
     panicked = line.includes('panicked at ') && PANIC_PLACE.test(line);
   }
   for (const raw of joinDebug(stdout.split(/\r?\n/))) {

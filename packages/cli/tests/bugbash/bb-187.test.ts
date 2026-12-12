@@ -61,6 +61,11 @@ describe('BB-187: a next line of rustup only where rustup is', () => {
     expect(r.data.next).toEqual([`rustup target add ${TARGET}`]);
   }, 60_000);
 
+  it.skipIf(!NO_RUSTUP)('an unpinned compiler that is too old and no rustup: an actionable install', async () => {
+    const r = await verify(stackApp(WRITES_MANIFEST()), 'full', tooOld(false));
+    expect(r.data.next).toEqual([expect.stringContaining('Install Rust with rustup')]);
+  }, 60_000);
+
   it.skipIf(!NO_RUSTUP)('a channel pinned in rust-toolchain.toml, no rustup: install Rust with rustup', async () => {
     const r = await verify(pinnedApp(), 'full', tooOld(false));
     expect(r.data.diagnostics.map((d) => d.code)).toEqual(['CLI-003']);
