@@ -189,7 +189,7 @@ export const VERIFY_NEXT = Object.freeze({
   otherFolder: 'Run cargo clean in the app root, then forma verify full again; if the finding stays, make the #[folder = "..."] it names resolve inside this app',
 });
 
-export function catalogueFor(coreVersion: string): CatalogueLookup {
+function catalogueFor(coreVersion: string): CatalogueLookup {
   let rows = new Map<string, CatalogueEntry>();
   try {
     rows = new Map(loadBundle(coreVersion).diagnostics.codes.map((r) => [r.code, r]));
