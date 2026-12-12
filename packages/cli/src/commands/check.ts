@@ -438,8 +438,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
-      const catalogue: CatalogueLookup = (code, message) =>
-        compiler.catalogue(code, message) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode) : null) ?? (log ? (rows.get(code) ?? null) : null);
+      const catalogue: CatalogueLookup = (code, message, file) =>
+        compiler.catalogue(code, message) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ?? (log ? (rows.get(code) ?? null) : null);
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },

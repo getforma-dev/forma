@@ -107,9 +107,23 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | (
   },
 ];
 
+/**
+ * Forma's own JSX file compiles clean: an error placed in it (TS2430 'incorrectly
+ * extends', TS2717) comes of a name the app declares in its jsx.d.ts (BB-205).
+ */
+const FORMA_JSX_FIX =
+  "Your admin/src/jsx.d.ts causes this error in Forma's jsx.d.ts: a name on the base HTMLAttributes must take a type every element's own type for it fits (for max and value: string | number | (() => string | number)), or declare it on the element's own interface";
+
+/** Whether a file is @getforma/core's dist/jsx.d.ts, in a node_modules folder. */
+function inFormaJsx(file: string): boolean {
+  return /(?:^|[\\/])node_modules[\\/]@getforma[\\/]core[\\/]dist[\\/]jsx\.d\.ts$/.test(file);
+}
+
 /** The catalogue entry of a TypeScript error; a TypeScript-only app has no admin/ folder, so its fix lines name src/ at the app root. */
-export function typesCatalogue(code: string, message = '', mode?: Project['mode']): CatalogueEntry {
-  const known = FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
+export function typesCatalogue(code: string, message = '', mode?: Project['mode'], file = ''): CatalogueEntry {
+  const known = ['TS2430', 'TS2717'].includes(code) && inFormaJsx(file)
+    ? { fix: FORMA_JSX_FIX }
+    : FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
   if (!known) return TYPES_CATALOGUE_ENTRY;
   const fix = typeof known.fix === 'string' ? known.fix : known.fix(message);
   return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? fix.replaceAll('admin/src/', 'src/') : fix };

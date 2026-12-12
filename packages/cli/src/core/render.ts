@@ -517,8 +517,8 @@ export interface CatalogueEntry {
   fix: string;
 }
 
-/** A code's catalogue entry; `message` is the finding's, as read, for a code whose fix depends on it (BB-117). */
-export type CatalogueLookup = (code: string, message?: string) => CatalogueEntry | null;
+/** A code's catalogue entry; `message` and `file` are the finding's, as read, for a code whose fix depends on them (BB-117, BB-205). */
+export type CatalogueLookup = (code: string, message?: string, file?: string) => CatalogueEntry | null;
 
 /** A code's doc pointer from the version-matched knowledge bundle. */
 export type DocLookup = (code: string) => DocLines | null;
@@ -661,7 +661,7 @@ function int(n: unknown): number {
 /** Renders one engine finding: every quoted field through the strip, catalogue fields by code. */
 export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue: CatalogueLookup, docs?: DocLookup): CheckDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
-  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
+  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message, raw.file);
   const out: CheckDiagnostic = {
     layer: raw.layer,
     code,
