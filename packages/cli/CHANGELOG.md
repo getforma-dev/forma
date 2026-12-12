@@ -31,8 +31,8 @@ tested with.
 - `forma info` shows the app: its root, the Forma versions, the pages with
   their routes and rendering modes, the Rust props structs and the navigation
   groups.
-- `forma check` checks the app without running it: the compiler, a lint pass
-  and TypeScript. Each finding names its file and line.
+- `forma check` checks the app without running it. It runs the compiler,
+  lint checks and TypeScript, and reports each finding's location when available.
 - `forma verify build` runs the frontend build and reports its findings.
 - `forma verify full` builds the frontend, runs `cargo build --locked`, starts
   the server and requests each route of build.ts that has no parameter. It is
@@ -71,7 +71,7 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
   CLI codes and their next steps.
 - `--json` gives machine output, `--help` lists a command's flags.
 - Text read from the app (names, paths, log lines) is cleaned before it is
-  printed. JSON output preserves valid Unicode. File locations are shown in
+  printed. JSON replaces unpaired UTF-16 surrogates with U+FFFD. File locations are shown in
   full, and paged results include a cursor to continue.
 - Never run `npx forma` or install `forma`: that unscoped npm package is not
   Forma.
