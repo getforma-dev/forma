@@ -154,7 +154,7 @@ describe('qualify-bridge: the clean install and its dependency budget', () => {
     const lock = structuredClone(sw);
     lock.packages['node_modules/left-pad'] = { version: '1.3.0' };
     const more = checkInstall({ installed: [...runtime.map((p) => ({ ...p, bytes: share })), extra], shrinkwrap: lock });
-    expect(more.problems.join('\n')).toMatch(/dependency budget: 6 runtime packages/);
+    expect(more.problems.join('\n')).toContain(`dependency budget: ${runtime.length + 1} runtime packages`);
     const heavy = runtime.map((p, i) => ({ ...p, bytes: i === 0 ? Math.ceil(BUDGET.bytes * 1.1) : 0 }));
     expect(checkInstall({ installed: heavy, shrinkwrap: sw }).problems.join('\n')).toMatch(/dependency budget: \d+ unpacked bytes/);
   });

@@ -58,15 +58,17 @@ const SHRINKWRAP = 'package/npm-shrinkwrap.json';
 /**
  * The runtime dependency budget: the locked runtime packages a user installs
  * with the CLI (the shrinkwrap's non-dev entries, without the CLI itself).
- * Measured 2026-12-10 on a clean install of the 3.2.1 tarball (macOS, npm
- * 11.19.1): 5 packages, 11,064,173 bytes: @babel/parser, @babel/types, @babel/helper-string-parser,
- * @babel/helper-validator-identifier and zod. The limits are the measurement
- * plus 10%; raise them only with a new measurement and its date.
+ * Measured 2026-12-11 on a clean install of the 3.2.1 tarball (macOS, npm
+ * 11.19.1): 9 packages, 11,760,935 bytes: @babel/parser, @babel/types,
+ * @babel/helper-string-parser, @babel/helper-validator-identifier, zod, and
+ * @getforma/create-app 3.2.0 (forma new) with prompts, kleur and sisteransi.
+ * The limits are the measurement plus 10%; raise them only with a new
+ * measurement and its date.
  */
 export const BUDGET = Object.freeze({
-  measured: '2026-12-10',
-  packages: 5,
-  bytes: 11_064_173,
+  measured: '2026-12-11',
+  packages: 9,
+  bytes: 11_760_935,
   headroom: 0.1,
 });
 
