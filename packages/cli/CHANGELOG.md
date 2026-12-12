@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+- Bug bash round 9 (DOC-26): recipes/testing says verify full sends a navigation route a plain GET and one
+  with `Accept: application/vnd.forma.navigation+json` (both 200), with the two curl lines; add-layout points there.
+
+- Bug bash round 9 (DOC-25): the rules block's native-router row says its pages hold no `browserOnly`
+  island (BUILD-827); check's fix line for that BUILD-827 first says to keep widgets outside the group.
+
+- Bug bash round 9 (BB-204): check reports an island that is not native (a browserOnly one) in a
+  navigation owner as BUILD-827 at its declaration, as the build refuses it, read from the plugin's product.
+
+- Bug bash round 9 (BB-203): verify full also locks the cargo target folder it builds into when that
+  is not the app's target/ (CARGO_TARGET_DIR, build.target-dir); a second run there refuses CLI-013,
+  naming the folder and what set it, and a folder it cannot write refuses CLI-019 naming that folder.
+  A folder that cannot be made for another reason (a file, a missing root) is the app's lock alone,
+  and cargo's own error speaks.
+
+- Bug bash round 9 (BB-202): an esbuild finding's column, in check and verify, counts the
+  characters of its line from 1, as TypeScript and lint findings do, not esbuild's UTF-8 bytes.
+
 - Bug bash round 8 (DOC-24): recipes/testing says that verify full starts the server at
   the app root, as `cargo run` does, also when verify runs in admin/.
 

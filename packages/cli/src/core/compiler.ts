@@ -68,10 +68,12 @@ export interface LoadedCompiler {
   rows?: ReadonlyMap<string, CatalogueEntry>;
   /** It exports analyzeReactiveReadsFrom (3.3 and later), so it reports BUILD-304 itself. */
   reportsReactiveReads: boolean;
+  /** Its getSsrEntryProducts: what the plugin recorded of each entry's product on a build's result (BB-204). */
+  entryProducts?: (result: unknown) => unknown;
 }
 
 /** What a run needs of a compiler that is loaded on another thread. */
-export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows'>;
+export type CompilerFacts = Omit<LoadedCompiler, 'formaSsrPlugin' | 'rows' | 'entryProducts'>;
 
 export interface LoadedEsbuild {
   version: string;
@@ -195,6 +197,11 @@ function catalogueRows(mod: Record<string, unknown>): Map<string, CatalogueEntry
  */
 const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] = [
   {
+    code: 'BUILD-827',
+    message: 'requires native island declarations',
+    fix: 'Keep only native islands in a navigation owner; put a browserOnly widget on a page outside the group.',
+  },
+  {
     code: 'BUILD-610',
     message: 'unsupported pre-return expression or mutation',
     fix: "Code that runs in the browser on load (a timer, onMount, localStorage, a createEffect that sets something) goes in an element's `ref`, not before return (`forma docs recipes/add-island`).",
@@ -260,6 +267,7 @@ export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCo
       catalogue: catalogueOf(rows),
       rows,
       reportsReactiveReads: typeof mod.analyzeReactiveReadsFrom === 'function',
+      ...(typeof mod.getSsrEntryProducts === 'function' ? { entryProducts: mod.getSsrEntryProducts as (result: unknown) => unknown } : {}),
     },
   };
 }
@@ -367,12 +375,35 @@ function foreignLocation(file: string, text: string): boolean {
  * place) when several do or none. A BOM is of the file, not of its first line.
  */
 function authoredLine(file: string, line: number, lineText: string): number {
-  const read = readRegular(file, SOURCE_FILE_CAP);
-  if (!read.ok) return line;
-  const lines = read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/);
+  const lines = sourceLines(file);
+  if (lines === null) return line;
   if (lines[line - 1] === lineText) return line;
   const at = lines.indexOf(lineText);
   return at !== -1 && lines.indexOf(lineText, at + 1) === -1 ? at + 1 : 0;
+}
+
+/** The lines of source file `file`, as esbuild splits them, its BOM not in the first; null when it cannot be read. */
+function sourceLines(file: string): string[] | null {
+  const read = readRegular(file, SOURCE_FILE_CAP);
+  return read.ok ? read.text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u2028\u2029]/) : null;
+}
+
+/** Line `line` (from 1) of source file `file`; null when it cannot be read. */
+export function sourceLine(file: string, line: number): string | null {
+  return line >= 1 ? (sourceLines(file)?.[line - 1] ?? null) : null;
+}
+
+/**
+ * The column a finding shows for esbuild's, which counts UTF-8 bytes from 0
+ * (BB-202): the 1-based character column of `lineText`, the line it is on
+ * (UTF-16 code units, as TypeScript and Babel count), and 0 (no column) when
+ * the line is shorter than that. A line not known keeps esbuild's column plus 1
+ * (BB-020, BB-065 pin it).
+ */
+export function esbuildColumn(byteColumn: number, lineText: string | null): number {
+  if (lineText === null) return byteColumn + 1;
+  const bytes = Buffer.from(lineText, 'utf8');
+  return byteColumn > bytes.length ? 0 : bytes.subarray(0, byteColumn).toString('utf8').length + 1;
 }
 
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
@@ -399,7 +430,8 @@ function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDia
     page: entry.page,
     file,
     line: Number(loc?.line) || 0,
-    column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0,
+    // esbuild's own column counts bytes (BB-202); a plugin's is the plugin's, in characters.
+    column: loc?.column === undefined ? 0 : coded || m.pluginName ? (Number(loc.column) || 0) + 1 : esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)),
     message: coded ? text.replace(LEADING_CODE, '') : text,
     ...(quotes !== undefined ? { quotes } : {}),
   };
@@ -617,13 +649,14 @@ export async function checkEntry(
     found.push(d);
   };
   let thrown: unknown = null;
+  let result: unknown = null;
   let stalled = false;
   await quietly(async () => {
     // The build's own promise: it settles here whatever happens, so a late
     // rejection after the deadline is nobody's unhandled rejection.
     const built = (async () => {
       try {
-        await esbuild.build({
+        result = await esbuild.build({
           absWorkingDir: npmDir,
           entryPoints: [entry.entry],
           bundle: true,
@@ -705,8 +738,51 @@ export async function checkEntry(
       add(d);
     }
   }
+  if (thrown === null && entry.navigationOwner) for (const d of nonNativeIslands(compiler, result, entry)) add(d);
   for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
+}
+
+/**
+ * The islands of a navigation owner's product that are not native (BB-204):
+ * the build refuses each with BUILD-827 (@getforma/build's
+ * validateNavigationProduct), in these words. Read from what the plugin
+ * recorded on check's own result; at the island's declaration
+ * (`<file>\0[browser:]<offset>`), or the owner's entry where that is not read.
+ */
+function nonNativeIslands(compiler: LoadedCompiler, result: unknown, entry: SsrEntry): RawDiagnostic[] {
+  let products: unknown;
+  try {
+    products = compiler.entryProducts?.(result);
+  } catch {
+    return []; // No product to read: the build's own error speaks.
+  }
+  if (!Array.isArray(products)) return [];
+  const found: RawDiagnostic[] = [];
+  for (const product of products as Array<{ islands?: unknown }>) {
+    if (!Array.isArray(product?.islands)) continue;
+    for (const island of product.islands as Array<{ name?: unknown; mode?: unknown; declaration?: unknown }>) {
+      if (island?.mode === 'ssr') continue;
+      found.push({
+        layer: 'compiler',
+        code: 'BUILD-827',
+        strict: true,
+        page: entry.page,
+        ...declarationPlace(island.declaration, entry.entry),
+        message: `owner ${entry.page} requires native island declarations: ${String(island.name)} is ${String(island.mode)}`,
+      });
+    }
+  }
+  return found;
+}
+
+/** The place of an island's declaration, `<file>\0[browser:]<offset>`; the entry, page-level, where it is not read. */
+function declarationPlace(declaration: unknown, entryFile: string): { file: string; line: number; column: number } {
+  const m = typeof declaration === 'string' ? /^([^\0]+)\0(?:browser:)?(\d+)$/.exec(declaration) : null;
+  const read = m && path.isAbsolute(m[1]) ? readRegular(m[1], SOURCE_FILE_CAP) : null;
+  if (!m || !read?.ok || Number(m[2]) > read.text.length) return { file: entryFile, line: 0, column: 0 };
+  const before = read.text.slice(0, Number(m[2])).split(/\r\n|[\r\n\u2028\u2029]/);
+  return { file: m[1], line: before.length, column: before[before.length - 1].length + 1 };
 }
 
 /**
@@ -771,7 +847,7 @@ export async function transformVerdict(esbuild: LoadedEsbuild, file: string, dea
   if (thrown === null) return { verdict: 'accepted' };
   const first = thrownMessages(thrown)[0];
   const loc = first?.location ?? null;
-  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? (Number(loc.column) || 0) + 1 : 0, text: String(first?.text ?? '') };
+  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, typeof loc.lineText === 'string' ? loc.lineText : sourceLine(file, Number(loc.line) || 0)) : 0, text: String(first?.text ?? '') };
 }
 
 /** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */

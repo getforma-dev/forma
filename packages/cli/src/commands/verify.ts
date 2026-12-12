@@ -39,7 +39,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
-import { CLI_CATALOGUE } from '../core/compiler.js';
+import { CLI_CATALOGUE, esbuildColumn, sourceLine } from '../core/compiler.js';
 import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
@@ -66,6 +66,7 @@ import { parseServerOutput, type ResolveContext } from '../core/bind-parse.js';
 import {
   cargoConfigEnv,
   cargoDebugDir,
+  cargoTargetDir,
   CARGO_ARGS,
   cleanPlan,
   crateName,
@@ -346,8 +347,8 @@ const NAMESPACED = /^[^\\/:]{2,}:/;
  * other finding's (BB-065, D68(g)): a file the build named relative to where
  * its script ran (the npm folder) is resolved against that folder, so
  * displayPath shows it from the app root, and the column of an esbuild error
- * line, which esbuild counts from 0, gets 1 added, as forma check adds it
- * (compiler.ts); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
+ * line, which esbuild counts in bytes from 0, is the character column of the
+ * file's line, as forma check gives it (esbuildColumn, BB-202); tsc counts from 1 (BB-096). Done here, where verify takes the findings, and not in
  * parseBuildOutput: the parser returns the build's text as printed.
  * `from` is where the findings came from: only the build's output holds
  * esbuild's and tsc's text forms (VERIFY-001 with a file); the diagnostics JSON is the
@@ -361,7 +362,9 @@ export function placeBuildFindings(findings: RawVerifyDiagnostic[], npmDir: stri
     const asPrinted = path.isAbsolute(d.file) || /^[A-Za-z]:[\\/]/.test(d.file) || NAMESPACED.test(d.file);
     const file = asPrinted ? d.file : path.resolve(npmDir, d.file);
     const esbuild = from === 'output' && d.code === VERIFY_BUILD_FAILED && !isTscError(d.message);
-    return { ...d, file, column: esbuild ? d.column + 1 : d.column };
+    if (!esbuild) return { ...d, file };
+    // esbuild counts bytes: the characters of the file's line (BB-202).
+    return { ...d, file, column: esbuildColumn(d.column, NAMESPACED.test(d.file) ? null : sourceLine(file, d.line)) };
   });
 }
 
@@ -1105,7 +1108,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     // (BB-025, D62d): the run that holds them answers CLI-013 below.
     safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
-    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true });
+    // One run per cargo target folder too (BB-203): the lock of the folder cargo builds into, when it is not target/.
+    const shared = sources.rust ? sharedTarget(project.root, env) : null;
+    if (shared) safeTarget(shared.dir, TARGET_LOCK_REL, { allowHardLinks: true });
+    const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true, ...(shared ? { targetLock: shared.lock } : {}) });
     let manifest: Manifest | null = null;
     let complete = false;
     // A forwarded signal stopped the session: run no further level.
@@ -1117,12 +1123,22 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       } catch (err) {
         // The lock and the pidfile could not be created under target/forma-cli
         // (a read-only app root or folder): the environment, CLI-019 (BB-023, D62c).
+        // The cargo target folder's lock (BB-203) names that folder: it is the one that refused.
         if (isPermissionError(err)) {
           const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
+          const at = (err as NodeJS.ErrnoException).path;
+          const inShared = shared && typeof at === 'string' && isInsideRel(path.relative(shared.dir, at)) && !isInsideRel(path.relative(path.dirname(pidfileFor(project.root)), at));
+          if (inShared) throw new CliRefusal('CLI-019', `forma verify cannot create its lock in the cargo target folder ${projectPath(shared.dir, { root: project.root })}${why}`);
           throw new CliRefusal('CLI-019', `forma verify cannot create its lock and pidfile in ${path.posix.dirname(PIDFILE_REL)}/${why}`);
         }
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
+        if (shared && err.file === shared.lock) {
+          // The app's own lock is this run's: the holder is a run of another app folder. The folder is
+          // named with where it came from, so the next line can be run where projectPath hides it.
+          const held = `${TARGET_LOCK_REL} in the cargo target folder ${projectPath(shared.dir, { root: project.root })} (${shared.from})`;
+          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) of another app folder holds ${held}, which this run builds into too`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
+        }
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
       }
@@ -1282,6 +1298,24 @@ export function exitFor(data: VerifyData, raw: RawVerifyDiagnostic[]): ExitCode 
 
 /** The pidfile of verify's process groups, relative to the app root. */
 const PIDFILE_REL = 'target/forma-cli/verify.pid';
+
+/** verify's lock in a cargo target folder that is not the app's target/ (BB-203), relative to that folder: the name the app's own has in target/. */
+const TARGET_LOCK_REL = 'forma-cli/verify.pid.lock';
+
+/**
+ * The cargo target folder verify full builds into (cargoTargetDir: the
+ * environment and the cargo configs), by its real path, verify's lock in it
+ * (BB-203), and what set it (the variable, or build.target-dir as cargoTargetDir
+ * reads it); null when it is the app's own target/, or cannot be worked out.
+ */
+function sharedTarget(root: string, env: NodeJS.ProcessEnv): { dir: string; lock: string; from: string } | null {
+  const at = cargoTargetDir(root, env);
+  if ('unknown' in at) return null;
+  const dir = realDir(at.dir);
+  if (dir === realDir(path.join(root, 'target'))) return null;
+  const from = env.CARGO_TARGET_DIR ? 'CARGO_TARGET_DIR' : env.CARGO_BUILD_TARGET_DIR ? 'CARGO_BUILD_TARGET_DIR' : 'build.target-dir of a cargo config';
+  return { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')), from };
+}
 
 /** The pidfile of verify's process groups in an app. */
 export function pidfileFor(root: string): string {

@@ -10,6 +10,13 @@ Seconds; runs nothing. The compiler, lint and TypeScript layers report findings 
 
 The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server at the app root, as `cargo run` does (also when you run verify in `admin/`), checks that every page's props bind, and sends one GET per route without a parameter in build.ts (open `/blog/:slug` yourself). An API or form route of main.rs is not requested: try it yourself with `curl`, or in a test. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
 
+A route of a navigation group (native-router) gets two requests from verify full: a plain GET and a GET with `Accept: application/vnd.forma.navigation+json`, and both answer 200. For one it did not request, send both yourself, with the server running:
+
+```sh
+curl -i http://127.0.0.1:<port>/blog/first-post
+curl -i -H 'Accept: application/vnd.forma.navigation+json' http://127.0.0.1:<port>/blog/first-post
+```
+
 To see the app yourself: `cargo run` at the app root, in the background, then open the address on its `FORMA_LISTENING` line. `FORMA_PORT` sets the port (`0` picks a free one). Without it the port is 3000; where another app holds that, yours stops ("Address already in use") and the page you see is the other one's.
 
 ## 3. Rust unit tests: `cargo test --locked`
