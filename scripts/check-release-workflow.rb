@@ -25,8 +25,45 @@ VERIFY = 'bash scripts/release-artifacts.sh verify "$RUNNER_TEMP/release" "$RECO
 NEEDS = {
   'check' => [], 'engines' => ['check'], 'pack' => ['check'], 'verify' => %w[check pack],
   'publish-crates' => %w[check pack engines verify], 'publish-npm' => %w[check pack engines verify publish-crates],
-  'record' => %w[check pack engines verify publish-crates publish-npm]
+  'record' => %w[check pack engines verify publish-crates publish-npm],
+  'cli-qualify' => [], 'cli-publish' => %w[cli-qualify]
 }.freeze
+# FORMA-377 (agent tooling plan step 4.1, D10): a cli-v3.2.N tag releases
+# @getforma/cli alone. `check` roots every runtime job, so its tag condition
+# keeps the whole runtime pipeline off a cli-v* run; the two CLI jobs carry the
+# opposite condition and share no dependency with the runtime jobs.
+TAGS = ['v*', 'cli-v*'].freeze
+RUNTIME_TAG = "startsWith(github.ref, 'refs/tags/v')".freeze
+CLI_TAG = "startsWith(github.ref, 'refs/tags/cli-v')".freeze
+CLI_JOBS = %w[cli-qualify cli-publish].freeze
+CLI_QUALIFY_RUN = 'node packages/cli/scripts/qualify-bridge.mjs --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/cli"'.freeze
+CLI_QUALIFY_ACTIONS = %w[actions/checkout actions/setup-node dtolnay/rust-toolchain actions/upload-artifact].freeze
+CLI_UPLOAD = { 'name' => 'cli-packed', 'path' => '${{ runner.temp }}/cli/', 'if-no-files-found' => 'error', 'overwrite' => true }.freeze
+CLI_DOWNLOAD = { 'name' => 'cli-packed', 'path' => '${{ runner.temp }}/cli', 'digest-mismatch' => 'error' }.freeze
+# Only the first @getforma/cli publish (tag cli-v3.2.1) may use a one-time scoped token
+# (docs/RELEASING.md), read only by the exact publish step below; every later cli-v*
+# tag gets an empty value and publishes through OIDC or fails.
+CLI_BOOTSTRAP = "${{ github.ref == 'refs/tags/cli-v3.2.1' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}".freeze
+CLI_PUBLISH_ENV = { 'TARBALL_SHA256' => '${{ needs.cli-qualify.outputs.tarball-sha256 }}', 'NPM_BOOTSTRAP_TOKEN' => CLI_BOOTSTRAP }.freeze
+CLI_PUBLISH_RUN = <<~'SH'.freeze
+  tarball="$RUNNER_TEMP/cli/getforma-cli-${GITHUB_REF_NAME#cli-v}.tgz"
+  echo "$TARBALL_SHA256  $tarball" | sha256sum --check --strict
+  if [ -n "$NPM_BOOTSTRAP_TOKEN" ]; then
+    echo "Publishing with the one-time bootstrap token (first publish only)"
+    config="$RUNNER_TEMP/cli-bootstrap-npmrc"
+    trap 'rm -f "$config"' EXIT
+    # npm expands the literal ${NODE_AUTH_TOKEN} reference; the file never holds the token.
+    # shellcheck disable=SC2016
+    (umask 077 && printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' 'registry=https://registry.npmjs.org/' > "$config")
+    NODE_AUTH_TOKEN="$NPM_BOOTSTRAP_TOKEN" NPM_CONFIG_USERCONFIG="$config" npm publish "$tarball" --ignore-scripts --provenance --access public
+  elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+    echo "Publishing with trusted publishing (OIDC)"
+    npm publish "$tarball" --ignore-scripts --provenance --access public
+  else
+    echo "::error::neither NPM_BOOTSTRAP_TOKEN nor an OIDC id-token is available; nothing published"
+    exit 1
+  fi
+SH
 ACTIONS = %w[actions/checkout actions/setup-node actions/download-artifact dtolnay/rust-toolchain rust-lang/crates-io-auth-action].freeze
 P17_RUN = "mkdir \"$RUNNER_TEMP/p17\"\nnode scripts/verify-release-set.mjs \"$RUNNER_TEMP/release\" \"$RUNNER_TEMP/p17/p17.json\"\n".freeze
 P17_RECORD = {
@@ -86,10 +123,10 @@ end
 def violations(doc)
   out = []
   return ['W0 workflow must be a mapping'] unless doc.is_a?(Hash)
-  out << 'T1 only v* tag pushes may trigger releases' unless doc['on'] == { 'push' => { 'tags' => ['v*'] } }
+  out << 'T1 only v* and cli-v* tag pushes may trigger releases' unless doc['on'] == { 'push' => { 'tags' => TAGS } }
   out << 'T2 publishing must never cancel another run' unless doc.dig('concurrency', 'cancel-in-progress') == false
   jobs = doc.fetch('jobs', {})
-  return out + ['J1 exact seven-job release pipeline required'] unless jobs.is_a?(Hash) && jobs.keys.sort == NEEDS.keys.sort
+  return out + ['J1 exact seven-job runtime and two-job CLI release pipeline required'] unless jobs.is_a?(Hash) && jobs.keys.sort == NEEDS.keys.sort
   out << 'P1 top-level permissions are forbidden' if doc.key?('permissions')
   [doc, *jobs.values].each do |holder|
     shell = holder.dig('defaults', 'run', 'shell')
@@ -97,7 +134,7 @@ def violations(doc)
   end
   jobs.each do |name, job|
     out << "J2 #{name} dependency graph changed" unless Array(job['needs']).sort == NEEDS[name].sort
-    want = if PUBLISH.key?(name)
+    want = if PUBLISH.key?(name) || name == 'cli-publish'
              { 'contents' => 'read', 'id-token' => 'write' }
            elsif name == 'record'
              { 'contents' => 'write', 'actions' => 'read' }
@@ -111,7 +148,8 @@ def violations(doc)
     if name == 'engines'
       out << 'B1 all three engines must run from this tagged commit without inputs or secrets' unless job['uses'] == './.github/workflows/e2e-engines.yml' && (job.keys - %w[needs permissions uses]).empty?
     end
-    out << "E2 #{name} cannot skip a gate" if job.key?('if') && !PUBLISH.key?(name)
+    # check's and the CLI jobs' only condition is the tag split, pinned by J5.
+    out << "E2 #{name} cannot skip a gate" if job.key?('if') && !PUBLISH.key?(name) && name != 'check' && !CLI_JOBS.include?(name)
     steps(job).each do |step|
       # Only this exact diagnostic upload may run after failure. The failed verify
       # job still blocks every downstream publisher; its success record is not run.
@@ -179,6 +217,42 @@ def violations(doc)
     expected_actions << 'actions/download-artifact'
     expected_actions << 'rust-lang/crates-io-auth-action' if registry == 'crates'
     out << "D1 #{name} action sequence changed" unless steps(job).map { |s| action(s) }.reject(&:empty?) == expected_actions
+  end
+  out << 'J5 check must run only on v* tags, keeping every runtime job off cli-v*' unless jobs['check']['if'] == RUNTIME_TAG
+  CLI_JOBS.each { |name| out << "J5 #{name} must run only on cli-v* tags" unless jobs[name]['if'] == CLI_TAG }
+  # B11: the CLI bootstrap token reaches only the exact CLI publish step.
+  [doc, *jobs.values].each do |holder|
+    out << 'B11 CLI bootstrap token cannot be inherited by jobs' if holder.fetch('env', {}).to_json.include?('NPM_BOOTSTRAP_TOKEN')
+  end
+  jobs.each do |name, job|
+    steps(job).each do |step|
+      next if name == 'cli-publish' && step['run'] == CLI_PUBLISH_RUN && step['env'] == CLI_PUBLISH_ENV
+      out << "B11 CLI bootstrap token leaked into #{name}" if step.to_json.include?('NPM_BOOTSTRAP_TOKEN')
+    end
+  end
+  qualify = jobs['cli-qualify']
+  out << 'K12 cli-qualify must run the complete bridge qualification on the tag, bug bash included' unless steps(qualify).map { |s| s['run'] }.compact == [CLI_QUALIFY_RUN] &&
+                                                                                                         steps(qualify).any? { |s| s['run'] == CLI_QUALIFY_RUN && s['id'] == 'qualify' && !s.key?('env') }
+  out << 'K12 cli-qualify action sequence changed' unless steps(qualify).map { |s| action(s) }.reject(&:empty?) == CLI_QUALIFY_ACTIONS
+  steps(qualify).each do |s|
+    a = action(s)
+    out << 'K12 cli-qualify needs this tagged commit with full history (main ancestry) and no credentials' if a == 'actions/checkout' && s['with'] != { 'persist-credentials' => false, 'fetch-depth' => 0 }
+    out << 'K12 cli-qualify uses the release toolchain' if a == 'dtolnay/rust-toolchain' && s['with'] != { 'toolchain' => '1.93.1' }
+    out << "K12 cli-qualify upload must be this run's qualified tarball" if a == 'actions/upload-artifact' && s['with'] != CLI_UPLOAD
+    out << 'C1 cli-qualify must restore no cache' if a.match?(/cache/i) || s.fetch('with', {}).key?('cache')
+  end
+  out << 'K12 cli-qualify must hand its tarball digest to the publisher' unless qualify['outputs'] == { 'tarball-sha256' => '${{ steps.qualify.outputs.tarball-sha256 }}' }
+  publisher = jobs['cli-publish']
+  out << 'J4 cli-publish registry environment missing or changed' unless publisher['environment'] == 'npm-publish'
+  out << 'R1 cli-publish must use the hosted runner' unless publisher['runs-on'] == 'ubuntu-latest'
+  out << 'E4 cli-publish checks/publish must be the exact complete step, no other command or dependency code' unless steps(publisher).map { |s| s['run'] }.compact == [CLI_PUBLISH_RUN]
+  out << 'B11 cli-publish must read only the qualified digest and the bootstrap secret' unless steps(publisher).any? { |s| s['run'] == CLI_PUBLISH_RUN && s['env'] == CLI_PUBLISH_ENV }
+  out << 'D1 cli-publish action sequence changed' unless steps(publisher).map { |s| action(s) }.reject(&:empty?) == %w[actions/checkout actions/setup-node actions/download-artifact]
+  steps(publisher).each do |s|
+    a = action(s)
+    out << 'D4 cli-publish checkout must be this tagged commit without credentials' if a == 'actions/checkout' && s['with'] != { 'persist-credentials' => false }
+    out << "A1 cli-publish may download only this run's qualified tarball" if a == 'actions/download-artifact' && s['with'] != CLI_DOWNLOAD
+    out << 'C1 cli-publish must restore no cache' if a.match?(/cache/i) || s.fetch('with', {}).key?('cache')
   end
   required = {
     'check' => 'node scripts/check-release-ci.mjs',
@@ -378,6 +452,31 @@ if ARGV.include?('--self-test') && errors.empty?
   end
   seeds = [
     ['branch trigger', 'T1', ->(d) { d['on']['push']['branches'] = ['main'] }],
+    ['a third tag pattern', 'T1', ->(d) { d['on']['push']['tags'] << 'x*' }],
+    ['cli-v* tag reaches the runtime pipeline', 'J5', ->(d) { d['jobs']['check'].delete('if') }],
+    ['runtime pipeline skipped on its own tags', 'J5', ->(d) { d['jobs']['check']['if'] = 'false' }],
+    ['runtime pipeline gated by a status function', 'J5', ->(d) { d['jobs']['check']['if'] = "always() && #{RUNTIME_TAG}" }],
+    ['CLI qualification on runtime tags', 'J5', ->(d) { d['jobs']['cli-qualify']['if'] = RUNTIME_TAG }],
+    ['CLI publish without its tag condition', 'J5', ->(d) { d['jobs']['cli-publish'].delete('if') }],
+    ['CLI publish before qualification', 'J2', ->(d) { d['jobs']['cli-publish']['needs'] = [] }],
+    ['CLI publish waits on a runtime job', 'J2', ->(d) { d['jobs']['cli-publish']['needs'] << 'check' }],
+    ['runtime job waits on the CLI', 'J2', ->(d) { d['jobs']['pack']['needs'] << 'cli-qualify' }],
+    ['OIDC on CLI qualification', 'P2', ->(d) { d['jobs']['cli-qualify']['permissions']['id-token'] = 'write' }],
+    ['CLI publish environment missing', 'J4', ->(d) { d['jobs']['cli-publish'].delete('environment') }],
+    ['CLI qualification skips the bug bash', 'K12', ->(d) { d['jobs']['cli-qualify']['steps'].find { |s| s['run'] }['run'] += ' --skip-e2e' }],
+    ['CLI qualification limits the bug bash', 'K12', ->(d) { d['jobs']['cli-qualify']['steps'].find { |s| s['run'] }['run'] += ' --e2e-apps minimal' }],
+    ['CLI qualification ignores failure', 'E1', ->(d) { d['jobs']['cli-qualify']['steps'].find { |s| s['run'] }['continue-on-error'] = true }],
+    ['CLI qualification without main history', 'K12', ->(d) { d['jobs']['cli-qualify']['steps'][0]['with'].delete('fetch-depth') }],
+    ['CLI publish runs another command', 'E4', ->(d) { d['jobs']['cli-publish']['steps'] << { 'run' => 'npm -g install foo' } }],
+    ['CLI publish skips the digest check', 'E4', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['run'].sub!(/^echo .*--strict\n/, '') }],
+    ['CLI artifact from another run', 'A1', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| action(s) == 'actions/download-artifact' }['with']['run-id'] = '123' }],
+    ['CLI bootstrap token in the workflow env', 'B11', ->(d) { d['env']['NODE_AUTH_TOKEN'] = CLI_BOOTSTRAP }],
+    ['CLI bootstrap token in the publish job env', 'B11', ->(d) { d['jobs']['cli-publish']['env'] = { 'NPM_BOOTSTRAP_TOKEN' => CLI_BOOTSTRAP } }],
+    ['CLI bootstrap token in qualification', 'B11', ->(d) { d['jobs']['cli-qualify']['steps'].find { |s| s['run'] }['env'] = { 'NPM_BOOTSTRAP_TOKEN' => CLI_BOOTSTRAP } }],
+    ['CLI bootstrap token in a runtime publisher', 'B11', ->(d) { d['jobs']['publish-npm']['steps'][0]['env'] = { 'TOKEN' => CLI_BOOTSTRAP } }],
+    ['CLI publish step reads another environment', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env'].delete('NPM_BOOTSTRAP_TOKEN') }],
+    ['CLI bootstrap token on every cli-v* tag', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env']['NPM_BOOTSTRAP_TOKEN'] = '${{ secrets.NPM_BOOTSTRAP_TOKEN }}' }],
+    ['CLI bootstrap token on a later cli-v* tag', 'B11', ->(d) { d['jobs']['cli-publish']['steps'].find { |s| s['run'] }['env']['NPM_BOOTSTRAP_TOKEN'] = CLI_BOOTSTRAP.sub('cli-v3.2.1', 'cli-v3.2.2') }],
     ['dispatch trigger', 'T1', ->(d) { d['on']['workflow_dispatch'] = nil }],
     ['cancelling release', 'T2', ->(d) { d['concurrency']['cancel-in-progress'] = true }],
     ['new ungated job', 'J1', ->(d) { d['jobs']['other'] = {} }],
@@ -426,6 +525,6 @@ abort(errors.join("\n")) unless errors.empty?
 ready = MILESTONES.select do |name|
   MILESTONES[0..MILESTONES.index(name)].all? { |m| contracts['milestones'][m]['gates'].all? { |ticket, g| g['status'] == 'done' || (name == 'final' && (soak_deferral?(contracts['version'], m, ticket, g) || final_waiver?(contracts['version'], m, ticket, g))) } }
 end
-puts "release workflow: tag → exact CI → (locked pack → P17) alongside three engines → crates → npm → record; both verification gates required before publication; credential jobs constrained; milestones ready to publish: #{ready.empty? ? 'none' : ready.join(', ')}"
+puts "release workflow: tag → exact CI → (locked pack → P17) alongside three engines → crates → npm → record; both verification gates required before publication; credential jobs constrained; cli-v* → bridge qualification → @getforma/cli only; milestones ready to publish: #{ready.empty? ? 'none' : ready.join(', ')}"
 puts 'FORMA-145 soak: deferred after final 3.0.0 under L-66-QUOTA; zero active credit, not passed' if contracts.dig('milestones', 'final', 'gates', 'FORMA-145 soak', 'status') == 'deferred'
 puts '3.2 final: active soak and new N7 campaign waived; zero active credit, neither passed, no future soak promise' if contracts.dig('milestones', 'final', 'gates', 'FORMA-145 soak', 'status') == 'waived'

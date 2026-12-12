@@ -1,0 +1,61 @@
+name: CLI bridge
+
+# The @getforma/cli bridge qualification (FORMA-377, agent tooling plan step 4.1;
+# P4's "cli-bridge is green on 3 OSes"). It runs scripts/qualify-bridge.mjs, the
+# same checks release.yml's cli-qualify job runs on a cli-v3.2.N tag, against the
+# packed tarball on the three operating systems users run agents on. The bug bash
+# is limited to the minimal app here to fit a pull request's time; the release
+# tag runs every app. Only changes to packages/cli (or this file) start it, so it
+# is not a required check: a path-filtered required check would stay pending.
+on:
+  pull_request:
+    branches: [main, merge/forma-stack, codex/forma-upgrade-review]
+    paths:
+      - 'packages/cli/**'
+      - '.github/workflows/cli-bridge.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/cli/**'
+      - '.github/workflows/cli-bridge.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli-bridge:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # Install, build, pack and the tarball checks take under a minute locally;
+    # the bug bash's minimal app compiles its Rust once (several minutes cold,
+    # most on Windows).
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: packages/cli/npm-shrinkwrap.json
+      # The packed knowledge/3.2.0 is checked against tag v3.2.0 (plan D41); the
+      # checkout is shallow and tagless, so fetch that one tag first.
+      - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
+      # The bug bash compiles the minimal app's Rust: pin the toolchain cli-qualify
+      # uses, so pull requests build with the release's Rust, not the runner image's.
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: '1.93.1'
+      - name: Qualify the packed @getforma/cli tarball
+        run: node packages/cli/scripts/qualify-bridge.mjs --e2e-apps minimal --out "$RUNNER_TEMP/cli"
