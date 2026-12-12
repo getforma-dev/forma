@@ -1134,8 +1134,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
         if (!(err instanceof SessionBusy)) throw err;
         // Refused before anything is stopped or started; the other run's pidfile stays as it is.
         if (shared && err.file === shared.lock) {
-          const held = `${TARGET_LOCK_REL} in the cargo target folder ${projectPath(shared.dir, { root: project.root })}`;
-          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}, which this run builds into`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
+          // The app's own lock is this run's: the holder is a run of another app folder. The folder is
+          // named with where it came from, so the next line can be run where projectPath hides it.
+          const held = `${TARGET_LOCK_REL} in the cargo target folder ${projectPath(shared.dir, { root: project.root })} (${shared.from})`;
+          throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) of another app folder holds ${held}, which this run builds into too`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
         }
         const held = path.relative(project.root, err.file || pidfileFor(project.root)).split(path.sep).join('/');
         throw new CliRefusal('CLI-013', `forma verify (pid ${err.owner}) holds ${held}`, [VERIFY_NEXT.busy(err.owner, held)], { pid: err.owner });
@@ -1302,15 +1304,17 @@ const TARGET_LOCK_REL = 'forma-cli/verify.pid.lock';
 
 /**
  * The cargo target folder verify full builds into (cargoTargetDir: the
- * environment and the cargo configs), by its real path, and verify's lock in
- * it (BB-203); null when it is the app's own target/, or cannot be worked out.
+ * environment and the cargo configs), by its real path, verify's lock in it
+ * (BB-203), and what set it (the variable, or build.target-dir as cargoTargetDir
+ * reads it); null when it is the app's own target/, or cannot be worked out.
  */
-function sharedTarget(root: string, env: NodeJS.ProcessEnv): { dir: string; lock: string } | null {
+function sharedTarget(root: string, env: NodeJS.ProcessEnv): { dir: string; lock: string; from: string } | null {
   const at = cargoTargetDir(root, env);
   if ('unknown' in at) return null;
   const dir = realDir(at.dir);
   if (dir === realDir(path.join(root, 'target'))) return null;
-  return { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')) };
+  const from = env.CARGO_TARGET_DIR ? 'CARGO_TARGET_DIR' : env.CARGO_BUILD_TARGET_DIR ? 'CARGO_BUILD_TARGET_DIR' : 'build.target-dir of a cargo config';
+  return { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')), from };
 }
 
 /** The pidfile of verify's process groups in an app. */

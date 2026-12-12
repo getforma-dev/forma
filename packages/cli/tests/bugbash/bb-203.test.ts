@@ -55,6 +55,8 @@ describe.skipIf(!POSIX)('BB-203: one verify per cargo target folder', () => {
     expect(refusal.exit).toBe(3);
     expect(refusal.message).toContain('shared-target');
     expect(refusal.message).toContain(String(owner));
+    // The next line says where the folder came from: projectPath hides a folder outside the app.
+    expect(refusal.next.join('\n')).toContain('CARGO_TARGET_DIR');
     expect(existsSync(marker)).toBe(false);
     // Nor does it hold the app's lock.
     expect(existsSync(path.join(root, 'target', 'forma-cli', 'verify.pid.lock'))).toBe(false);
