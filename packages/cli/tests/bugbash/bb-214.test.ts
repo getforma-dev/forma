@@ -25,6 +25,12 @@ describe('BB-214: an event handler is no unknown attribute', () => {
     expect(fix).not.toContain('remove');
   });
 
+  it("a wrong case TypeScript corrects (onMousemove, 'Did you mean onMouseMove'): that spelling first", () => {
+    const fix = typesCatalogue('TS2322', `${lacking('onMousemove', 'HTMLAttributes<HTMLDivElement>')} Did you mean 'onMouseMove'?`).fix;
+    expect(fix).toContain('onMouseMove');
+    expect(fix.indexOf('onMouseMove')).toBeLessThan(fix.indexOf('jsx.d.ts'));
+  });
+
   it('control: an on-name that is no event is still to be corrected or removed', () => {
     const fix = typesCatalogue('TS2322', lacking('onFrobnicate', 'HTMLAttributes<HTMLDivElement>')).fix;
     expect(fix).toContain('remove');
