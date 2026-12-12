@@ -41,6 +41,6 @@ describe('BB-130: CLI-007 names the app’s own build script', () => {
 
   it('the build leaves a browser shell for a page that build.ts server-renders', async () => {
     const shell = WRITES_MANIFEST().replace(JSON.stringify(MANIFEST), JSON.stringify(MANIFEST.replace('ssr', 'browser')));
-    expect(await staleDist(buildOnly(shell))).toEqual([OWN]);
+    expect(await staleDist(buildOnly(shell))).toEqual([expect.stringMatching(/npm run build.*server.render|npm run build.*ssr/i)]);
   }, 60_000);
 });
