@@ -246,16 +246,17 @@ function pinnedCrates(project: Project, minor: string): string[] {
 
 /**
  * The answer for an app whose own packages are at different Forma minors, as
- * read; null when they agree, or no crate was read (BB-116). No CLI can match
- * such an app, so no line names another one: an npm side that is apart, or
- * behind the CLI, is brought to the CLI's minor; else Cargo.lock is brought to
- * npm's version, after the crates that Cargo.toml pins elsewhere.
+ * read; null when they agree (BB-116). No CLI can match such an app, so no
+ * line names another one: an npm side that is apart, or behind the CLI, is
+ * brought to the CLI's minor; else Cargo.lock is brought to npm's version,
+ * after the crates that Cargo.toml pins elsewhere. With no crate read (BB-211),
+ * an npm package ahead of the CLI is answered by the CLI for its minor.
  */
 function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
-  if (crates.length === 0) return null;
   const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
   if (minors.size < 2) return null;
   const cliMinor = majorMinor(cliVersion) ?? '';
+  if (crates.length === 0 && [...minors].some((minor) => compareMinor(minor, cliMinor) > 0)) return null;
   const npmMinor = projectMinor(npm[0].version);
   const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
   const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
@@ -264,13 +265,14 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
   const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
-  // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
-  if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
+  // this one. With no crate, that line is the CLI that is answering, and changes nothing (BB-211).
+  if (old && npmIsOff && crates.length > 0) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
   const pinned = npmIsOff ? [] : pinnedCrates(project, npmMinor);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
     next: [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
-    message: `Forma versions differ: npm has ${sideInText(npm)} and Cargo.lock has ${sideInText(crates)}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
+    message: `Forma versions differ: npm has ${sideInText(npm)}${crates.length > 0 ? ` and Cargo.lock has ${sideInText(crates)}` : ''}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
   };
 }
 
@@ -368,6 +370,51 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
   });
 }
 
+/** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
+const NAMED_FILES_OF = ['@getforma/core', '@getforma/build', '@getforma/compiler', 'typescript'] as const;
+
+/** Of those, the ones an app's own code imports, whose exports' types conditions TypeScript reads (BB-210). */
+const APP_IMPORTS: ReadonlySet<string> = new Set(['@getforma/core', '@getforma/build']);
+
+/**
+ * BB-210: the first file that a package the CLI gates or loads names in its
+ * package.json (types, typings, main or an exports target) and that is not
+ * there, as [package, file]; null when each one is. npm writes a package.json
+ * before the files it names, so a missing one is an install npm never finished.
+ */
+function unfinishedInstall(npmDir: string): [string, string] | null {
+  for (const name of NAMED_FILES_OF) {
+    const dir = path.join(npmDir, 'node_modules', name);
+    const read = readJsonFile(path.join(dir, 'package.json'));
+    if (!read.ok || read.value === null || typeof read.value !== 'object') continue;
+    const pkg = read.value as Record<string, unknown>;
+    const named: string[] = [];
+    // Within exports, a types condition is looked for in a package the app's
+    // own code imports: TypeScript reads a subpath's types condition
+    // (@getforma/core/http) and no other file for it. The compiler and
+    // typescript the CLI loads at run time, where no types condition is read.
+    const typesRead = APP_IMPORTS.has(name);
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') named.push(value);
+      else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) if (typesRead || key !== 'types') collect(inner);
+    };
+    collect([pkg.types, pkg.typings, pkg.main]);
+    collect(pkg.exports);
+    for (const file of named) {
+      // A subpath pattern names no one file; a name out of the package is not looked for.
+      const at = path.resolve(dir, file);
+      if (file.includes('*') || !isInsideRel(path.relative(dir, at))) continue;
+      try {
+        statSync(at);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return [name, file];
+      }
+    }
+  }
+  return null;
+}
+
 /** The info line for crate versions that were not compared (BB-166). */
 const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a Cargo.toml in a folder above the app, cargo may use another Cargo.lock";
 
@@ -432,6 +479,16 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
+  }
+  const unfinished = unfinishedInstall(project.npmDir);
+  if (unfinished !== null) {
+    const line = existsSync(path.join(project.npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
+    throw new CliRefusal(
+      'CLI-003',
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${line} in ${where}`,
+      [line],
+      { dir: project.npmDir, untrusted_fields: ['dir'] },
+    );
   }
   for (const name of OPTIONAL) {
     const line = notRead.get(name);

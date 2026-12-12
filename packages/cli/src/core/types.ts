@@ -50,7 +50,7 @@ import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
 import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
-import { standardAttribute, svgSpelling } from './html-attributes.js';
+import { eventHandler, standardAttribute, svgSpelling } from './html-attributes.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
 import { shownVersion } from './versions.js';
 import { isInsideRel, projectPath, projectText, stripUnsafe, type CatalogueEntry, type LayerState, type RawDiagnostic } from './render.js';
@@ -98,6 +98,18 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | (
     codes: ['TS2322'],
     message: (message) => standardAttribute(lackingAttribute(message) ?? '', onSvgType(message)),
     fix: "Forma 3.2's JSX types lack some standard attributes; use the spelling TypeScript suggests, or declare it in admin/src/jsx.d.ts as `forma docs recipes/form-post` shows",
+  },
+  {
+    // An event handler Forma wires that its types lack (onToggle, onDragStart): kept, and declared (BB-214).
+    codes: ['TS2322'],
+    message: (message) => eventHandler(lackingAttribute(message) ?? ''),
+    fix: (message) => {
+      const name = lackingAttribute(message);
+      // A spelling TypeScript suggests (onMousemove: 'Did you mean onMouseMove?') is the fix it names first.
+      const suggested = /Did you mean '([A-Za-z][\w-]*)'\?/.exec(message)?.[1];
+      const wired = `Forma wires ${name} as an event handler, but its JSX types lack it: keep it, and declare it on HTMLAttributes in admin/src/jsx.d.ts as a function (${name}?: (e: Event) => void), as \`forma docs recipes/form-post\` shows`;
+      return suggested === undefined ? wired : `Write it ${suggested}, the spelling TypeScript suggests. If ${name} is the one you mean, ${wired}`;
+    },
   },
   {
     // Any other name there (React's key and defaultValue, a misspelt name): the page would ship it dead (BB-197).

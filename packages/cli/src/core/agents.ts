@@ -156,6 +156,11 @@ function linesOf(view: string): Line[] {
   return out;
 }
 
+/** `bytes` with each CRLF as LF; every other byte as it is (latin1 maps each byte to one character and back). */
+function foldEol(bytes: Buffer): Buffer {
+  return Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+}
+
 function eolOf(text: string): string {
   return text.includes('\r\n') ? '\r\n' : '\n';
 }
@@ -570,12 +575,13 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       steps.push(`--skill: ${client} has no project skill folder, so no skill was copied.`);
     } else {
       for (const file of skillFiles(dest)) {
-        // Compared as bytes (BB-050): a copy is current only when it is the shipped file byte for byte.
-        // A copy over the read cap is not the shipped one: it differs (CLI-009 below; BB-032).
+        // Compared as bytes (BB-050) with line ends folded, as the block is (BB-213): a copy is current only
+        // when it is the shipped file byte for byte but for CRLF. A copy over the read cap is not the
+        // shipped one: it differs (CLI-009 below; BB-032).
         const shipped = Buffer.from(file.text, 'utf8');
         const existing = readSafeBytes(root, file.rel);
         if (existing === null) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
-        else if (existing !== TOO_LARGE && existing.equals(shipped)) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
+        else if (existing !== TOO_LARGE && foldEol(existing).equals(foldEol(shipped))) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
         else {
           throw new CliRefusal(
             'CLI-009',

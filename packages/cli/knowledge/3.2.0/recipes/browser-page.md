@@ -95,6 +95,8 @@ const save = async () => {
 };
 ```
 
+After a refetch, a row whose key stays the same keeps its old content (an edited title) unless createList gets `{ updateOnItemChange: 'rerender' }`: `createList(() => reports.data() ?? [], r => r.id, renderRow, { updateOnItemChange: 'rerender' })`.
+
 In Rust, `.route("/api/reports", get(api_reports).post(add_report))`, where `add_report` takes `Json(new): Json<NewReport>`, a struct that derives `serde::Deserialize`.
 
 A timer goes in `createEffect`, and is cleared by `onCleanup` there. `refetch()` aborts a request that is still running, so a poll skips its tick while one runs:

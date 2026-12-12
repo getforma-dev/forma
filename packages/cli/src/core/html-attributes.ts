@@ -59,3 +59,27 @@ export function svgSpelling(name: string): string | null {
 export function standardAttribute(name: string, svg = true): boolean {
   return (svg ? NAMES : HTML_NAMES).has(fold(name)) || /^(?:aria|data)(?:-|[A-Z])./.test(name);
 }
+
+// BB-214: the events of HTML and the DOM, by name. Forma wires a prop named on
+// + any event (its runtime takes the name after on, lower-cased), but its JSX
+// types lack some handlers (onToggle, onClose, onDragStart).
+const EVENTS: ReadonlySet<string> = new Set(
+  `abort afterprint animationcancel animationend animationiteration animationstart auxclick beforecopy beforecut
+beforeinput beforematch beforepaste beforeprint beforetoggle beforeunload blur cancel canplay canplaythrough change
+click close command compositionend compositionstart compositionupdate contextlost contextmenu contextrestored copy
+cuechange cut dblclick drag dragend dragenter dragexit dragleave dragover dragstart drop durationchange emptied
+encrypted ended error focus focusin focusout formdata fullscreenchange fullscreenerror gotpointercapture
+hashchange input invalid keydown keypress keyup languagechange load loadeddata loadedmetadata loadend loadstart
+lostpointercapture message messageerror mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup
+offline online pagehide pagereveal pageshow pageswap paste pause play playing pointercancel pointerdown
+pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup popstate progress
+ratechange rejectionhandled reset resize scroll scrollend securitypolicyviolation seeked seeking select
+selectionchange selectstart slotchange stalled storage submit suspend timeupdate toggle touchcancel touchend
+touchmove touchstart transitioncancel transitionend transitionrun transitionstart unhandledrejection unload
+volumechange waiting wheel`.split(/\s+/),
+);
+
+/** Whether a JSX property name is an event handler as Forma writes one: on, then an event's name in camelCase (onToggle, onDragStart). */
+export function eventHandler(name: string): boolean {
+  return /^on[A-Z][A-Za-z]*$/.test(name) && EVENTS.has(name.slice(2).toLowerCase());
+}

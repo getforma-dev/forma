@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (DOC-29): recipes/browser-page section 5 says that after a refetch a row whose key stays the same
+  keeps its old content unless createList gets `{ updateOnItemChange: 'rerender' }`, with the one-line form.
+
+- Bug bash round 11 (BB-214): a TS2322 lacking name of the form on + an HTML or DOM event (onToggle, onDragStart)
+  gets the line to keep the handler and declare it in admin/src/jsx.d.ts as a function, as recipes/form-post shows;
+  only a name that is neither a standard attribute nor a handler is to be corrected or removed.
+
+- Bug bash round 11 (BB-213): a skill copy is compared with the shipped skill with line ends folded, as AGENTS.md and
+  CLAUDE.md are: a copy that differs only by CRLF is current and is not rewritten; any other difference stays CLI-009.
+
+- Bug bash round 11 (BB-212): a server code in free text (a plain stderr line, another logger's line) fails bind only
+  where the server did not listen, and pages only at ERROR level or where a page got no 200; else it is a warning.
+  In check --log a line that shows no level keeps its severity, as bb-042 pins.
+
+- Bug bash round 11 (BB-211): an app whose own Forma npm packages are at two minors gets the disagreement answer
+  with or without crates: each side named, and the npm line that brings the off packages to the CLI's minor,
+  never the install line of the CLI that is answering.
+
+- Bug bash round 11 (BB-210): an install npm never finished (@getforma/core, build, compiler or typescript lacks
+  a file its package.json names) is CLI-003, exit 3, naming the package and the file, before any layer runs;
+  next npm ci where a package-lock.json stands, npm install where none does.
+
 - Bug bash round 10 (DOC-28): a RENDER-601 whose message says 'owner reuse key requires' gets the key's rule
   first in its fix line (1 to 128 of A-Z a-z 0-9 - _ . :, never the route path), in check --log and verify full;
   recipes/add-layout gives the key's form.

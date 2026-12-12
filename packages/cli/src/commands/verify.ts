@@ -1022,7 +1022,9 @@ function pagesLine(pages: readonly string[], line: (names: string) => string): s
 
 /** What verify full makes of one server run: its findings, the bind and pages steps, and the next lines. */
 export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFile?: string }, catalogue: CatalogueLookup, st: RunState): void {
-  const fromOutput = parseServerOutput(r.stdout, r.stderr, ctx);
+  // BB-212: what the run showed, for a code the server printed in no fixed form.
+  const run = { listened: !r.exitedEarly && Boolean(r.url), pagesFailed: Boolean(r.died) || r.findings.some((d) => d.layer === 'serve' && d.severity === 'error') };
+  const fromOutput = parseServerOutput(r.stdout, r.stderr, { ...ctx, run });
   const bindErrors = fromOutput.filter((d) => d.layer === 'bind' && d.severity === 'error');
   st.diagnostics.push(...fromOutput, ...r.findings);
   st.printed = { step: r.exitedEarly || !r.url ? 'bind' : 'pages', lines: `${r.stdout}\n${r.stderr}`.split(/\r?\n/) };
