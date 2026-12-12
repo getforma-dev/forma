@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Bug bash round 12 (BB-217): quoted project text leaves the renderer well-formed, a lone surrogate as U+FFFD; the
+  --json writer and the MCP answers never write an unpaired \ud800-\udfff escape, so strict JSON readers take them.
+
+- Bug bash round 12 (BB-216): where admin/package.json declares @babel/traverse itself, BUILD-611's npm line is npm's
+  scoped override, which pins only the compiler's copy; the app's own dependency is no longer rewritten.
+
+- Bug bash round 12 (BB-215): info asks main.rs about every route of a page, not only the first: rust_route is false
+  when any is unserved (each named in the text and in rust_unrouted), unknown when one may be, true when all are. A cut
+  of routes says how many of those it left out are unserved; the layout note follows the first route, as the rule does.
+
 - Bug bash round 11 (DOC-29): recipes/browser-page section 5 says that after a refetch a row whose key stays the same
   keeps its old content unless createList gets `{ updateOnItemChange: 'rerender' }`, with the one-line form.
 
