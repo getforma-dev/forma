@@ -37,8 +37,8 @@ tested with.
 - `forma verify full` builds the frontend, runs `cargo build --locked`, starts
   the server and requests each route of build.ts that has no parameter. It is
   the done command.
-- `forma explain <CODE>` says why a code fires and how to fix it, with a
-  failing and a passing example (a runtime code: its documented example).
+- `forma explain <CODE>` gives the meaning and next step for a diagnostic.
+  It includes examples when the catalogue or bundled fixtures supply them.
 - `forma docs` reads the Forma 3.2 docs and eight recipes bundled with the
   CLI, with no network.
 - `forma agents` writes the Forma rules for coding agents into `AGENTS.md`,
@@ -67,8 +67,8 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
   over to that one (except `forma mcp`, which never does).
 - Exit statuses: 0 clean, 1 the tool failed, 2 error findings or a refusal,
   3 the environment is wrong. Notes and warnings never change the status.
-- Every refusal names its code and the next line to run. `forma explain`
-  explains each code. The README lists them.
+- Use `forma explain` to look up a refusal code. The README lists the
+  CLI codes and their next steps.
 - `--json` gives machine output, `--help` lists a command's flags.
 - Text read from the app (names, paths, log lines) is cleaned before it is
   printed. JSON output preserves valid Unicode. File locations are shown in
@@ -130,7 +130,8 @@ route with a parameter (such as `/blog/:slug`), and the other routes of
 - `--check` writes nothing and exits 2 when the files are missing or stale.
 - If the lockfile calls for a newer CLI than the one running, the command
   reports the stale install and leaves the agent files in place.
-- `--skill` also copies the `forma-stack` skill into `.claude/skills/`.
+- `--skill` installs the `forma-stack` project skill in `.claude/skills/`
+  for Claude Code or `.agents/skills/` for Codex.
 - All files are written, or none: a file it cannot write refuses before any
   change. It refuses to write through a symlink or a hard link (`CLI-017`).
 
