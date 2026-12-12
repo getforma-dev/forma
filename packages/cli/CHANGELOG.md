@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Explain answers the CLI’s own diagnostics before npm install and during a version mismatch. Runtime diagnostics still use the app’s version-matched knowledge.
+
 - Bug bash round 13 (BB-218): forma agents (and --check) run by a CLI older than the @getforma/cli the package-lock.json
   gives, or than AGENTS.md's cli= stamp, refuses CLI-003 (stale install, next npm ci in admin/); nothing is rewritten older.
 

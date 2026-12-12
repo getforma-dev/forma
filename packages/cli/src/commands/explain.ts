@@ -448,8 +448,10 @@ export const explainCommand: CommandSpec<typeof input, ExplainAnswer> = {
   input,
   caps: { writes: false, execs: false },
   run(args, ctx) {
-    const bundle = loadBundle(knowledgeVersionFor(ctx.cwd, ctx.cliVersion));
-    return { exit: EXIT.ok, data: explainOwnCode(bundle, args.code) ?? explainCode(bundle, args.code) };
+    const code = args.code.trim().toUpperCase();
+    const version = ownCodes().includes(code) ? ctx.cliVersion : knowledgeVersionFor(ctx.cwd, ctx.cliVersion);
+    const bundle = loadBundle(version);
+    return { exit: EXIT.ok, data: explainOwnCode(bundle, code) ?? explainCode(bundle, args.code) };
   },
   text: explainText,
 };
