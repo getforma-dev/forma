@@ -19,6 +19,8 @@
 
 ## [Unreleased]
 
+- Preserve the explanation and anchor of a retired Rust diagnostic when
+  generating a catalogue for a release that emitted it.
 - Guard router-created links with core's existing URL policy, including
   obfuscated executable schemes, while preserving caller-supplied documents.
 - Announce uncertain submission outcomes once and remove the unused

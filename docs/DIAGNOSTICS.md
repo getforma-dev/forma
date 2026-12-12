@@ -2,7 +2,9 @@
 
 The current [server-renderable subset and build diagnostic catalogue](../packages/compiler/docs/subset.md) live with the compiler. Native handler and browser runtime diagnostics remain below.
 
-The text for every Rust code (BIND, LOAD, MANIFEST, RENDER, HEAD and FRAME) is in [diagnostics-rust.json](diagnostics-rust.json): a change that adds, changes or retires a Rust code changes its row in the same commit, and `scripts/diagnostics-json.test.mjs` fails until the file's codes equal the code literals in `crates/*/src`. `node scripts/diagnostics-json.mjs [--ref <tag>] [--check]` joins it with the compiler's BUILD catalogue and the `FORMA_E_*` codes below into one JSON for `forma explain` and the site's diagnostics page; that output is generated, not committed.
+The text for Rust codes (BIND, LOAD, MANIFEST, RENDER, HEAD and FRAME) lives in [diagnostics-rust.json](diagnostics-rust.json). Its `codes` array must match the identifiers emitted by `crates/*/src`. Update the row in the same commit as the code. When removing a diagnostic, move its full row from `codes` to `retired` and keep its identifier reserved.
+
+`node scripts/diagnostics-json.mjs [--ref <tag>] [--check]` combines the Rust explanations with the compiler's BUILD catalogue and the `FORMA_E_*` codes below. Each ref includes only the Rust identifiers its source emits. A release from before retirement retains the original explanation and anchor for `forma explain` and the site's diagnostics page.
 
 Every `FORMA_E_*` code that a file under `packages/*/src` names (tests excluded) has one entry below: a `### FORMA_E_X Title` section with its why, its fix and an `#### Example`, or a row of the island adoption table with an example line under it. `packages/compiler/tests/conformance-coverage.test.ts` and `packages/cli/tests/runtime-codes.test.ts` fail until a new code has its entry, and while an entry names a code no source does.
 
