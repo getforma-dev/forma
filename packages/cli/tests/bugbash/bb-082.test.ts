@@ -56,14 +56,17 @@ describe('BB-082: info\'s SSR build line runs in the folder it was printed in', 
   it('in admin/ and below it: npm run build:ssr, with no --prefix', () => {
     const root = staleStack();
     for (const cwd of [path.join(root, 'admin'), path.join(root, 'admin', 'src'), path.join(root, 'admin', 'src', 'home')]) {
-      expect(infoNext(cwd), cwd).toEqual({ next: ['npm run build:ssr (the SSR build)'], last: 'next: npm run build:ssr (the SSR build)' });
+      expect(infoNext(cwd), cwd).toEqual({ next: ['npm run build:ssr'], last: 'next: npm run build:ssr' });
     }
   });
 
   it('at the app root it stays npm --prefix admin run build:ssr; in another folder of the app the prefix is relative to it', () => {
     const root = staleStack();
-    expect(infoNext(root).next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
-    expect(infoNext(path.join(root, 'src')).next).toEqual(['npm --prefix ../admin run build:ssr (the SSR build)']);
+    expect(infoNext(root)).toEqual({ next: ['npm --prefix admin run build:ssr'], last: 'next: npm --prefix admin run build:ssr' });
+    expect(infoNext(path.join(root, 'src')).next).toEqual(['npm --prefix ../admin run build:ssr']);
+    const nested = path.join(root, 'src', 'Workshop (west)');
+    mkdirSync(nested);
+    expect(infoNext(nested).next).toEqual(['npm --prefix ../../admin run build:ssr']);
   });
 
   it('a TS-only app: npm run build:ssr wherever it ran', () => {
@@ -72,7 +75,7 @@ describe('BB-082: info\'s SSR build line runs in the folder it was printed in', 
     write(path.join(root, 'build.ts'), BUILD_TS);
     write(path.join(root, 'src', 'home', 'app.tsx'), "import { mount } from '@getforma/core';\n");
     write(path.join(root, 'dist', 'manifest.json'), BROWSER_DIST);
-    for (const cwd of [root, path.join(root, 'src')]) expect(infoNext(cwd).next, cwd).toEqual(['npm run build:ssr (the SSR build)']);
+    for (const cwd of [root, path.join(root, 'src')]) expect(infoNext(cwd).next, cwd).toEqual(['npm run build:ssr']);
   });
 });
 

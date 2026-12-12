@@ -228,7 +228,7 @@ export function ssrBuildLine(project: Project, cwd: string): string {
     const read = readJsonFile(path.join(project.npmDir, 'package.json'));
     const pkg: unknown = read.ok ? read.value : null;
     if (isRecord(pkg) && isRecord(pkg.scripts) && typeof pkg.scripts['build:ssr'] === 'string') {
-      return `${npmLine(project, cwd, 'run build:ssr')} (the SSR build)`;
+      return npmLine(project, cwd, 'run build:ssr');
     }
   } catch {
     // No readable package.json: the generic line.

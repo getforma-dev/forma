@@ -136,9 +136,9 @@ describe('info: pages and modes', () => {
       ['home', 'ssr', 'browser', 'CLI-007'],
       ['about', 'ssr', 'browser', 'CLI-007'],
     ]);
-    expect(r.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
+    expect(r.data.next).toEqual(['npm --prefix admin run build:ssr']);
     expect(r.text).toContain('flag: CLI-007 (Stale or browser-mode dist for an SSR page): page home is declared ssr but the last build left it in browser mode');
-    expect(r.text.split('\n').at(-1)).toBe('next: npm --prefix admin run build:ssr (the SSR build)');
+    expect(r.text.split('\n').at(-1)).toBe('next: npm --prefix admin run build:ssr');
   });
 
   it('a route with mode ssr but no ir counts as browser; without a build:ssr script the generic next line', () => {
@@ -419,7 +419,7 @@ describe('info: D45, a flag never fails info', () => {
     expect(first.exit).toBe(0);
     within(first);
     expect(first.data.pages?.every((p) => p.flag === 'CLI-007')).toBe(true);
-    expect(first.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)', `forma info --cursor ${first.data.cursor}`]);
+    expect(first.data.next).toEqual(['npm --prefix admin run build:ssr', `forma info --cursor ${first.data.cursor}`]);
     let cursor = first.data.cursor;
     let last = first;
     while (cursor !== undefined) {
@@ -427,6 +427,6 @@ describe('info: D45, a flag never fails info', () => {
       expect(last.exit).toBe(0);
       cursor = last.data.cursor;
     }
-    expect(last.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
+    expect(last.data.next).toEqual(['npm --prefix admin run build:ssr']);
   });
 });
