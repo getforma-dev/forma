@@ -100,6 +100,11 @@ Every refusal names its code and the next line to run, and
 `forma explain <CODE>` explains each one. The next line a command prints is
 written for the fault and the folder at hand; the table gives each code's
 general one.
+Check and verify findings for CHECK, VERIFY and CLI codes also include a
+`doc.see` command, such as `forma explain CHECK-102`.
+
+When Forma dependencies are missing, run `npm ci` if the install directory
+contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
@@ -137,12 +142,8 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 ## Development
 
-**Release state: Unreleased.** `package.json` is marked `private` until the
-release wiring lands (plan step 4.1), so the install lines above do not work
-from npm yet. The change that removes `private` removes this paragraph too
-(`tests/readme.test.ts` fails until it does). The package stays outside the
-repository's npm workspaces until 3.3.0, with its own `npm-shrinkwrap.json`
-and CI job.
+The package stays outside the repository's npm workspaces until 3.3.0, with
+its own `npm-shrinkwrap.json` and CI job.
 
 ```sh
 npm ci --ignore-scripts

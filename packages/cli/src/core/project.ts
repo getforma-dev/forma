@@ -43,6 +43,11 @@ function isFile(p: string): boolean {
   }
 }
 
+/** npm ci needs a lockfile in the folder where npm installs (BB-207). */
+export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
+  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? 'ci' : 'install';
+}
+
 /** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
 export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {
   const read = readJsonFile(packageJson);
