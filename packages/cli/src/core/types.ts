@@ -103,8 +103,13 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | (
     // An event handler Forma wires that its types lack (onToggle, onDragStart): kept, and declared (BB-214).
     codes: ['TS2322'],
     message: (message) => eventHandler(lackingAttribute(message) ?? ''),
-    fix: (message) =>
-      `Forma wires ${lackingAttribute(message)} as an event handler, but its JSX types lack it: keep it, and declare it on HTMLAttributes in admin/src/jsx.d.ts as a function (${lackingAttribute(message)}?: (e: Event) => void), as \`forma docs recipes/form-post\` shows`,
+    fix: (message) => {
+      const name = lackingAttribute(message);
+      // A spelling TypeScript suggests (onMousemove: 'Did you mean onMouseMove?') is the fix it names first.
+      const suggested = /Did you mean '([A-Za-z][\w-]*)'\?/.exec(message)?.[1];
+      const wired = `Forma wires ${name} as an event handler, but its JSX types lack it: keep it, and declare it on HTMLAttributes in admin/src/jsx.d.ts as a function (${name}?: (e: Event) => void), as \`forma docs recipes/form-post\` shows`;
+      return suggested === undefined ? wired : `Write it ${suggested}, the spelling TypeScript suggests. If ${name} is the one you mean, ${wired}`;
+    },
   },
   {
     // Any other name there (React's key and defaultValue, a misspelt name): the page would ship it dead (BB-197).
