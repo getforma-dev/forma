@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
           printf 'RUSTUP_HOME=%s\n' "$scaffold_rustup_home" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: '1.93.1'
       - name: Verify the cache experiment toolchain
@@ -128,7 +128,7 @@ jobs:
             exit 1
           fi
           printf 'RUSTUP_HOME=%s\n' "$scaffold_rustup_home" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: '1.93.1'
       - name: Verify the cache experiment toolchain
