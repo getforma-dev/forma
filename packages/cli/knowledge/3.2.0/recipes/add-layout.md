@@ -36,7 +36,7 @@ mount(() => Settings({ theme: '' }), '#app');
        theme: String,
    }
    ```
-   `AppState` gets `settings: PageHandle<SettingsProps>,`. Before `pages.finalize()`, bind it like `about_page`: `let settings_page = pages.bind::<SettingsProps>("settings").unwrap_or_else(...)` with the same error loop, and add `settings: settings_page,` to the `AppState` literal.
+   `AppState` gets `settings: PageHandle<SettingsProps>,`, and its literal `settings: settings_page,`. Before `pages.finalize()`, bind it like `about_page`: `let settings_page = pages.bind::<SettingsProps>("settings").unwrap_or_else(...)` with the same error loop.
 2. Replace the `about: bool` switch with an enum and `fn branch` with:
    ```rust
    #[derive(Clone, Copy)]
@@ -53,14 +53,13 @@ mount(() => Settings({ theme: '' }), '#app');
        let owner = match leaf {
            Leaf::Home => state.home.render_owner(&CountProps { count: 7 }, &ctx, "home-v1")?,
            Leaf::About => state.about.render_owner(&AboutProps {}, &ctx, "about-v1")?,
-           Leaf::Settings => state.settings.render_owner(
-               &SettingsProps { theme: "dark".to_string() }, &ctx, "settings-v1")?,
+           Leaf::Settings => state.settings.render_owner(&SettingsProps { theme: "dark".to_string() }, &ctx, "settings-v1")?,
        };
        NavigationBranch::new(path, vec![shell, owner])
    }
    ```
-   Keep the shell's props and reuse key the same on every route.
-3. `render` takes `leaf: Leaf` instead of `about: bool` and calls `branch(&state, leaf)`; `home` and `about` pass `Leaf::Home` and `Leaf::About`. Copy `about` as `settings`, with `Leaf::Settings`, and add `.route("/settings", get(settings))`.
+   Keep the shell's props and reuse key (1 to 128 of `A-Za-z0-9-_.:`, never the route path) the same on every route.
+3. `render` takes `leaf: Leaf`, not `about: bool`, and calls `branch(&state, leaf)`; `home`, `about` and a copy of it, `settings`, pass `Leaf::Home`, `Leaf::About`, `Leaf::Settings`; add `.route("/settings", get(settings))`.
 
 ## 4. Check, then done
 

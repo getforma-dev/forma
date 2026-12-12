@@ -517,8 +517,8 @@ export interface CatalogueEntry {
   fix: string;
 }
 
-/** A code's catalogue entry; `message` is the finding's, as read, for a code whose fix depends on it (BB-117). */
-export type CatalogueLookup = (code: string, message?: string) => CatalogueEntry | null;
+/** A code's catalogue entry; `message` and `file` are the finding's, as read, for a code whose fix depends on them (BB-117, BB-205). */
+export type CatalogueLookup = (code: string, message?: string, file?: string) => CatalogueEntry | null;
 
 /** A code's doc pointer from the version-matched knowledge bundle. */
 export type DocLookup = (code: string) => DocLines | null;
@@ -661,7 +661,7 @@ function int(n: unknown): number {
 /** Renders one engine finding: every quoted field through the strip, catalogue fields by code. */
 export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue: CatalogueLookup, docs?: DocLookup): CheckDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
-  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
+  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message, raw.file);
   const out: CheckDiagnostic = {
     layer: raw.layer,
     code,
@@ -716,7 +716,8 @@ export function hasErrors(diagnostics: ReadonlyArray<{ severity: CheckDiagnostic
 function checkNext(errors: readonly CheckDiagnostic[], nextCursor: number | undefined, flags?: CheckFlags): string[] {
   const next: string[] = [];
   if (nextCursor !== undefined) next.push(CHECK_NEXT.more(nextCursor, flags));
-  const placed = errors.some((d) => d.file !== '' && d.line > 0);
+  // A place in node_modules is not the app's to edit (BB-205): each such finding's fix line says where.
+  const placed = errors.some((d) => d.file !== '' && d.line > 0 && !/(?:^|[\\/])node_modules[\\/]/.test(d.file));
   next.push(!errors.length ? CHECK_NEXT.verifyFull : placed ? CHECK_NEXT.fixThenRecheck : CHECK_NEXT.fixUnplaced);
   if (errors.some((d) => d.layer === 'log')) next.push(CHECK_NEXT.newLog);
   next.push(CHECK_NEXT.oneAtATime);
@@ -918,7 +919,7 @@ function renderLocation(loc: SourceLocation | null | undefined, ctx: PathContext
 /** Renders one verify finding: quoted fields through the strip, catalogue fields by code. */
 export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContext, catalogue: CatalogueLookup): VerifyDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
-  const entry = code === 'UNKNOWN' ? null : catalogue(code);
+  const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
   const out: VerifyDiagnostic = {
     layer: raw.layer,
     code,

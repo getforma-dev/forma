@@ -1,6 +1,6 @@
 # Recipe: post a form to the server
 
-Template: minimal. A plain HTML form posts to an Axum handler, which changes server state and redirects (post, redirect, get). It works without JavaScript, and the page's CSP already allows it (`form-action 'self'`: post only to the same origin).
+Template: minimal. A plain HTML form posts to an Axum handler, which changes server state and redirects (post, redirect, get). It works without JavaScript, and the page's CSP already allows it (`form-action 'self'`: post only to the same origin). A dashboard app saves through a JSON route: [browser-page section 5](recipes/browser-page#5-save-data-and-refresh).
 
 Example: the home page posts an amount; the server adds it to a count and redirects to `/`, which renders the new count.
 
@@ -19,7 +19,7 @@ Inside `Home`, after `<Counter ... />`:
 
 No island is needed: the browser submits the form.
 
-A standard HTML attribute that Forma 3.2's JSX types lack is TS2322 from `forma check` (`inputmode`, `datetime`, `formnovalidate`). Where TypeScript suggests a camelCase spelling ("Did you mean 'maxLength'?"), use it. Otherwise keep the attribute and declare it in `admin/src/jsx.d.ts`, on its element's own interface; `open` on the base `HTMLAttributes` breaks node_modules (TS2430). Do not drop a standard attribute. Any other name (`key`, `defaultValue`, a misspelling) is no HTML attribute: correct it or remove it (`value=`; createList's key function).
+A standard HTML attribute that Forma 3.2's JSX types lack is TS2322 from `forma check` (`inputmode`, `datetime`, `formnovalidate`). Where TypeScript suggests a camelCase spelling ("Did you mean 'maxLength'?"), use it. Otherwise keep the attribute and declare it in `admin/src/jsx.d.ts`, on its element's own interface. On the base `HTMLAttributes`, a name another element already declares (`max`, `min`, `value`, `type`, `name`, `open`) takes a type every element's own fits (`string | number | (() => string | number)` for `max` and `value`), or node_modules breaks (TS2430). Do not drop a standard attribute. Any other name (`key`, `defaultValue`, a misspelling) is no HTML attribute: correct it or remove it (`value=`; createList's key function).
 
 ```ts
 export {};

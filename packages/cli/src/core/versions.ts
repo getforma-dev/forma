@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readToml, type TomlValue } from './cargo.js';
+import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
@@ -110,8 +110,8 @@ export interface VersionReport {
   info?: string[];
 }
 
-/** The most of Cargo.lock the CLI reads (BB-002); a large app's is a few hundred KB. */
-export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
+/** The most of Cargo.lock the CLI reads (BB-002): cargo.ts's, which reads it too (BB-206). */
+export { CARGO_LOCK_CAP };
 
 /** A JSON object file, through the bounded read (BB-026); null when it is missing, not read or not an object. */
 function readJson(file: string): Record<string, unknown> | null {

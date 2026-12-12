@@ -55,9 +55,16 @@ import type { RawVerifyDiagnostic, SourceLocation } from './render.js';
 /** Spike 0.2's parser for one stderr line, verbatim. */
 export const BIND_LINE =
   /^(BIND-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
+/**
+ * A props path in the server's own syntax (field_path, BB-208): a quoted
+ * segment `["first name"]` is a JSON string and may hold spaces. Linear (D60):
+ * each character starts one choice only, a `[` before a quote a segment.
+ */
+const PROPS_PATH = String.raw`(?:[^\s[]|\[(?!")|\["(?:[^"\\]|\\.)*"\])+`;
 /** The same Display form with any props code (BIND, RENDER). */
-const PROPS_LINE =
-  /^((?:BIND|RENDER)-\d{3}) route (\S+) props (\S+): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$/;
+const PROPS_LINE = new RegExp(
+  String.raw`^((?:BIND|RENDER)-\d{3}) route (\S+) props (${PROPS_PATH}): (.*?)(?:; TypeScript ([^;]+):(\d+):(\d+))?(?:; Rust ([^;]+):(\d+):(\d+))?$`,
+);
 /** What RenderError's Display writes before a PropsError's own text (BB-101): `\S+` reads the one word after the code. */
 const RENDER_PREFIX = String.raw`RENDER-\d{3} \S+[:;] `;
 /** A RenderError that holds PropsErrors: its code, the `:` or `;` after its route, their text. */
@@ -125,7 +132,7 @@ const LEVEL = /(?<!\S)(TRACE|DEBUG|INFO|WARN|ERROR)(?!\S)/;
 // So the code field is found at the start of a whitespace run, and the tail is
 // read one field at a time. A value is a closed quoted string followed by a
 // space or the end, or else any non-space run (as the old `\S+` branch took
-// `a="x"y` and `a="unclosed`). The sticky exec takes the first alternative that
+// `a="x"y` and `a="unclosed`), a props path's quoted segment read whole (BB-208). The sticky exec takes the first alternative that
 // matches, so a position has one next position and the memo below holds.
 const FIELDS_HEAD = /(?<!\s)\s+code="?[A-Z]{2,8}-\d{3}"?/g;
 // Where a fixed form starts inside a line that has a capture prefix (BB-042).
@@ -178,7 +185,7 @@ const TIMER_NAME = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|
 const RFC_DATE = /^\d{4}-\d{2}-\d{2}T/;
 /** The most words of a timer before the level (`Fri Dec 11 00:43:52.835 2026 +01:00`). */
 const TIMER_WORDS = 6;
-const FIELD = /\s+\w+=(?:"[^"]*"(?=\s|$)|\S+)/y;
+const FIELD = new RegExp(String.raw`\s+\w+=(?:"[^"]*"(?=\s|$)|${PROPS_PATH})`, 'y');
 const SPACE = /\s*/y;
 
 export interface BindFinding {

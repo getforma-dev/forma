@@ -573,7 +573,7 @@
     },
     {
       "path": "recipes/add-layout.md",
-      "sha256": "dc0527677257204180b84245fde0dbf4ada0d4a11d443eeb028ccb423a836556"
+      "sha256": "03e12cce923cce3f642456d3cf92a7adab0f8fdec878c1d5fdcb8d58c52d366a"
     },
     {
       "path": "recipes/add-page.md",
@@ -593,11 +593,11 @@
     },
     {
       "path": "recipes/form-post.md",
-      "sha256": "4aafb0a2e15faa528af38f5d8135647090004abdb8d46d955ba408a6e79ea439"
+      "sha256": "fe5fb1981c119368b7e0941a5ab36faf125b0f635635deee3fcead69251780b9"
     },
     {
       "path": "recipes/index.json",
-      "sha256": "60431f3918d64ad047ea875b0b5e35d9aca48f4b64b03fca215f2c2cba05f993"
+      "sha256": "161f24552053651b26d3009d1b4227fafda50411c340a038947c2adc0548ad55"
     },
     {
       "path": "recipes/testing.md",

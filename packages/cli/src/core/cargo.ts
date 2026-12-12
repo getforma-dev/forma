@@ -27,7 +27,7 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { homedir, constants as osConstants } from 'node:os';
 import path from 'node:path';
-import { fileInside, readRegular, rustFile } from './project.js';
+import { fileInside, readContained, readRegular, rustFile } from './project.js';
 import type { RawVerifyDiagnostic } from './render.js';
 import { isInsideRel, MESSAGE_CAP, projectText, quoteArg, stripUnsafe } from './render.js';
 import { parseJson } from './json.js';
@@ -47,9 +47,10 @@ export interface CargoOutcome {
   findings: RawVerifyDiagnostic[];
   /**
    * CLI-003, CLI-010, CLI-011 or CLI-014 when the failure is the environment's, not the code's; `next` where the code's own next line is not the one;
-   * `withoutRustup` in place of a `next` that only rustup can follow, where rustup is not on the PATH cargo runs with (BB-187, rustupOnPath).
+   * `withoutRustup` in place of a `next` that only rustup can follow, where rustup is not on the PATH cargo runs with (BB-187, rustupOnPath);
+   * `offline` where cargo said it is in offline mode (BB-206, cargoOfflineBy).
    */
-  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string; withoutRustup?: string } | null;
+  environment: { code: 'CLI-003' | 'CLI-010' | 'CLI-011' | 'CLI-014'; message: string; next?: string; withoutRustup?: string; offline?: true } | null;
   /** Units cargo compiled (not fresh). */
   rebuilt: number;
   /** Whether cargo reused the executable as it was (its artifact was fresh) and compiled nothing of it in this run (BB-060). */
@@ -97,6 +98,38 @@ interface CargoMessage {
 const LOCK_MISSING = /cannot create the lock file .* because --locked was passed/i;
 /** Cargo.lock exists but does not record what Cargo.toml asks for. */
 const LOCK_STALE = /lock file .* needs to be updated but --locked was passed|cannot update the lock file .* because --locked was passed/i;
+/** cargo's own words for its offline mode: the resolver's reminder, a git source's, and a download's. */
+const OFFLINE = /you're using offline mode \(--offline\)|you are in the offline mode|--offline was (?:passed|specified)/i;
+/** The package an error of offline cargo names: the resolver's words, a git source's and a download's. */
+const OFFLINE_NAMED = /no matching package named `([^`\s]+)`|failed to select a version for (?:the requirement )?`([^`\s=]+)|failed to get `([^`\s]+)` as a dependency|failed to download `([^`\s]+)/;
+
+/** The most of Cargo.lock the CLI reads (BB-002); a large app's is a few hundred KB. */
+export const CARGO_LOCK_CAP = 16 * 1024 * 1024;
+
+/**
+ * Whether offline cargo failed on a package that Cargo.lock records (BB-206):
+ * every name its lines give is one the app's Cargo.lock lists. A name it does
+ * not list (a typo, a dependency not yet locked) is the code's, offline or not,
+ * and so is an error that names none. A Cargo.lock that is not there or not
+ * read (a workspace's, above the app root) says nothing against it.
+ */
+function offlineLocked(lines: readonly string[], root: string): boolean {
+  const names = lines.flatMap((l) => {
+    const m = OFFLINE_NAMED.exec(l);
+    return m ? [m.slice(1).find((n) => n !== undefined)!] : [];
+  });
+  if (names.length === 0) return false;
+  let read: ReturnType<typeof readContained>;
+  try {
+    read = readContained(root, path.join(root, 'Cargo.lock'), CARGO_LOCK_CAP);
+  } catch {
+    return true;
+  }
+  if (!read.ok) return true;
+  const recorded = new Set(read.text.split(/\r?\n/).flatMap((l) => /^name = "([^"]+)"$/.exec(l.trim())?.slice(1) ?? []));
+  return names.every((n) => recorded.has(n));
+}
+
 /**
  * The errors of the machine and not of the code (BB-146), in cargo's, rustc's
  * and rustup's words: CLI-010, each kind with the next line that fits it
@@ -109,15 +142,18 @@ const MACHINE_ERRORS: ReadonlyArray<{ says: RegExp; next: string | null }> = [
     next: 'Let cargo write what the message names (its permissions, or approval outside the sandbox), then run forma verify full again',
   },
   {
-    says: /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response|lookup address information)|could not download|error sending request|dns error|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|--offline was passed|unable to get packages from source/i,
+    says: /failed to (?:download|fetch|query replaced source|update registry|get successful HTTP response|lookup address information)|could not download|error sending request|dns error|Couldn't resolve host|Could not resolve host|spurious network error|network failure|got 40[13]\b|\bE40[13]\b|SSL (?:connect )?error|Connection (?:refused|reset|timed out)|unable to get packages from source/i,
     next: null,
   },
+  // cargo in offline mode, which cannot get what Cargo.lock records (BB-206).
+  { says: OFFLINE, next: null },
 ];
 
-/** The last of these lines that says the machine failed, and the next line for it; null when none does. */
-function machineError(lines: readonly string[]): { line: string; next: string | null } | null {
+/** The last of these lines that says the machine failed, and the next line for it; null when none does. Offline words count only of a locked package (offlineLocked). */
+function machineError(lines: readonly string[], root: string): { line: string; next: string | null } | null {
+  let offline: boolean | undefined;
   for (const line of [...lines].reverse()) {
-    const error = MACHINE_ERRORS.find((e) => e.says.test(line));
+    const error = MACHINE_ERRORS.find((e) => e.says.test(line) && (e.says !== OFFLINE || (offline ??= offlineLocked(lines, root))));
     if (error) return { line, next: error.next };
   }
   return null;
@@ -1011,12 +1047,8 @@ export function cargoDebugDir(root: string, env: NodeJS.ProcessEnv): { dir: stri
   return 'unknown' in at ? at : { dir: path.join(at.dir, at.sub, 'debug') };
 }
 
-/** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
-export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
-  const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
-  let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
-  let target: string | null = env.CARGO_BUILD_TARGET || null;
-
+/** The folders cargo reads its configs from for `root`, the nearest first: each `.cargo` up from the app root, then CARGO_HOME. */
+function configFolders(root: string, env: NodeJS.ProcessEnv): Array<{ cargo: string; base: string; shown: string }> {
   let start = path.resolve(root);
   try {
     start = realpathSync.native(root);
@@ -1037,8 +1069,35 @@ export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: str
     // No home folder to name: no config there.
   }
   if (home !== null && !folders.some((f) => f.cargo === home)) folders.push({ cargo: home, base: path.dirname(home), shown: 'CARGO_HOME' });
+  return folders;
+}
 
-  for (const folder of folders) {
+/**
+ * What turns cargo's offline mode on for `root` (BB-206), as cargo decides it:
+ * CARGO_NET_OFFLINE, else `net.offline` of the nearest cargo config that sets
+ * it; null where neither does (an --offline flag of the user's own).
+ */
+export function cargoOfflineBy(root: string, env: NodeJS.ProcessEnv): string | null {
+  if (env.CARGO_NET_OFFLINE !== undefined) return env.CARGO_NET_OFFLINE === 'true' ? 'CARGO_NET_OFFLINE=true' : null;
+  for (const folder of configFolders(root, env)) {
+    for (const file of ['config', 'config.toml']) {
+      const read = readRegular(path.join(folder.cargo, file), CARGO_TOML_CAP);
+      if (!read.ok) continue;
+      const offline = tableOf(readToml(read.text)?.net)?.offline;
+      if (offline !== undefined) return offline === true ? `net.offline in ${folder.shown}/${file}` : null;
+      break;
+    }
+  }
+  return null;
+}
+
+/** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
+export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
+  const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
+  let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
+  let target: string | null = env.CARGO_BUILD_TARGET || null;
+
+  for (const folder of configFolders(root, env)) {
     if (targetDir !== null && target !== null) break;
     // Where both are there cargo reads the one with no extension.
     for (const file of ['config', 'config.toml']) {
@@ -1112,10 +1171,15 @@ export function cargoConfigEnv(root: string, env: NodeJS.ProcessEnv): { env: Nod
 }
 
 /** The CLI-010 of `error` where it, or a line under it, is an error of the machine's; else null. */
-function machineEnvironment(error: string, lines: readonly string[]): CargoOutcome['environment'] {
-  const machine = machineError(lines);
+function machineEnvironment(error: string, lines: readonly string[], root: string): CargoOutcome['environment'] {
+  const machine = machineError(lines, root);
   if (machine === null) return null;
-  return { code: 'CLI-010', message: machine.line === error ? error : `${error} (${machine.line})`, ...(machine.next === null ? {} : { next: machine.next }) };
+  return {
+    code: 'CLI-010',
+    message: machine.line === error ? error : `${error} (${machine.line})`,
+    ...(machine.next === null ? {} : { next: machine.next }),
+    ...(lines.some((l) => OFFLINE.test(l)) ? { offline: true as const } : {}),
+  };
 }
 
 /** The `rust-version` of the Cargo.toml in `root`, its own or its workspace's; null when it gives none. */
@@ -1208,7 +1272,7 @@ function stderrFailure(stderr: string, fallback: string, root: string): { enviro
     return { environment: toolMissing(message, NEVER_EXECUTED.exec(plain[never])![1]), firstError, all };
   }
   // What cargo warned of and got past (a download it tried again) is not what stopped it.
-  return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l))), firstError, all };
+  return { environment: machineEnvironment(firstError, plain.slice(plain.indexOf(firstError)).filter((l) => !/^warning\b/.test(l)), root), firstError, all };
 }
 
 /** cargo's line for a unit's progress: a word at the right of twelve columns, "   Compiling app v0.1.0". */
@@ -1400,7 +1464,7 @@ export function parseCargo(
   if (exitCode !== 0) {
     const failure = stderrFailure(stderr, 'cargo build failed', root);
     out.environment = failure.environment ?? machine;
-    for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text]);
+    for (const error of uncoded) out.environment ??= machineEnvironment(error.text, [...error.rendered, error.text], root);
     // Every error with no place is the machine's then; one with a place is the code's, and stays.
     if (out.environment) out.findings = out.findings.filter((d) => d.file !== '');
     else if (out.findings.length === 0) out.findings.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', ...cargoError(stderr, failure.firstError, root) });

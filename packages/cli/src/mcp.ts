@@ -31,7 +31,7 @@
 // opens a socket or a listener: stdin and stdout are the only channel.
 
 import { Console } from 'node:console';
-import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -115,6 +115,18 @@ function launchPath(bin: string): string {
   return at;
 }
 
+/** The first part of the bin's path under `root` that is a link (admin/node_modules), or null when none is. */
+function linkBelow(root: string): string | null {
+  for (let n = 1; n <= BIN_UNDER_ROOT.length; n++) {
+    try {
+      if (lstatSync(path.join(root, ...BIN_UNDER_ROOT.slice(0, n))).isSymbolicLink()) return BIN_UNDER_ROOT.slice(0, n).join('/');
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
  * Where forma mcp serves, for a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js:
  * the app root its launch path names (BB-198), as a real path, and the real
@@ -131,6 +143,20 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
     throw new CliRefusal('CLI-015', binMessage("cannot resolve this CLI's bin", '', bin));
   }
   const realRoot = rootAbove(real);
+  const launched = rootAbove(launchPath(bin));
+  if (realRoot === null && launched !== null) {
+    // BB-209: launched as it should be, through a link to a folder in no app; launching it again changes nothing.
+    const link = linkBelow(launched);
+    if (link !== null) {
+      // An install mends a linked admin/node_modules only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
+      const lock = ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(path.join(launched, 'admin', f)));
+      throw new CliRefusal(
+        'CLI-015',
+        binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`] : [],
+      );
+    }
+  }
   if (realRoot === null) {
     throw new CliRefusal(
       'CLI-015',
@@ -141,7 +167,6 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
       ),
     );
   }
-  const launched = rootAbove(launchPath(bin));
   const root = launched === null ? realRoot : realpathSync.native(launched);
   return { root, modules: root === realRoot ? null : path.join(realRoot, ...BIN_UNDER_ROOT.slice(0, 2)) };
 }
