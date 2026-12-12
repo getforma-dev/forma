@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (BB-211): an app whose own Forma npm packages are at two minors gets the disagreement answer
+  with or without crates: each side named, and the npm line that brings the off packages to the CLI's minor,
+  never the install line of the CLI that is answering.
+
 - Bug bash round 11 (BB-210): an install npm never finished (@getforma/core, build, compiler or typescript lacks
   a file its package.json names) is CLI-003, exit 3, naming the package and the file, before any layer runs;
   next npm ci where a package-lock.json stands, npm install where none does.

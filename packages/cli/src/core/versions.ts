@@ -246,16 +246,17 @@ function pinnedCrates(project: Project, minor: string): string[] {
 
 /**
  * The answer for an app whose own packages are at different Forma minors, as
- * read; null when they agree, or no crate was read (BB-116). No CLI can match
- * such an app, so no line names another one: an npm side that is apart, or
- * behind the CLI, is brought to the CLI's minor; else Cargo.lock is brought to
- * npm's version, after the crates that Cargo.toml pins elsewhere.
+ * read; null when they agree (BB-116). No CLI can match such an app, so no
+ * line names another one: an npm side that is apart, or behind the CLI, is
+ * brought to the CLI's minor; else Cargo.lock is brought to npm's version,
+ * after the crates that Cargo.toml pins elsewhere. With no crate read (BB-211),
+ * an npm package ahead of the CLI is answered by the CLI for its minor.
  */
 function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string } | null {
-  if (crates.length === 0) return null;
   const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
   if (minors.size < 2) return null;
   const cliMinor = majorMinor(cliVersion) ?? '';
+  if (crates.length === 0 && [...minors].some((minor) => compareMinor(minor, cliMinor) > 0)) return null;
   const npmMinor = projectMinor(npm[0].version);
   const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
   const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
@@ -264,13 +265,14 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
   const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
-  // An npm side below the oldest Forma served gets, as nextLinesFor gives it, the CLI for where its line takes it: this one.
-  if (old && npmIsOff) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
+  // this one. With no crate, that line is the CLI that is answering, and changes nothing (BB-211).
+  if (old && npmIsOff && crates.length > 0) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
   const pinned = npmIsOff ? [] : pinnedCrates(project, npmMinor);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
     next: [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
-    message: `Forma versions differ: npm has ${sideInText(npm)} and Cargo.lock has ${sideInText(crates)}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
+    message: `Forma versions differ: npm has ${sideInText(npm)}${crates.length > 0 ? ` and Cargo.lock has ${sideInText(crates)}` : ''}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x`,
   };
 }
 
