@@ -585,7 +585,7 @@
     },
     {
       "path": "recipes/browser-page.md",
-      "sha256": "42a44226d579231feb7949e7986f4e2da4748a70da6645a7dbb82947968fb0ca"
+      "sha256": "481ca6967e6f9801e5b150985c98b722fdc93b21bce8c3f766bbb4277049139b"
     },
     {
       "path": "recipes/deploy.md",
@@ -593,11 +593,11 @@
     },
     {
       "path": "recipes/form-post.md",
-      "sha256": "fe5fb1981c119368b7e0941a5ab36faf125b0f635635deee3fcead69251780b9"
+      "sha256": "3cfc5882bb95161a5df05e70ea96cdee1cc34a0d59fd99a08ebf0541460c2c0e"
     },
     {
       "path": "recipes/index.json",
-      "sha256": "161f24552053651b26d3009d1b4227fafda50411c340a038947c2adc0548ad55"
+      "sha256": "1c4c7921264f71a963b2b4d47a009a85d99705f41b216a3676e7a3a37f161f04"
     },
     {
       "path": "recipes/testing.md",

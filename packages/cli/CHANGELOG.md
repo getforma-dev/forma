@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (DOC-29): recipes/browser-page section 5 says that after a refetch a row whose key stays the same
+  keeps its old content unless createList gets `{ updateOnItemChange: 'rerender' }`, with the one-line form.
+
 - Bug bash round 11 (BB-214): a TS2322 lacking name of the form on + an HTML or DOM event (onToggle, onDragStart)
   gets the line to keep the handler and declare it in admin/src/jsx.d.ts as a function, as recipes/form-post shows;
   only a name that is neither a standard attribute nor a handler is to be corrected or removed.
