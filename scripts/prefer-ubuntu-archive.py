@@ -90,8 +90,17 @@ def validate_sources(text):
         raise ValueError('Unexpected Ubuntu suites; refusing mirror change')
 
 
+def read_mirrors(path):
+    with path.open() as stream:
+        text = stream.read()
+        # Universal newlines are part of the existing cloud-layout handling.
+        if text == NO_CLOUD and stream.newlines != '\n':
+            raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
+        return text
+
+
 def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
-    before, sources = mirrors.read_text(), sources_file.read_text()
+    before, sources = read_mirrors(mirrors), sources_file.read_text()
     after = preferred_mirrors(before)
     validate_sources(sources)
     # Query only these public numeric settings; never dump proxy/credential config.
@@ -104,7 +113,7 @@ def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
     if before != after:
         run(['sudo', 'tee', str(mirrors)], input=after, text=True,
             stdout=subprocess.DEVNULL, check=True, timeout=10)
-    if mirrors.read_text() != after or sources_file.read_text() != sources:
+    if read_mirrors(mirrors) != after or sources_file.read_text() != sources:
         raise RuntimeError('Unexpected apt configuration change during mirror preference')
     print('apt mirror preference after:\n' + after, end='', flush=True)
 
