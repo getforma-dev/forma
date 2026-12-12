@@ -369,7 +369,7 @@ function lockAccepts(doc: unknown, name: string, requested: string): boolean {
   if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
   const packages = field(doc, 'packages');
   const root = field(packages, '');
-  const saved = field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name) ?? field(field(root, 'devDependencies'), name);
+  const saved = field(field(root, 'devDependencies'), name) ?? field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name);
   return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
 }
 
@@ -387,7 +387,8 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
   let pkg: unknown;
   try { pkg = parseJson(read.text); } catch { return null; }
   const declared = new Map<string, string>();
-  for (const group of ['devDependencies', 'dependencies', 'optionalDependencies']) {
+  // npm resolves duplicates using the development range, then the optional range.
+  for (const group of ['dependencies', 'optionalDependencies', 'devDependencies']) {
     const values = field(pkg, group);
     if (values === undefined) continue;
     if (!values || typeof values !== 'object' || Array.isArray(values)) return null;
