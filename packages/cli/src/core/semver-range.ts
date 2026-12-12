@@ -115,14 +115,15 @@ const empty = (i: Interval): boolean => i.hi !== null && cmp(i.lo, i.hi) >= 0;
 export function rangeAdmitsVersion(spec: string, version: string): boolean | null {
   const text = spec.trim();
   if (text.length > 200) return null;
+  // Classify the request before examining any digits or hyphens inside it.
+  const intervals = text.split('||').map((alt) => alternative(alt.trim()));
+  if (intervals.some((interval) => interval === null)) return null;
   const stable = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+[0-9A-Za-z.+-]+)?$/.exec(version);
   if (!stable || /\d-[0-9A-Za-z]/.test(text)) {
     const pin = text.replace(/^[=v]\s*/, '').split('+')[0];
     return pin === version.split('+')[0];
   }
   const value: Triple = [Number(stable[1]), Number(stable[2]), Number(stable[3])];
-  const intervals = text.split('||').map((alt) => alternative(alt.trim()));
-  if (intervals.some((interval) => interval === null)) return null;
   return intervals.some((interval) => interval !== null && cmp(value, interval.lo) >= 0 && (interval.hi === null || cmp(value, interval.hi) < 0));
 }
 
