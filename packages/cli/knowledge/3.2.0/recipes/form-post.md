@@ -19,7 +19,7 @@ Inside `Home`, after `<Counter ... />`:
 
 No island is needed: the browser submits the form.
 
-A standard HTML attribute that Forma 3.2's JSX types lack is TS2322 from `forma check` (`inputmode`, `datetime`, `formnovalidate`). Where TypeScript suggests a camelCase spelling ("Did you mean 'maxLength'?"), use it. Otherwise keep the attribute and declare it in `admin/src/jsx.d.ts`, on its element's own interface; `open` on the base `HTMLAttributes` breaks node_modules (TS2430). Do not drop a standard attribute. Any other name (`key`, `defaultValue`, a misspelling) is no HTML attribute: correct it or remove it (`value=`; createList's key function).
+A standard HTML attribute that Forma 3.2's JSX types lack is TS2322 from `forma check` (`inputmode`, `datetime`, `formnovalidate`). Where TypeScript suggests a camelCase spelling ("Did you mean 'maxLength'?"), use it. Otherwise keep the attribute and declare it in `admin/src/jsx.d.ts`, on its element's own interface. On the base `HTMLAttributes`, a name another element already declares (`max`, `min`, `value`, `type`, `name`, `open`) takes a type every element's own fits (`string | number | (() => string | number)` for `max` and `value`), or node_modules breaks (TS2430). Do not drop a standard attribute. Any other name (`key`, `defaultValue`, a misspelling) is no HTML attribute: correct it or remove it (`value=`; createList's key function).
 
 ```ts
 export {};
