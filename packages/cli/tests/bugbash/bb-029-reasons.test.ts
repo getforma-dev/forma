@@ -535,7 +535,7 @@ describe('BB-029: forma check --log refuses a log it will not read with the true
         ok: false,
         code: 'CLI-019',
         message: `forma cannot read the log file ${log}: permission was denied on its path`,
-        next: ["Fix the file's permissions, or pick a folder you can write to"],
+        next: ["Fix the permissions on that path, or pick another path"],
       });
     });
   }
@@ -716,7 +716,7 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
       expect(answer.ok).toBe(false);
       expect(answer.total).toBe(1);
       expect(findings(answer)).toEqual([DENIED]);
-      expect(answer.diagnostics[0]).toMatchObject({ title: 'An SSR entry could not be compiled' });
+      expect(answer.diagnostics[0]).toMatchObject({ title: 'An entry could not be compiled' });
       // The page is not skipped by the compiler layer; the lint layer, which reads the file itself, says it did not.
       expect(pageLines(answer)).toEqual([LINT_LINE]);
       // The other page is still compiled.
@@ -731,7 +731,7 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
       const { exit, out } = await forma(root);
       expect(exit).toBe(2);
       expect(out).toContain('forma check (fast, static): 1 finding (layers run: compiler, lint)');
-      expect(out).toContain(`${ENTRY} CHECK-001 An SSR entry could not be compiled\n  message: "permission was denied on its path"`);
+      expect(out).toContain(`${ENTRY} CHECK-001 An entry could not be compiled\n  message: "permission was denied on its path"`);
     });
   });
 

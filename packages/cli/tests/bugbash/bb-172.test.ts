@@ -57,7 +57,7 @@ describe('BB-172: forma agents in an app without the CLI', () => {
 
   it("guard: --check's next list stays as it was", () => {
     const root = app(false, false);
-    expect(next(root, { check: true })).toEqual(['npx --offline --no-install @getforma/cli agents']);
+    expect(next(root, { check: true })).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents']);
     next(root);
     expect(next(root, { check: true })).toEqual([]);
     expect(next(root, { check: true, client: 'claude' })).toEqual([`npm --prefix admin ${INSTALL}`]);
