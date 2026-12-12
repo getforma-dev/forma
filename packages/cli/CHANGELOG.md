@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Bug bash round 11 (BB-210): an install npm never finished (@getforma/core, build, compiler or typescript lacks
+  a file its package.json names) is CLI-003, exit 3, naming the package and the file, before any layer runs;
+  next npm ci where a package-lock.json stands, npm install where none does.
+
 - Bug bash round 10 (DOC-28): a RENDER-601 whose message says 'owner reuse key requires' gets the key's rule
   first in its fix line (1 to 128 of A-Z a-z 0-9 - _ . :, never the route path), in check --log and verify full;
   recipes/add-layout gives the key's form.

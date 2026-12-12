@@ -368,6 +368,45 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
   });
 }
 
+/** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
+const NAMED_FILES_OF = ['@getforma/core', '@getforma/build', '@getforma/compiler', 'typescript'] as const;
+
+/**
+ * BB-210: the first file that a package the CLI gates or loads names in its
+ * package.json (types, typings, main or an exports target) and that is not
+ * there, as [package, file]; null when each one is. npm writes a package.json
+ * before the files it names, so a missing one is an install npm never finished.
+ */
+function unfinishedInstall(npmDir: string): [string, string] | null {
+  for (const name of NAMED_FILES_OF) {
+    const dir = path.join(npmDir, 'node_modules', name);
+    const read = readJsonFile(path.join(dir, 'package.json'));
+    if (!read.ok || read.value === null || typeof read.value !== 'object') continue;
+    const pkg = read.value as Record<string, unknown>;
+    const named: string[] = [];
+    // Within exports, a types condition is not looked for: TypeScript alone
+    // reads it, and an app's import finds the file the top's types names.
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') named.push(value);
+      else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) if (key !== 'types') collect(inner);
+    };
+    collect([pkg.types, pkg.typings, pkg.main]);
+    collect(pkg.exports);
+    for (const file of named) {
+      // A subpath pattern names no one file; a name out of the package is not looked for.
+      const at = path.resolve(dir, file);
+      if (file.includes('*') || !isInsideRel(path.relative(dir, at))) continue;
+      try {
+        statSync(at);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return [name, file];
+      }
+    }
+  }
+  return null;
+}
+
 /** The info line for crate versions that were not compared (BB-166). */
 const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a Cargo.toml in a folder above the app, cargo may use another Cargo.lock";
 
@@ -432,6 +471,16 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
+  }
+  const unfinished = unfinishedInstall(project.npmDir);
+  if (unfinished !== null) {
+    const line = existsSync(path.join(project.npmDir, 'package-lock.json')) ? 'npm ci' : 'npm install';
+    throw new CliRefusal(
+      'CLI-003',
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${line} in ${where}`,
+      [line],
+      { dir: project.npmDir, untrusted_fields: ['dir'] },
+    );
   }
   for (const name of OPTIONAL) {
     const line = notRead.get(name);
