@@ -5,7 +5,7 @@
 // file npm ci restores. It now names the app's own src/jsx.d.ts and the type
 // every element's own fits (Forma's MaybeReactive).
 
-import { cpSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -70,5 +70,14 @@ describe('BB-205: no fix line points into node_modules', () => {
   it("control: a TS2430 in the app's own file keeps the plain fix", () => {
     const file = path.join(tempDir(), 'admin', 'src', 'jsx.d.ts');
     expect(typesCatalogue('TS2430', 'incorrectly extends', 'stack', file).fix).toContain('file:line');
+  });
+});
+
+describe("BB-205: recipes/form-post's jsx.d.ts paragraph", () => {
+  it('gives the rule for a name another element already declares, not for open alone', () => {
+    const recipe = readFileSync(path.join(import.meta.dirname, '..', '..', 'knowledge', '3.2.0', 'recipes', 'form-post.md'), 'utf8');
+    const paragraph = recipe.split('\n').find((l) => l.includes('TS2430')) ?? '';
+    expect(paragraph).toContain('`value`');
+    expect(paragraph).toContain('() => string | number');
   });
 });
