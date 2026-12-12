@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bug bash round 13 (BB-219): a path that names a location (a finding's file, its file:line in the text, info's
+  pages[].entry) is the whole root-relative path, never cut at 300 characters; sentences keep their cap.
+
 - Bug bash round 12 (BB-217): quoted project text leaves the renderer well-formed, a lone surrogate as U+FFFD; the
   --json writer and the MCP answers never write an unpaired \ud800-\udfff escape, so strict JSON readers take them.
 
