@@ -1093,7 +1093,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       throw new CliRefusal('CLI-005', `${NO_EXEC_ENV} is set, and forma verify runs the build, cargo and the app binary`, ['forma check (static; it runs nothing)']);
     }
     const project = findProject(ctx.cwd);
-    const report = readVersions(project, ctx.cliVersion);
+    const report = readVersions(project, ctx.cliVersion, ctx.cwd);
     assertVersionsMatch(report);
     const level = args.level;
     const timeoutMs = args.timeout !== undefined ? args.timeout * 1000 : DEFAULT_TIMEOUT_MS;

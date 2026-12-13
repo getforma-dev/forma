@@ -109,6 +109,9 @@ Check and verify findings for CHECK, VERIFY and CLI codes also include a
 
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
+The printed command changes to the install directory when needed so npm can
+resolve workspace packages. For example, a stack app with an admin lockfile
+prints `cd admin && npm ci` at the app root.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
