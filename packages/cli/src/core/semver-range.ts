@@ -184,6 +184,32 @@ export function rangeAdmitsVersion(spec: string, version: string): boolean | nul
   });
 }
 
+/** Match a Cargo requirement against the exact release named by a repair command. */
+export function cargoRangeAdmitsVersion(spec: string, version: string): boolean | null {
+  if (spec.length > 200 || !STRICT_SEMVER.test(version)) return null;
+  const core = version.split(/[+-]/, 1)[0]!;
+  const prerelease = version.startsWith(`${core}-`);
+  const comparators: string[] = [];
+  for (const clause of spec.split(',')) {
+    // Cargo's bare versions are caret requirements, except wildcards.
+    const term = clause.trim().replace(/^(?=\d)(?!\d+(?:\.\d+)*\.[*xX])/, '^');
+    const partial = prerelease && /^(\^|~|[<>]=?|=)?\s*(\d+(?:\.\d+)?)(?:\.[*xX])?$/.exec(term);
+    if (!partial) {
+      comparators.push(term);
+      continue;
+    }
+    // With an omitted patch, Cargo compares only the stated numeric fields.
+    // Equal prefixes in an inequality, and wildcard, exact or tilde clauses,
+    // do not match a prerelease with a nonempty suffix.
+    const [, op, prefix] = partial;
+    if (!op || op === '~' || op === '=') return false;
+    if ((op === '>=' || op === '<=') && core.startsWith(`${prefix}.`)) return false;
+    if (!rangeAdmitsVersion(term, core)) return false;
+  }
+  // A full comparator must still explicitly admit this prerelease tuple.
+  return rangeAdmitsVersion(comparators.join(' '), version);
+}
+
 export interface RangeVerdict {
   /** Whether the range can resolve to a version of the minor asked about. */
   admits: boolean;

@@ -17,7 +17,7 @@ import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
-import { rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
+import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -229,9 +229,7 @@ function pinnedCrates(project: Project, targetVersion: string): string[] {
       tables.push(value);
       const { package: crate = key, version } = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : { version: value };
       if (typeof crate !== 'string' || !(RELEASE_CRATES as readonly string[]).includes(crate) || typeof version !== 'string') continue;
-      // cargo joins comparators with a comma, and reads a bare version as npm reads `^`, but not one with a wildcard (BB-174).
-      const range = version.split(',').map((part) => part.trim().replace(/^(?=\d)(?!\d+(?:\.\d+)*\.[*xX])/, '^')).join(' ');
-      if (!rangeAdmitsVersion(range, targetVersion)) found.add(crate);
+      if (!cargoRangeAdmitsVersion(version, targetVersion)) found.add(crate);
     }
   }
   return RELEASE_CRATES.filter((name) => found.has(name));
