@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { tempDir, write } from '../fixtures.js';
+import { makeStack, tempDir, write } from '../fixtures.js';
 
 const bin = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 
@@ -106,3 +106,25 @@ it.skipIf(process.platform === 'win32')('runs the npm bin with --preserve-symlin
   expect(missing).toMatchObject({ status: 3, stderr: '' });
   expect(JSON.parse(missing.stdout)).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('npm')] });
 });
+
+it('formats a late check-worker refusal from the original shell directory', () => {
+  const root = makeStack(tempDir());
+  const admin = path.join(root, 'admin');
+  const pkg = path.join(admin, 'node_modules', '@getforma', 'cli');
+  const checkout = path.resolve(path.dirname(bin), '..');
+  write(path.join(admin, 'package-lock.json'), '{"lockfileVersion":3}');
+  mkdirSync(path.join(pkg, 'bin'), { recursive: true });
+  copyFileSync(bin, path.join(pkg, 'bin', 'forma.js'));
+  copyFileSync(path.join(checkout, 'package.json'), path.join(pkg, 'package.json'));
+  cpSync(path.join(checkout, 'dist'), path.join(pkg, 'dist'), { recursive: true });
+  symlinkSync(path.join(checkout, 'node_modules'), path.join(pkg, 'node_modules'), 'junction');
+  rmSync(path.join(pkg, 'dist', 'types-worker.js'));
+  const notes = path.join(root, 'src');
+  mkdirSync(notes);
+  for (const [cwd, folder] of [[root, 'admin'], [notes, '../admin'], [admin, '.']]) {
+    const check = spawnSync(process.execPath, [path.join(pkg, 'bin', 'forma.js'), 'check', '--json'], { cwd, encoding: 'utf8' });
+    expect(check.status, check.stdout + check.stderr).toBe(3);
+    const command = folder === '.' ? 'npm --prefix . ci' : `cd "${folder}" && npm --prefix . ci`;
+    expect(JSON.parse(check.stdout)).toMatchObject({ code: 'CLI-003', next: [command] });
+  }
+}, 60_000);
