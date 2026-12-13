@@ -98,7 +98,7 @@ export function knowledgeVersionFor(cwd: string, cliVersion: string): string {
     if (err instanceof CliRefusal && err.code === 'CLI-003') return `${majorMinor(cliVersion)}.0`;
     throw err;
   }
-  const report = readVersions(project, cliVersion);
+  const report = readVersions(project, cliVersion, cwd);
   assertVersionsMatch(report);
   return report.versions.core;
 }

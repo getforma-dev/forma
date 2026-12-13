@@ -406,7 +406,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
   caps: { writes: false, execs: false },
   run(args, ctx) {
     const project = findProject(ctx.cwd);
-    const report = readVersions(project, ctx.cliVersion);
+    const report = readVersions(project, ctx.cliVersion, ctx.cwd);
     const data: InfoData = {
       schema: 'forma-info/1',
       // The root is a directory name the user chose: stripped, still absolute
