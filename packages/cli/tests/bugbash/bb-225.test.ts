@@ -54,8 +54,17 @@ it.each([
   expect(refused.status).toBe(3);
   const response = JSON.parse(refused.stdout);
   expect(response.code).toBe('CLI-003');
+  const human = spawnSync(process.execPath, [binary, 'info'], { cwd: root, encoding: 'utf8' });
+  expect(human.stderr.split('\n').filter(line => line.startsWith('next: '))).toEqual(response.next.map((step: string) => 'next: ' + step));
   for (const next of response.next) {
-    const repair = run(root, next, env);
+    // Each step is pasted independently in the calling shell, including
+    // Windows PowerShell 5.1, which does not parse the && operator.
+    expect(next).not.toContain('&&');
+    const repair = process.platform === 'win32'
+      ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', next + '; exit $LASTEXITCODE'], {
+          cwd: root, encoding: 'utf8', env: { ...process.env, npm_config_offline: 'true', ...env },
+        })
+      : run(root, next, env);
     expect(repair.status, repair.stderr).toBe(0);
   }
   expect(readFileSync(path.join(root, 'package-lock.json'))).toEqual(rootLock);
@@ -128,7 +137,10 @@ it('formats a late check-worker refusal from the original shell directory', () =
   for (const [cwd, folder] of [[root, 'admin'], [notes, '../admin'], [admin, '.']]) {
     const check = spawnSync(process.execPath, [path.join(pkg, 'bin', 'forma.js'), 'check', '--json'], { cwd, encoding: 'utf8' });
     expect(check.status, check.stdout + check.stderr).toBe(3);
-    const command = folder === '.' ? 'npm --prefix . ci' : `cd "${folder}" && npm --prefix . ci`;
-    expect(JSON.parse(check.stdout)).toMatchObject({ code: 'CLI-003', next: [command] });
+    const refusal = JSON.parse(check.stdout);
+    expect(refusal.code).toBe('CLI-003');
+    expect(refusal.next).toHaveLength(1);
+    const prefix = folder === '.' ? '.' : `"${folder}"`;
+    expect(refusal.next[0]).toContain(`npm --prefix ${prefix} ci`);
   }
 }, 60_000);
