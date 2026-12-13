@@ -144,3 +144,42 @@ it('formats a late check-worker refusal from the original shell directory', () =
     expect(refusal.next[0]).toContain(`npm --prefix ${prefix} ci`);
   }
 }, 60_000);
+
+it('restores the installed member version when a stale workspace lock records a different CLI at the same path', () => {
+  const root = tempDir();
+  const member = path.join(root, 'apps', 'desk');
+  write(path.join(root, 'package.json'), JSON.stringify({ name: 'village', private: true, workspaces: ['apps/*'] }));
+  write(path.join(root, '.npmrc'), 'install-strategy=nested\n');
+  const branch = tempDir();
+  const env = { npm_config_cache: tempDir() };
+  for (const [version, project] of [['3.2.2', member], ['3.2.1', branch]]) {
+    const src = path.join(project, 'vendor');
+    write(path.join(src, 'package.json'), JSON.stringify({ name: '@getforma/cli', version, type: 'module', files: ['bin', 'dist'] }));
+    mkdirSync(path.join(src, 'bin'), { recursive: true });
+    copyFileSync(bin, path.join(src, 'bin', 'forma.js'));
+    write(path.join(src, 'dist', 'cli.js'), `export const run = () => { console.log('${version}'); return 0; };\n`);
+    const packed = run(src, 'npm pack --silent', env);
+    expect(packed.status, packed.stderr).toBe(0);
+    copyFileSync(path.join(src, packed.stdout!.trim()), path.join(src, 'cli.tgz'));
+    write(path.join(project, 'package.json'), JSON.stringify({ name: 'desk', private: true, devDependencies: { '@getforma/cli': 'file:vendor/cli.tgz' } }));
+    const install = run(project === member ? root : branch, 'npm install', env);
+    expect(install.status, install.stderr).toBe(0);
+  }
+  for (const file of ['package-lock.json', 'vendor/cli.tgz']) copyFileSync(path.join(branch, file), path.join(member, file));
+  const isolate = run(member, 'npm --prefix . ci', env);
+  expect(isolate.status, isolate.stderr).toBe(0);
+  const rel = 'node_modules/@getforma/cli';
+  const cli = path.join(member, rel);
+  expect(JSON.parse(readFileSync(path.join(root, 'node_modules/.package-lock.json'), 'utf8')).packages['apps/desk/' + rel].version).toBe('3.2.2');
+  expect(JSON.parse(readFileSync(path.join(member, 'package-lock.json'), 'utf8')).packages[rel].version).toBe('3.2.1');
+  rmSync(path.join(member, 'node_modules', '.package-lock.json'));
+  rmSync(path.join(cli, 'dist', 'cli.js'));
+  const launch = () => spawnSync(process.execPath, [path.join(cli, 'bin', 'forma.js'), '--json'], { cwd: member, encoding: 'utf8' });
+  const broken = launch();
+  expect(broken.status).toBe(3);
+  for (const next of JSON.parse(broken.stdout).next) {
+    const repair = run(member, next, env);
+    expect(repair.status, repair.stderr).toBe(0);
+  }
+  expect(launch().stdout.trim()).toBe('3.2.1');
+}, 60_000);
