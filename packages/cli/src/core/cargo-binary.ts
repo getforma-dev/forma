@@ -48,6 +48,8 @@ export interface CargoMeta {
   defaultMembers: string[] | null;
   /** The folder cargo names a source from (BB-148). */
   workspaceRoot?: string;
+  /** Cargo's active target folder, distinct from build_directory (BB-231). */
+  targetDirectory?: string;
   /** The folders cargo writes: its target folder and its build folder (BB-150). */
   writes?: string[];
 }
@@ -87,7 +89,11 @@ export function parseMetadata(stdout: string): CargoMeta | null {
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;
   const writes = [raw.target_directory, raw.build_directory].filter((dir): dir is string => typeof dir === 'string');
-  return { packages, defaultMembers: members, ...(typeof raw.workspace_root === 'string' ? { workspaceRoot: raw.workspace_root } : {}), writes };
+  return {
+    packages, defaultMembers: members, writes,
+    ...(typeof raw.workspace_root === 'string' ? { workspaceRoot: raw.workspace_root } : {}),
+    ...(typeof raw.target_directory === 'string' ? { targetDirectory: raw.target_directory } : {}),
+  };
 }
 
 function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {

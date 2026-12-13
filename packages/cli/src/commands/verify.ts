@@ -111,7 +111,7 @@ import {
 import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
-import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
+import { assertVersionsMatch, babelMisread, fileAbove, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
 import { findingExplainDoc } from './explain.js';
@@ -640,7 +640,7 @@ const UNREAD_SHOWN = 5;
  * cargo says a name matched no package, and only then, the whole target is
  * cleaned instead. False when the clean failed: the cargo step is failed,
  * because the binary cannot be trusted. The dep-info is read where cargo
- * writes it (cargoDebugDir: the environment and the cargo configs). When that
+ * writes it (the environment, Cargo configs and workspace). When that
  * folder cannot be worked out, or the crate names cannot be read from
  * Cargo.toml, the check is skipped with an info line that says so, never in
  * silence; a crate, a members pattern or a target name that could not be read
@@ -656,7 +656,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.info.push(`cargo: ${why}, so verify did not check whether target/ was built in another folder`);
     return true;
   };
-  const plan = binary ? ({ kind: 'elsewhere', ...binary } as const) : depInfoPlan(project, env, st, skipped);
+  const plan = binary ? ({ kind: 'elsewhere', ...binary } as const) : await depInfoPlan(project, session, env, st, skipped);
   if (plan === true) return true;
   // After the build, the binary's own bytes named the other folder (builtHere, BB-060); before it, the dep-info did.
   const built = binary ? 'the binary cargo reused was' : 'target/ was';
@@ -714,9 +714,33 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   return true;
 }
 
-/** What the dep-info under target/ says before cargo runs (ownTarget): the crates to clean, or true when there is nothing to clean. */
-function depInfoPlan(project: Project, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true): true | { kind: 'elsewhere'; crates: string[]; from: string } {
+/**
+ * A copied member's old target/ can stay in place forever (BB-231). Consult
+ * Cargo when an enclosing manifest could supply the workspace default. Only
+ * switch to that ancestor's target/ when Cargo confirms this membership and
+ * output directory. Retain the configured target triple and debug profile.
+ */
+async function activeDebugDir(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv) {
   const debug = cargoDebugDir(project.root, env);
+  if ('unknown' in debug) return debug;
+  const sub = path.relative(path.join(project.root, 'target'), debug.dir);
+  if (!isInsideRel(sub)) return debug;
+  const root = realDir(project.root);
+  if (!fileAbove(root, 'Cargo.toml')) return debug;
+
+  const meta = await cargoMeta(project, session, env);
+  const workspace = meta?.workspaceRoot;
+  if (!workspace || !path.isAbsolute(workspace) || !isInsideRel(path.relative(workspace, root))) return debug;
+  if (meta.targetDirectory !== path.join(workspace, 'target')) return debug;
+  if (!meta.packages.some((pkg) => path.relative(root, pkg.manifest) === 'Cargo.toml')) return debug;
+  return { dir: path.join(workspace, 'target', sub) };
+}
+
+/** What the dep-info under target/ says before cargo runs (ownTarget): the crates to clean, or true when there is nothing to clean. */
+async function depInfoPlan(
+  project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true,
+): Promise<true | { kind: 'elsewhere'; crates: string[]; from: string }> {
+  const debug = await activeDebugDir(project, session, env);
   if ('unknown' in debug) return skipped(debug.unknown);
   let toml: string | null = null;
   try {
