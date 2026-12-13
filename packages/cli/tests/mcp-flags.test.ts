@@ -363,6 +363,32 @@ describe('mcp-flags: --docs-only', () => {
     expect((globalThis as { __formaFakeCalls?: unknown[] }).__formaFakeCalls ?? []).toHaveLength(0);
   });
 
+  it('keeps the log and check options when handing a check to the shell (BB-233)', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const result = await call(client, 'check', { log: 'reports/opening.log', noTypes: true, cursor: 12 });
+    const next = 'node admin/node_modules/@getforma/cli/bin/forma.js check --no-types --log reports/opening.log --cursor 12';
+    expect(sc(result)).toMatchObject({ code: 'CLI-005', next: [next] });
+    expect(textOf(result)).toContain('app root');
+    expect(textOf(result)).toContain(next);
+  });
+
+  it('keeps the original check when the log needs a description instead of a printed path', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const result = await call(client, 'check', { log: 'opening shift.log', noTypes: true, cursor: 2 });
+    const text = textOf(result);
+    expect(sc(result).code).toBe('CLI-005');
+    expect(text).not.toContain('opening shift.log');
+    for (const part of ['--no-types', '--cursor 2', '--log', 'same file']) expect(text).toContain(part);
+  });
+
+  it('keeps the selected page and type layer even without a log', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const check = await call(client, 'check', { noTypes: true, cursor: 4 });
+    const info = await call(client, 'info', { cursor: 8 });
+    expect(sc(check).next).toEqual([shellLineFor('check --no-types --cursor 4')]);
+    expect(sc(info).next).toEqual([shellLineFor('info --cursor 8')]);
+  });
+
   it('CLI-005 keeps its table row (exit 2, no default next line)', () => {
     expect(CODES['CLI-005']).toEqual({ meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null });
   });
