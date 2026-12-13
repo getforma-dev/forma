@@ -36,6 +36,11 @@
   `cli-v3.2.N`, so the runtime's next release is 3.3.0 with no 3.2.x runtime
   patch, and from 3.3.0 the set is nine packages; `SECURITY.md` states the
   agent tooling rules A0 to A4 for the `forma` CLI and its MCP server.
+- The one-time `NPM_BOOTSTRAP_TOKEN` reaches `cli-publish` only on the tag
+  `cli-v3.2.1`; every later `cli-v*` tag publishes through trusted publishing
+  (OIDC) only. `docs/RELEASING.md` orders the bootstrap so the admin-only
+  `cli-v*` tag ruleset and the environment's `cli-v*` rule exist before the
+  token, and `cli-bridge` pins Rust 1.93.1 as `cli-qualify` does (FORMA-377).
 - Document every `FORMA_E_*` runtime code (FORMA-388, step 8.8 part 2):
   `docs/DIAGNOSTICS.md` gains a title, why, fix and documented example for the
   36 codes it lacked (expression, tiered mount, raw markup, island state,
