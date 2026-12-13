@@ -90,6 +90,11 @@ gets the same diff from `scaffold`, which never writes. If the diff exceeds the
 answer cap, `next` gives the app-local `npx --offline --no-install @getforma/cli`
 command to apply the complete edit from the app root.
 
+With `forma mcp --docs-only`, a `scaffold` request points to `add --help`.
+That command shows the available options. To preview the diff, run
+`forma add page` or `forma add island` with the arguments above and omit
+`--write`.
+
 `forma add page` makes `admin/src/<name>/app.tsx`, its three lines in
 `admin/build.ts`, and in `src/main.rs` the props struct, the bind, the route
 and the handler. The handler passes empty values: give it the real ones. A
@@ -239,8 +244,9 @@ call abandons a bundle at its deadline or meets a service that died (at once
 when no other call holds the service, otherwise when the last one lets go);
 the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
-`check`, `info` and `scaffold` stay listed and answer `CLI-005` with the shell
-line that runs them. Follow the working directory in the message. For a check with
+`check`, `info` and `scaffold` stay listed and answer `CLI-005`. The first two
+give shell instructions. For `scaffold`, the command opens help. Follow the
+working directory in the message. For a check with
 a server log, run the local CLI from the app root so the relative log path
 still points to the same file. If the message asks for the original path,
 join `--log=` directly to the quoted path. This also works for names that
