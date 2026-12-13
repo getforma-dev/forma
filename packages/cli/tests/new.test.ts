@@ -65,12 +65,13 @@ describe('forma new', () => {
     const data = JSON.parse(out) as NewData;
     expect(data).toMatchObject({ schema: 'forma-new/1', ok: true, dir: 'shop', template: 'minimal', client: 'claude', entry: null });
     expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md', 'shop/.mcp.json', 'shop/admin/.mcp.json']);
+    expect(data.steps.at(-1)).toMatch(/first verification compiles Rust.*10 minutes.*background/);
     expect(data.next).toEqual([
       'cd shop',
       'Read AGENTS.md now: the Forma rules for this app',
       'MCP tools arrive in the next session started in shop/ (approve forma-stack when asked)',
       `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`,
-      'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)',
+      'npx --offline --no-install @getforma/cli verify full',
     ]);
     const root = path.join(cwd, 'shop');
     expect(existsSync(path.join(root, 'Cargo.toml'))).toBe(true);
@@ -106,6 +107,7 @@ describe('forma new', () => {
     expect((options.stdio as string[])[0]).toBe('ignore');
     // Without --agents: no agent files, and no agent lines in next.
     expect(data.files).toEqual([]);
+    expect(data.steps.at(-1)).toMatch(/first verification compiles Rust.*10 minutes.*background/);
     expect(data.next).toEqual(['cd plain', `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`, VERIFY_FULL_LINE]);
     expect(existsSync(path.join(cwd, 'plain', 'AGENTS.md'))).toBe(false);
   });
@@ -158,9 +160,9 @@ describe('forma new', () => {
 });
 
 describe('forma new: next[] (D57)', () => {
-  it('ends with section 8 loop (a)\'s verify full line and its timing note, for every client', () => {
+  it('ends with section 8 loop (a)\'s runnable verify full line for every client', () => {
     expect(VERIFY_FULL_LINE).toBe(
-      'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)',
+      'npx --offline --no-install @getforma/cli verify full',
     );
     for (const on of [true, false]) {
       door.on = on;
