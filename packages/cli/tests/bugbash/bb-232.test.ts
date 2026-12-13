@@ -2,6 +2,7 @@
 // an environment variable nor a Cargo config names the shared directory.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pidfileFor, verifyCommand } from '../../src/commands/verify.js';
@@ -9,9 +10,11 @@ import { ownVersion } from '../../src/core/versions.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 import { verifyEnv } from './r3-verify-app.js';
 
-async function alongside(members: string, config?: string) {
-  const workspace = tempDir();
-  const root = makeStack(path.join(workspace, 'apps', 'returns'));
+async function alongside(members: string, config?: string, sibling = false) {
+  const base = tempDir();
+  const workspace = sibling ? path.join(base, 'shared desk') : base;
+  const root = makeStack(path.join(base, 'apps', 'returns'));
+  if (sibling) appendFileSync(path.join(root, 'Cargo.toml'), 'workspace = "../../shared desk"\n');
   write(path.join(workspace, 'src', 'lib.rs'), 'pub fn harness() {}\n');
   // Give Cargo a real package target, including for implicit path dependencies.
   write(path.join(root, 'src', 'lib.rs'), 'pub fn library() {}\n');
@@ -86,4 +89,8 @@ it('BB-232: a local path dependency is a member without a members entry', async 
     'app = { path = "apps/returns" }',
   ].join('\n');
   await expect(alongside(manifest)).rejects.toMatchObject({ code: 'CLI-013', exit: 3 });
+});
+
+it('BB-232: package.workspace selects an explicitly named sibling workspace', async () => {
+  await expect(alongside('members = ["../apps/returns"]', undefined, true)).rejects.toMatchObject({ code: 'CLI-013', exit: 3 });
 });
