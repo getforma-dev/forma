@@ -4,6 +4,8 @@
 
 ## [3.2.1]
 
+- Check and verify findings for CLI, CHECK and VERIFY codes now include the matching `forma explain` command.
+
 - When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.
   With `package-lock.json` or `npm-shrinkwrap.json` in the install directory it recommends `npm ci`.
   The same rule applies when `forma agents` needs the app's declared CLI (BB-207).

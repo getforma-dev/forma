@@ -114,6 +114,7 @@ import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SER
 import { assertVersionsMatch, babelMisread, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { rootAliases } from './check.js';
+import { findingExplainDoc } from './explain.js';
 
 const input = z
   .object({
@@ -1227,6 +1228,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       output: printedOf(st),
       ctx: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) },
       catalogue,
+      docs: findingExplainDoc,
     });
     return { exit: exitFor(data, st.diagnostics), data };
   },
