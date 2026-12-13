@@ -81,7 +81,24 @@ interface Span {
   file_name?: string;
   line_start?: number;
   column_start?: number;
+  text?: Array<{ text?: string }>;
   is_primary?: boolean;
+}
+
+/** rustc counts Unicode scalars from one. Editor columns count UTF-16
+ * units. Use the first line of the selected span as compiled (BB-230). */
+function rustColumn(span: Span | undefined): number {
+  const column = span?.column_start ?? 0;
+  const line = span?.text?.[0]?.text;
+  if (column <= 1 || typeof line !== 'string') return column;
+  let position = 1;
+  let units = 1;
+  for (const character of line) {
+    if (position === column) break;
+    units += character.length;
+    position++;
+  }
+  return position === column ? units : column;
 }
 
 interface CargoMessage {
@@ -1416,7 +1433,7 @@ export function parseCargo(
         severity: 'error',
         file: span?.file_name ? spanFile(root, span.file_name, meta) : '',
         line: span?.line_start ?? 0,
-        column: span?.column_start ?? 0,
+        column: rustColumn(span),
         message: rustc ? `${rustc} ${text}` : text,
       });
     }

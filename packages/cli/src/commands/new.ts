@@ -208,7 +208,7 @@ function exists(p: string): boolean {
 
 /** The done command, last in next[] (plan §8 loop (a), D57). */
 export const VERIFY_FULL_LINE =
-  'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
+  'npx --offline --no-install @getforma/cli verify full';
 
 /** When the MCP tools arrive in the new app, in the client's own words. */
 function mcpNextLine(name: string, client: Client): string {
@@ -355,7 +355,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       template,
       client,
       files,
-      steps,
+      steps: [...steps, 'The first verification compiles Rust. Allow 10 minutes or run it in the background.'],
       entry,
       next: newNextLines(name, client, ctx.cliVersion),
     };

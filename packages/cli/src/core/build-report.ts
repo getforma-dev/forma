@@ -59,6 +59,8 @@ const ERROR_HEADING = /\bBuild failed with \d+ errors?:$/;
 
 /** A line that names the error of a build script (BB-096): a JavaScript error, tsc's, esbuild's, or a shell's for a missing command or file. */
 const NAMES_ERROR = /Error(?: \[\w+\])?:|^error: |\berror TS\d+: |\[ERROR\]|command not found|is not recognized|No such file/;
+// Tailwind prints the missing source before Node's generic command failure.
+const MISSING_CSS_INPUT = /^Specified input file `.+` does not exist\.$/;
 /** A decorative border printed around a build error by tools such as Tailwind. */
 const BOX_BORDER = /^[\s\u2500-\u257f]+$/u;
 /** tsc's own form of an error: `src/a.ts(1,14): error TS2322: text`. */
@@ -93,7 +95,7 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
-    const names = (l: string) => NAMES_ERROR.test(l);
+    const names = (l: string) => NAMES_ERROR.test(l) || MISSING_CSS_INPUT.test(l);
     const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
     const at = first < 0 ? lines.findIndex(names) : first;
     if (at < 0) continue;

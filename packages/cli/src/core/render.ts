@@ -641,7 +641,7 @@ export const CHECK_NEXT = Object.freeze({
   fixThenRecheck: 'Fix each finding at its file:line, then run forma check again',
   /** Where no error has a file and line (BB-129). */
   fixUnplaced: 'Fix each finding, then run forma check again',
-  verifyFull: 'forma verify full (the done command: the real build, the server and its pages)',
+  verifyFull: 'forma verify full',
   oneAtATime:
     'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix',
   more: (cursor: number, flags?: CheckFlags) => {
