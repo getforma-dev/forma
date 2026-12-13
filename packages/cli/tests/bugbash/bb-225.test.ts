@@ -86,3 +86,23 @@ it('repairs a workspace-owned nested installation without losing its private wor
   expect(repair.status, repair.stderr).toBe(0);
   expect(check().stdout.trim()).toBe('restored');
 }, 60_000);
+
+it.skipIf(process.platform === 'win32')('runs the npm bin with --preserve-symlinks-main and reports a missing dist through it', () => {
+  const root = tempDir();
+  write(path.join(root, 'package.json'), '{"name":"desk","private":true}');
+  const modules = path.join(root, 'node_modules');
+  const pkg = path.join(modules, '@getforma', 'cli');
+  write(path.join(pkg, 'package.json'), '{"name":"@getforma/cli","type":"module"}');
+  mkdirSync(path.join(pkg, 'bin'));
+  copyFileSync(bin, path.join(pkg, 'bin', 'forma.js'));
+  write(path.join(pkg, 'dist', 'cli.js'), "export const run = async args => { console.log(args.join(' ')); return 2; };\n");
+  mkdirSync(path.join(modules, '.bin'));
+  const link = path.join(modules, '.bin', 'forma');
+  symlinkSync('../@getforma/cli/bin/forma.js', link);
+  const invoke = () => spawnSync(process.execPath, ['--preserve-symlinks-main', link, 'verify', 'full', '--json'], { cwd: root, encoding: 'utf8' });
+  expect(invoke()).toMatchObject({ status: 2, stdout: 'verify full --json\n', stderr: '' });
+  rmSync(path.join(pkg, 'dist', 'cli.js'));
+  const missing = invoke();
+  expect(missing).toMatchObject({ status: 3, stderr: '' });
+  expect(JSON.parse(missing.stdout)).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('npm')] });
+});
