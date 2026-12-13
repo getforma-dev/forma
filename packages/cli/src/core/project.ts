@@ -11,7 +11,7 @@ import path from 'node:path';
 import { crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
-import { projectText, quoteArg } from './render.js';
+import { isInsideRel, projectText, quoteArg } from './render.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -311,10 +311,12 @@ function npmFinds(from: string, npmDir: string): boolean {
  * else `npm --prefix <the folder, relative to cwd> <args>`. So the line runs
  * as printed, where it was printed: `npm --prefix admin ...` at the app root
  * of a stack app, `npm ...` in admin/. Every next line that runs npm in the
- * app goes through here; no caller assumes a folder.
+ * app uses its install directory; dependency reinstallation uses a directory
+ * change so npm still discovers workspace members (BB-224).
  *
- * A `cwd` that cannot be resolved, or lies outside the app, counts as the app
- * root, so the relative folder is made of `..` and the npm folder's own name
+ * The app includes the real install directory when admin/ is a link (BB-194).
+ * A `cwd` that cannot be resolved, or lies outside both folders, counts as the
+ * app root, so the relative folder is made of `..` and the npm folder's own name
  * only and needs no quoting.
  */
 export function npmLine(project: Project, cwd: string, args: string): string {
@@ -322,25 +324,36 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   return folder === null ? `npm ${args}` : `npm --prefix ${folder} ${args}`;
 }
 
-/** The app's own CLI as a command line for the folder the command ran in (BB-171), as npmLine is: npx takes no --prefix, so it gets a `cd`. */
-export function npxLine(project: Project, cwd: string, args: string): string {
+/** For commands whose behavior depends on npm discovering the app's workspace from the working directory. */
+export function fromNpmDir(project: Project, cwd: string, command: string): string {
   const folder = npmFolderFrom(project, cwd);
-  return `${folder === null ? '' : `cd ${folder} && `}npx --offline --no-install @getforma/cli ${args}`;
+  return folder === null ? command : `cd ${folder} && ${command}`;
+}
+
+/** The app's own CLI as a command line for the folder the command ran in (BB-171). */
+export function npxLine(project: Project, cwd: string, args: string): string {
+  return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
 }
 
 /** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */
 function npmFolderFrom(project: Project, cwd: string): string | null {
   let from = project.root;
+  let npmDir = project.npmDir;
   try {
     const real = realpathSync.native(cwd);
-    // Inside the app (the root itself included), whatever the root is: `/` has no separator to add.
-    const within = path.relative(project.root, real);
-    if (within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within)) from = real;
+    if (isInsideRel(path.relative(project.root, real))) from = real;
+    // Use the physical frontend only from inside it. From the backend, admin/
+    // remains the install path, including when the frontend is a sibling.
+    const frontend = realpathSync.native(npmDir);
+    if (isInsideRel(path.relative(frontend, real))) {
+      from = real;
+      npmDir = frontend;
+    }
   } catch {
-    // The app root.
+    // Keep the logical install path when a folder cannot be resolved.
   }
-  if (npmFinds(from, project.npmDir)) return null;
-  const rel = path.relative(from, project.npmDir).split(path.sep).join('/');
+  if (npmFinds(from, npmDir)) return null;
+  const rel = path.relative(from, npmDir).split(path.sep).join('/');
   return rel === '' ? '.' : rel;
 }
 
