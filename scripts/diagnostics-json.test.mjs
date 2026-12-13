@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import {
   CATALOGUE_PATH,
@@ -178,4 +180,55 @@ test('runtime codes come from FORMA_E_* headings and table rows, split into why 
     { code: 'FORMA_E_HYDRATE_NODE', title: 'Island adoption: node matching', why: 'The node differs.', fix: 'Keep the structure consistent.' },
     { code: 'FORMA_E_MOUNT_SSR', title: 'Whole-page SSR mount is retired', why: 'The target carries a marker.', fix: 'Use islands instead.' },
   ]);
+});
+
+test('a retired Rust diagnostic keeps its explanation only at refs which still emitted it', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'forma-retired-diagnostic-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', [
+    '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args,
+  ], { cwd: root, stdio: 'pipe' });
+  const write = (path, text) => writeFileSync(join(root, path), text);
+  for (const dir of ['docs', 'crates/server/src', 'packages/compiler/src']) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  const source = 'crates/server/src/lib.rs';
+  const original = {
+    code: 'RENDER-901', family: 'RENDER', title: 'Missing input',
+    why: 'The input is absent.', fix: 'Provide the input.', source,
+  };
+  const writeCatalogue = (codes, retired) => write('docs/diagnostics-rust.json',
+    JSON.stringify({ schema: 'forma-diagnostics-rust/1', codes, retired }));
+  git('init', '--quiet');
+  write('packages/compiler/package.json', '{"version":"3.2.0"}');
+  write('packages/compiler/src/diagnostics.ts', 'export const DIAGNOSTIC_CATALOGUE = Object.freeze([\n]);');
+  write('docs/DIAGNOSTICS.md', '');
+  write(source, 'pub const REASON: &str = "RENDER-901";');
+  git('add', '.');
+  git('commit', '-qm', 'Release before the Rust text catalogue existed');
+  git('tag', 'v3.2.0');
+
+  write(source, '');
+  writeCatalogue([], [original]);
+  git('add', '.');
+  git('commit', '-qm', 'Retire the diagnostic');
+  const earlier = buildDiagnostics({ root, ref: 'v3.2.0' });
+  assert.deepEqual(earlier.unknownRust, []);
+  const kept = earlier.doc.codes.find((row) => row.code === original.code);
+  assert.equal(kept.title, original.title);
+  assert.equal(kept.why, original.why);
+  assert.equal(kept.fix, original.fix);
+  assert.equal(kept.anchor, 'render-901');
+  for (const ref of [undefined, 'HEAD']) {
+    assert.ok(!buildDiagnostics({ root, ref }).doc.codes.some((row) => row.code === original.code));
+  }
+
+  write(source, 'pub const REUSED: &str = "RENDER-901";');
+  git('commit', '-qam', 'Attempt to reuse a reserved identifier');
+  for (const ref of [undefined, 'HEAD']) {
+    assert.throws(() => buildDiagnostics({ root, ref }), /retired.*RENDER-901|RENDER-901.*retired/i);
+  }
+  writeCatalogue([original], [original]);
+  assert.throws(() => buildDiagnostics({ root }), /duplicate.*RENDER-901|RENDER-901.*duplicate/i);
 });
