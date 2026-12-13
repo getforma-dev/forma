@@ -4,6 +4,10 @@
 
 ## [3.2.1]
 
+- When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.
+  With `package-lock.json` or `npm-shrinkwrap.json` in the install directory it recommends `npm ci`.
+  The same rule applies when `forma agents` needs the app's declared CLI (BB-207).
+
 The first release of `@getforma/cli`: the `forma` command for Forma Stack 3.2
 apps and the coding agents that work in them. It works on an app made by
 `@getforma/create-app` 3.2.0. Install it in the app's `admin/` folder at an

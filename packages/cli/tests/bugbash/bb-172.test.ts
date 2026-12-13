@@ -33,16 +33,16 @@ describe('BB-172: forma agents in an app without the CLI', () => {
     }
   });
 
-  it('declared and not installed: npm ci', () => {
+  it('declared and not installed: npm install without a lockfile', () => {
     const root = app(true, false);
     for (const args of [{}, { client: 'claude' as const }]) {
-      expect(next(root, args)).toEqual(['npm --prefix admin ci']);
-      expect(next(path.join(root, 'admin'), args)).toEqual(['npm ci']);
+      expect(next(root, args)).toEqual(['npm --prefix admin install']);
+      expect(next(path.join(root, 'admin'), args)).toEqual(['npm install']);
     }
   });
 
   it('not known, since admin/package.json does not parse: no line that says it is not declared', () => {
-    for (const [installed, line] of [[true, []], [false, ['npm --prefix admin ci']]] as const) {
+    for (const [installed, line] of [[true, []], [false, ['npm --prefix admin install']]] as const) {
       const root = app(true, installed);
       write(path.join(root, 'admin', 'package.json'), '{ "devDependencies": { },, }');
       for (const args of [{}, { client: 'claude' as const }, { check: true, client: 'claude' as const }]) expect(next(root, args)).toEqual(line);
