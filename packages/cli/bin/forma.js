@@ -57,6 +57,15 @@ function npmInstallOwner(target) {
   return publicOwner ?? target;
 }
 
+// A long-running check or MCP server moves the process to the app's npm
+// directory. Its recovery line is still pasted in the original shell.
+let launchDirectory;
+try {
+  launchDirectory = process.cwd();
+} catch {
+  // A launcher can start with a directory that has already disappeared.
+}
+
 // This runs even if every other file in the CLI is missing. The built CLI uses
 // it for a dependency or a worker that could only be loaded later.
 export function installRecovery(moduleURL) {
@@ -70,7 +79,8 @@ export function installRecovery(moduleURL) {
     const local = path.dirname(modules);
     if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(local, 'package.json'))) return fallback;
     const target = npmInstallOwner(local);
-    const cwd = realpathSync.native(process.cwd());
+    if (!launchDirectory) return fallback;
+    const cwd = realpathSync.native(launchDirectory);
     let folder = path.relative(cwd, target).split(path.sep).join('/') || '.';
     if (folder.startsWith('-')) folder = './' + folder;
     // From the Stack root the stable logical name also works for a linked frontend.
