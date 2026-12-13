@@ -381,6 +381,12 @@ describe('mcp-flags: --docs-only', () => {
     for (const part of ['--no-types', '--cursor 2', '--log', 'same file']) expect(text).toContain(part);
   });
 
+  it('keeps the shell stdin form when asked for it explicitly', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const result = await call(client, 'check', { log: '-' });
+    expect(sc(result)).toMatchObject({ code: 'CLI-005', next: ['node admin/node_modules/@getforma/cli/bin/forma.js check --log -'] });
+  });
+
   it('keeps the selected page and type layer even without a log', async () => {
     const client = await connect(app, undefined, { docsOnly: true });
     const check = await call(client, 'check', { noTypes: true, cursor: 4 });
