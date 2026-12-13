@@ -8,7 +8,7 @@
 // older than the package's engines it says that instead (BB-180).
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 function fileExists(file) {
   return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
@@ -97,23 +97,28 @@ function recoveryIn(target, folder) {
   return { message, next: [folder === '.' ? command : `cd "${folder}" && ${command}`] };
 }
 
-// Node added import.meta.main after the oldest supported 22.x. Resolve npm's
-// .bin symlink on older runtimes as well.
-function isMain() {
-  if (!import.meta.url.endsWith('/bin/forma.js')) return false;
-  if (typeof import.meta.main === 'boolean') return import.meta.main;
+// Under --preserve-symlinks-main, import.meta.url names npm's .bin link.
+// Resolve the actual launcher before looking up dist. A bundled chunk or an
+// import of the recovery helper must never start a command.
+function mainLauncher() {
+  if (import.meta.main === false) return null;
   try {
-    return fileURLToPath(import.meta.url) === realpathSync.native(process.argv[1]);
+    const file = realpathSync.native(fileURLToPath(import.meta.url));
+    if (path.basename(file) !== 'forma.js' || path.basename(path.dirname(file)) !== 'bin') return null;
+    // Node versions before import.meta.main compare the invoked file instead.
+    if (import.meta.main !== true && realpathSync.native(process.argv[1]) !== file) return null;
+    return pathToFileURL(file);
   } catch {
-    return false;
+    return null;
   }
 }
 
-if (isMain()) {
+const launcher = mainLauncher();
+if (launcher) {
   const args = process.argv.slice(2);
   let run;
   try {
-    ({ run } = await import(new URL('../dist/cli.js', import.meta.url).href));
+    ({ run } = await import(new URL('../dist/cli.js', launcher).href));
   } catch {
     // Whatever the reason, it names this machine's folders: it is not shown.
   }
@@ -128,7 +133,7 @@ if (isMain()) {
     const old = Number(node.split('.')[0]) < 22;
     const { message, next } = old
       ? { message: `@getforma/cli needs Node.js 22 or later; this is Node.js ${node}`, next: ['Install Node.js 22 or later, then run the command again'] }
-      : installRecovery(import.meta.url);
+      : installRecovery(launcher);
     const json = args.some((arg) => arg === '--json' || arg.startsWith('--json='));
     const out = json ? process.stdout : process.stderr;
     // A reader that has gone changes nothing.
