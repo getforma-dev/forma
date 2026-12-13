@@ -256,6 +256,10 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   const lines = npmIsOff
     ? [`npm i ${off.map(({ name }) => `${name}@${cliMinor}`).join(' ')}`]
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
+  // When Cargo.lock predates a manifest edit, Cargo can first select the stable
+  // release even on a --precise prerelease update. Resolve the manifest before
+  // applying the ordered precise updates (BB-223).
+  if (!npmIsOff && /^\d+\.\d+\.\d+-/.test(npm[0].version)) lines.unshift('cargo update --workspace');
   const oldest = Object.keys(COMPAT).sort(compareMinor)[0];
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
   // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
