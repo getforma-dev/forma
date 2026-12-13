@@ -381,6 +381,12 @@ describe('mcp-flags: --docs-only', () => {
     for (const part of ['--no-types', '--cursor 2', '--log', 'same file']) expect(text).toContain(part);
   });
 
+  it('shows how to pass a log that starts like a flag as one argument', async () => {
+    const client = await connect(app, undefined, { docsOnly: true });
+    const result = await call(client, 'check', { log: '--opening.log' });
+    expect(sc(result).next[0]).toContain('--log=');
+  });
+
   it('keeps the shell stdin form when asked for it explicitly', async () => {
     const client = await connect(app, undefined, { docsOnly: true });
     const result = await call(client, 'check', { log: '-' });
