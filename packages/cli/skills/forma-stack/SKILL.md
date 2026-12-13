@@ -22,8 +22,11 @@ Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, o
 | Shell at the app root | `node admin/node_modules/@getforma/cli/bin/forma.js <cmd>` |
 | Empty directory | `npx -y @getforma/cli@3.2.3 new <name> --template minimal --agents claude` |
 
-Below, `forma <cmd>` means the line for a shell in `admin/`. If the tool is
-missing in an app that lists it, run `npm ci` in `admin/`.
+Below, `forma <cmd>` means the line for a shell in `admin/`. If a listed CLI
+is missing, run `npm ci --include=dev` in the npm project that owns its lockfile
+(`admin/` in the templates). For a first install without a lockfile, use
+`npm install --include=dev`. If the launcher reports an interrupted install,
+follow its recovery steps in order from the shell where you ran it.
 
 MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
 project's MCP entry under the `forma-stack` key; Claude Code's launches

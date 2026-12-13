@@ -45,6 +45,8 @@
 
 - Check and verify findings for CLI, CHECK and VERIFY codes now include the matching `forma explain` command.
 
+- After an interrupted npm installation leaves part of the CLI missing, the printed recovery command reinstalls the dependencies in the project that owns the CLI. If that project has no npm lockfile, the command creates one before reinstalling.
+
 - When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.
   With `package-lock.json` or `npm-shrinkwrap.json` in the install directory it recommends `npm ci`.
   The same rule applies when `forma agents` needs the app's declared CLI (BB-207).
