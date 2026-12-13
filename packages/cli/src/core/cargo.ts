@@ -1109,9 +1109,61 @@ export function cargoOfflineBy(root: string, env: NodeJS.ProcessEnv): string | n
 }
 
 /**
+ * Cargo expands member globs, but not exclusions. Match one known app path
+ * without enumerating directories. Keep the reachable offsets after each
+ * token instead of backtracking through runs of stars.
+ */
+function memberMatches(pattern: string, name: string): boolean {
+  const parts = Array.from(pattern);
+  const chars = Array.from(name);
+  let positions = new Set([0]);
+  for (let i = 0; i < parts.length; i++) {
+    const token = parts[i];
+    if (token === '*') {
+      const recursive = parts[i + 1] === '*' && (i === 0 || parts[i - 1] === path.sep) && parts[i + 2] === path.sep;
+      if (recursive) i += 2;
+      const next = new Set<number>();
+      for (const pos of positions) {
+        next.add(pos);
+        for (let j = pos; j < chars.length; j++) {
+          if (!recursive && chars[j] === path.sep) break;
+          if (recursive && chars[j] !== path.sep) continue;
+          if (next.has(j + 1)) break;
+          next.add(j + 1);
+        }
+      }
+      positions = next;
+      continue;
+    }
+    let matches = (c: string) => token === '?' ? c !== path.sep : c === token;
+    if (token === '[') {
+      const negate = parts[i + 1] === '!';
+      const start = i + (negate ? 2 : 1);
+      const end = parts.indexOf(']', start + 1);
+      if (end < 0) return false;
+      matches = (c) => {
+        if (c === path.sep) return false;
+        for (let k = start; k < end; k++) {
+          if (parts[k + 1] === '-' && k + 2 < end) {
+            if (parts[k] <= c && c <= parts[k + 2]) return !negate;
+            k += 2;
+          } else if (parts[k] === c) return !negate;
+        }
+        return negate;
+      };
+      i = end;
+    }
+    const next = new Set<number>();
+    for (const pos of positions) if (pos < chars.length && matches(chars[pos])) next.add(pos + 1);
+    if (!next.size) return false;
+    positions = next;
+  }
+  return positions.has(chars.length);
+}
+
+/**
  * Resolve an implicit shared output folder before the process session starts
- * (BB-232). An enclosing manifest alone does not imply membership. As with
- * crateFolders, recognize literal members and a final directory wildcard.
+ * (BB-232). An enclosing manifest alone does not imply membership.
  * Only consider ancestor workspaces, never an arbitrary path from a manifest.
  */
 export function workspaceTarget(root: string): string | null {
@@ -1132,13 +1184,24 @@ export function workspaceTarget(root: string): string | null {
     if (pkg.workspace !== undefined && (typeof pkg.workspace !== 'string' || path.resolve(root, pkg.workspace) !== dir)) return null;
     const { members, exclude } = workspace;
     if (!Array.isArray(members)) return null;
-    if (exclude !== undefined && (!Array.isArray(exclude) || exclude.some((e) => typeof e !== 'string' || path.resolve(dir, e) === root))) return null;
-    const member = members.some((item) => {
-      if (typeof item !== 'string') return false;
-      const resolved = path.resolve(dir, item);
-      return resolved === root || resolved === path.join(path.dirname(root), '*');
-    });
-    return member ? path.join(dir, 'target') : null;
+    const target = path.join(dir, 'target');
+    // Explicit membership wins over exclusions. A directory exclusion also
+    // excludes its children, unless the member was explicitly listed.
+    if (members.some((m) => typeof m === 'string' && path.resolve(dir, m) === root)) return target;
+    if (exclude !== undefined) {
+      if (!Array.isArray(exclude)) return null;
+      for (const e of exclude) {
+        if (typeof e !== 'string') return null;
+        const rel = path.relative(path.resolve(dir, e), root);
+        if (!rel || isInsideRel(rel)) return null;
+      }
+    }
+    const member = path.relative(dir, root);
+    for (const item of members) {
+      if (typeof item !== 'string' || !/[*?[]/.test(item)) continue;
+      if (memberMatches(path.relative(dir, path.resolve(dir, item)), member)) return target;
+    }
+    return null;
   }
   return null;
 }
