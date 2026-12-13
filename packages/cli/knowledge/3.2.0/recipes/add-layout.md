@@ -1,8 +1,10 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. Its `shell` page is the layout: it and its island state stay while the router swaps the page. Each page is an owner in one navigation group.
+Template: native-router. The `shell` and its island state persist as pages swap in a navigation group.
 
-These pages, the shell included, may not hold an `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe` or custom element, a `style` or HTML `on*` attribute (JSX `onClick` is fine), or a link that is not relative (`https:`, `mailto:`). `forma check` may not report it; every GET answers 500 (RENDER-601). Such a page stays out of `navigationGroups` and the shell's `children`: bind it alike, answer `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`: the same 500), and link to it plainly: a full load.
+Group pages and the shell forbid `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe`, custom elements, `style` or HTML `on*` attributes (JSX `onClick` is fine) and nonrelative links (`https:`, `mailto:`). `forma check` may not report it. GET returns 500 (RENDER-601).
+
+Keep such a page out of `navigationGroups` and shell `children`. Bind it and use `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`). For repeat visits and Back, mark every link along that path, even inside the group, for full page loads. Use `<a data-no-router="" href="/about">About</a>`.
 
 Example: `/settings`, prop `theme: string`.
 
