@@ -6,12 +6,55 @@
 // A CLI that cannot be loaded (an npm ci that was killed) is CLI-003 (BB-158),
 // in the form of src/core/refusal.ts, which cannot be imported here; on a Node
 // older than the package's engines it says that instead (BB-180).
-import { realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 function fileExists(file) {
   return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+// A nested package can belong to a workspace installation or to an independent
+// npm installation in the member. npm records the exact installed paths in
+// node_modules/.package-lock.json. Public locks also record those paths.
+function lockLists(file, key) {
+  let fd;
+  try {
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size === 0 || st.size > 16 * 1024 * 1024) return false;
+    const bytes = Buffer.alloc(st.size);
+    for (let offset = 0; offset < bytes.length;) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!count) return false;
+      offset += count;
+    }
+    return Object.hasOwn(JSON.parse(bytes.toString('utf8')).packages ?? {}, key);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function npmInstallOwner(target) {
+  const pkg = path.join(target, 'node_modules', '@getforma', 'cli');
+  let publicOwner;
+  // Only inspect fixed npm metadata on the package's own physical ancestor
+  // chain. Never use a path from the lock or follow a linked node_modules.
+  for (let dir = target, depth = 0; depth < 32 && dir !== path.dirname(dir); dir = path.dirname(dir), depth++) {
+    if (!lstatSync(path.join(dir, 'package.json'), { throwIfNoEntry: false })?.isFile()) continue;
+    const key = path.relative(dir, pkg).split(path.sep).join('/');
+    const modules = path.join(dir, 'node_modules');
+    if (lstatSync(modules, { throwIfNoEntry: false })?.isDirectory() && lockLists(path.join(modules, '.package-lock.json'), key)) return dir;
+    if (!publicOwner) {
+      const shrinkwrap = path.join(dir, 'npm-shrinkwrap.json');
+      const lock = fileExists(shrinkwrap) ? shrinkwrap : path.join(dir, 'package-lock.json');
+      if (lockLists(lock, key)) publicOwner = dir;
+    }
+  }
+  return publicOwner ?? target;
 }
 
 // This runs even if every other file in the CLI is missing. The built CLI uses
@@ -24,8 +67,9 @@ export function installRecovery(moduleURL) {
   try {
     // Both the launcher and installed dist chunks sit one directory below the package.
     const modules = path.resolve(path.dirname(fileURLToPath(moduleURL)), '../../..');
-    const target = path.dirname(modules);
-    if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(target, 'package.json'))) return fallback;
+    const local = path.dirname(modules);
+    if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(local, 'package.json'))) return fallback;
+    const target = npmInstallOwner(local);
     const cwd = realpathSync.native(process.cwd());
     let folder = path.relative(cwd, target).split(path.sep).join('/') || '.';
     if (folder.startsWith('-')) folder = './' + folder;
