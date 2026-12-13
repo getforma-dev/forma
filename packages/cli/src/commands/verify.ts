@@ -77,6 +77,7 @@ import {
   isCargoProgress,
   parseCargo,
   parseCleanFailure,
+  readToml,
   rustupOnPath,
   VERIFY_CARGO_FAILED,
   type CargoOutcome,
@@ -241,6 +242,8 @@ export interface RunState {
   printed?: NonNullable<VerifyInput['output']>;
   /** The folders cargo metadata says cargo writes (BB-150). */
   cargoWrites?: string[];
+  /** The workspace target confirmed by Cargo before either build (BB-231, BB-232). */
+  workspaceTarget?: string;
   /** The app's Rust sources as scanned after the build: the dist step's scan, read again by the probe (rustScanOf). */
   rustScan?: RustScan;
 }
@@ -656,7 +659,7 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.info.push(`cargo: ${why}, so verify did not check whether target/ was built in another folder`);
     return true;
   };
-  const plan = binary ? ({ kind: 'elsewhere', ...binary } as const) : await depInfoPlan(project, session, env, st, skipped);
+  const plan = binary ? ({ kind: 'elsewhere', ...binary } as const) : depInfoPlan(project, env, st, skipped);
   if (plan === true) return true;
   // After the build, the binary's own bytes named the other folder (builtHere, BB-060); before it, the dep-info did.
   const built = binary ? 'the binary cargo reused was' : 'target/ was';
@@ -714,33 +717,46 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   return true;
 }
 
-/**
- * A copied member's old target/ can stay in place forever (BB-231). Consult
- * Cargo when an enclosing manifest could supply the workspace default. Only
- * switch to that ancestor's target/ when Cargo confirms this membership and
- * output directory. Retain the configured target triple and debug profile.
- */
-async function activeDebugDir(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv) {
-  const debug = cargoDebugDir(project.root, env);
-  if ('unknown' in debug) return debug;
-  const sub = path.relative(path.join(project.root, 'target'), debug.dir);
-  if (!isInsideRel(sub)) return debug;
-  const root = realDir(project.root);
-  if (!fileAbove(root, 'Cargo.toml')) return debug;
+/** A package can explicitly join a workspace that is not an ancestor. */
+function declaredWorkspace(root: string): string | null {
+  const file = readRegular(path.join(root, 'Cargo.toml'), CONFIG_FILE_CAP);
+  const pkg = file.ok ? readToml(file.text)?.package : null;
+  const named = pkg && typeof pkg === 'object' && !Array.isArray(pkg) ? pkg.workspace : null;
+  return typeof named === 'string' && named && !named.includes('\0') ? realDir(path.resolve(root, named)) : null;
+}
 
+/**
+ * Only Cargo knows the complete membership (including path dependencies).
+ * Confirm both the member and the workspace's default output directory.
+ * This read runs under the app session, before the first build or clean.
+ */
+async function workspaceTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const root = realDir(project.root);
+  const declared = declaredWorkspace(root);
+  if (!declared && !fileAbove(root, 'Cargo.toml')) return null;
   const meta = await cargoMeta(project, session, env);
   const workspace = meta?.workspaceRoot;
-  if (!workspace || !path.isAbsolute(workspace) || !isInsideRel(path.relative(workspace, root))) return debug;
-  if (meta.targetDirectory !== path.join(workspace, 'target')) return debug;
-  if (!meta.packages.some((pkg) => path.relative(root, pkg.manifest) === 'Cargo.toml')) return debug;
-  return { dir: path.join(workspace, 'target', sub) };
+  if (!workspace || !path.isAbsolute(workspace)) return null;
+  if (!isInsideRel(path.relative(workspace, root)) && realDir(workspace) !== declared) return null;
+  if (meta.targetDirectory !== path.join(workspace, 'target')) return null;
+  if (!meta.packages.some((pkg) => path.relative(root, pkg.manifest) === 'Cargo.toml')) return null;
+  const dir = realDir(meta.targetDirectory);
+  return dir === realDir(path.join(root, 'target')) ? null : dir;
+}
+
+/** Ignore a moved member's old .d files, retaining its target triple and debug profile (BB-231). */
+function activeDebugDir(project: Project, env: NodeJS.ProcessEnv, target?: string) {
+  const debug = cargoDebugDir(project.root, env);
+  if (!target || 'unknown' in debug) return debug;
+  const sub = path.relative(path.join(project.root, 'target'), debug.dir);
+  return isInsideRel(sub) ? { dir: path.join(target, sub) } : debug;
 }
 
 /** What the dep-info under target/ says before cargo runs (ownTarget): the crates to clean, or true when there is nothing to clean. */
-async function depInfoPlan(
-  project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true,
-): Promise<true | { kind: 'elsewhere'; crates: string[]; from: string }> {
-  const debug = await activeDebugDir(project, session, env);
+function depInfoPlan(
+  project: Project, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true,
+): true | { kind: 'elsewhere'; crates: string[]; from: string } {
+  const debug = activeDebugDir(project, env, st.workspaceTarget);
   if ('unknown' in debug) return skipped(debug.unknown);
   let toml: string | null = null;
   try {
@@ -1150,7 +1166,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     safeTarget(project.root, PIDFILE_REL, { allowHardLinks: true });
     safeTarget(project.root, `${PIDFILE_REL}.lock`, { allowHardLinks: true });
     // One run per cargo target folder too (BB-203): the lock of the folder cargo builds into, when it is not target/.
-    const shared = sources.rust ? sharedTarget(project.root, env) : null;
+    let shared = sources.rust ? sharedTarget(project.root, env) : null;
     if (shared) safeTarget(shared.dir, TARGET_LOCK_REL, { allowHardLinks: true });
     const session = new ProcessSession({ pidfile: pidfileFor(project.root), deadline: Date.now() + timeoutMs, answers: true, ...(shared ? { targetLock: shared.lock } : {}) });
     let manifest: Manifest | null = null;
@@ -1161,6 +1177,15 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       let reaped;
       try {
         reaped = await session.start();
+        if (sources.rust && !shared && live()) {
+          const dir = await workspaceTarget(project, session, env);
+          if (dir && live()) {
+            shared = { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')), from: 'Cargo workspace default' };
+            safeTarget(shared.dir, TARGET_LOCK_REL, { allowHardLinks: true });
+            session.holdWorkspaceTarget(shared.lock);
+            st.workspaceTarget = dir;
+          }
+        }
       } catch (err) {
         // The lock and the pidfile could not be created under target/forma-cli
         // (a read-only app root or folder): the environment, CLI-019 (BB-023, D62c).
@@ -1169,11 +1194,11 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
           const why = (err as NodeJS.ErrnoException).code === 'EROFS' ? ' (read-only file system)' : '';
           const at = (err as NodeJS.ErrnoException).path;
           const inShared = shared && typeof at === 'string' && isInsideRel(path.relative(shared.dir, at)) && !isInsideRel(path.relative(path.dirname(pidfileFor(project.root)), at));
-          if (inShared) throw new CliRefusal('CLI-019', `forma verify cannot create its lock in the cargo target folder ${projectPath(shared.dir, { root: project.root })}${why}`);
+          if (shared && inShared) throw new CliRefusal('CLI-019', `forma verify cannot create its lock in the cargo target folder ${projectPath(shared.dir, { root: project.root })}${why}`);
           throw new CliRefusal('CLI-019', `forma verify cannot create its lock and pidfile in ${path.posix.dirname(PIDFILE_REL)}/${why}`);
         }
         if (!(err instanceof SessionBusy)) throw err;
-        // Refused before anything is stopped or started; the other run's pidfile stays as it is.
+        // Refused before building. The other run's pidfile stays as it is.
         if (shared && err.file === shared.lock) {
           // The app's own lock is this run's: the holder is a run of another app folder. The folder is
           // named with where it came from, so the next line can be run where projectPath hides it.
