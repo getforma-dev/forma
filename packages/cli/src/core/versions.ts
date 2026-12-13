@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, npmLine, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, fromNpmDir, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -531,7 +531,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
       const member = workspaceDependency(project.npmDir);
-      const line = npmLine(project, cwd, NO_WORKSPACES);
+      const line = fromNpmDir(project, cwd, `npm ${NO_WORKSPACES}`);
       const from = line === `npm ${NO_WORKSPACES}` ? `in ${where}` : 'from this directory';
       // BB-195: --no-workspaces would look for a package of the workspace in the registry (E404, or a stranger's).
       throw new CliRefusal(
@@ -546,19 +546,19 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
-    const verb = npmInstallVerb(project.npmDir);
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run npm ${verb} in ${where}`, [npmLine(project, cwd, verb)], {
+    const install = `npm ${npmInstallVerb(project.npmDir)}`;
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install} in ${where}`, [fromNpmDir(project, cwd, install)], {
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
   }
   const unfinished = unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
-    const verb = npmInstallVerb(project.npmDir);
+    const install = `npm ${npmInstallVerb(project.npmDir)}`;
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run npm ${verb} in ${where}`,
-      [npmLine(project, cwd, verb)],
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}`,
+      [fromNpmDir(project, cwd, install)],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );
   }

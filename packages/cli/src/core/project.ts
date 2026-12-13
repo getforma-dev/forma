@@ -311,7 +311,8 @@ function npmFinds(from: string, npmDir: string): boolean {
  * else `npm --prefix <the folder, relative to cwd> <args>`. So the line runs
  * as printed, where it was printed: `npm --prefix admin ...` at the app root
  * of a stack app, `npm ...` in admin/. Every next line that runs npm in the
- * app goes through here; no caller assumes a folder.
+ * app uses its install directory; dependency reinstallation uses a directory
+ * change so npm still discovers workspace members (BB-224).
  *
  * The app includes the real install directory when admin/ is a link (BB-194).
  * A `cwd` that cannot be resolved, or lies outside both folders, counts as the
@@ -323,10 +324,15 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   return folder === null ? `npm ${args}` : `npm --prefix ${folder} ${args}`;
 }
 
-/** The app's own CLI as a command line for the folder the command ran in (BB-171), as npmLine is: npx takes no --prefix, so it gets a `cd`. */
-export function npxLine(project: Project, cwd: string, args: string): string {
+/** For commands whose behavior depends on npm discovering the app's workspace from the working directory. */
+export function fromNpmDir(project: Project, cwd: string, command: string): string {
   const folder = npmFolderFrom(project, cwd);
-  return `${folder === null ? '' : `cd ${folder} && `}npx --offline --no-install @getforma/cli ${args}`;
+  return folder === null ? command : `cd ${folder} && ${command}`;
+}
+
+/** The app's own CLI as a command line for the folder the command ran in (BB-171). */
+export function npxLine(project: Project, cwd: string, args: string): string {
+  return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
 }
 
 /** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */
