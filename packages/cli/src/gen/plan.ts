@@ -62,7 +62,7 @@ export function planAdd(req: AddRequest, cwd: string, cliVersion: string, door: 
     const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
     throw new CliRefusal('CLI-003', `forma add needs a Forma Stack app: ${why}`, [STACK_APP_LINE]);
   }
-  assertVersionsMatch(readVersions(project, cliVersion));
+  assertVersionsMatch(readVersions(project, cliVersion, cwd));
   const config = readBuildConfig(project);
   return req.kind === 'page' ? addPage(project, config, req, door) : addIsland(project, config, req, door);
 }
