@@ -1108,106 +1108,8 @@ export function cargoOfflineBy(root: string, env: NodeJS.ProcessEnv): string | n
   return null;
 }
 
-/**
- * Cargo expands member globs, but not exclusions. Match one known app path
- * without enumerating directories. Keep the reachable offsets after each
- * token instead of backtracking through runs of stars.
- */
-function memberMatches(pattern: string, name: string): boolean {
-  const parts = Array.from(pattern);
-  const chars = Array.from(name);
-  let positions = new Set([0]);
-  for (let i = 0; i < parts.length; i++) {
-    const token = parts[i];
-    if (token === '*') {
-      const recursive = parts[i + 1] === '*' && (i === 0 || parts[i - 1] === path.sep) && parts[i + 2] === path.sep;
-      if (recursive) i += 2;
-      const next = new Set<number>();
-      for (const pos of positions) {
-        next.add(pos);
-        for (let j = pos; j < chars.length; j++) {
-          if (!recursive && chars[j] === path.sep) break;
-          if (recursive && chars[j] !== path.sep) continue;
-          if (next.has(j + 1)) break;
-          next.add(j + 1);
-        }
-      }
-      positions = next;
-      continue;
-    }
-    let matches = (c: string) => token === '?' ? c !== path.sep : c === token;
-    if (token === '[') {
-      const negate = parts[i + 1] === '!';
-      const start = i + (negate ? 2 : 1);
-      const end = parts.indexOf(']', start + 1);
-      if (end < 0) return false;
-      matches = (c) => {
-        if (c === path.sep) return false;
-        for (let k = start; k < end; k++) {
-          if (parts[k + 1] === '-' && k + 2 < end) {
-            if (parts[k] <= c && c <= parts[k + 2]) return !negate;
-            k += 2;
-          } else if (parts[k] === c) return !negate;
-        }
-        return negate;
-      };
-      i = end;
-    }
-    const next = new Set<number>();
-    for (const pos of positions) if (pos < chars.length && matches(chars[pos])) next.add(pos + 1);
-    if (!next.size) return false;
-    positions = next;
-  }
-  return positions.has(chars.length);
-}
-
-/**
- * Resolve an implicit shared output folder before the process session starts
- * (BB-232). An enclosing manifest alone does not imply membership.
- * Only consider ancestor workspaces, never an arbitrary path from a manifest.
- */
-export function workspaceTarget(root: string): string | null {
-  const own = readRegular(path.join(root, 'Cargo.toml'), CARGO_TOML_CAP);
-  const doc = own.ok ? readToml(own.text) : null;
-  const pkg = tableOf(doc?.package);
-  if (!pkg || doc?.workspace !== undefined) return null;
-  for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
-    const read = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
-    if (!read.ok) {
-      if (read.why === 'missing') continue;
-      return null;
-    }
-    const manifest = readToml(read.text);
-    if (!manifest) return null;
-    const workspace = tableOf(manifest.workspace);
-    if (!workspace) continue;
-    if (pkg.workspace !== undefined && (typeof pkg.workspace !== 'string' || path.resolve(root, pkg.workspace) !== dir)) return null;
-    const { members, exclude } = workspace;
-    if (!Array.isArray(members)) return null;
-    const target = path.join(dir, 'target');
-    // Explicit membership wins over exclusions. A directory exclusion also
-    // excludes its children, unless the member was explicitly listed.
-    if (members.some((m) => typeof m === 'string' && path.resolve(dir, m) === root)) return target;
-    if (exclude !== undefined) {
-      if (!Array.isArray(exclude)) return null;
-      for (const e of exclude) {
-        if (typeof e !== 'string') return null;
-        const rel = path.relative(path.resolve(dir, e), root);
-        if (!rel || isInsideRel(rel)) return null;
-      }
-    }
-    const member = path.relative(dir, root);
-    for (const item of members) {
-      if (typeof item !== 'string' || !/[*?[]/.test(item)) continue;
-      if (memberMatches(path.relative(dir, path.resolve(dir, item)), member)) return target;
-    }
-    return null;
-  }
-  return null;
-}
-
 /** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
-export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string; implicit: boolean } | { unknown: string } {
+export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
   const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
   let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
   let target: string | null = env.CARGO_BUILD_TARGET || null;
@@ -1245,7 +1147,7 @@ export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: str
     sub = /\.json$/i.test(target) ? path.basename(target).slice(0, -5) : target;
     if (!TARGET_NAME.test(sub)) return { unknown: 'the target cargo builds for could not be read' };
   }
-  return { dir: targetDir ?? path.resolve(root, 'target'), sub, implicit: targetDir === null };
+  return { dir: targetDir ?? path.resolve(root, 'target'), sub };
 }
 
 /** The most names of one info line; the rest are counted. */
