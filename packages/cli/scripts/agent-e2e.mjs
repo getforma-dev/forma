@@ -286,7 +286,7 @@ const FIRST_SERVER = [
 const FIX_THEN_CHECK = 'Fix each finding at its file:line, then run forma check again';
 const ONE_AT_A_TIME =
   'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix';
-const VERIFY_NEXT = 'forma verify full (the done command: the real build, the server and its pages)';
+const VERIFY_NEXT = 'forma verify full';
 
 const findings = (answer) => answer.diagnostics.map((d) => `${d.file}:${d.line}:${d.column} ${d.code}`);
 const finding = (answer, code) => answer.diagnostics.find((d) => d.code === code);
@@ -452,7 +452,7 @@ function newApp(host, name, template) {
     'Read AGENTS.md now: the Forma rules for this app',
     `MCP tools arrive in the next session started in ${name}/ (approve forma-stack when asked)`,
     `cd admin && npm ci && npm i -D -E @getforma/cli@${VERSION}`,
-    'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)',
+    'npx --offline --no-install @getforma/cli verify full',
   ]);
   return { app: path.join(host, name), next: answer.next };
 }

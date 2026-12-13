@@ -410,7 +410,7 @@ const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', 
 /** The 3.2.3 block's first line (templates/agents-block.md). */
 const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.3 -->';
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
-const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
+const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
 const MCP_JSON = {
   '.mcp.json': ['"forma-stack"', '"admin/node_modules/@getforma/cli/bin/forma.js"'],
@@ -968,7 +968,7 @@ main.push(
         exit: 0,
         json: {
           ...ADD_JSON,
-          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': 0, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full (the done command: the real build, the server and its pages)' },
+          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': 0, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
         },
         files: { contains: { 'admin/src/settings/app.tsx': ['await activateIslands({ Toggle });'], 'admin/build.ts': ["    settings: 'src/settings/app.tsx',"], 'src/main.rs': ['pub struct SettingsProps {'] } },
         forbid: [NO_ABS_PATH],
@@ -985,7 +985,7 @@ main.push(
           'edited admin/src/about/app.tsx',
           'check: no findings (layers run: compiler, lint, types)',
           'done: no',
-          'next: forma verify full (the done command',
+          'next: forma verify full',
         ],
         files: { contains: { 'admin/src/about/app.tsx': ['function Clock(props: ClockProps) {', '<Clock open={false} />'] } },
         forbid: [NO_ABS_PATH],
@@ -1159,7 +1159,7 @@ main.push(
     expect: {
       exit: 0,
       findings: [],
-      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, 'next.0': 'forma verify full (the done command: the real build, the server and its pages)' }, firstKeys: DONE_NEXT },
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, 'next.0': 'forma verify full' }, firstKeys: DONE_NEXT },
       forbid: [NO_ABS_PATH],
     },
   },
