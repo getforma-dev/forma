@@ -270,7 +270,7 @@ function shellAdvice(command: string, args: Record<string, unknown>): { where: s
   if (args.log === '-') return { where, line: `${bin} check${types} --log -${page}` };
   const again = checkAgain({ noTypes, log: args.log });
   const line = again === null
-    ? `Run ${bin} check${types}${page} with --log followed by the same file path`
+    ? `Run ${bin} check${types}${page} with --log= immediately followed by the same file path, quoted as needed`
     : `${bin} ${again.slice('forma '.length)}${page}`;
   return { where, line };
 }
@@ -281,7 +281,7 @@ function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]
   const { where, line } = shellAdvice(spec.name, args);
   return new CliRefusal(
     'CLI-005',
-    `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. Run the next line in your shell in ${where}, or restart forma mcp without --docs-only`,
+    `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. ${line.startsWith('Run ') ? 'Follow the next instruction' : 'Run the next line'} in your shell in ${where}, or restart forma mcp without --docs-only`,
     [line],
   );
 }
