@@ -117,7 +117,10 @@ it.skipIf(process.platform === 'win32')('runs the npm bin with --preserve-symlin
   rmSync(path.join(pkg, 'dist', 'cli.js'));
   const missing = invoke();
   expect(missing).toMatchObject({ status: 3, stderr: '' });
-  expect(JSON.parse(missing.stdout)).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('npm')] });
+  expect(JSON.parse(missing.stdout)).toMatchObject({ code: 'CLI-003', next: [
+    'npm --prefix . install --package-lock-only --package-lock=true --include=dev',
+    'npm --prefix . ci --include=dev',
+  ] });
 });
 
 it('formats a late check-worker refusal from the original shell directory', () => {
@@ -182,4 +185,13 @@ it('restores the installed member version when a stale workspace lock records a 
     expect(repair.status, repair.stderr).toBe(0);
   }
   expect(launch().stdout.trim()).toBe('3.2.1');
+
+  // Both versions are still recorded. If the partial package no longer
+  // identifies its version or installation, do not pick one for the caller.
+  rmSync(path.join(member, 'node_modules', '.package-lock.json'));
+  rmSync(path.join(cli, 'dist', 'cli.js'));
+  write(path.join(cli, 'package.json'), '{"name":"@getforma/cli","type":"module"}');
+  const ambiguous = launch();
+  expect(ambiguous.status).toBe(3);
+  expect(JSON.parse(ambiguous.stdout)).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('intended lockfile')] });
 }, 60_000);
