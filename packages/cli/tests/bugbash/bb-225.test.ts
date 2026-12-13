@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
@@ -14,20 +14,31 @@ function run(cwd: string, command: string) {
   });
 }
 
-it.each([true, false])('repairs a partial CLI from a separate Stack root npm project, target lock present = %s', (locked) => {
-  const root = tempDir();
+it.each([
+  { locked: true, linked: false },
+  { locked: false, linked: false },
+  { locked: false, linked: true },
+])('repairs a partial CLI from a separate Stack root npm project, lock = $locked, linked = $linked', ({ locked, linked }) => {
+  const base = tempDir();
+  const root = path.join(base, 'backend');
   const admin = path.join(root, 'admin');
-  const source = path.join(root, 'vendor');
+  const owner = linked ? path.join(base, 'Collection desk') : admin;
+  mkdirSync(owner, { recursive: true });
+  if (linked) {
+    mkdirSync(root);
+    symlinkSync(owner, admin, process.platform === 'win32' ? 'junction' : 'dir');
+  }
+  const source = path.join(owner, 'vendor');
   write(path.join(source, 'package.json'), JSON.stringify({ name: '@getforma/cli', version: '3.2.1', type: 'module', files: ['bin', 'dist'] }));
   mkdirSync(path.join(source, 'bin'));
   copyFileSync(bin, path.join(source, 'bin', 'forma.js'));
   write(path.join(source, 'dist', 'cli.js'), "export const run = () => { console.log('restored'); return 0; };\n");
   const packed = run(source, 'npm pack --silent');
   expect(packed.status, packed.stderr).toBe(0);
-  write(path.join(admin, 'package.json'), JSON.stringify({ name: 'frontend', dependencies: { '@getforma/cli': 'file:../vendor/' + packed.stdout!.trim() } }));
+  write(path.join(admin, 'package.json'), JSON.stringify({ name: 'frontend', dependencies: { '@getforma/cli': 'file:vendor/' + packed.stdout!.trim() } }));
   write(path.join(root, 'package.json'), '{"name":"independent-desk","version":"1.0.0"}');
   expect(run(root, 'npm install').status).toBe(0);
-  expect(run(admin, 'npm install').status).toBe(0);
+  expect(run(owner, 'npm install').status).toBe(0);
   const rootLock = readFileSync(path.join(root, 'package-lock.json'));
   const cli = path.join(admin, 'node_modules', '@getforma', 'cli');
   const binary = path.join(cli, 'bin', 'forma.js');
