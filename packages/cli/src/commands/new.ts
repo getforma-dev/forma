@@ -208,7 +208,7 @@ function exists(p: string): boolean {
 
 /** The done command, last in next[] (plan §8 loop (a), D57). */
 export const VERIFY_FULL_LINE =
-  'npx --offline --no-install @getforma/cli verify full (first run compiles Rust: allow 10 minutes or run it in the background)';
+  'npx --offline --no-install @getforma/cli verify full';
 
 /** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
 export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
@@ -346,7 +346,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       template,
       client,
       files,
-      steps,
+      steps: [...steps, 'The first verification compiles Rust. Allow 10 minutes or run it in the background.'],
       entry,
       next: newNextLines(name, client, ctx.cliVersion),
     };
