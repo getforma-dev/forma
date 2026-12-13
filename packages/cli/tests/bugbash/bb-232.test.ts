@@ -12,6 +12,9 @@ import { verifyEnv } from './r3-verify-app.js';
 async function alongside(members: string, config?: string) {
   const workspace = tempDir();
   const root = makeStack(path.join(workspace, 'apps', 'returns'));
+  write(path.join(workspace, 'src', 'lib.rs'), 'pub fn harness() {}\n');
+  // Give Cargo a real package target, including for implicit path dependencies.
+  write(path.join(root, 'src', 'lib.rs'), 'pub fn library() {}\n');
   write(path.join(workspace, 'Cargo.toml'), '[workspace]\n' + members + '\n');
   if (config) write(path.join(root, '.cargo', 'config.toml'), config);
   const env = { ...verifyEnv(), CARGO_HOME: tempDir() };
@@ -69,4 +72,18 @@ describe('BB-232: Cargo workspace member patterns and exclusions', () => {
   it.each(['apps/other-*', 'apps/ret?', 'apps/[ab]eturns', '*'])('does not match %s', async (pattern) => {
     await expect(alongside('members = ["' + pattern + '"]')).resolves.toMatchObject({ data: { diagnostics: [expect.objectContaining({ code: 'CLI-003' })] } });
   });
+});
+
+it('BB-232: a local path dependency is a member without a members entry', async () => {
+  const manifest = [
+    'resolver = "2"',
+    '[package]',
+    'name = "harness"',
+    'version = "0.1.0"',
+    '[lib]',
+    'path = "src/lib.rs"',
+    '[dependencies]',
+    'app = { path = "apps/returns" }',
+  ].join('\n');
+  await expect(alongside(manifest)).rejects.toMatchObject({ code: 'CLI-013', exit: 3 });
 });
