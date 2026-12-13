@@ -45,7 +45,7 @@ import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js'
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
+import { capKeepEnd, checkAgain, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -255,13 +255,34 @@ export function instructionsFor(tools: readonly string[], docsOnly = false): str
   ].join(' ');
 }
 
+// A log path in an MCP request is relative to the app root. Run the local
+// bin there so the shell sees the same file. Reuse the check pager's rules
+// for which log names can appear in a command (BB-039, BB-233).
+function shellAdvice(command: string, args: Record<string, unknown>): { where: string; line: string } {
+  const page = typeof args.cursor === 'number' ? ` --cursor ${args.cursor}` : '';
+  const noTypes = command === 'check' && args.noTypes === true;
+  const types = noTypes ? ' --no-types' : '';
+  if (command !== 'check' || typeof args.log !== 'string') {
+    return { where: 'admin/', line: shellLineFor(command + types + page) };
+  }
+  const where = 'the app root';
+  const bin = `node ${BIN_UNDER_ROOT.join('/')}`;
+  if (args.log === '-') return { where, line: `${bin} check${types} --log -${page}` };
+  const again = checkAgain({ noTypes, log: args.log });
+  const line = again === null
+    ? `Run ${bin} check${types}${page} with --log followed by the same file path`
+    : `${bin} ${again.slice('forma '.length)}${page}`;
+  return { where, line };
+}
+
 /** CLI-005 for a tool that --docs-only turns off, with the shell line that runs it. */
-function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[]): CliRefusal {
+function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[], args: Record<string, unknown>): CliRefusal {
   const answering = served.filter((s) => s.knowledgeOnly).map((s) => s.mcpTool as string);
+  const { where, line } = shellAdvice(spec.name, args);
   return new CliRefusal(
     'CLI-005',
-    `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. Run the next line in your shell in admin/, or restart forma mcp without --docs-only`,
-    [shellLineFor(spec.name)],
+    `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. Run the next line in your shell in ${where}, or restart forma mcp without --docs-only`,
+    [line],
   );
 }
 
@@ -383,7 +404,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
           `call ${spec.mcpTool} with the arguments its inputSchema in tools/list names`,
         ]);
       }
-      if (docsOnly && !spec.knowledgeOnly) throw docsOnlyRefusal(spec, served);
+      if (docsOnly && !spec.knowledgeOnly) throw docsOnlyRefusal(spec, served, checked.data);
       assertBound(opts.root);
       const result = await spec.run(checked.data, { cwd: opts.root, cliVersion: opts.cliVersion, ...(toolchain ? { toolchain } : {}) });
       return { content: [{ type: 'text', text: spec.text(result.data) }], structuredContent: doneNextFirst(result.data) };
