@@ -4,6 +4,10 @@
 
 ## [3.2.1]
 
+- `forma check` reports CHECK-001 when a declared page entry is a directory or its path goes through a dangling link or link loop. It names the entry and exits 2.
+
+- `forma check` reports a syntax error in `build.ts` as CHECK-103 at its line and column and exits 2. A valid dynamic page configuration still gets a CHECK-103 note.
+
 - Verify reads tracing diagnostics from either server stream, including apps that send request errors to stderr.
 
 - Check keeps its flags when returning to the first page. An agents repair command now starts in the app’s npm folder. CLI-002, CLI-019 and CHECK-001 describe unresolved paths, read or write permissions, and both browser and SSR entries.

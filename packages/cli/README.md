@@ -254,10 +254,10 @@ in the table below.
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
   entry and the modules it imports (one outside the app root is named in an info
   line, not read); `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`; `CHECK-103` (a note), a `build.ts` whose
+  missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
-  `CHECK-001`, a file that the build will open and that is not there: a browser
+  `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
   group's client; and a relative import the build keeps of a file esbuild has
   no loader for (`.svg`), in esbuild's words;

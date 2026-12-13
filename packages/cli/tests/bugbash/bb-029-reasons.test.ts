@@ -800,16 +800,30 @@ describe('BB-029: forma check on a page whose entry a permission denies is CHECK
     });
   });
 
-  // The other refusals keep the skip with an info line, and the exit status of a clean check.
-  for (const kind of ['dangling', 'loop', 'chain'] as const) {
-    it.skipIf(skipKind(kind))(`an entry that is a ${kind} link is still skipped with an info line: exit 0, ok true, no finding`, async () => {
-      const root = makeCheckApp(tempDir());
-      breakLink(kind, root, path.join(root, ENTRY));
+  for (const mode of ['ssr', 'browser'] as const) {
+    const config = mode === 'browser' ? BUILD_TS.replace("outfile: 'about.js'", "outfile: 'about.js', ssr: false") : BUILD_TS;
+    for (const kind of ['dangling', 'loop', 'chain'] as const) {
+      it.skipIf(skipKind(kind))(`a ${mode} page with a ${kind} entry link fails at the entry`, async () => {
+        const root = makeCheckApp(tempDir(), {}, config);
+        breakLink(kind, root, path.join(root, ENTRY));
+        const { exit, answer, compiled } = await check(root);
+        expect(exit).toBe(2);
+        expect(answer.ok).toBe(false);
+        expect(answer.diagnostics).toEqual([expect.objectContaining({
+          code: 'CHECK-001', severity: 'error', page: 'about', file: ENTRY, message: expect.stringContaining(ENTRY_WHY(kind)),
+        })]);
+        expect(compiled).toEqual(['home']);
+      });
+    }
+    it(`a directory as a ${mode} entry fails without handing it to the compiler`, async () => {
+      const root = makeCheckApp(tempDir(), {}, config);
+      rmSync(path.join(root, ENTRY));
+      mkdirSync(path.join(root, ENTRY));
       const { exit, answer, compiled } = await check(root);
-      expect(exit).toBe(0);
-      expect(answer.ok).toBe(true);
-      expect(findings(answer)).toEqual([]);
-      expect(pageLines(answer)).toEqual([`page about skipped: its entry ${ENTRY} ${ENTRY_WHY(kind)}`]);
+      expect(exit).toBe(2);
+      expect(answer.diagnostics).toEqual([expect.objectContaining({
+        code: 'CHECK-001', severity: 'error', page: 'about', file: ENTRY, message: expect.stringContaining('directory'),
+      })]);
       expect(compiled).toEqual(['home']);
     });
   }
