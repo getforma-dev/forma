@@ -410,7 +410,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     // the process is in at that moment, and the launch folder may not stay
     // (BB-031). Every path below is resolved against ctx.cwd, the string.
     if (ctx.ownsProcess) leaveLaunchFolder(project.npmDir);
-    const report = readVersions(project, ctx.cliVersion);
+    const report = readVersions(project, ctx.cliVersion, ctx.cwd);
     assertVersionsMatch(report);
     // The log is read first: a refused input stops the check before any layer runs.
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });
