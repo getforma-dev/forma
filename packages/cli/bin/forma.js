@@ -44,9 +44,13 @@ function recoveryIn(target, folder) {
   // The command is shared by POSIX shells and Windows terminals. Never embed
   // absolute paths or a name that could be interpreted by either shell.
   const portable = !path.isAbsolute(folder) && /^[\p{L}\p{M}\p{N} ._/'(),+-]+$/u.test(folder);
-  const prefix = portable ? `npm --prefix "${folder}"` : 'npm';
-  const command = locked ? `${prefix} ci` : `${prefix} install --package-lock-only --package-lock=true && ${prefix} ci`;
-  return { message, next: [portable ? command : `Open the npm project that owns this install and run ${command}`] };
+  // Run npm with its physical working directory. Passing a symlink directly
+  // to --prefix can make npm build a lock for a different package layout.
+  // The explicit local prefix also preserves intentionally isolated installs
+  // inside an outer npm workspace.
+  const command = locked ? 'npm --prefix . ci' : 'npm --prefix . install --package-lock-only --package-lock=true && npm --prefix . ci';
+  if (!portable) return { message, next: [`Open the npm project that owns this install and run ${command}`] };
+  return { message, next: [folder === '.' ? command : `cd "${folder}" && ${command}`] };
 }
 
 // Node added import.meta.main after the oldest supported 22.x. Resolve npm's
