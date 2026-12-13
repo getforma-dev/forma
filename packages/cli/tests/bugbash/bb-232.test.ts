@@ -48,3 +48,25 @@ describe('BB-232: shared default Cargo targets', () => {
     await expect(alongside('members = ["apps/*"]\nexclude = ["apps/returns"]')).resolves.toMatchObject(independent);
   });
 });
+
+describe('BB-232: Cargo workspace member patterns and exclusions', () => {
+  it.each(['apps/ret*', 'apps/re?urns', 'apps/[dr]eturns', '*/returns'])('recognizes %s', async (pattern) => {
+    await expect(alongside('members = ["' + pattern + '"]')).rejects.toMatchObject({ code: 'CLI-013' });
+  });
+
+  it('keeps a literal member even when it is also excluded', async () => {
+    await expect(alongside('members = ["apps/returns"]\nexclude = ["apps/returns"]')).rejects.toMatchObject({ code: 'CLI-013' });
+  });
+
+  it('respects a directory exclusion for a wildcard member', async () => {
+    await expect(alongside('members = ["apps/*"]\nexclude = ["apps"]')).resolves.toMatchObject({ data: { diagnostics: [expect.objectContaining({ code: 'CLI-003' })] } });
+  });
+
+  it('does not interpret an exclusion as a glob', async () => {
+    await expect(alongside('members = ["apps/*"]\nexclude = ["apps/ret*"]')).rejects.toMatchObject({ code: 'CLI-013' });
+  });
+
+  it.each(['apps/other-*', 'apps/ret?', 'apps/[ab]eturns', '*'])('does not match %s', async (pattern) => {
+    await expect(alongside('members = ["' + pattern + '"]')).resolves.toMatchObject({ data: { diagnostics: [expect.objectContaining({ code: 'CLI-003' })] } });
+  });
+});
