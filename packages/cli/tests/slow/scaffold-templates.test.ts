@@ -120,7 +120,7 @@ describe('forma add --write, then check and verify full, on the 3.2.0 templates'
     expect(verified.data.diagnostics).toEqual([]);
     expect(verified.exit).toBe(0);
     expect(verified.data.done).toBe(true);
-    expect(verified.data.info).toContain('server: listened on loopback; 3 GETs');
+    expect(verified.data.info).toContain('server: started in the app root and listened on loopback; 3 GETs');
   }, 900_000);
 
   it('minimal: a name beside the imported ones (a use-path module, D60) still passes cargo check after --write', async () => {
