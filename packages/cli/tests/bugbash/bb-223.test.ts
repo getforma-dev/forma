@@ -13,3 +13,14 @@ it('names only the Cargo requirements that exclude the exact prerelease in the r
   );
   expect(readVersions(findProject(root), '3.2.1').next[0]).toBe('Set forma-server to 3.2.0-rc.3 in Cargo.toml (in the app root)');
 });
+
+it('resolves changed prerelease requirements before selecting the precise versions', () => {
+  const version = '3.2.0-rc.3';
+  const root = makeStack(tempDir(), { core: version, build: version }, { 'forma-server': '3.1.0', 'forma-ir': '3.1.0' });
+  write(
+    path.join(root, 'Cargo.toml'),
+    '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nforma-server = "3.2.0-rc.1"\nforma-ir = "3.2.0-rc.1"\n',
+  );
+  const commands = readVersions(findProject(root), '3.2.1').next.filter((line) => line.startsWith('cargo '));
+  expect(commands.slice(0, 2)).toEqual(['cargo update --workspace', 'cargo update -p forma-server --precise 3.2.0-rc.3']);
+});
