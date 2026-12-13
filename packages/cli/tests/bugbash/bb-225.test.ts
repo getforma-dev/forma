@@ -7,18 +7,20 @@ import { makeStack, tempDir, write } from '../fixtures.js';
 
 const bin = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 
-function run(cwd: string, command: string) {
+function run(cwd: string, command: string, env: NodeJS.ProcessEnv = {}) {
   return spawnSync(command, {
     cwd, encoding: 'utf8', shell: true,
-    env: { ...process.env, npm_config_cache: tempDir(), npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false' },
+    env: { ...process.env, npm_config_cache: tempDir(), npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', ...env },
   });
 }
 
 it.each([
-  { locked: true, linked: false },
-  { locked: false, linked: false },
-  { locked: false, linked: true },
-])('repairs a partial CLI from a separate Stack root npm project, lock = $locked, linked = $linked', ({ locked, linked }) => {
+  { locked: true, linked: false, omit: undefined },
+  { locked: true, linked: false, omit: 'environment' },
+  { locked: false, linked: false, omit: 'config' },
+  { locked: false, linked: false, omit: undefined },
+  { locked: false, linked: true, omit: undefined },
+])('repairs a partial CLI from a separate Stack root npm project, lock = $locked, linked = $linked, omit = $omit', ({ locked, linked, omit }) => {
   const base = tempDir();
   const root = path.join(base, 'backend');
   const admin = path.join(root, 'admin');
@@ -35,10 +37,12 @@ it.each([
   write(path.join(source, 'dist', 'cli.js'), "export const run = () => { console.log('restored'); return 0; };\n");
   const packed = run(source, 'npm pack --silent');
   expect(packed.status, packed.stderr).toBe(0);
-  write(path.join(admin, 'package.json'), JSON.stringify({ name: 'frontend', dependencies: { '@getforma/cli': 'file:vendor/' + packed.stdout!.trim() } }));
+  write(path.join(admin, 'package.json'), JSON.stringify({ name: 'frontend', devDependencies: { '@getforma/cli': 'file:vendor/' + packed.stdout!.trim() } }));
   write(path.join(root, 'package.json'), '{"name":"independent-desk","version":"1.0.0"}');
   expect(run(root, 'npm install').status).toBe(0);
-  expect(run(owner, 'npm install').status).toBe(0);
+  if (omit === 'config') write(path.join(owner, '.npmrc'), 'omit=dev\n');
+  const env: NodeJS.ProcessEnv = omit === 'environment' ? { NODE_ENV: 'production' } : {};
+  expect(run(owner, 'npm install --include=dev', env).status).toBe(0);
   const rootLock = readFileSync(path.join(root, 'package-lock.json'));
   const cli = path.join(admin, 'node_modules', '@getforma', 'cli');
   const binary = path.join(cli, 'bin', 'forma.js');
@@ -51,7 +55,7 @@ it.each([
   const response = JSON.parse(refused.stdout);
   expect(response.code).toBe('CLI-003');
   for (const next of response.next) {
-    const repair = run(root, next);
+    const repair = run(root, next, env);
     expect(repair.status, repair.stderr).toBe(0);
   }
   expect(readFileSync(path.join(root, 'package-lock.json'))).toEqual(rootLock);
