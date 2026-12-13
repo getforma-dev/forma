@@ -77,6 +77,7 @@ import {
   isCargoProgress,
   parseCargo,
   parseCleanFailure,
+  readToml,
   rustupOnPath,
   VERIFY_CARGO_FAILED,
   type CargoOutcome,
@@ -716,17 +717,27 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
   return true;
 }
 
+/** A package can explicitly join a workspace that is not an ancestor. */
+function declaredWorkspace(root: string): string | null {
+  const file = readRegular(path.join(root, 'Cargo.toml'), CONFIG_FILE_CAP);
+  const pkg = file.ok ? readToml(file.text)?.package : null;
+  const named = pkg && typeof pkg === 'object' && !Array.isArray(pkg) ? pkg.workspace : null;
+  return typeof named === 'string' && named && !named.includes('\0') ? realDir(path.resolve(root, named)) : null;
+}
+
 /**
  * Only Cargo knows the complete membership (including path dependencies).
- * Check its answer against the actual app and an ancestor's default target.
+ * Confirm both the member and the workspace's default output directory.
  * This read runs under the app session, before the first build or clean.
  */
 async function workspaceTarget(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv): Promise<string | null> {
   const root = realDir(project.root);
-  if (!fileAbove(root, 'Cargo.toml')) return null;
+  const declared = declaredWorkspace(root);
+  if (!declared && !fileAbove(root, 'Cargo.toml')) return null;
   const meta = await cargoMeta(project, session, env);
   const workspace = meta?.workspaceRoot;
-  if (!workspace || !path.isAbsolute(workspace) || !isInsideRel(path.relative(workspace, root))) return null;
+  if (!workspace || !path.isAbsolute(workspace)) return null;
+  if (!isInsideRel(path.relative(workspace, root)) && realDir(workspace) !== declared) return null;
   if (meta.targetDirectory !== path.join(workspace, 'target')) return null;
   if (!meta.packages.some((pkg) => path.relative(root, pkg.manifest) === 'Cargo.toml')) return null;
   const dir = realDir(meta.targetDirectory);
