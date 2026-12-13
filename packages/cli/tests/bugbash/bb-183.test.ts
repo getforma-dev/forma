@@ -17,6 +17,8 @@ function scanOf(route: string) {
 
 describe('BB-183: a route that a pattern may serve is unknown', () => {
   it.each([
+    ['/people/{id}', '/people/{*rest}'],
+    ['/teams/{id}/edit', '/{area}/support/edit'],
     ['/docs/about', '/docs/{page}'],
     ['/docs/about', '/docs/:page'],
     ['/docs/about', '/{*path}'],
@@ -31,6 +33,8 @@ describe('BB-183: a route that a pattern may serve is unknown', () => {
     ['/docs', '/docs/{page}'],
     ['/docs/about/team', '/docs/{page}'],
     ['/blog/about', '/docs/{page}'],
+    ['/blog/{id}/edit', '/docs/{*path}'],
+    ['/pages/{id}/edit', '/pages/{id}/archive'],
     ['/', '/{*path}'],
   ])('%s is not %s', (route, inRust) => {
     expect(routeRegistered(scanOf(inRust), route)).toBe(false);

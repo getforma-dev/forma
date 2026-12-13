@@ -4,6 +4,11 @@
 
 ## [3.2.1]
 
+- Verify identifies redirects it did not follow, the server’s working directory, and the scope of a busy verification resource. When the only build script emits a browser shell for a server-rendered page, its repair step names the required SSR configuration. A dropped trailing URL space is identified at the skipped route.
+- Rust and TypeScript availability messages identify usable toolchain repairs. Workspace members explain why their crate versions were not compared even before Cargo writes a lockfile.
+- Info reports an overlapping registered Rust route pattern as unknown. Check and verify translate esbuild byte columns to source columns, including a first-line byte order mark. An unknown column is reported as 0.
+- A stale Forma install gets the appropriate npm repair when the existing lock or the app’s declared range rules out the installed minor. Before recommending `npm ci`, Forma checks the resolved versions against the current declarations, with `npm-shrinkwrap.json` taking precedence.
+
 - `forma check` reports CHECK-001 when a declared page entry is a directory or its path goes through a dangling link or link loop. It names the entry and exits 2.
 
 - `forma check` reports a syntax error in `build.ts` as CHECK-103 at its line and column and exits 2. A valid dynamic page configuration still gets a CHECK-103 note.

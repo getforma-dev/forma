@@ -17,7 +17,8 @@ import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
-import { rangeAdmitsMinor } from './semver-range.js';
+import { rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
+export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
 export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.1' });
@@ -27,13 +28,6 @@ export const UPGRADE_GUIDE_LINE =
   'Upgrade the app to Forma 3.2 first: https://github.com/getforma-dev/forma/blob/v3.2.0/docs/UPGRADING-3.2.md';
 
 export const LIST_VERSIONS_LINE = 'npm view @getforma/cli versions';
-
-/**
- * A version the CLI may use or echo: semver, no shell metacharacters, at most
- * 64 characters. Every version read from the project (installed package.json,
- * Cargo.lock) is checked against it before any use (plan §10 "Untrusted output").
- */
-export const STRICT_SEMVER = /^(?=.{5,64}$)\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /** Cap on a version that is not strict semver, as the doors show it. */
 export const VERSION_CAP = 40;
@@ -338,37 +332,94 @@ export function installedAbove(npmDir: string, name: string): boolean {
  * cargo may take the app for a member of its workspace, and use a Cargo.lock
  * there. Existence only: nothing there is read.
  */
-function fileAbove(root: string, file: 'Cargo.toml' | 'Cargo.lock'): boolean {
+function fileAbove(root: string, file: 'Cargo.toml'): boolean {
   for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, file))) return true;
   }
   return false;
 }
 
-/**
- * BB-200: whether every mismatch is an npm package installed at a minor below
- * `cliMinor` that the npm folder's package-lock.json gives at `cliMinor`: the
- * app is already at this minor, and only its install is stale. forma agents
- * asks it too, so the two doors give one next line for one app.
- */
-export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): boolean {
-  if (mismatched.length === 0) return false;
-  const locked = lockedVersions(project);
-  if (locked === null) return false;
-  return mismatched.every(({ name, version }) => {
+type NpmLock = 'npm-shrinkwrap.json' | 'package-lock.json';
+
+function field(value: unknown, key: string): unknown {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+function dependencyRange(name: string, requested: string): string {
+  const prefix = `npm:${name}@`;
+  return requested.startsWith(prefix) ? requested.slice(prefix.length) : requested;
+}
+
+/** npm ci requires live declarations to agree with the actual resolutions. */
+function lockAccepts(doc: unknown, name: string, requested: string): boolean {
+  const version = lockedVersion(doc, name);
+  const spec = dependencyRange(name, requested);
+  if (version !== null) {
+    const fits = rangeAdmitsVersion(spec, version);
+    if (fits !== null) return fits;
+  }
+  // A modern lock records the original request for a tag, tarball, or link.
+  // A registry range still needs a real version to compare.
+  if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
+  const packages = field(doc, 'packages');
+  const root = field(packages, '');
+  const saved = field(field(root, 'devDependencies'), name) ?? field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name);
+  return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
+}
+
+/** The install that repairs every mismatched npm dependency without changing
+ * the declarations. A lock is authoritative. Without one, the declared range
+ * must allow the requested minor and exclude the installed one. */
+export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): { source: NpmLock | 'package.json'; next: string } | null {
+  if (!mismatched.length || !mismatched.every(({ name, version }) => {
     const installed = projectMinor(version);
-    if (!name.startsWith('@getforma/') || installed === null || compareMinor(installed, cliMinor) >= 0) return false;
-    const given = locked(name);
-    return given !== null && projectMinor(given) === cliMinor;
+    return name.startsWith('@getforma/') && installed !== null && compareMinor(installed, cliMinor) < 0;
+  })) return null;
+
+  const read = readContained(project.root, path.join(project.npmDir, 'package.json'), CONFIG_FILE_CAP);
+  if (!read.ok) return null;
+  let pkg: unknown;
+  try { pkg = parseJson(read.text); } catch { return null; }
+  const declared = new Map<string, string>();
+  // npm resolves duplicates using the development range, then the optional range.
+  for (const group of ['dependencies', 'optionalDependencies', 'devDependencies']) {
+    const values = field(pkg, group);
+    if (values === undefined) continue;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return null;
+    for (const [name, spec] of Object.entries(values)) {
+      if (typeof spec !== 'string') return null;
+      declared.set(name, spec);
+    }
+  }
+
+  for (const source of ['npm-shrinkwrap.json', 'package-lock.json'] as const) {
+    const lock = readContained(project.root, path.join(project.npmDir, source), CARGO_LOCK_CAP);
+    if (!lock.ok) {
+      if (lock.why === 'missing') continue;
+      return null;
+    }
+    let doc: unknown;
+    try { doc = parseJson(lock.text); } catch { return null; }
+    if (!mismatched.every(({ name }) => projectMinor(lockedVersion(doc, name) ?? '') === cliMinor)) return null;
+    for (const [name, requested] of declared) if (!lockAccepts(doc, name, requested)) return null;
+    return { source, next: 'npm ci' };
+  }
+
+  const stale = mismatched.every(({ name, version }) => {
+    const requested = declared.get(name);
+    if (requested === undefined) return false;
+    const spec = dependencyRange(name, requested);
+    return rangeAdmitsMinor(spec, cliMinor)?.admits === true && rangeAdmitsMinor(spec, projectMinor(version)!)?.admits === false;
   });
+  return stale ? { source: 'package.json', next: 'npm install' } : null;
 }
 
 /**
  * The npm folder's package-lock.json as a reader of the version it gives a
  * package (null when it gives none); null when there is no lock that parses.
  */
-export function lockedVersions(project: Project): ((name: string) => string | null) | null {
-  const read = readContained(project.root, path.join(project.npmDir, 'package-lock.json'), CARGO_LOCK_CAP);
+export function lockedVersions(project: Project, source: NpmLock = 'package-lock.json'): ((name: string) => string | null) | null {
+  const read = readContained(project.root, path.join(project.npmDir, source), CARGO_LOCK_CAP);
   if (!read.ok) return null;
   let doc: unknown;
   try {
@@ -376,38 +427,15 @@ export function lockedVersions(project: Project): ((name: string) => string | nu
   } catch {
     return null;
   }
-  const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
-  return (name) => {
-    // lockfileVersion 2 and 3 name each package by its path; 1 by its name.
-    const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
-    return typeof locked === 'string' ? locked : null;
-  };
+  return (name) => lockedVersion(doc, name);
 }
 
-/**
- * Whether strict semver `a` is older than strict semver `b` by semver's order
- * (build metadata ignored); false when either is not strict semver.
- */
-export function olderVersion(a: string, b: string): boolean {
-  if (!STRICT_SEMVER.test(a) || !STRICT_SEMVER.test(b)) return false;
-  const split = (v: string): [number[], string[]] => {
-    const [core, ...pre] = v.split('+')[0].split('-');
-    return [core.split('.').map(Number), pre.length ? pre.join('-').split('.') : []];
-  };
-  const [ac, ap] = split(a);
-  const [bc, bp] = split(b);
-  for (let i = 0; i < 3; i++) if (ac[i] !== bc[i]) return ac[i] < bc[i];
-  // A prerelease is older than its release; two prereleases compare field by field.
-  if (ap.length === 0 || bp.length === 0) return ap.length > bp.length;
-  for (let i = 0; i < Math.min(ap.length, bp.length); i++) {
-    if (ap[i] === bp[i]) continue;
-    const [an, bn] = [/^\d+$/.test(ap[i]), /^\d+$/.test(bp[i])];
-    if (an && bn) return Number(ap[i]) < Number(bp[i]);
-    if (an !== bn) return an;
-    return ap[i] < bp[i];
-  }
-  return ap.length < bp.length;
+/** Lockfile versions 2 and 3 name each package by its path; version 1 by its name. */
+function lockedVersion(doc: unknown, name: string): string | null {
+  const locked = field(field(field(doc, 'packages'), `node_modules/${name}`), 'version') ?? field(field(field(doc, 'dependencies'), name), 'version');
+  return typeof locked === 'string' ? locked : null;
 }
+
 
 /** The packages the CLI gates or loads, whose package.json's named files are looked for (BB-210). */
 const NAMED_FILES_OF = ['@getforma/core', '@getforma/build', '@getforma/compiler', 'typescript'] as const;
@@ -565,12 +593,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const doc = cargo.ok ? readToml(cargo.text) : null;
     // BB-166: cargo reads the Cargo.lock of the workspace's root, and may never read the app's own.
     const compared = doc?.workspace !== undefined || !fileAbove(project.root, 'Cargo.toml');
-    // BB-199: a member with no Cargo.lock of its own builds with the one above it, which is not read.
-    if (!compared && !read.ok && read.why === 'missing' && fileAbove(project.root, 'Cargo.lock')) info.push(LOCK_NOT_COMPARED);
+    if (!compared) info.push(LOCK_NOT_COMPARED);
     if (lock !== null) {
       const own = doc?.package;
       const crates = parseCargoLock(lock, typeof own === 'object' && own !== null && !Array.isArray(own) && typeof own.name === 'string' ? own.name : undefined);
-      if (!compared && RELEASE_CRATES.some((name) => crates.has(name))) info.push(LOCK_NOT_COMPARED);
       if (compared) for (const name of RELEASE_CRATES) for (const version of crates.get(name) ?? []) locked.push({ name, version });
       for (const [crate, key] of CRATES) {
         const found = crates.get(crate);
@@ -590,9 +616,10 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const extra = info.length > 0 ? { info } : {};
   if (mismatched.length === 0) return { versions: full, match: true, mismatched, next: [], message: '', ...extra };
   const list = named.join(', ');
-  if (cliMinor !== null && staleInstall(project, mismatched, cliMinor)) {
-    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what the package-lock.json in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
-    return { versions: full, match: false, mismatched, next: ['npm ci'], message, ...extra };
+  const stale = cliMinor !== null ? staleInstall(project, mismatched, cliMinor) : null;
+  if (stale) {
+    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale.source} in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
+    return { versions: full, match: false, mismatched, next: [stale.next], message, ...extra };
   }
   const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };

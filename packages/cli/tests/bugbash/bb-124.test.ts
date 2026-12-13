@@ -37,7 +37,7 @@ describe('BB-124: the routes verify does not request', () => {
   it.skipIf(process.platform === 'win32')('done and the exit status stay', async () => {
     const r = await verifyServer(listens("res.end('ok');"), ['/', '/blog/:slug']);
     expect(pageLines(r.data.info)).toHaveLength(1);
-    expect(r.data.info).toContain('server: listened on loopback; 1 GET');
+    expect(r.data.info).toContain('server: started in the app root and listened on loopback; 1 GET');
     expect(r.data.done).toBe(true);
     expect(r.exit).toBe(0);
   }, 60_000);

@@ -51,7 +51,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-011': { meaning: 'Cargo.lock out of date', exit: 3, next: 'cargo build once, then re-run' },
   'CLI-012': { meaning: 'Shape the generator does not cover (router layouts)', exit: 2, next: 'forma docs recipes/add-layout' },
   'CLI-013': {
-    meaning: 'Another forma verify is running in this app',
+    meaning: 'Another forma verify is using this app or its Cargo target directory',
     exit: 3,
     next: 'Wait for its pid; if none runs, delete target/forma-cli/verify.pid (or .lock)',
   },

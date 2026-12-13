@@ -120,7 +120,7 @@ contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm instal
 | `CLI-010` | 3 | The network, a permission or a full disk stopped cargo or npm | `cargo fetch --locked` (with network approval) |
 | `CLI-011` | 3 | `Cargo.lock` out of date | `cargo build` once, then re-run |
 | `CLI-012` | 2 | Shape the generator does not cover (router layouts) | `forma docs recipes/add-layout` |
-| `CLI-013` | 3 | Another forma verify is running in this app | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
+| `CLI-013` | 3 | Another forma verify is using this app or its Cargo target directory | Wait for it (the next line names its pid); if none is running, delete the file the next line names (`target/forma-cli/verify.pid.lock`) |
 | `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
 | `CLI-015` | 3 | `forma mcp` started outside `<root>/admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |

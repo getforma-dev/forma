@@ -575,7 +575,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       throw new CliRefusal(
         'CLI-001',
         `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        stale ? ['npm ci'] : nextLinesFor(minor),
+        stale ? [stale.next] : nextLinesFor(minor),
         { untrusted_fields: ['message'] },
       );
     }
