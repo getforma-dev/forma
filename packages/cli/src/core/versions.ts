@@ -333,7 +333,7 @@ export function installedAbove(npmDir: string, name: string): boolean {
  * cargo may take the app for a member of its workspace, and use a Cargo.lock
  * there. Existence only: nothing there is read.
  */
-function fileAbove(root: string, file: 'Cargo.toml'): boolean {
+export function fileAbove(root: string, file: 'Cargo.toml'): boolean {
   for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, file))) return true;
   }
