@@ -57,3 +57,32 @@ it.each([
   expect(readFileSync(path.join(root, 'package-lock.json'))).toEqual(rootLock);
   expect(check().stdout.trim()).toBe('restored');
 }, 60_000);
+
+it('repairs a workspace-owned nested installation without losing its private workspace dependency', () => {
+  const root = tempDir();
+  const member = path.join(root, 'apps', 'studio');
+  write(path.join(root, 'package.json'), JSON.stringify({ name: 'club', private: true, workspaces: ['apps/*', 'packages/*'] }));
+  write(path.join(root, '.npmrc'), 'install-strategy=nested\n');
+  write(path.join(root, 'packages', 'score', 'package.json'), JSON.stringify({ name: '@club/score', version: '1.0.0', private: true }));
+  const source = path.join(member, 'vendor');
+  write(path.join(source, 'package.json'), JSON.stringify({ name: '@getforma/cli', version: '3.2.1', type: 'module', files: ['bin', 'dist'] }));
+  mkdirSync(path.join(source, 'bin'));
+  copyFileSync(bin, path.join(source, 'bin', 'forma.js'));
+  write(path.join(source, 'dist', 'cli.js'), "export const run = () => { console.log('restored'); return 0; };\n");
+  const pack = run(source, 'npm pack --silent');
+  expect(pack.status, pack.stderr).toBe(0);
+  write(path.join(member, 'package.json'), JSON.stringify({
+    name: 'studio', private: true, dependencies: { '@club/score': '1.0.0', '@getforma/cli': 'file:vendor/' + pack.stdout!.trim() },
+  }));
+  const install = run(root, 'npm install');
+  expect(install.status, install.stderr).toBe(0);
+  const cli = path.join(member, 'node_modules', '@getforma', 'cli');
+  const check = () => spawnSync(process.execPath, [path.join(cli, 'bin', 'forma.js'), '--json'], { cwd: member, encoding: 'utf8' });
+  expect(check().stdout.trim()).toBe('restored');
+  rmSync(path.join(cli, 'dist', 'cli.js'));
+  const refusal = check();
+  expect(refusal.status).toBe(3);
+  const repair = run(member, JSON.parse(refusal.stdout).next[0]);
+  expect(repair.status, repair.stderr).toBe(0);
+  expect(check().stdout.trim()).toBe('restored');
+}, 60_000);
