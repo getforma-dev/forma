@@ -67,6 +67,7 @@ import {
   cargoConfigEnv,
   cargoDebugDir,
   cargoTargetDir,
+  workspaceTarget,
   CARGO_ARGS,
   cargoOfflineBy,
   cleanPlan,
@@ -1345,17 +1346,18 @@ const PIDFILE_REL = 'target/forma-cli/verify.pid';
 const TARGET_LOCK_REL = 'forma-cli/verify.pid.lock';
 
 /**
- * The cargo target folder verify full builds into (cargoTargetDir: the
- * environment and the cargo configs), by its real path, verify's lock in it
- * (BB-203), and what set it (the variable, or build.target-dir as cargoTargetDir
- * reads it); null when it is the app's own target/, or cannot be worked out.
+ * The shared cargo target folder, its lock (BB-203) and what selected it.
+ * Explicit environment and config settings override the workspace default,
+ * even when they select the app's own target/.
  */
 function sharedTarget(root: string, env: NodeJS.ProcessEnv): { dir: string; lock: string; from: string } | null {
   const at = cargoTargetDir(root, env);
   if ('unknown' in at) return null;
-  const dir = realDir(at.dir);
+  const target = at.implicit ? workspaceTarget(realDir(root)) : at.dir;
+  if (target === null) return null;
+  const dir = realDir(target);
   if (dir === realDir(path.join(root, 'target'))) return null;
-  const from = env.CARGO_TARGET_DIR ? 'CARGO_TARGET_DIR' : env.CARGO_BUILD_TARGET_DIR ? 'CARGO_BUILD_TARGET_DIR' : 'build.target-dir of a cargo config';
+  const from = at.implicit ? 'Cargo workspace default' : env.CARGO_TARGET_DIR ? 'CARGO_TARGET_DIR' : env.CARGO_BUILD_TARGET_DIR ? 'CARGO_BUILD_TARGET_DIR' : 'build.target-dir of a cargo config';
   return { dir, lock: path.join(dir, ...TARGET_LOCK_REL.split('/')), from };
 }
 

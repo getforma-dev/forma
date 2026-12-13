@@ -1108,8 +1108,43 @@ export function cargoOfflineBy(root: string, env: NodeJS.ProcessEnv): string | n
   return null;
 }
 
+/**
+ * Resolve an implicit shared output folder before the process session starts
+ * (BB-232). An enclosing manifest alone does not imply membership. As with
+ * crateFolders, recognize literal members and a final directory wildcard.
+ * Only consider ancestor workspaces, never an arbitrary path from a manifest.
+ */
+export function workspaceTarget(root: string): string | null {
+  const own = readRegular(path.join(root, 'Cargo.toml'), CARGO_TOML_CAP);
+  const doc = own.ok ? readToml(own.text) : null;
+  const pkg = tableOf(doc?.package);
+  if (!pkg || doc?.workspace !== undefined) return null;
+  for (let dir = path.dirname(root), below = root; dir !== below; below = dir, dir = path.dirname(dir)) {
+    const read = readRegular(path.join(dir, 'Cargo.toml'), CARGO_TOML_CAP);
+    if (!read.ok) {
+      if (read.why === 'missing') continue;
+      return null;
+    }
+    const manifest = readToml(read.text);
+    if (!manifest) return null;
+    const workspace = tableOf(manifest.workspace);
+    if (!workspace) continue;
+    if (pkg.workspace !== undefined && (typeof pkg.workspace !== 'string' || path.resolve(root, pkg.workspace) !== dir)) return null;
+    const { members, exclude } = workspace;
+    if (!Array.isArray(members)) return null;
+    if (exclude !== undefined && (!Array.isArray(exclude) || exclude.some((e) => typeof e !== 'string' || path.resolve(dir, e) === root))) return null;
+    const member = members.some((item) => {
+      if (typeof item !== 'string') return false;
+      const resolved = path.resolve(dir, item);
+      return resolved === root || resolved === path.join(path.dirname(root), '*');
+    });
+    return member ? path.join(dir, 'target') : null;
+  }
+  return null;
+}
+
 /** The target folder of cargoDebugDir, and the folder in it of the target cargo builds for ('' for the host's). */
-export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string } | { unknown: string } {
+export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: string; sub: string; implicit: boolean } | { unknown: string } {
   const envDir = env.CARGO_TARGET_DIR || env.CARGO_BUILD_TARGET_DIR;
   let targetDir: string | null = envDir ? path.resolve(root, envDir) : null;
   let target: string | null = env.CARGO_BUILD_TARGET || null;
@@ -1147,7 +1182,7 @@ export function cargoTargetDir(root: string, env: NodeJS.ProcessEnv): { dir: str
     sub = /\.json$/i.test(target) ? path.basename(target).slice(0, -5) : target;
     if (!TARGET_NAME.test(sub)) return { unknown: 'the target cargo builds for could not be read' };
   }
-  return { dir: targetDir ?? path.resolve(root, 'target'), sub };
+  return { dir: targetDir ?? path.resolve(root, 'target'), sub, implicit: targetDir === null };
 }
 
 /** The most names of one info line; the rest are counted. */
