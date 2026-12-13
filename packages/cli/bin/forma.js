@@ -6,30 +6,86 @@
 // A CLI that cannot be loaded (an npm ci that was killed) is CLI-003 (BB-158),
 // in the form of src/core/refusal.ts, which cannot be imported here; on a Node
 // older than the package's engines it says that instead (BB-180).
-const args = process.argv.slice(2);
-let run;
-try {
-  ({ run } = await import('../dist/cli.js'));
-} catch {
-  // Whatever the reason, it names this machine's folders: it is not shown.
+import { realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+function fileExists(file) {
+  return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-if (typeof run === 'function') {
-  process.exitCode = await run(args);
-} else {
-  const code = 'CLI-003';
-  const meaning = 'No app, or no install';
-  // The package's engines (BB-180): on an older Node the install is whole and npm ci changes nothing.
-  const node = process.versions.node;
-  const old = Number(node.split('.')[0]) < 22;
-  const message = old
-    ? `@getforma/cli needs Node.js 22 or later; this is Node.js ${node}`
-    : "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it";
-  const next = [old ? 'Install Node.js 22 or later, then run the command again' : 'npm ci'];
-  const json = args.some((arg) => arg === '--json' || arg.startsWith('--json='));
-  const out = json ? process.stdout : process.stderr;
-  // A reader that has gone changes nothing.
-  out.on('error', () => {});
-  out.write(json ? `${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code, meaning, message, next })}\n` : `forma: ${code} ${meaning}: ${message}\nnext: ${next[0]}\n`);
-  process.exitCode = 3;
+// This runs even if every other file in the CLI is missing. The built CLI uses
+// it for a dependency or a worker that could only be loaded later.
+export function installRecovery(moduleURL) {
+  const fallback = {
+    message: "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it",
+    next: ['npm ci'],
+  };
+  try {
+    // Both the launcher and installed dist chunks sit one directory below the package.
+    const modules = path.resolve(path.dirname(fileURLToPath(moduleURL)), '../../..');
+    const target = path.dirname(modules);
+    if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(target, 'package.json'))) return fallback;
+    const cwd = realpathSync.native(process.cwd());
+    let folder = path.relative(cwd, target).split(path.sep).join('/') || '.';
+    if (folder.startsWith('-')) folder = './' + folder;
+    // From the Stack root the stable logical name also works for a linked frontend.
+    const admin = path.join(cwd, 'admin');
+    if (statSync(admin, { throwIfNoEntry: false })?.isDirectory() && realpathSync.native(admin) === target) folder = 'admin';
+    return recoveryIn(target, folder);
+  } catch {
+    return fallback;
+  }
+}
+
+function recoveryIn(target, folder) {
+  const locked = ['package-lock.json', 'npm-shrinkwrap.json'].some(name => fileExists(path.join(target, name)));
+  const message = "part of @getforma/cli's install is missing or broken; reinstall the dependencies of the npm project that owns it";
+  // The command is shared by POSIX shells and Windows terminals. Never embed
+  // absolute paths or a name that could be interpreted by either shell.
+  const portable = !path.isAbsolute(folder) && /^[\p{L}\p{M}\p{N} ._/'(),+-]+$/u.test(folder);
+  const prefix = portable ? `npm --prefix "${folder}"` : 'npm';
+  const command = locked ? `${prefix} ci` : `${prefix} install --package-lock-only --package-lock=true && ${prefix} ci`;
+  return { message, next: [portable ? command : `Open the npm project that owns this install and run ${command}`] };
+}
+
+// Node added import.meta.main after the oldest supported 22.x. Resolve npm's
+// .bin symlink on older runtimes as well.
+function isMain() {
+  if (!import.meta.url.endsWith('/bin/forma.js')) return false;
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
+  try {
+    return fileURLToPath(import.meta.url) === realpathSync.native(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  const args = process.argv.slice(2);
+  let run;
+  try {
+    ({ run } = await import(new URL('../dist/cli.js', import.meta.url).href));
+  } catch {
+    // Whatever the reason, it names this machine's folders: it is not shown.
+  }
+
+  if (typeof run === 'function') {
+    process.exitCode = await run(args);
+  } else {
+    const code = 'CLI-003';
+    const meaning = 'No app, or no install';
+    // The package's engines (BB-180): on an older Node the install is whole and npm ci changes nothing.
+    const node = process.versions.node;
+    const old = Number(node.split('.')[0]) < 22;
+    const { message, next } = old
+      ? { message: `@getforma/cli needs Node.js 22 or later; this is Node.js ${node}`, next: ['Install Node.js 22 or later, then run the command again'] }
+      : installRecovery(import.meta.url);
+    const json = args.some((arg) => arg === '--json' || arg.startsWith('--json='));
+    const out = json ? process.stdout : process.stderr;
+    // A reader that has gone changes nothing.
+    out.on('error', () => {});
+    out.write(json ? `${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code, meaning, message, next })}\n` : `forma: ${code} ${meaning}: ${message}\nnext: ${next[0]}\n`);
+    process.exitCode = 3;
+  }
 }

@@ -3,6 +3,8 @@
 // environment is wrong (versions, install, timeouts, network, stale lock); exit 2
 // means the request was refused or diagnostics were found.
 
+import { installRecovery } from '../../bin/forma.js';
+
 export const EXIT = { ok: 0, failure: 1, refused: 2, environment: 3 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 
@@ -120,7 +122,8 @@ export class CliRefusal extends Error {
 
 /** A part of the CLI's own install that cannot be loaded (BB-158): what bin/forma.js says of one that it loads itself. */
 export function brokenInstall(): CliRefusal {
-  return new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it", ['npm ci']);
+  const { message, next } = installRecovery(import.meta.url);
+  return new CliRefusal('CLI-003', message, next);
 }
 
 /** A command that a signal stopped (BB-151): the door prints it as a refusal, and the process dies of the signal. */
