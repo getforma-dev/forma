@@ -97,7 +97,7 @@ export interface LoadedEsbuild {
 export const BUNDLE_FAILURE = 'CHECK-001';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
-    title: 'An SSR entry could not be compiled',
+    title: 'An entry could not be compiled',
     why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },

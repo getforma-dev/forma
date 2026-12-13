@@ -53,6 +53,10 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     }
   });
 
+  it('explains CLI-002 for a path that cannot be resolved', () => {
+    expect(explainOwnCode(bundle, 'CLI-002')?.title).toContain('not resolvable');
+  });
+
   it('gives a CLI code its meaning, exit status and next line from codes.ts', () => {
     for (const code of Object.keys(CODES) as Array<keyof typeof CODES>) {
       const data = explainOwnCode(bundle, code)!;
@@ -108,7 +112,7 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     for (const part of ['EACCES, EPERM, or EROFS', 'forma new', 'forma agents', 'forma verify', 'target/forma-cli/', 'Reads:', 'AGENTS.md without read permission', 'forma check --log', 'exit 3']) {
       expect(data.why, part).toContain(part);
     }
-    expect(data.fix).toContain("The refusal's next line: Fix the file's permissions, or pick a folder you can write to");
+    expect(data.fix).toContain("The refusal's next line: Fix the permissions on that path, or pick another path");
     expect(JSON.stringify(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     expect(explainText(data).length).toBeLessThanOrEqual(EXPLAIN_MAX_CHARS);
     const json = await door(['explain', 'cli-019', '--json']);

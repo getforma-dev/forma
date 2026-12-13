@@ -135,7 +135,7 @@ describe('forma agents: the block', () => {
     expect(check.data.ok).toBe(false);
     expect(check.data.files[0]).toMatchObject({ path: 'AGENTS.md', state: 'stale', written: false });
     expect(check.data.files[0].detail).toBe(`stamped 3.2.0 cli=3.2.0, this CLI writes 3.2.0 cli=${CLI}`);
-    expect(check.data.next).toEqual(['npx --offline --no-install @getforma/cli agents']);
+    expect(check.data.next).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents']);
     expect(read(root, 'AGENTS.md')).toBe(stale);
 
     const { data } = agents(root);
@@ -313,7 +313,8 @@ describe('forma agents: --check and the door', () => {
     expect(agents(root, { check: true }).exit).toBe(0);
     const noClient = agents(root, { client: 'claude', check: true });
     expect(noClient.exit).toBe(2);
-    expect(noClient.data.next[0]).toBe('npx --offline --no-install @getforma/cli agents --client claude');
+    expect(noClient.data.next[0]).toBe('cd admin && npx --offline --no-install @getforma/cli agents --client claude');
+    expect(agents(path.join(root, 'admin'), { client: 'claude', check: true }).data.next[0]).toBe('npx --offline --no-install @getforma/cli agents --client claude');
     expect(existsSync(path.join(root, '.mcp.json'))).toBe(false);
   });
 

@@ -4,6 +4,8 @@
 
 ## [3.2.1]
 
+- Check keeps its flags when returning to the first page. An agents repair command now starts in the app’s npm folder. CLI-002, CLI-019 and CHECK-001 describe unresolved paths, read or write permissions, and both browser and SSR entries.
+
 - Check and verify findings for CLI, CHECK and VERIFY codes now include the matching `forma explain` command.
 
 - When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.

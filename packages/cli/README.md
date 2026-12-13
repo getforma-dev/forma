@@ -109,7 +109,7 @@ contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm instal
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
 | `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
-| `CLI-002` | 2 | Path outside the root | |
+| `CLI-002` | 2 | Path outside the root or not resolvable | |
 | `CLI-003` | 3 | No app, or no install | `npm ci` |
 | `CLI-004` | 2 | Anchor not unique | Place the printed snippet by hand |
 | `CLI-005` | 2 | Execution disabled (`FORMA_CLI_NO_EXEC=1`, `--docs-only`) | |
@@ -126,7 +126,7 @@ contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm instal
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |
-| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the file's permissions, or pick a folder you can write to |
+| `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the permissions on that path, or pick another path |
 | `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB, then re-run |
 
 `forma verify` reports a failure that carries no Forma code (BUILD, BIND, LOAD,
