@@ -4,6 +4,8 @@
 
 ## [3.2.1]
 
+- Explain answers the CLI’s own diagnostics before npm install and during a version mismatch. Runtime diagnostics still use the app’s version-matched knowledge.
+
 - Verify identifies redirects it did not follow, the server’s working directory, and the scope of a busy verification resource. When the only build script emits a browser shell for a server-rendered page, its repair step names the required SSR configuration. A dropped trailing URL space is identified at the skipped route.
 - Rust and TypeScript availability messages identify usable toolchain repairs. Workspace members explain why their crate versions were not compared even before Cargo writes a lockfile.
 - Info reports an overlapping registered Rust route pattern as unknown. Check and verify translate esbuild byte columns to source columns, including a first-line byte order mark. An unknown column is reported as 0.

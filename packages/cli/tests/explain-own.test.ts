@@ -11,7 +11,7 @@ import { CODES, UsageError } from '../src/core/codes.js';
 import { loadBundle } from '../src/core/knowledge.js';
 import { LINT_CATALOGUE } from '../src/core/lint.js';
 import { VERIFY_CATALOGUE } from '../src/core/verify-codes.js';
-import { tempDir } from './fixtures.js';
+import { makeStack, tempDir } from './fixtures.js';
 
 const bundle = loadBundle('3.2.0');
 const EXPECTED = [
@@ -30,14 +30,31 @@ const EXPECTED = [
   'VERIFY-005',
 ];
 
-async function door(args: string[]) {
+async function door(args: string[], cwd = tempDir()) {
   let out = '';
   let err = '';
-  const exit = await run(args, { cwd: tempDir(), reexec: false, stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (err += s) } });
+  const exit = await run(args, { cwd, reexec: false, stdout: { write: (s: string) => (out += s) }, stderr: { write: (s: string) => (err += s) } });
   return { exit, out, err };
 }
 
 describe('explain: the CLI\'s own codes (D50)', () => {
+  for (const [state, installed, refusal] of [
+    ['before install', {}, 'CLI-003'],
+    ['during a version mismatch', { core: '3.1.0', build: '3.2.0' }, 'CLI-001'],
+  ] as const) {
+    it(`explains its own diagnostics ${state} and preserves the runtime knowledge gate`, async () => {
+      const root = makeStack(tempDir(), installed);
+      for (const code of ['cli-001', 'CLI-003', 'CHECK-001', 'VERIFY-004']) {
+        const answer = await door(['explain', code, '--json'], root);
+        expect(answer.exit).toBe(0);
+        expect(JSON.parse(answer.out)).toMatchObject({ schema: 'forma-explain/1', code: code.toUpperCase() });
+      }
+      const runtime = await door(['explain', 'BUILD-610', '--json'], root);
+      expect(runtime.exit).toBe(3);
+      expect(JSON.parse(runtime.out).code).toBe(refusal);
+    });
+  }
+
   it('covers every CLI, CHECK and VERIFY code, each within 1,500 characters as JSON and as text', () => {
     expect(ownCodes().sort()).toEqual([...EXPECTED].sort());
     for (const code of EXPECTED) {
