@@ -27,11 +27,12 @@
 // thread's process, so it cannot replace the exit code of an answer. The
 // worker holds it and says so; a worker that could not start, or died, is
 // read by its errno: EMFILE and ENFILE are the machine's state (the page is
-// skipped with BB-031's line, D66f), anything else is CLI-003 as before.
+// skipped with BB-031's line, D66f). A missing worker entry is the CLI's
+// own interrupted installation; other worker deaths keep their service semantics.
 
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
-import { CliRefusal, type CliCode } from './codes.js';
+import { brokenInstall, CliRefusal, type CliCode } from './codes.js';
 import { catalogueOf, ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type CompilerFacts, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
 import type { SsrEntry } from './entries.js';
 import type { CatalogueEntry, RawDiagnostic } from './render.js';
@@ -184,8 +185,8 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
   }
 
   /** Sends one request; the answer, or how it was lost: no answer in `ms` (the thread is blocked), or the worker died. */
-  function request(live: Live, message: WorkerRequest, ms: number): Promise<WorkerReply | Lost> {
-    return new Promise((resolve) => {
+  async function request(live: Live, message: WorkerRequest, ms: number): Promise<WorkerReply | Lost> {
+    const answer = await new Promise<WorkerReply | Lost>((resolve) => {
       const timer = setTimeout(() => settle({ kind: 'stalled' }), ms);
       const settle = (answer: WorkerReply | Lost) => {
         clearTimeout(timer);
@@ -199,6 +200,13 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
         settle({ kind: 'died', error });
       }
     });
+    if (answer.kind === 'died' && message.kind !== 'close') {
+      const code = (answer.error as NodeJS.ErrnoException | null)?.code;
+      // The app's toolchain can also lose a module. Only an absent CLI entry
+      // calls for reinstalling the npm project that owns the running CLI.
+      if ((code === 'MODULE_NOT_FOUND' || code === 'ERR_MODULE_NOT_FOUND') && !existsSync(file)) throw brokenInstall();
+    }
+    return answer;
   }
 
   /** The session's end for one worker: it stops its esbuild service, then goes whether it answered or not. */
