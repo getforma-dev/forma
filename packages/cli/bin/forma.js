@@ -17,22 +17,22 @@ function fileExists(file) {
 // A nested package can belong to a workspace installation or to an independent
 // npm installation in the member. npm records the exact installed paths in
 // node_modules/.package-lock.json. Public locks also record those paths.
-function lockLists(file, key) {
+function readNpmJson(file, cap) {
   let fd;
   try {
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
     fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const st = fstatSync(fd);
-    if (!st.isFile() || st.size === 0 || st.size > 16 * 1024 * 1024) return false;
+    if (!st.isFile() || st.size === 0 || st.size > cap) return null;
     const bytes = Buffer.alloc(st.size);
     for (let offset = 0; offset < bytes.length;) {
       const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
-      if (!count) return false;
+      if (!count) return null;
       offset += count;
     }
-    return Object.hasOwn(JSON.parse(bytes.toString('utf8')).packages ?? {}, key);
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
-    return false;
+    return null;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -40,21 +40,32 @@ function lockLists(file, key) {
 
 function npmInstallOwner(target) {
   const pkg = path.join(target, 'node_modules', '@getforma', 'cli');
-  let publicOwner;
+  const installed = readNpmJson(path.join(pkg, 'package.json'), 1024 * 1024)?.version;
+  const lockCap = 16 * 1024 * 1024;
+  let owner;
+  let recorded = false;
   // Only inspect fixed npm metadata on the package's own physical ancestor
   // chain. Never use a path from the lock or follow a linked node_modules.
   for (let dir = target, depth = 0; depth < 32 && dir !== path.dirname(dir); dir = path.dirname(dir), depth++) {
     if (!lstatSync(path.join(dir, 'package.json'), { throwIfNoEntry: false })?.isFile()) continue;
     const key = path.relative(dir, pkg).split(path.sep).join('/');
     const modules = path.join(dir, 'node_modules');
-    if (lstatSync(modules, { throwIfNoEntry: false })?.isDirectory() && lockLists(path.join(modules, '.package-lock.json'), key)) return dir;
-    if (!publicOwner) {
-      const shrinkwrap = path.join(dir, 'npm-shrinkwrap.json');
-      const lock = fileExists(shrinkwrap) ? shrinkwrap : path.join(dir, 'package-lock.json');
-      if (lockLists(lock, key)) publicOwner = dir;
-    }
+    const hidden = lstatSync(modules, { throwIfNoEntry: false })?.isDirectory()
+      ? readNpmJson(path.join(modules, '.package-lock.json'), lockCap)?.packages?.[key] : null;
+    const shrinkwrap = path.join(dir, 'npm-shrinkwrap.json');
+    const lock = fileExists(shrinkwrap) ? shrinkwrap : path.join(dir, 'package-lock.json');
+    const packages = readNpmJson(lock, lockCap)?.packages;
+    if (!hidden && !packages?.[key]) continue;
+    recorded = true;
+    // npm ci restores the public lock. A former workspace install may have
+    // recorded this very path with a different version of the CLI.
+    const record = packages ? packages[key] : hidden;
+    if (!record || (typeof installed === 'string' && record.version !== installed)) continue;
+    if (dir === target && hidden && (!installed || hidden.version === installed)) return dir;
+    if (owner) return null;
+    owner = dir;
   }
-  return publicOwner ?? target;
+  return owner ?? (recorded ? null : target);
 }
 
 // A long-running check or MCP server moves the process to the app's npm
@@ -79,13 +90,14 @@ export function installRecovery(moduleURL) {
     const local = path.dirname(modules);
     if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(local, 'package.json'))) return fallback;
     const target = npmInstallOwner(local);
+    if (!target) return {
+      message: "npm's installation records disagree about which project should restore this copy of @getforma/cli",
+      next: ['Check which npm project should own this CLI and use its intended lockfile to restore the dependencies'],
+    };
     if (!launchDirectory) return fallback;
     const cwd = realpathSync.native(launchDirectory);
     let folder = path.relative(cwd, target).split(path.sep).join('/') || '.';
     if (folder.startsWith('-')) folder = './' + folder;
-    // From the Stack root the stable logical name also works for a linked frontend.
-    const admin = path.join(cwd, 'admin');
-    if (statSync(admin, { throwIfNoEntry: false })?.isDirectory() && realpathSync.native(admin) === target) folder = 'admin';
     return recoveryIn(target, folder);
   } catch {
     return fallback;
@@ -98,13 +110,16 @@ function recoveryIn(target, folder) {
   // The command is shared by POSIX shells and Windows terminals. Never embed
   // absolute paths or a name that could be interpreted by either shell.
   const portable = !path.isAbsolute(folder) && /^[\p{L}\p{M}\p{N} ._/'(),+-]+$/u.test(folder);
-  // Run npm with its physical working directory. Passing a symlink directly
-  // to --prefix can make npm build a lock for a different package layout.
-  // The explicit local prefix also preserves intentionally isolated installs
-  // inside an outer npm workspace.
-  const command = locked ? 'npm --prefix . ci' : 'npm --prefix . install --package-lock-only --package-lock=true && npm --prefix . ci';
-  if (!portable) return { message, next: [`Open the npm project that owns this install and run ${command}`] };
-  return { message, next: [folder === '.' ? command : `cd "${folder}" && ${command}`] };
+  // npm accepts the real relative path as a prefix. A linked frontend's
+  // logical alias can resolve file: dependencies against the wrong folder.
+  // Each step runs from the original shell, including Windows PowerShell 5.1.
+  const prefix = !portable || folder === '.' ? '.' : `"${folder}"`;
+  const npm = `npm --prefix ${prefix}`;
+  const next = [];
+  if (!portable) next.push('Open the npm project that owns this install in your terminal');
+  if (!locked) next.push(`${npm} install --package-lock-only --package-lock=true --include=dev`);
+  next.push(`${npm} ci --include=dev`);
+  return { message, next };
 }
 
 // Under --preserve-symlinks-main, import.meta.url names npm's .bin link.
@@ -148,7 +163,7 @@ if (launcher) {
     const out = json ? process.stdout : process.stderr;
     // A reader that has gone changes nothing.
     out.on('error', () => {});
-    out.write(json ? `${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code, meaning, message, next })}\n` : `forma: ${code} ${meaning}: ${message}\nnext: ${next[0]}\n`);
+    out.write(json ? `${JSON.stringify({ schema: 'forma-refusal/1', ok: false, code, meaning, message, next })}\n` : `forma: ${code} ${meaning}: ${message}\n${next.map(line => `next: ${line}\n`).join('')}`);
     process.exitCode = 3;
   }
 }
