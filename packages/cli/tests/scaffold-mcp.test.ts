@@ -1,11 +1,11 @@
 // The MCP tool scaffold (plan §5, step 6.3): forma add's diff, never a write.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, commandTableProblems, findCommand, SHELL_COMMANDS } from '../src/core/commands.js';
 import { ANSWER_CAP, UNTRUSTED_BANNER } from '../src/core/render.js';
-import { makeStack, tempDir } from './fixtures.js';
+import { install, makeStack, tempDir, write } from './fixtures.js';
 import { call, connect, textOf } from './mcp-client.js';
 import { forma, read, scaffold } from './scaffold-app.js';
 
@@ -19,6 +19,30 @@ const ARGUMENTS = 'call scaffold with the arguments its inputSchema in tools/lis
 const APPLY = 'Apply the diff with your own edit tool, then call check';
 
 describe('mcp: scaffold', () => {
+  it.each([
+    { kind: 'page', args: PAGE, argv: PAGE_ARGV, hoisted: false, npm: 'npm ci' },
+    { kind: 'island', args: { kind: 'island', name: 'Clock', page: 'about' }, argv: ['add', 'island', 'Clock', '--page', 'about'], hoisted: true, npm: 'npm install --no-workspaces' },
+  ])('repairs missing packages from the shell caller or MCP app root before planning a $kind', async ({ args, argv, hoisted, npm }) => {
+    const root = scaffold('minimal');
+    const admin = path.join(root, 'admin');
+    const child = path.join(admin, 'handbook');
+    write(path.join(child, 'package.json'), '{"name":"handbook"}');
+    rmSync(path.join(admin, 'node_modules/@getforma/build'), { recursive: true });
+    if (hoisted) install(root, { build: '3.2.0' });
+    const before = FILES.map((f) => read(root, f));
+
+    for (const [cwd, next] of [[root, `cd admin && ${npm}`], [child, `cd .. && ${npm}`], [admin, npm]] as const) {
+      const cli = await forma(cwd, [...argv, '--json']);
+      expect(cli.exit).toBe(3);
+      expect(JSON.parse(cli.out)).toMatchObject({ code: 'CLI-003', dir: admin, next: [next] });
+    }
+    const tool = await call(await connect(root), 'scaffold', args);
+    expect(sc(tool)).toMatchObject({ code: 'CLI-003', dir: admin, next: [`cd admin && ${npm}`] });
+    expect(textOf(tool)).toContain(`next: cd admin && ${npm}`);
+    expect(FILES.map((f) => read(root, f))).toEqual(before);
+    expect(existsSync(path.join(admin, 'src/settings'))).toBe(false);
+  });
+
   it('gives the diff of a page and of an island, the same as forma add, and writes nothing', async () => {
     for (const template of ['minimal', 'native-router'] as const) {
       const root = scaffold(template);

@@ -539,7 +539,7 @@ describe('forma add page: the app it finds, and what that app already has', () =
     expect(await refusal(() => add(root))).toMatchObject({ code: 'CLI-001' });
     rmSync(path.join(root, 'admin/node_modules'), { recursive: true });
     const before = snapshot(root);
-    expect(await refusal(() => add(root, { write: true }))).toMatchObject({ code: 'CLI-003', next: ['npm ci'] });
+    expect(await refusal(() => add(root, { write: true }))).toMatchObject({ code: 'CLI-003', next: ['cd admin && npm ci'] });
     expect(snapshot(root)).toEqual(before);
     const ts = (await refusal(() => add(makeTsOnly(tempDir())))) as CliRefusal;
     expect(ts.message).toBe('forma add needs a Forma Stack app: no Cargo.toml beside admin/package.json above this folder');
