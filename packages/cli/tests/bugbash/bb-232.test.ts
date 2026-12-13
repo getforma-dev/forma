@@ -1,0 +1,50 @@
+// BB-232. Two app folders can build to the same target/ even when neither
+// an environment variable nor a Cargo config names the shared directory.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { pidfileFor, verifyCommand } from '../../src/commands/verify.js';
+import { ownVersion } from '../../src/core/versions.js';
+import { makeStack, tempDir, write } from '../fixtures.js';
+import { verifyEnv } from './r3-verify-app.js';
+
+async function alongside(members: string, config?: string) {
+  const workspace = tempDir();
+  const root = makeStack(path.join(workspace, 'apps', 'returns'));
+  write(path.join(workspace, 'Cargo.toml'), '[workspace]\n' + members + '\n');
+  if (config) write(path.join(root, '.cargo', 'config.toml'), config);
+  const env = { ...verifyEnv(), CARGO_HOME: tempDir() };
+  // The two runs need different pids, as in BB-203.
+  const first = spawn(process.execPath, ['-e', 'process.stdin.resume(); console.log("ready")']);
+  try {
+    await once(first.stdout, 'data');
+    const holder = { schema: 'forma-cli-lock/1', owner: first.pid, ownerCommand: process.execPath };
+    write(pidfileFor(workspace) + '.lock', JSON.stringify(holder) + '\n');
+    // No build script in this fixture. An independent target reaches the build step.
+    return await verifyCommand.run({ level: 'full' }, { cwd: root, cliVersion: ownVersion(), env });
+  } finally {
+    first.stdin.end();
+    if (first.exitCode === null) await once(first, 'exit');
+  }
+}
+
+describe('BB-232: shared default Cargo targets', () => {
+  it.each(['apps/returns', 'apps/*'])('recognizes the workspace member %s', async (member) => {
+    await expect(alongside('members = ["' + member + '"]')).rejects.toMatchObject({ code: 'CLI-013', exit: 3 });
+  });
+
+  const independent = { data: { diagnostics: [expect.objectContaining({ code: 'CLI-003', layer: 'build' })] } };
+
+  it('keeps an unrelated enclosing manifest separate', async () => {
+    await expect(alongside('members = ["other"]')).resolves.toMatchObject(independent);
+  });
+
+  it('respects a member-local target selected by Cargo config', async () => {
+    await expect(alongside('members = ["apps/*"]', '[build]\ntarget-dir = "target"\n')).resolves.toMatchObject(independent);
+  });
+
+  it('leaves an excluded app independent', async () => {
+    await expect(alongside('members = ["apps/*"]\nexclude = ["apps/returns"]')).resolves.toMatchObject(independent);
+  });
+});
