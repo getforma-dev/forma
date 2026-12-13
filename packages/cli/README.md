@@ -277,7 +277,7 @@ lint findings are kept.
 `forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
 server startup log the agent captured (the app binary's stderr, or both streams
 as `2>&1` writes them). Its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines
-become findings through verify's parser (`src/core/bind-parse.ts`), so
+become findings from tracing on either stdout or stderr through verify's parser (`src/core/bind-parse.ts`), so
 `forma verify full` and `forma check --log` give the same findings for the same
 lines, a BIND finding with its route, props path and both locations (`ts` and
 `rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be

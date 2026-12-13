@@ -98,15 +98,10 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
       expect(want, name).toHaveLength(1);
       const line = head(level, message);
       expect(parseServerLog(`${line}\n`, ctx), name).toEqual(want);
-      // verify full reads stdout. On stderr, a WARN or ERROR line in one of these
-      // shapes was read before there was a recognizer, and is never dropped: it
-      // is read by its level. Only a line that starts as tracing's default
-      // settings write it (one word, the level, the target; so too a span with
-      // no fields, or a file after the target) is left to the stdout pass, as
-      // it always was (bb-042.test.ts).
+      // Tracing severity and locations are independent of the selected writer.
       expect(parseServerOutput(`${line}\n`, '', ctx), name).toEqual(want);
-      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual(/^\S+\s+[A-Z]+\s+[\w:]+:\s/.test(line) ? [] : want);
-      expect(parseServerOutput('', `${DEFAULT(level, message)}\n`, ctx), name).toEqual([]);
+      expect(parseServerOutput('', `${line}\n`, ctx), name).toEqual(want);
+      expect(parseServerOutput('', `${DEFAULT(level, message)}\n`, ctx), name).toEqual(want);
       // As tracing writes the line when there is no timer: the level's pad first.
       expect(parseServerLog(` ${line}\n`, ctx), name).toEqual(want);
     }
@@ -301,7 +296,7 @@ describe('check --log: a tracing line in every shape of tracing-subscriber\'s he
     for (const start of ['2026-12-10T04:00:00.000000000Z stderr F 2026-12-10T04:00:00.123Z', '[04:00:00]', 'up-3s']) {
       expect(parseServerLog(`${start}  INFO ${TARGET}: ${quiet}\n`, ctx), start).toEqual([]);
       expect(parseServerLog(`${start}  WARN ${TARGET}: ${BIND_201}\n`, ctx), start).toEqual(parseServerLog(`${DEFAULT(' WARN', BIND_201)}\n`, ctx));
-      expect(parseServerOutput('', `${start} ERROR ${TARGET}: ${RENDER}\n`, ctx), start).toEqual([]);
+      expect(parseServerOutput('', `${start} ERROR ${TARGET}: ${RENDER}\n`, ctx), start).toEqual(parseServerLog(`${DEFAULT('ERROR', RENDER)}\n`, ctx));
     }
     // docker compose logs -t: the capture's own time stands before tracing's.
     expect(parseServerLog(`app-1  | 2026-12-10T04:00:00.000000000Z ${RFC}  INFO ${quiet}\n`, ctx)).toEqual([]);
