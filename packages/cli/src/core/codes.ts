@@ -3,7 +3,7 @@
 // environment is wrong (versions, install, timeouts, network, stale lock); exit 2
 // means the request was refused or diagnostics were found.
 
-import { installRecovery } from '../../bin/forma.js';
+import { installRecovery } from './install-recovery.js';
 
 export const EXIT = { ok: 0, failure: 1, refused: 2, environment: 3 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
