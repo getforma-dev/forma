@@ -946,7 +946,7 @@ export class ProcessSession {
   /** This run as the owner of the lock and the pidfile. */
   private me: Owner = { owner: process.pid, ownerCommand: process.execPath };
   private releaseLock: (() => void) | null = null;
-  private readonly targetLock: string | undefined;
+  private targetLock: string | undefined;
   private aborted: NodeJS.Signals | null = null;
   /** When (ms) a run that a signal stopped is out of time for its answer. */
   private answerBy = Infinity;
@@ -988,6 +988,18 @@ export class ProcessSession {
       }
     }
     return this.startReap;
+  }
+
+  /** Add the shared output discovered by Cargo after the app session starts. */
+  holdWorkspaceTarget(lock: string): void {
+    const releaseApp = this.releaseLock;
+    if (!releaseApp || this.closed || this.targetLock !== undefined) throw new Error('expected an active app-only session');
+    const releaseTarget = targetLockOrNone(lock, this.me, this.platform, this.read, {});
+    this.targetLock = lock;
+    this.releaseLock = () => {
+      releaseTarget();
+      releaseApp();
+    };
   }
 
   /**

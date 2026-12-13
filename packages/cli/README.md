@@ -141,7 +141,7 @@ RENDER or rustc) as a `VERIFY` finding, exit 2:
 
 | Code | Meaning |
 | --- | --- |
-| `VERIFY-001` | The build script failed (an esbuild error line, or the build's last error line), or `package.json` does not parse |
+| `VERIFY-001` | The build script failed, for example on an esbuild error or a missing Tailwind input, or `package.json` does not parse |
 | `VERIFY-002` | `cargo build` failed (rustc's own code, such as `E0308`, starts the message) |
 | `VERIFY-003` | The app's server exited before verify finished its requests |
 | `VERIFY-004` | A route answered with a non-200 status, or is not on the server's loopback origin |
@@ -237,9 +237,11 @@ nothing and exits 2 when a file is missing or stale. It runs nothing.
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and makes the app's first git commit within 60 s
 (`CLI-006`). With `--agents` it then writes that client's agent files, left
-for your next commit. The answer is `{dir, files[], next[]}`; `next[]` ends
-with `npx --offline --no-install @getforma/cli verify full`, whose first run
-compiles Rust (allow 10 minutes or run it in the background).
+for your next commit. The answer includes `dir`, `files[]`, `steps[]` and
+`next[]`. The last item in `next[]` is the command you can paste in `admin/`,
+`npx --offline --no-install @getforma/cli verify full`. The timing note in
+`steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
+it in the background.
 
 Their refusals: `CLI-004` when `AGENTS.md` does not hold exactly one BEGIN
 and one END marker (keep one pair, then re-run) or has its END marker above
