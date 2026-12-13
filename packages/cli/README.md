@@ -240,7 +240,12 @@ when no other call holds the service, otherwise when the last one lets go);
 the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
 `check`, `info` and `scaffold` stay listed and answer `CLI-005` with the shell
-line that runs them.
+line that runs them. Follow the working directory in the message. For a check with
+a server log, run the local CLI from the app root so the relative log path
+still points to the same file. If the message asks for the original path,
+add `--log` followed by that path, quoted as needed. For example, run
+`node admin/node_modules/@getforma/cli/bin/forma.js check --log "opening shift.log"`
+from the app root.
 
 `forma agents [--client claude|cursor|vscode|codex|claude-desktop] [--skill] [--check]`
 (step 3.2) writes the Forma rules block into `AGENTS.md` at the app root,
