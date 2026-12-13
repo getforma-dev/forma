@@ -66,7 +66,7 @@ it('keeps the workspace-specific install in admin instead of changing the worksp
   const root = makeStack(tempDir(), {});
   install(root, { core: '3.2.0', build: '3.2.0' });
   const dir = path.join(root, 'admin');
-  await expect(async () => info(root)).rejects.toMatchObject({ next: ['npm --prefix admin install --no-workspaces'], detail: { dir } });
+  await expect(async () => info(root)).rejects.toMatchObject({ next: ['cd admin && npm install --no-workspaces'], detail: { dir } });
   await expect(async () => info(dir)).rejects.toMatchObject({ next: ['npm install --no-workspaces'], detail: { dir } });
 });
 
@@ -86,6 +86,8 @@ it('uses the real linked frontend from the frontend itself and its package subdi
   }
   await expect(async () => info(nested)).rejects.toMatchObject({ next: ['cd ../.. && npm ci'], detail: { dir: admin } });
   await expect(async () => info(root)).rejects.toMatchObject({ next: ['cd admin && npm ci'], detail: { dir: admin } });
+  install(root, { core: '3.2.0', build: '3.2.0' });
+  await expect(async () => info(root)).rejects.toMatchObject({ next: ['cd admin && npm install --no-workspaces'], detail: { dir: admin } });
   const project = findProject(nested);
   expect(npmLine(project, nested, 'run build:ssr')).toBe('npm --prefix ../.. run build:ssr');
   expect(npxLine(project, nested, 'info')).toBe('cd ../.. && npx --offline --no-install @getforma/cli info');
