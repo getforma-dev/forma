@@ -19,6 +19,27 @@ const ARGUMENTS = 'call scaffold with the arguments its inputSchema in tools/lis
 const APPLY = 'Apply the diff with your own edit tool, then call check';
 
 describe('mcp: scaffold', () => {
+  it.each([
+    { field: 'name', args: { ...PAGE, name: 'soirée' }, argv: ['page', 'soirée', '--route', '/settings'] },
+    { field: 'route', args: { ...PAGE, route: '/soirée' }, argv: ['page', 'settings', '--route', '/soirée'] },
+    { field: 'island', args: { ...PAGE, island: 'Étape' }, argv: ['page', 'settings', '--route', '/settings', '--island', 'Étape'] },
+    { field: 'name', args: { kind: 'island', name: 'Étape', page: 'about' }, argv: ['island', 'Étape', '--page', 'about'] },
+  ])('explains the ASCII restriction for $args.kind $field in the refusal and the suggested help', async ({ field, args, argv }) => {
+    const root = scaffold('minimal');
+    const client = await connect(root);
+    const cli = await forma(root, ['add', ...argv, '--json']);
+    const tool = await call(client, 'scaffold', args);
+    expect(cli.exit).toBe(2);
+    expect(tool.isError).toBe(true);
+    expect(JSON.parse(cli.out).message).toContain('ASCII');
+    expect(sc(tool).message).toContain('ASCII');
+    const spec = (await client.listTools()).tools.find((t) => t.name === 'scaffold')!;
+    expect(spec.inputSchema.properties?.[field]).toMatchObject({ description: expect.stringContaining('ASCII') });
+    const help = await forma(root, ['add', '--help']);
+    const line = help.out.split('\n').find((s) => field === 'name' ? /page name/i.test(s) : s.trim().startsWith('--' + field + ' '));
+    expect(line).toContain('ASCII');
+  });
+
   it('attributes the ASCII and length limits on prop names to the generator', async () => {
     const root = scaffold('minimal');
     const client = await connect(root);
