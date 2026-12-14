@@ -73,6 +73,8 @@ function snippet(rel: string, name: string, awaited: boolean): string {
     `// ${at}, with the other imports:\nimport { h, activateIslands, createSignal } from '@getforma/core';`,
     `// ${at}, beside the page component:\n${islandLines(name).join('\n')}`,
     `// ${at}, before the mount call (or ${name} inside the activateIslands literal that is there):\n${activateLine(name, { awaited })}`,
+    // BUILD-407 rejects children passed to a component. Make the wrapper the new root.
+    `// If the root is a component or a self-closing element, wrap it in a <div> and put ${name} beside it inside that div.`,
     `// ${at}, as the last child of the page's root element:\n${islandUse(name)}`,
   ].join('\n\n');
 }
