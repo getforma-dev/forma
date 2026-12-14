@@ -419,8 +419,8 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
   const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || (routesUnread && [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted)));
   // A route expressed as a Rust constant may be occupied even when it has no literal match.
   if (existsSafe(root, `admin/src/${req.name}`)) {
-    const free = registered === false && !routesUnread && !declared;
-    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(free ? req.route : null)]);
+    const needsRoute = registered !== false || routesUnread || declared;
+    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists. Forma left it unchanged. Check that the route is unused before retrying.`, [door.otherName(needsRoute)]);
   }
   const named =
     config.entryPoints.some((e) => e.page === req.name) ||
