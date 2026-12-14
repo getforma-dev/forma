@@ -404,7 +404,7 @@ function lastCss(entries: string): string | null {
 }
 
 /** Refuses a name or route the app already uses (exit 2, usage); `main` and `build` are code without its comments. */
-function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, sites: readonly number[], door: Door): void {
+function collisions(root: string, req: PageRequest, main: string, build: string, config: BuildConfig, stateBlock: string, sites: readonly number[], door: Door): string[] {
   const props = `${pascal(req.name)}Props`;
   const imports = useNames(main, sites);
   const imported = imports.get(req.name);
@@ -412,12 +412,15 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
   // As axum compares two routes, and forma info (BB-142, BB-164).
   const shape = routeShape(req.route);
   const scan = scanRust(root);
-  const routed = routeRegistered(scan, req.route) === true ? scan.routes.find((r) => r.path !== null && routeShape(r.path) === shape) : undefined;
+  const registered = routeRegistered(scan, req.route);
+  const routed = registered === true ? scan.routes.find((r) => r.path !== null && routeShape(r.path) === shape) : undefined;
   // What build.ts gives in a form that is not read is looked for in its text.
   const routesUnread = config.unread.includes('routes') || config.unread.includes('build call');
   const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || (routesUnread && [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted)));
+  // A route expressed as a Rust constant may be occupied even when it has no literal match.
   if (existsSafe(root, `admin/src/${req.name}`)) {
-    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(routed || declared ? null : req.route)]);
+    const free = registered === false && !routesUnread && !declared;
+    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(free ? req.route : null)]);
   }
   const named =
     config.entryPoints.some((e) => e.page === req.name) ||
@@ -438,6 +441,7 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     [named, `admin/build.ts already names ${req.name}`],
   ];
   for (const [hit, message] of checks) if (hit) throw new UsageError(`${message}; pick another page name or ${door.arg('route')}`, door.help);
+  return registered === 'unknown' ? [`Check that ${req.route} is unused. Forma could not rule out a matching Rust route.`] : [];
 }
 
 /**
@@ -507,7 +511,7 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
   const stateBlock = state === null ? '' : mainSource.code.slice(state.start, state.end + 1).join('\n');
   const starts = lineStarts(code);
   const sites = [finalize, favicon, faviconFn, state?.start].flatMap((line) => line === undefined || line < 0 ? [] : [starts[line]!]);
-  collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, sites, door);
+  const info = collisions(root, req, code, buildSource.code.join('\n'), config, stateBlock, sites, door);
 
   const lastRoute = routes === null ? '' : (buildSource.code.slice(routes.start + 1, routes.end).filter((l) => l.trim() !== '').at(-1) ?? '');
   const quote = /^\s*"/.test(lastRoute) ? '"' : "'";
@@ -561,9 +565,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     { at: itemStart(mainSource, faviconFn), lines: [...parts.handler, ''] },
   ];
   const buildIns: Insertion[] = [entryIn(buildSource, entries!, entryLine), entryIn(buildSource, routes!, routeLine(css ?? '[]')), entryIn(buildSource, ssr!, ssrLine)];
+  if (css === null) info.push(`${buildRel}'s last route does not say its css in a form forma reads, so ${req.route} has css: [], which is no stylesheet: put its css there`);
   return {
     shape,
-    info: css === null ? [`${buildRel}'s last route does not say its css in a form forma reads, so ${req.route} has css: [], which is no stylesheet: put its css there`] : [],
+    info,
     changes: [
       newFile(pageRel, page),
       editedFile(buildRel, build, insert(build, buildIns)),

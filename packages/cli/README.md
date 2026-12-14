@@ -100,6 +100,10 @@ That command shows the available options. To preview the diff, run
 and the handler. The handler passes empty values: give it the real ones. A
 number is `f64` in Rust unless `--props` names another numeric type.
 
+Choose an unused page name and route. If your router uses constants or
+computed paths, check those routes before applying the diff. The generator
+can flag a matching literal path but cannot resolve every expression.
+
 The generator uses ASCII for page names, routes and island names. For
 example, use `soiree`, `/soiree` and `Etape` in the command. You can still
 display “Soirée” and “Étape” on the page.
