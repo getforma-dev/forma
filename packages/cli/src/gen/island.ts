@@ -133,7 +133,7 @@ function islandEdits(text: string, file: PageFile, name: string, awaited: boolea
  */
 export function planIsland(project: Project, config: BuildConfig | null, req: IslandRequest, door: Door): FileChange {
   const { name, page } = req;
-  if (!isIslandName(name)) throw new UsageError('the island name must be a PascalCase component name such as Clock (at most 41 letters and digits)', door.help);
+  if (!isIslandName(name)) throw new UsageError('the island name must be a PascalCase component name such as Clock (at most 41 ASCII letters and digits, starting with an uppercase letter)', door.help);
   if (isTakenByJavaScript(name)) throw new UsageError(`the island name ${name} is JavaScript's own name, and no component to the build; pick another`, door.help);
   // Its own refusals first: a build.ts that is a link, or is no text forma can edit by.
   if (readSource(project.root, 'admin/build.ts') === null || config === null) {

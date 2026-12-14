@@ -19,12 +19,14 @@ import { SHELL, TOOL, type Door } from '../gen/door.js';
 import { planAdd, type AddPlan, type Added } from '../gen/plan.js';
 import { checkCommand } from './check.js';
 
+const names = 'Use ASCII for generated names. A page name starts with a lowercase letter and uses lowercase letters, digits and _ (up to 40 characters). An island name uses PascalCase, starting with an uppercase letter (up to 41 letters and digits).';
+
 const what = {
   kind: z.enum(['page', 'island']).describe('What to add: page or island'),
-  name: z.string().describe('The page name, lowercase (settings), or the island name, PascalCase (Toggle)'),
-  route: z.string().optional().describe('The page route (/settings)'),
+  name: z.string().describe(`Page (settings) or island (Toggle). ${names}`),
+  route: z.string().optional().describe('An ASCII path such as /settings (up to 100 characters). Start each segment with a letter or digit, then use letters, digits, ., _, ~ or -. Omit the trailing slash.'),
   props: z.string().optional().describe('Page props as name:Type, comma-separated (theme:String,count:u32). Use ASCII names up to 64 characters. A TS number defaults to f64.'),
-  island: z.string().optional().describe('Also add one PascalCase island to the page (Toggle)'),
+  island: z.string().optional().describe('Also add one PascalCase island (Toggle). Use up to 41 ASCII letters and digits, starting with an uppercase letter.'),
   layout: z.boolean().optional().describe('Put the page inside the router layout: not generated (CLI-012)'),
   page: z.string().optional().describe('The page an island goes in, as forma info names it (home)'),
 };
@@ -149,7 +151,7 @@ function planned(request: z.infer<typeof toolInput>, ctx: CommandContext, door: 
 
 export const addCommand: CommandSpec<typeof input, AddData> = {
   name: 'add',
-  summary: 'Add a page that Rust renders (the TS page, three build.ts keys, the Rust struct, bind, route and handler) or an island in one: a diff; --write applies it',
+  summary: `Preview a page that Rust renders or an island inside a page. Apply the diff with --write. ${names}`,
   positionals: ['kind', 'name'],
   input,
   caps: { writes: true, execs: false },

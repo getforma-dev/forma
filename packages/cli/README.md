@@ -100,6 +100,18 @@ That command shows the available options. To preview the diff, run
 and the handler. The handler passes empty values: give it the real ones. A
 number is `f64` in Rust unless `--props` names another numeric type.
 
+The generator uses ASCII for page names, routes and island names. For
+example, use `soiree`, `/soiree` and `Etape` in the command. You can still
+display “Soirée” and “Étape” on the page.
+
+- Page names start with a lowercase letter. Use up to 40 lowercase letters,
+  digits and underscores.
+- Routes start with `/` and have up to 100 characters including slashes.
+  Start each segment with a letter or digit. After that, letters, digits,
+  `.`, `_`, `~` and `-` are allowed. Leave off the trailing slash.
+- Island names start with an uppercase letter. Use up to 41 letters and
+  digits in PascalCase.
+
 For each prop name, the page generator requires 1 to 64 ASCII letters,
 digits, `_` or `$`. A digit cannot come first. For example, use `prenom`
 as the prop name and display the label `Prénom` on the page.

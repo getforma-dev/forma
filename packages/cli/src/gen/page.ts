@@ -81,15 +81,24 @@ export function validateRequest(req: PageRequest, door: Door): void {
   const { help } = door;
   const [route, island] = [door.arg('route'), door.arg('island')];
   if (!NAME.test(req.name) || req.name.length > 40) {
-    throw new UsageError('the page name must be lowercase letters, digits and _, starting with a letter (at most 40)', help);
+    throw new UsageError('the page name must be lowercase ASCII letters, digits and _, starting with a letter (at most 40 characters)', help);
   }
   if (RESERVED_NAMES.has(req.name)) throw new UsageError(`the page name ${req.name} is a Rust keyword or a name src/main.rs already uses; pick another`, help);
   if (isTakenByJavaScript(pascal(req.name))) throw new UsageError(`the page name ${req.name} gives a component named ${pascal(req.name)}, which is JavaScript's own name and no component to the build; pick another`, help);
   if (!ROUTE.test(req.route) || req.route.length > 100) {
-    throw new UsageError(`${route} must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"`, help);
+    const message = `${route} must be a path such as /settings: segments of letters, digits, ".", "_", "~" and "-", no parameters, no trailing slash, not "/"`;
+    const detail = req.route.startsWith('/') || /[^\x00-\x7f]/.test(req.route)
+      ? '. Use up to 100 ASCII characters and start each segment with a letter or digit.'
+      : '';
+    throw new UsageError(message + detail, help);
   }
   if (req.island !== undefined) {
-    if (!isIslandName(req.island)) throw new UsageError(`${island} must be a PascalCase component name such as Toggle`, help);
+    if (!isIslandName(req.island)) {
+      const detail = req.island.length > 41 || /[^\x00-\x7f]/.test(req.island)
+        ? '. Use up to 41 ASCII letters and digits, starting with an uppercase letter.'
+        : '';
+      throw new UsageError(`${island} must be a PascalCase component name such as Toggle${detail}`, help);
+    }
     if (isTakenByJavaScript(req.island)) throw new UsageError(`${island} ${req.island} is JavaScript's own name, and no component to the build; pick another`, help);
     if (req.island === pascal(req.name)) throw new UsageError(`${island} ${req.island} has the page component's own name; pick another`, help);
   }
