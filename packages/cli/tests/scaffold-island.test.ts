@@ -83,6 +83,13 @@ describe('forma add island: golden diffs, byte-stable, nothing written without -
 });
 
 describe('forma add island: the shapes of a page it edits', () => {
+  it('BB-239: the generated toggle does not submit a form that contains it', async () => {
+    const form = '<form method="post"><button type="submit">Save</button></form>';
+    const result = await after(`${CORE}\nmount(() => ${form}, '#app');\n`);
+    expect(result).toContain('<button type="submit">Save</button><Clock open={false} /></form>');
+    expect(result).toMatch(/<button\b[^>]*\btype="button".*>Clock<\/button>/);
+  });
+
   it('the root in the mount call itself, on lines of its own or on one', async () => {
     expect(await after(`${CORE}\n// the page\nmount(() => <main><h1>About</h1></main>, '#app');\n`)).toBe(
       [
