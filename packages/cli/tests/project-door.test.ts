@@ -147,7 +147,7 @@ describe('CLI door', () => {
     const data = JSON.parse(result.out);
     expect(data).toMatchObject({ schema: 'forma-info/1', mode: 'ts-only', match: false, code: 'CLI-001' });
     expect(data.next[0]).toContain('docs/UPGRADING-3.2.md');
-    expect(data.next[1]).toBe('npm i -D -E @getforma/cli@3.2.2');
+    expect(data.next[1]).toBe('npm i -D -E @getforma/cli@3.2.3');
   });
 
   it('node bin/forma.js info refuses a folder with no app: CLI-003, exit 3, the create-app line', () => {

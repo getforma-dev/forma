@@ -64,12 +64,20 @@ export const PRIMARY_APPS = Object.freeze(['minimal', 'native-router', 'dashboar
 /**
  * Where a command's clean rows must run, when not on every primary app: forma
  * agents needs a Stack app (#250's proposal 7, D57; a TS-only package gets
- * CLI-003), and forma new makes an app, so it runs where none is yet.
+ * CLI-003), forma new makes an app, so it runs where none is yet, and forma
+ * add needs a template with pages that Rust renders.
  */
 export const COMMAND_APPS = Object.freeze({
   agents: Object.freeze(['minimal', 'native-router', 'dashboard']),
   new: Object.freeze(['cli-host']),
+  // forma add: the two templates with pages that Rust renders. The dashboard's
+  // pages live in its browser router (CLI-012) and a TS-only package has no
+  // Rust (CLI-003).
+  add: Object.freeze(['minimal', 'native-router']),
 });
+
+/** The tools that only the mcp door has: the shell's `forma add` gives scaffold's diff (step 6.3). */
+export const MCP_ONLY = Object.freeze(['scaffold']);
 
 // ---------------------------------------------------------------------------
 // Plants: faults written into an app for one row and undone after it. Each
@@ -336,6 +344,18 @@ export const PLANTS = Object.freeze({
   'server-log-utf16le': (fx) => fx.write('server.log', BIND_101_UTF16LE),
   // BB-039: a log with more findings than one answer holds.
   'server-log-60-findings': (fx) => fx.write('server.log', BIND_60_LOG),
+  // forma add --write: a line feed at the end of each file that it edits, so that the undo puts them back.
+  'forma-add-writes': (fx) => {
+    for (const file of ['src/main.rs', 'admin/build.ts', 'admin/src/about/app.tsx']) fx.replace(file, /$/, '\n');
+  },
+  // forma add page (FORMA-379): main.rs edited by hand, so the route anchor is gone (CLI-004).
+  'main-rs-no-favicon-route': (fx) => fx.replace('src/main.rs', '        .route("/favicon.ico", get(favicon))\n', ''),
+  // Its list of the pages Rust renders on one line, where forma add page finds no place for one (CLI-004).
+  'ssr-entries-on-one-line': (fx) =>
+    fx.replace('admin/build.ts', /ssrEntryPoints: \{([^}]*)\}/, (_, inner) => `ssrEntryPoints: { ${inner.trim().replace(/\s+/g, ' ')} }`),
+  // forma add island: a page whose root is a fragment has no one place for it (CLI-004).
+  'about-root-is-a-fragment': (fx) =>
+    fx.write('admin/src/about/app.tsx', "import { h, Fragment, mount } from '@getforma/core';\n\nfunction About() {\n  return <><h1>About</h1></>;\n}\n\nmount(() => About(), '#app');\n"),
   // forma new's folder already exists (CLI-018).
   'new-target-exists': (fx) => fx.write('taken/README.md', 'already here\n'),
   // A page whose name, file name and source comment carry the injection.
@@ -372,10 +392,23 @@ const VERIFY_TIMEOUT_MS = 1_800_000;
 const VERIFY_ARGS = ['full', '--timeout', '1500'];
 const AGENTS_JSON = { schema: 'forma-agents/1', required: ['ok', 'check', 'client', 'block', 'files', 'steps', 'next'] };
 const NEW_JSON = { schema: 'forma-new/1', required: ['ok', 'dir', 'template', 'client', 'files', 'steps', 'next'] };
+const ADD_JSON = { schema: 'forma-add/1', required: ['ok', 'kind', 'name', 'written', 'files', 'diff', 'info', 'next', 'untrusted_fields'] };
+/** Plan §15 P6's example page, as a dry run; the same for the MCP tool scaffold. */
+const ADD_ARGS = ['page', 'settings', '--route', '/settings', '--props', 'theme:String,count:u32', '--island', 'Toggle'];
+const SCAFFOLD_ARGS = { kind: 'page', name: 'settings', route: '/settings', props: 'theme:String,count:u32', island: 'Toggle' };
+/** Lines of the page's diff, from each file. */
+const ADD_DIFF = [
+  '+++ b/admin/src/settings/app.tsx',
+  '+await activateIslands({ Toggle });',
+  "+    settings: 'src/settings/app.tsx',",
+  '+pub struct SettingsProps {',
+  '+    pub count: u32,',
+  '+        .route("/settings", get(settings))',
+];
 /** Everything forma agents may write, removed before and after each agents row. */
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
-/** The 3.2.2 block's first line (templates/agents-block.md). */
-const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.2 -->';
+/** The 3.2.3 block's first line (templates/agents-block.md). */
+const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.3 -->';
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
 const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
@@ -881,6 +914,190 @@ main.push(
     app: 'dashboard', door: 'cli-text', launch: 'npx', command: 'agents', args: [], plant: 'agents-md-symlink', cleanup: AGENTS_FILES,
     expect: { exit: 2, codes: ['CLI-017'], text: ['AGENTS.md is a symlink; forma writes no file through a link'], files: { contains: { 'AGENTS.md': ['# AGENTS.md outside the app'] } }, forbid: [NO_ABS_PATH] },
   },
+  // forma add (P6): the diff of a page and of an island on each template with
+  // pages that Rust renders, nothing written; with --write, the files and the
+  // fast check's answer; CLI-004 with the snippet for a file of another shape;
+  // CLI-012 for a router layout and for a browser page.
+  ...['minimal', 'native-router'].flatMap((app) => [
+    {
+      id: `${app}/add/page/clean`,
+      app, door: 'cli-json', launch: 'node', command: 'add', args: ADD_ARGS, cleanup: ['admin/src/settings'],
+      expect: {
+        exit: 0,
+        json: {
+          ...ADD_JSON,
+          equal: {
+            ok: true,
+            kind: 'page',
+            route: '/settings',
+            written: false,
+            shape: app === 'minimal' ? 'route-mode' : 'bound',
+            'files.length': 3,
+            'files.0.path': 'admin/src/settings/app.tsx',
+            'files.0.action': 'create',
+            'files.1.path': 'admin/build.ts',
+            'files.2.path': 'src/main.rs',
+            'next.0': 'forma add page settings --route /settings --props "theme:String,count:u32" --island Toggle --write',
+          },
+          contains: { diff: ADD_DIFF },
+        },
+        files: { absent: ['admin/src/settings'] },
+        forbid: [NO_ABS_PATH],
+      },
+    },
+    {
+      id: `${app}/add/island/clean`,
+      app, door: 'cli-text', launch: 'npx', command: 'add', args: ['island', 'Clock', '--page', 'about'],
+      expect: {
+        exit: 0,
+        text: [
+          BANNER,
+          '--- a/admin/src/about/app.tsx',
+          "+import { h, mount, activateIslands, createSignal } from '@getforma/core';",
+          '<Clock open={false} />',
+          app === 'minimal' ? '+await activateIslands({ Clock });' : '+activateIslands({ Clock });',
+          'next: forma add island Clock --page about --write',
+        ],
+        forbid: [NO_ABS_PATH],
+      },
+    },
+    {
+      id: `${app}/add/page/write`,
+      app, door: 'cli-json', launch: 'npx', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'forma-add-writes', cleanup: ['admin/src/settings'],
+      expect: {
+        exit: 0,
+        json: {
+          ...ADD_JSON,
+          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': 0, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
+        },
+        files: { contains: { 'admin/src/settings/app.tsx': ['await activateIslands({ Toggle });'], 'admin/build.ts': ["    settings: 'src/settings/app.tsx',"], 'src/main.rs': ['pub struct SettingsProps {'] } },
+        forbid: [NO_ABS_PATH],
+      },
+    },
+    {
+      id: `${app}/add/island/write`,
+      app, door: 'cli-text', launch: 'node', command: 'add', args: ['island', 'Clock', '--page', 'about', '--write'], plant: 'forma-add-writes',
+      expect: {
+        exit: 0,
+        findings: [],
+        text: [
+          'forma add island: added Clock to the page about',
+          'edited admin/src/about/app.tsx',
+          'check: no findings (layers run: compiler, lint, types)',
+          'done: no',
+          'next: forma verify full',
+        ],
+        files: { contains: { 'admin/src/about/app.tsx': ['function Clock(props: ClockProps) {', '<Clock open={false} />'] } },
+        forbid: [NO_ABS_PATH],
+      },
+    },
+  ]),
+  {
+    id: 'minimal/add/page/CLI-004',
+    app: 'minimal', door: 'cli-text', launch: 'npx', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'main-rs-no-favicon-route', cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      text: [
+        'forma: CLI-004 Cannot place the edit for certain: src/main.rs: the anchor ".route("/favicon.ico", get(favicon))" matches no line; the generator wrote nothing',
+        'next: Place the printed snippet by hand, then run forma check and forma verify full',
+        'snippet:',
+        // All of the page, not only the line whose place is gone.
+        '// admin/src/settings/app.tsx, a new file:',
+        "mount(() => Settings({ theme: '', count: 0 }), '#app');",
+        "{ entry: 'src/settings/app.tsx', outfile: 'settings.js' },",
+        "'/settings': { js: ['settings'], css: ['app'] },",
+        "settings: 'src/settings/app.tsx',",
+        'pub struct SettingsProps {',
+        'settings: Option<PageHandle<SettingsProps>>,',
+        'let settings_page = match manifest.route("/settings")',
+        'settings: settings_page,',
+        '// src/main.rs, in the Router, beside the other .route lines:',
+        '        .route("/settings", get(settings))',
+        'async fn settings(State(state): State<Arc<AppState>>) -> Response {',
+      ],
+      files: { absent: ['admin/src/settings'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    // A local of main(): the route would serve it in place of the page.
+    id: 'minimal/add/page/name',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'add', args: ['page', 'home_page', '--route', '/hp', '--write'], cleanup: ['admin/src/home_page'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['src/main.rs already uses the name home_page; pick another page name and check that --route is unused'], files: { absent: ['admin/src/home_page'] } },
+  },
+  {
+    // A list of Rust's pages that forma finds no place in is no app of browser pages (CLI-012).
+    id: 'native-router/add/page/CLI-004',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'add', args: [...ADD_ARGS, '--write'], plant: 'ssr-entries-on-one-line', cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      json: {
+        ...REFUSAL_JSON,
+        equal: { ok: false, code: 'CLI-004', 'sites.length': 1, 'sites.0.anchor': 'ssrEntryPoints: {', 'sites.0.found': 0 },
+        contains: { snippet: ['// admin/src/settings/app.tsx, a new file:', "settings: 'src/settings/app.tsx',", 'settings: PageHandle<SettingsProps>,', 'async fn settings('] },
+      },
+      files: { absent: ['admin/src/settings'] },
+    },
+  },
+  {
+    id: 'minimal/add/island/CLI-004',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'add', args: ['island', 'Clock', '--page', 'about', '--write'], plant: 'about-root-is-a-fragment',
+    expect: {
+      exit: 2,
+      codes: ['CLI-004'],
+      text: ["admin/src/about/app.tsx has a fragment as its page's root; forma found no place for the island and wrote nothing", 'snippet:', 'await activateIslands({ Clock });', '<Clock open={false} />'],
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    id: 'minimal/add/island/name',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'add', args: ['island', 'clock', '--page', 'about'],
+    expect: { exit: 2, json: USAGE_JSON, text: ['the island name must be a PascalCase component name such as Clock'] },
+  },
+  {
+    id: 'native-router/add/page/CLI-012',
+    app: 'native-router', door: 'cli-text', launch: 'npx', command: 'add', args: [...ADD_ARGS, '--layout', '--write'], cleanup: ['admin/src/settings'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-012'],
+      text: [
+        "forma: CLI-012 Shape the generator does not cover (router layouts): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
+        'next: forma docs recipes/add-layout',
+      ],
+      files: { absent: ['admin/src/settings'] },
+    },
+  },
+  {
+    id: 'native-router/add/island/CLI-012',
+    app: 'native-router', door: 'cli-json', launch: 'node', command: 'add', args: ['island', 'Clock', '--page', 'shell', '--write'],
+    expect: { exit: 2, codes: ['CLI-012'], json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-012', 'next.0': 'forma docs recipes/add-layout' } } },
+  },
+  {
+    id: 'dashboard/add/page/CLI-012',
+    app: 'dashboard', door: 'cli-json', launch: 'node', command: 'add', args: ['page', 'reports', '--route', '/reports', '--write'], cleanup: ['admin/src/reports'],
+    expect: {
+      exit: 2,
+      codes: ['CLI-012'],
+      json: {
+        ...REFUSAL_JSON,
+        equal: { ok: false, code: 'CLI-012', 'next.0': 'forma docs recipes/browser-page' },
+        contains: { message: ['this app renders its pages in the browser (admin/build.ts turns no ssr on)'] },
+      },
+      files: { absent: ['admin/src/reports'] },
+    },
+  },
+  {
+    id: 'dashboard/add/island/CLI-012',
+    app: 'dashboard', door: 'cli-text', launch: 'npx', command: 'add', args: ['island', 'Clock', '--page', 'dashboard'],
+    expect: { exit: 2, codes: ['CLI-012'], text: ['the page dashboard is rendered in the browser', 'next: forma docs recipes/browser-page'] },
+  },
+  {
+    id: 'ts-only/add/CLI-003',
+    app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'add', args: ADD_ARGS,
+    expect: { exit: 3, codes: ['CLI-003'], text: ['forma add needs a Forma Stack app', 'next: cd to a Forma Stack app root'] },
+  },
   // forma new (#250): from the packed tarball in an empty folder, the app and
   // the claude agent files, next[] in loop (a)'s order ending with verify full.
   {
@@ -966,6 +1183,36 @@ main.push(
       json: { ...CHECK_JSON, equal: { ok: false, done: false, total: 2 }, firstKeys: DONE_NEXT },
       forbid: [NO_ABS_PATH],
     },
+  },
+  // The tool scaffold (step 6.3): forma add's diff, and its refusals.
+  {
+    id: 'minimal/mcp/scaffold',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'scaffold', args: [], arguments: SCAFFOLD_ARGS,
+    expect: {
+      exit: 0,
+      json: { ...ADD_JSON, equal: { done: false, ok: true, kind: 'page', written: false, 'next.0': 'Apply the diff with your own edit tool, then call check' }, contains: { diff: ADD_DIFF }, firstKeys: DONE_NEXT },
+      files: { absent: ['admin/src/settings'] },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    id: 'native-router/mcp/scaffold/island',
+    app: 'native-router', door: 'mcp', launch: 'node', command: 'scaffold', args: [], arguments: { kind: 'island', name: 'Clock', page: 'home' },
+    expect: {
+      exit: 0,
+      json: { ...ADD_JSON, equal: { done: false, ok: true, kind: 'island', written: false }, contains: { diff: ['+activateIslands({ Counter, Clock });'] }, firstKeys: DONE_NEXT },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    id: 'native-router/mcp/scaffold/CLI-012',
+    app: 'native-router', door: 'mcp', launch: 'node', command: 'scaffold', args: [], arguments: { kind: 'island', name: 'Clock', page: 'shell' },
+    expect: { exit: 2, codes: ['CLI-012'], json: { ...REFUSAL_JSON, equal: { ok: false, done: false, code: 'CLI-012', 'next.0': 'forma docs recipes/add-layout' }, firstKeys: DONE_NEXT } },
+  },
+  {
+    id: 'minimal/mcp/scaffold/write',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'scaffold', args: [], arguments: { ...SCAFFOLD_ARGS, write: true },
+    expect: { exit: 2, json: USAGE_JSON, text: ['unknown argument write'], files: { absent: ['admin/src/settings'] } },
   },
   // The MCP check tool takes the same log, by a path inside the root (D59).
   {
@@ -1561,7 +1808,7 @@ const adversarial = [
   {
     id: 'mismatch/info/core-3.1',
     app: 'core-3.1', door: 'cli-json', launch: 'npx', command: 'info', args: [],
-    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.2'] },
+    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.3'] },
   },
   {
     id: 'mismatch/check/core-3.1',
@@ -1734,7 +1981,8 @@ export const LAUNCHES = Object.freeze(['npx', 'node', 'node-abs']);
  * `mcp`, every MCP tool a clean row through the mcp door (exit 0, no plant;
  * D58.3: a faulty row does not count), and `forma mcp` itself a
  * CLI-015 refusal row (exit 3) from a bin outside <root>/admin/node_modules.
- * Rows for commands absent from the build are not errors: the runner skips them.
+ * A tool that only the mcp door has (MCP_ONLY) needs its clean row and its
+ * coded one there. Rows for commands absent from the build are not errors: the runner skips them.
  */
 export function coverageProblems(commands, rows = ROWS) {
   const problems = [];
@@ -1759,8 +2007,9 @@ export function coverageProblems(commands, rows = ROWS) {
       }
       continue;
     }
-    const mine = rows.filter((r) => r.command === command.name && r.door !== 'mcp');
-    for (const app of COMMAND_APPS[command.name] ?? PRIMARY_APPS) {
+    const onlyMcp = MCP_ONLY.includes(command.name);
+    const mine = rows.filter((r) => r.command === command.name && (r.door === 'mcp') === onlyMcp);
+    for (const app of onlyMcp ? [] : (COMMAND_APPS[command.name] ?? PRIMARY_APPS)) {
       if (!mine.some((r) => r.app === app && r.group === 'main' && r.expect.exit === 0 && r.plant === undefined)) {
         problems.push(`${command.name}: no clean scenario on ${app} (a main-group row with exit 0)`);
       }

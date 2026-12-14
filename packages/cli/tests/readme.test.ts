@@ -83,6 +83,12 @@ describe('README: the opening is for a user of this version (BB-087)', () => {
     for (const part of ['| 0 |', '| 1 |', '| 2 |', '| 3 |', 'refusal', 'environment']) expect(exits, part).toContain(part);
   });
 
+  it('documents the help command offered for scaffold in docs-only mode', () => {
+    const guide = section('Adding a page or an island');
+    expect(guide).toContain('--docs-only');
+    expect(guide).toContain('add --help');
+  });
+
   it('keeps maintainer notes under Development: no plan step, decision number or source path before it', () => {
     const text = opening();
     expect(text).not.toMatch(/\(steps? \d/);

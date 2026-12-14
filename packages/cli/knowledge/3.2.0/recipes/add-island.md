@@ -2,7 +2,7 @@
 
 Template: minimal. An island is the interactive part of a page that Rust has already rendered; the rest of the page sends no JavaScript.
 
-Example: a `Toggle` island on the minimal app's About page (`admin/src/about/app.tsx`), which has no island yet.
+Example: a `Toggle` island on the minimal app's About page (`admin/src/about/app.tsx`), which has no island yet. `forma add island Toggle --page about --write` does sections 1 and 2 with a small island to make into yours (without `--write`, it prints the diff); where the page has another shape, it prints the code to place by hand.
 
 ## 1. The island component
 
@@ -15,7 +15,7 @@ function Toggle(props: ToggleProps) {
   const [open, setOpen] = createSignal(props.open);
   return (
     <section aria-label="Details">
-      <button onClick={() => setOpen(!open())}>Details</button>
+      <button type="button" onClick={() => setOpen(!open())}>Details</button>
       <p>{() => (open() ? 'Rendered by Rust, made interactive here.' : '')}</p>
     </section>
   );
@@ -71,7 +71,7 @@ function Row(props: { q: string; a: string }) {
   const [open, setOpen] = createSignal(false);
   return (
     <div>
-      <button onClick={() => setOpen(!open())}>{props.q}</button>
+      <button type="button" onClick={() => setOpen(!open())}>{props.q}</button>
       {createShow(() => open(), () => <p>{props.a}</p>)}
     </div>
   );

@@ -32,7 +32,7 @@ const VERSION = JSON.parse(readFileSync(path.join(CLI_DIR, 'package.json'), 'utf
 const ANSWER_TIMEOUT_MS = 120_000;
 /** verify full compiles Rust: its own limit (--timeout, in seconds), and this script's a little after it. */
 const VERIFY_SECONDS = 1500;
-const TOOLS = ['check', 'docs', 'explain', 'info'];
+const TOOLS = ['check', 'docs', 'explain', 'info', 'scaffold'];
 
 const log = (line) => process.stdout.write(`${line}\n`);
 

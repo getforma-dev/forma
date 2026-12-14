@@ -5,7 +5,7 @@
 // diagnostics or refusal (including an unknown command or flag); 3 environment.
 
 import { CliRefusal, CODES, EXIT, StoppedError, UsageError } from './core/codes.js';
-import { COMMANDS, findCommand, type AnyCommandSpec } from './core/commands.js';
+import { COMMANDS, findCommand, SHELL_COMMANDS, type AnyCommandSpec } from './core/commands.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { parseNumberFlag } from './core/number-flag.js';
 import { quietWhenReaderGoes, statusWritten, writeAnswer } from './core/reader-gone.js';
@@ -14,10 +14,11 @@ import { failureJson, failureMessage, failureText, refusalJson, refusalText } fr
 import { quoteArg, toJson } from './core/render.js';
 import { ownVersion, planReexec, runReexec } from './core/versions.js';
 
-// The built command table, for scripts/e2e.mjs's coverage guard: every command
-// in this build needs a scenario there. The code table, so its MCP client gives
-// a refusal its code's exit status, as the CLI door does.
-export { CODES, COMMANDS };
+// The shell door's commands, and the whole built table with the tools that
+// only MCP has, for scripts/e2e.mjs's coverage guard: everything in this build
+// needs a scenario there. The code table, so its MCP client gives a refusal
+// its code's exit status, as the CLI door does.
+export { CODES, SHELL_COMMANDS as COMMANDS, COMMANDS as TABLE };
 
 export interface Writer {
   write(chunk: string): unknown;
@@ -70,10 +71,16 @@ function unwrap(schema: ZodLike): ZodLike {
   return s;
 }
 
+/** The input keys a command's bare arguments fill, in order. */
+export function positionalKeys(spec: AnyCommandSpec): readonly string[] {
+  return spec.positionals ?? (spec.positional === undefined ? [] : [spec.positional]);
+}
+
 /** The flags a command accepts, generated from its zod input object. */
 export function flagsFor(spec: AnyCommandSpec): FlagSpec[] {
   const shape = spec.input.shape as Record<string, ZodLike>;
-  return Object.entries(shape).filter(([key]) => key !== spec.positional).map(([key, field]) => {
+  const bare = positionalKeys(spec);
+  return Object.entries(shape).filter(([key]) => !bare.includes(key)).map(([key, field]) => {
     const inner = unwrap(field);
     const t = inner.def.type;
     const kind: FlagKind = t === 'boolean' ? 'boolean' : t === 'number' ? 'number' : t === 'enum' ? 'enum' : 'string';
@@ -195,11 +202,14 @@ export function parseCommandFlags(
     }
     wordsOpen = false;
     if (!arg.startsWith('-')) {
-      if (spec.positional === undefined) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
-      if (Object.hasOwn(parsed.raw, spec.positional)) {
-        throw new UsageError(`forma ${name} takes one <${spec.positional}>, not also ${quoteArg(arg)}`, [`forma ${name} --help`]);
+      const bare = positionalKeys(spec);
+      if (bare.length === 0) throw new UsageError(`forma ${name} takes no argument ${quoteArg(arg)}`, [`forma ${name} --help`]);
+      const key = bare.find((k) => !Object.hasOwn(parsed.raw, k));
+      if (key === undefined) {
+        const shown = bare.map((k) => `<${k}>`).join(' ');
+        throw new UsageError(`forma ${name} takes ${bare.length === 1 ? `one ${shown}` : shown}, not also ${quoteArg(arg)}`, [`forma ${name} --help`]);
       }
-      parsed.raw[spec.positional] = arg;
+      parsed.raw[key] = arg;
       continue;
     }
     const { name: flagName, value: given } = splitFlag(arg);
@@ -229,19 +239,20 @@ export function parseCommandFlags(
 
 function helpText(spec?: AnyCommandSpec): string {
   if (!spec) {
-    const width = Math.max(...COMMANDS.map((c) => c.name.length));
+    const width = Math.max(...SHELL_COMMANDS.map((c) => c.name.length));
     return [
       'Usage: forma [--json] <command> [flags]',
       '',
       'Commands:',
-      ...COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
+      ...SHELL_COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
       '',
       'Global flags: --json (machine output), --help, --version',
       'Exit status: 0 clean, 1 tool failure, 2 diagnostics or refusal, 3 environment',
     ].join('\n');
   }
   const flags = flagsFor(spec);
-  const operand = spec.positional ? ` <${spec.positional}>` : '';
+  const shape = spec.input.shape as Record<string, ZodLike>;
+  const operand = positionalKeys(spec).map((k) => ` <${spec.positionals ? Object.values(unwrap(shape[k]).def.entries ?? { k }).join('|') : k}>`).join('');
   const lines = [`Usage: forma ${spec.name}${operand}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
   if (flags.length) {
     lines.push('', 'Flags:');
@@ -330,8 +341,9 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
     const checked = spec.input.safeParse(parsed.raw);
     if (!checked.success) {
       const issue = checked.error.issues[0];
-      if (spec.positional !== undefined && issue.path[0] === spec.positional && parsed.raw[spec.positional] === undefined) {
-        throw new UsageError(`forma ${spec.name} needs a ${spec.positional.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
+      const key = issue.path[0];
+      if (typeof key === 'string' && positionalKeys(spec).includes(key) && parsed.raw[key] === undefined) {
+        throw new UsageError(`forma ${spec.name} needs a ${key.toUpperCase()} argument`, [`forma ${spec.name} --help`]);
       }
       // The CLI's own words, never the schema library's message (BB-049).
       throw new UsageError(`invalid ${issueWhere(issue, 'input')}: ${issueReason(issue, parsed.raw)}`, [`forma ${spec.name} --help`]);
@@ -351,7 +363,7 @@ async function runCommand(argv: string[], opts: RunOptions): Promise<number> {
   } catch (err) {
     if (err instanceof CliRefusal || err instanceof StoppedError || err instanceof UsageError) {
       if (wantsJson) stdout.write(`${toJson(refusalJson(err))}\n`);
-      else stderr.write(`${refusalText(err)}\n`);
+      else stderr.write(`${refusalText(err, true)}\n`);
       return err.exit;
     }
     const message = failureMessage(err);
