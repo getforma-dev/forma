@@ -19,6 +19,18 @@ const ARGUMENTS = 'call scaffold with the arguments its inputSchema in tools/lis
 const APPLY = 'Apply the diff with your own edit tool, then call check';
 
 describe('mcp: scaffold', () => {
+  it('asks for both a new page name and a new route when both are taken', async () => {
+    const root = scaffold('minimal');
+    const client = await connect(root);
+    const cli = await forma(root, ['add', 'page', 'about', '--route', '/about', '--json']);
+    const tool = await call(client, 'scaffold', { kind: 'page', name: 'about', route: '/about' });
+    for (const reply of [JSON.parse(cli.out), sc(tool)]) {
+      expect(reply.code).toBe('CLI-018');
+      expect.soft(reply.next[0]).toMatch(/name and .*route/i);
+      expect.soft(reply.next[0]).not.toContain('--route /about');
+    }
+  });
+
   it.each([
     { field: 'name', args: { ...PAGE, name: 'soirée' }, argv: ['page', 'soirée', '--route', '/settings'] },
     { field: 'route', args: { ...PAGE, route: '/soirée' }, argv: ['page', 'settings', '--route', '/soirée'] },
