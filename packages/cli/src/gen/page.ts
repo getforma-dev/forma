@@ -426,7 +426,7 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     config.entryPoints.some((e) => e.page === req.name) ||
     Object.hasOwn(config.ssrEntryPoints, req.name) ||
     ((pagesUnread(config).length > 0 || entriesUnknown(config) !== null) && new RegExp(`(['"/])${req.name}(\\.js)?['"]|^\\s*${req.name}\\s*:`, 'm').test(build));
-  const checks: [boolean, string][] = [
+  const nameChecks: [boolean, string][] = [
     [new RegExp(`\\bstruct ${props}\\b`).test(main), `src/main.rs already declares struct ${props}`],
     [imports.has(props), `src/main.rs already imports ${props}`],
     [new RegExp(`\\bfn ${req.name}\\s*[<(]`).test(main), `src/main.rs already has a fn ${req.name}`],
@@ -436,11 +436,19 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
     [usedAsValue(outsideLocalImports(main, req.name, sites), req.name), `src/main.rs already uses the name ${req.name}`],
     [new RegExp(`\\b${req.name}_page\\b`).test(main), `src/main.rs already uses ${req.name}_page`],
     [new RegExp(`^\\s*${req.name}\\s*:`, 'm').test(stateBlock), `AppState already has a field ${req.name}`],
-    [routed !== undefined, `${routed === undefined ? '' : projectPath(routed.file, { root })} already routes ${req.route}`],
-    [declared, `admin/build.ts already declares ${req.route}`],
     [named, `admin/build.ts already names ${req.name}`],
   ];
-  for (const [hit, message] of checks) if (hit) throw new UsageError(`${message}; pick another page name or ${door.arg('route')}`, door.help);
+  const nameConflict = nameChecks.find(([hit]) => hit)?.[1];
+  const routeConflict = routed
+    ? `${projectPath(routed.file, { root })} already routes ${req.route}`
+    : declared ? `admin/build.ts already declares ${req.route}` : undefined;
+  if (nameConflict || routeConflict) {
+    const route = door.arg('route');
+    const routeAdvice = routeConflict ? `set ${route} to an unused path` : `check that ${route} is unused`;
+    const advice = nameConflict ? `pick another page name and ${routeAdvice}` : routeAdvice;
+    const reason = [nameConflict, routeConflict].filter(Boolean).join('. ');
+    throw new UsageError(`${reason}; ${advice}`, door.help);
+  }
   return registered === 'unknown' ? [`Check that ${req.route} is unused. Forma could not rule out a matching Rust route.`] : [];
 }
 
