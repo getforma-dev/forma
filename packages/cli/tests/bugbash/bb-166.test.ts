@@ -32,7 +32,7 @@ describe("BB-166: a workspace member's own Cargo.lock", () => {
     const report = read(root);
     expect(report.match).toBe(false);
     expect(report.mismatched.map((m) => m.name)).toEqual(['@getforma/core', '@getforma/build', '@getforma/compiler']);
-    expect(report.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i -D -E @getforma/cli@3.2.1']);
+    expect(report.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i -D -E @getforma/cli@3.2.2']);
     expect(report.message).not.toContain('Cargo.lock');
   });
 

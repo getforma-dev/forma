@@ -3,7 +3,7 @@
 // a line naming the error to stderr and exits non-zero, without the client
 // closing stdin. Runs the built bin as an MCP client launches it.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,4 +81,26 @@ describe('BB-013: forma mcp and a frame over the read buffer', () => {
     // then sends nothing and keeps stdin open. Before the fix the server lived on.
     await oversizeFrameExits(10 * 1024 * 1024 + 1);
   }, 30_000);
+});
+
+describe('JSON-RPC input errors on the stdio door', () => {
+  it('answers parse and invalid-request errors, then accepts a valid initialize request', () => {
+    const app = appWithCli();
+    const init = { jsonrpc: '2.0', id: 7, method: 'initialize', params: {
+      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'frame-test', version: '1' },
+    } };
+    const child = spawnSync(process.execPath, [path.join(app, ...BIN_UNDER_ROOT), 'mcp'], {
+      cwd: app, encoding: 'utf8', timeout: 15000,
+      input: ['{', JSON.stringify({ jsonrpc: '2.0', method: 12 }), JSON.stringify(init), ''].join('\n'),
+    });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(0);
+    const replies = child.stdout.trim().split('\n').map(line => JSON.parse(line));
+    expect(replies).toHaveLength(3);
+    expect(replies).toEqual(expect.arrayContaining([
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } },
+      expect.objectContaining({ id: 7, result: expect.objectContaining({ serverInfo: expect.any(Object) }) }),
+    ]));
+  });
 });

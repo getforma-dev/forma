@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the managed AGENTS.md block (plan step K.4, Appendix A).
 //
-//   node scripts/check-block.mjs          templates/agents-block.md (the 3.2.1 block)
+//   node scripts/check-block.mjs          templates/agents-block.md (the CLI block)
 //   node scripts/check-block.mjs --v0     templates/agents-block.v0.md (agents page v0)
 //   node scripts/check-block.mjs --file <path> [--v0]
 //

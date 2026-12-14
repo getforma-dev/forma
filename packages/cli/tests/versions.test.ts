@@ -58,14 +58,14 @@ describe('versions', () => {
   });
 
   it('refuses a minor mismatch with CLI-001, exit 3, and the exact -E install line from the compat table', () => {
-    // A 3.3 CLI meeting a 3.2.0 app: the table names 3.2.1 exactly.
+    // A 3.3 CLI meeting a 3.2.0 app: the table names 3.2.2 exactly.
     const report = versionsOf(makeStack(tempDir()), '3.3.0');
     expect(report.match).toBe(false);
-    expect(report.next).toEqual(['npm i -D -E @getforma/cli@3.2.1']);
+    expect(report.next).toEqual(['npm i -D -E @getforma/cli@3.2.2']);
     const err = refusal(() => assertVersionsMatch(report));
     expect(err.code).toBe('CLI-001');
     expect(err.exit).toBe(3);
-    expect(err.next).toEqual(['npm i -D -E @getforma/cli@3.2.1']);
+    expect(err.next).toEqual(['npm i -D -E @getforma/cli@3.2.2']);
   });
 
   it('names the CLI minor and the versions listing for a minor missing from the table', () => {
@@ -85,7 +85,7 @@ describe('versions', () => {
     expect(report.match).toBe(false);
     expect(report.next[0]).toBe(UPGRADE_GUIDE_LINE);
     expect(report.next[0]).toContain('docs/UPGRADING-3.2.md');
-    expect(report.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i -D -E @getforma/cli@3.2.1']);
+    expect(report.next).toEqual([UPGRADE_GUIDE_LINE, 'npm i -D -E @getforma/cli@3.2.2']);
   });
 
   it('refuses a crate mismatch in Cargo.lock even when every npm package matches', () => {

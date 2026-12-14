@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [3.2.2]
+
+- Invalid JSON and invalid JSON-RPC requests receive a standard error reply with a null ID. The same connection accepts the next valid request.
+
+- 3.2.2, the MCP door (D56, D77): `forma agents --client claude` and
+  `forma new --agents claude` write the project's `.mcp.json`, so that Claude
+  Code offers forma's read-only tools (`info`, `check`, `explain`, `docs`) in
+  its next session. Two more clients: `--client cursor` writes
+  `.cursor/mcp.json`, and `--client vscode` the root `.mcp.json` with a
+  `type`, which claude takes for its own. `--skill` also copies the skill for
+  codex and cursor (`.agents/skills/`) and vscode (`.github/skills/`). No
+  approval, trust or autostart setting is written.
+
 ## [3.2.1]
 
 - Explain answers the CLI’s own diagnostics before npm install and during a version mismatch. Runtime diagnostics still use the app’s version-matched knowledge.

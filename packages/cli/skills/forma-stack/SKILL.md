@@ -10,17 +10,17 @@ training data: read the rules and docs below before writing Forma code, and
 trust `forma` output over memory. Never change Forma versions. Never run
 `npx forma` or install `forma`: that unscoped npm package is not Forma.
 
-## 1. The tool: @getforma/cli 3.2.1
+## 1. The tool: @getforma/cli 3.2.2
 
 Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, or
 `npm exec` without `--offline`.
 
 | Case | Line |
 |---|---|
-| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.1 && npx --offline --no-install @getforma/cli agents --client claude` |
+| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.2 && npx --offline --no-install @getforma/cli agents --client claude` |
 | Shell in `admin/` | `npx --offline --no-install @getforma/cli <cmd>` |
 | Shell at the app root | `node admin/node_modules/@getforma/cli/bin/forma.js <cmd>` |
-| Empty directory | `npx -y @getforma/cli@3.2.1 new <name> --template minimal --agents claude` |
+| Empty directory | `npx -y @getforma/cli@3.2.2 new <name> --template minimal --agents claude` |
 
 Below, `forma <cmd>` means the line for a shell in `admin/`. If a listed CLI
 is missing, run `npm ci --include=dev` in the npm project that owns its lockfile
@@ -28,12 +28,12 @@ is missing, run `npm ci --include=dev` in the npm project that owns its lockfile
 `npm install --include=dev`. If the launcher reports an interrupted install,
 follow its recovery steps in order from the shell where you ran it.
 
-MCP clients (from @getforma/cli 3.2.2): `forma agents --client claude` writes
-the project's MCP entry, which launches
-`{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`
-under the `forma-stack` key. Its read-only tools (`info`, `check`, `explain`,
-`docs`) arrive in the next session started in the app; approve the server when
-the client asks.
+MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
+project's MCP entry under the `forma-stack` key; Claude Code's launches
+`{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`.
+With `codex` or `claude-desktop` it prints the entry for your own config. The
+read-only tools (`info`, `check`, `explain`, `docs`) arrive in the next session
+started at the app root; approve the server when the client asks.
 
 ## 2. Start from the app's AGENTS.md block
 
@@ -91,8 +91,8 @@ Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in
 page's props, and one GET per route without a parameter in build.ts. The first
 run compiles Rust: give the command a 10-minute timeout or run it in the
 background and read its result. An API or form route of `src/main.rs` is yours to
-try. A clean `forma check`, or MCP `check` (from @getforma/cli 3.2.2), is
-not done. If the app has tests (`npm test`, `cargo test`), they pass too.
+try. A clean `forma check`, or MCP `check`, is not done. If the app has tests
+(`npm test`, `cargo test`), they pass too.
 
 Without the tool (it cannot be installed), done means: the frontend build exits
 0 in `admin/` (minimal: `npm run build:ssr`; others: `npm run build`);
