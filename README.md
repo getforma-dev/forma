@@ -10,6 +10,11 @@ with typed request data. Interactive islands adopt the server's existing DOM.
 The Rust rendering path needs no JavaScript server runtime.
 
 **Forma 3.2.0** coordinates eight packages, including the optional router.
+[`@getforma/cli` 3.2.3](https://www.npmjs.com/package/@getforma/cli/v/3.2.3)
+ships separately. It can trace a route from TSX to Rust, preview a page across
+three files and check the running app. Its five read-only tools bring the
+same project context into your editor through the Model Context Protocol (MCP).
+
 Start with the [documentation](docs/README.md), [application setup](packages/create-app/README.md),
 or [release record](https://github.com/getforma-dev/forma/releases/tag/v3.2.0).
 Read the [routing guide](docs/ROUTING.md) and [router API](packages/router/README.md)
@@ -17,17 +22,51 @@ for browser navigation, persistent layouts and typed native transitions.
 
 ## Start an application
 
-With Node 22+ and Rust 1.85+:
+With Node.js 22+ and Rust 1.85+, create the minimal app and inspect it before
+you build. The optional `--agents claude` sets up Claude Code. You can also
+[configure another client](packages/cli/README.md#connect-an-editor) or omit the flag.
 
 ```sh
-npx @getforma/create-app@3.2.0 my-app --template minimal
-cd my-app
+npx -y @getforma/cli@3.2.3 new my-app --template minimal --agents claude
+cd my-app/admin
+npm ci
+npm i -D -E @getforma/cli@3.2.3
+npx --offline --no-install @getforma/cli info
 ```
 
-Follow the generated README to build the frontend and run the Rust server.
-The minimal template demonstrates Browser rendering and an explicit native SSR
-build; the dashboard template uses Browser rendering. See
-[scaffolder usage](packages/create-app/README.md) and
+Look for `match: yes`, the routes `/` and `/about`, and the Rust type
+`HomeProps` next to the home page. Before the first build, `built missing`
+is expected.
+
+## Preview a page from your terminal or editor
+
+Suppose a repair shop needs a page at `/repairs`. From `my-app/admin`, preview
+the TSX page, its build entries and the Rust route and handler in one diff.
+
+```sh
+npx --offline --no-install @getforma/cli add page repairs --route /repairs
+```
+
+Or open `my-app` in your configured editor, review the `forma-stack` server
+and start a fresh chat. Try asking it this.
+
+> Use Forma’s `info` tool to check which routes exist. If `/repairs` is free,
+> use `scaffold` to preview a page named `repairs` there. Show me where the
+> Rust handler supplies the page data. Stop before editing.
+
+Both previews leave the files alone. To apply the page, repeat the CLI command
+with `--write`. Then run `npx --offline --no-install @getforma/cli verify full`
+in `admin/`. In this app it builds the frontend and Rust server, starts the
+server and checks all three pages over HTTP. Test interactions in a browser.
+
+[Add an interactive island and diagnose a stale signal](packages/cli/README.md#preview-the-island)
+or [set up an agent and explore the five tools](https://getforma.dev/docs/3.2/agents/).
+
+For a starter without the CLI, run
+`npx @getforma/create-app@3.2.0 my-app --template minimal`. Follow the
+generated README to build the frontend and run the Rust server. The minimal
+template supports both browser rendering and native SSR. The dashboard uses
+browser rendering. See [scaffolder usage](packages/create-app/README.md) and
 [rendering modes](packages/create-app/docs/RENDERING-PHASES.md).
 
 For a browser-only application or static landing page, install
@@ -62,6 +101,9 @@ remain application responsibilities. See [architecture](docs/ARCHITECTURE-3.0.md
 | [`forma-ir`](crates/forma-ir) | FMIR validation, typed props and native HTML walking |
 | [`forma-ir-derive`](crates/forma-ir-derive) | Rust `PageProps` derive |
 | [`forma-server`](crates/forma-server) | Typed pages, complete responses, assets and Axum integration |
+
+For the separately versioned developer tools, see the
+[CLI and MCP guide](packages/cli/README.md) and [CLI changelog](packages/cli/CHANGELOG.md).
 
 ## Work on the framework
 
