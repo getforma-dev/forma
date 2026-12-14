@@ -31,6 +31,29 @@ describe('mcp: scaffold', () => {
     }
   });
 
+  it('does not recommend reusing a route the Rust scan cannot resolve', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs');
+    const about = '.route("/about", get(about))';
+    expect(main).toContain(about);
+    writeFileSync(path.join(root, 'src/main.rs'), 'const HEALTH: &str = "/health";\n' + main.replace(about, about + '\n        .route(HEALTH, get(|| async { "ok" }))'));
+    const client = await connect(root);
+    const preview = async (name: string, route: string) => {
+      const cli = await forma(root, ['add', 'page', name, '--route', route, '--json']);
+      const tool = await call(client, 'scaffold', { kind: 'page', name, route });
+      return [JSON.parse(cli.out), sc(tool)];
+    };
+    for (const reply of await preview('about', '/health')) {
+      expect(reply.code).toBe('CLI-018');
+      expect.soft(reply.next[0]).toMatch(/unused route/i);
+      expect.soft(reply.next[0]).not.toContain('--route /health');
+    }
+    for (const reply of await preview('details', '/details')) {
+      expect(reply.ok).toBe(true);
+      expect.soft(reply.info.join(' ')).toMatch(/check.*\/details.*route/i);
+    }
+  });
+
   it.each([
     { field: 'name', args: { ...PAGE, name: 'soirée' }, argv: ['page', 'soirée', '--route', '/settings'] },
     { field: 'route', args: { ...PAGE, route: '/soirée' }, argv: ['page', 'settings', '--route', '/soirée'] },
