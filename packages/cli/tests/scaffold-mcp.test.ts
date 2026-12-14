@@ -82,6 +82,28 @@ describe('mcp: scaffold', () => {
     }
   });
 
+  it('directs retries to the conflicting page argument in each interface', async () => {
+    const root = scaffold('minimal');
+    const client = await connect(root);
+    for (const [name, route, conflict] of [
+      ['visitors', '/about', 'route'],
+      ['home_page', '/visitors', 'name'],
+      ['home_page', '/about', 'both'],
+    ] as const) {
+      const cli = await forma(root, ['add', 'page', name, '--route', route, '--json']);
+      const tool = await call(client, 'scaffold', { kind: 'page', name, route });
+      for (const [reply, arg] of [[JSON.parse(cli.out), '--route'], [sc(tool), 'route']] as const) {
+        expect(reply.kind).toBe('usage');
+        const advice = String(reply.message).split('; ').at(-1);
+        if (conflict !== 'route') expect.soft(advice).toContain('another page name');
+        if (conflict !== 'name') expect.soft(advice).toContain(`set ${arg} to an unused path`);
+        expect.soft(advice).not.toContain(' or ');
+      }
+    }
+    const accepted = await call(client, 'scaffold', { kind: 'page', name: 'visitors', route: '/visitors' });
+    expect(sc(accepted)).toMatchObject({ ok: true, written: false });
+  });
+
   it.each([
     { field: 'name', args: { ...PAGE, name: 'soirée' }, argv: ['page', 'soirée', '--route', '/settings'] },
     { field: 'route', args: { ...PAGE, route: '/soirée' }, argv: ['page', 'settings', '--route', '/soirée'] },
@@ -228,7 +250,7 @@ describe('mcp: scaffold', () => {
       [{ ...PAGE, island: 'Settings' }, "island Settings has the page component's own name; pick another"],
       [{ ...PAGE, props: 'a:int' }, 'props: a has type int; use one of String, string, bool, boolean, number, f64, f32, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize'],
       [{ ...PAGE, props: 'userName:String,user_name:u32' }, 'props: user_name: fields "userName" and "user_name" both become Rust field user_name'],
-      [{ ...PAGE, route: '/about' }, 'src/main.rs already routes /about; pick another page name or route'],
+      [{ ...PAGE, route: '/about' }, 'src/main.rs already routes /about; set route to an unused path'],
     ] as const) {
       const result = await call(client, 'scaffold', args);
       expect(sc(result)).toMatchObject({ code: null, kind: 'usage', message, next: [ARGUMENTS] });

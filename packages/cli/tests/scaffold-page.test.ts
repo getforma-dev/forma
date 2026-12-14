@@ -198,7 +198,7 @@ describe('forma add page: refusals', () => {
   it('what the app already has is refused before a line that has no place', async () => {
     const root = scaffold('minimal');
     writeFileSync(path.join(root, 'src/main.rs'), read(root, 'src/main.rs').replace('async fn favicon(', 'pub async fn favicon('));
-    expect((await refusal(() => add(root, { route: '/about' }))).message).toBe('src/main.rs already routes /about; pick another page name or --route');
+    expect((await refusal(() => add(root, { route: '/about' }))).message).toBe('src/main.rs already routes /about; set --route to an unused path');
     expect(await refusal(() => add(root, { name: 'about', route: '/x' }))).toMatchObject({ code: 'CLI-018' });
   });
 
@@ -277,10 +277,10 @@ describe('forma add page: refusals', () => {
 
   it('a name or route the app already uses is a usage error; a TS-only package is CLI-003', async () => {
     const root = scaffold('minimal');
-    expect((await refusal(() => add(root, { route: '/about' }))).message).toBe('src/main.rs already routes /about; pick another page name or --route');
+    expect((await refusal(() => add(root, { route: '/about' }))).message).toBe('src/main.rs already routes /about; set --route to an unused path');
     expect((await refusal(() => add(root, { name: 'about', route: '/x' })) as CliRefusal).code).toBe('CLI-018');
     expect((await refusal(() => add(scaffold('native-router'), { name: 'count', route: '/count' }))).message).toBe(
-      'src/main.rs already declares struct CountProps; pick another page name or --route',
+      'src/main.rs already declares struct CountProps; pick another page name and check that --route is unused',
     );
     expect((await refusal(() => add(root, { name: 'Settings' }))).message).toMatch(/^the page name must be lowercase/);
     expect((await refusal(() => add(root, { name: 'main' }))).message).toMatch(/is a Rust keyword or a name src\/main.rs already uses/);
@@ -353,7 +353,7 @@ describe('forma add page: reserved names (D60)', () => {
     const minimal = scaffold('minimal');
     const before = snapshot(minimal);
     expect((await refusal(() => add(minimal, { name: 'get', route: '/get', write: true }))).message).toBe(
-      'the page name get clashes with get, which src/main.rs imports ("use axum::{ extract::State, http::{header, StatusCode}, response::{IntoResponse, Response}, routing::get, Router, };"); pick another page name or --route',
+      'the page name get clashes with get, which src/main.rs imports ("use axum::{ extract::State, http::{header, StatusCode}, response::{IntoResponse, Response}, routing::get, Router, };"); pick another page name and check that --route is unused',
     );
     for (const name of ['load_ir_modules', 'render_browser_shell']) {
       expect((await refusal(() => add(minimal, { name, route: '/x' }))).message).toMatch(new RegExp(`^the page name ${name} clashes with ${name}, which src/main.rs imports \\("use forma_server::`));
@@ -365,7 +365,7 @@ describe('forma add page: reserved names (D60)', () => {
     // An item main.rs declares, at any depth.
     writeFileSync(path.join(minimal, 'src/main.rs'), `${read(minimal, 'src/main.rs')}\nconst limits: u32 = 1;\nmod helpers {}\n`);
     expect((await refusal(() => add(minimal, { name: 'limits', route: '/limits' }))).message).toBe(
-      'the page name limits clashes with the item const limits in src/main.rs; pick another page name or --route',
+      'the page name limits clashes with the item const limits in src/main.rs; pick another page name and check that --route is unused',
     );
     expect((await refusal(() => add(minimal, { name: 'helpers', route: '/helpers' }))).message).toMatch(/clashes with the item mod helpers/);
     // A module on a use path is not imported: routing and forma_server stay free.
@@ -377,7 +377,7 @@ describe('forma add page: reserved names (D60)', () => {
     for (const template of ['minimal', 'native-router'] as const) {
       const root = scaffold(template);
       for (const name of ['home_page', 'about_page']) {
-        expect(await refusal(() => add(root, { name, route: '/hp' }))).toMatchObject({ name: 'UsageError', message: `src/main.rs already uses the name ${name}; pick another page name or --route` });
+        expect(await refusal(() => add(root, { name, route: '/hp' }))).toMatchObject({ name: 'UsageError', message: `src/main.rs already uses the name ${name}; pick another page name and check that --route is unused` });
       }
     }
     const root = scaffold('minimal');
@@ -399,12 +399,12 @@ describe('forma add page: reserved names (D60)', () => {
       'tokio::select! { status = ready() => {} }',
     ]) {
       writeFileSync(path.join(root, 'src/main.rs'), main.replace(before, `    ${line}\n${before}`));
-      expect((await refusal(() => add(root, { name: 'status', route: '/status', write: true }))).message, line).toBe('src/main.rs already uses the name status; pick another page name or --route');
+      expect((await refusal(() => add(root, { name: 'status', route: '/status', write: true }))).message, line).toBe('src/main.rs already uses the name status; pick another page name and check that --route is unused');
     }
     expect(existsSync(path.join(root, 'admin/src/status'))).toBe(false);
     // The struct of the page, under a name that is imported.
     writeFileSync(path.join(root, 'src/main.rs'), `use crate::props::SettingsProps;\n${main}`);
-    expect((await refusal(() => add(root))).message).toBe('src/main.rs already imports SettingsProps; pick another page name or --route');
+    expect((await refusal(() => add(root))).message).toBe('src/main.rs already imports SettingsProps; pick another page name and check that --route is unused');
     // A field, a path, a macro, an attribute, a label, an argument by name, a comment or a string is no such name.
     writeFileSync(
       path.join(root, 'src/main.rs'),
@@ -550,10 +550,10 @@ describe('forma add page: the app it finds, and what that app already has', () =
     const root = scaffold('minimal');
     const main = read(root, 'src/main.rs');
     writeFileSync(path.join(root, 'src/main.rs'), main.replace('.route("/about", get(about))', '.route("/about", get(about))\n        .route("/%73ettings", get(about))'));
-    expect((await refusal(() => add(root))).message).toBe('src/main.rs already routes /settings; pick another page name or --route');
+    expect((await refusal(() => add(root))).message).toBe('src/main.rs already routes /settings; set --route to an unused path');
     writeFileSync(path.join(root, 'src/main.rs'), `mod more;\n${main}`);
     writeFileSync(path.join(root, 'src/more.rs'), 'fn more(r: Router) -> Router { r.route("/settings", get(x)) }\n');
-    expect((await refusal(() => add(root))).message).toBe('src/more.rs already routes /settings; pick another page name or --route');
+    expect((await refusal(() => add(root))).message).toBe('src/more.rs already routes /settings; set --route to an unused path');
     // One in a comment is none.
     writeFileSync(path.join(root, 'src/more.rs'), '// r.route("/settings", get(x))\n');
     expect((await add(root)).exit).toBe(0);
@@ -565,7 +565,7 @@ describe('forma add page: the app it finds, and what that app already has', () =
     writeFileSync(path.join(root, 'admin/build.ts'), build.replace('  routes: {', "  // '/settings': later, as '/settings' and \"/settings\"\n  routes: {"));
     expect((await add(root)).exit).toBe(0);
     writeFileSync(path.join(root, 'admin/build.ts'), build.replace('await build({', "const later = () => ({ '/settings': { js: [], css: [] } });\nawait build({").replace('  routes: {', '  routes: {\n    ...later(),'));
-    expect((await refusal(() => add(root))).message).toBe('admin/build.ts already declares /settings; pick another page name or --route');
+    expect((await refusal(() => add(root))).message).toBe('admin/build.ts already declares /settings; set --route to an unused path');
   });
 
   it('a name that build.ts only holds in another sense is free', async () => {
