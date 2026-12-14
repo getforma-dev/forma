@@ -54,6 +54,34 @@ describe('mcp: scaffold', () => {
     }
   });
 
+  it('checks the literal path of Router::route before retrying or adding a page', async () => {
+    const root = scaffold('minimal');
+    const main = read(root, 'src/main.rs');
+    expect(main).toContain('.with_state(state);');
+    writeFileSync(path.join(root, 'src/main.rs'), main.replace('.with_state(state);', '.with_state(state);\n    let app = Router::route(app, "/health", get(|| async { "ok" }));'));
+    const client = await connect(root);
+    for (const name of ['about', 'details']) {
+      const cli = await forma(root, ['add', 'page', name, '--route', '/health', '--json']);
+      const tool = await call(client, 'scaffold', { kind: 'page', name, route: '/health' });
+      for (const reply of [JSON.parse(cli.out), sc(tool)]) {
+        expect.soft(reply.ok).toBe(false);
+        if (name === 'about') expect.soft(reply.next[0]).toMatch(/unused route/i);
+        else expect.soft(reply.message).toContain('already routes /health');
+      }
+    }
+  });
+
+  it('asks callers to check a route before reusing it even without a known conflict', async () => {
+    const root = scaffold('minimal');
+    const cli = await forma(root, ['add', 'page', 'about', '--route', '/details', '--json']);
+    const tool = await call(await connect(root), 'scaffold', { kind: 'page', name: 'about', route: '/details' });
+    for (const reply of [JSON.parse(cli.out), sc(tool)]) {
+      expect(reply.code).toBe('CLI-018');
+      expect.soft(reply.message).toMatch(/check.*route.*unused/i);
+      expect.soft(reply.next[0]).not.toContain('--route /details');
+    }
+  });
+
   it.each([
     { field: 'name', args: { ...PAGE, name: 'soirée' }, argv: ['page', 'soirée', '--route', '/settings'] },
     { field: 'route', args: { ...PAGE, route: '/soirée' }, argv: ['page', 'settings', '--route', '/soirée'] },
