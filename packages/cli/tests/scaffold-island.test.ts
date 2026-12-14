@@ -147,6 +147,13 @@ describe('forma add island: the shapes of a page it edits', () => {
 });
 
 describe('forma add island: refusals', () => {
+  it('CLI-004 puts the island beside a root component because its children would fail BUILD-407', async () => {
+    const root = withAbout(`${CORE}function Card() { return <main>About</main>; }\nfunction About() { return <Card />; }\n${END}`);
+    const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+    expect(err.code).toBe('CLI-004');
+    expect(err.detail?.snippet).toMatch(/wrap[^\n]*<div>[^\n]*beside/i);
+  });
+
   it('CLI-004 with the snippet for a page of another shape, and writes nothing', async () => {
     for (const [why, text] of [
       ['imports no mount from @getforma/core', `${PAGE}`],
