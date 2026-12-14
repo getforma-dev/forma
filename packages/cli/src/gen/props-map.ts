@@ -68,7 +68,7 @@ export function parsePropsSpec(spec: string | undefined, door: Door = SHELL): { 
     const name = part.slice(0, colon).trim();
     const type = part.slice(colon + 1).trim();
     if (!TS_NAME.test(name) || name.length > 64) {
-      throw refuse(`${quoteArg(name)} is not a TypeScript field name (letters, digits, _ and $, not starting with a digit)`);
+      throw refuse(`${quoteArg(name)} is not a TypeScript field name supported by the page generator. Use 1 to 64 ASCII letters, digits, _ or $. Do not start with a digit.`);
     }
     if (!Object.hasOwn(TYPES, type)) {
       throw refuse(`${name} has type ${quoteArg(type)}; use one of ${PROP_TYPES.join(', ')}`);

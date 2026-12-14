@@ -100,6 +100,10 @@ That command shows the available options. To preview the diff, run
 and the handler. The handler passes empty values: give it the real ones. A
 number is `f64` in Rust unless `--props` names another numeric type.
 
+For each prop name, the page generator requires 1 to 64 ASCII letters,
+digits, `_` or `$`. A digit cannot come first. For example, use `prenom`
+as the prop name and display the label `Prénom` on the page.
+
 `forma add island` edits the page's own file: the component, its name in
 `activateIslands`, what it needs from `@getforma/core`, and `<Clock />` at the
 end of the page's root element. The component is a button that opens a line of

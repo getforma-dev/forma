@@ -23,7 +23,7 @@ const what = {
   kind: z.enum(['page', 'island']).describe('What to add: page or island'),
   name: z.string().describe('The page name, lowercase (settings), or the island name, PascalCase (Toggle)'),
   route: z.string().optional().describe('The page route (/settings)'),
-  props: z.string().optional().describe('Page props as name:Type, comma-separated (theme:String,count:u32); a TS number is f64 unless typed'),
+  props: z.string().optional().describe('Page props as name:Type, comma-separated (theme:String,count:u32). Use ASCII names up to 64 characters. A TS number defaults to f64.'),
   island: z.string().optional().describe('Also add one PascalCase island to the page (Toggle)'),
   layout: z.boolean().optional().describe('Put the page inside the router layout: not generated (CLI-012)'),
   page: z.string().optional().describe('The page an island goes in, as forma info names it (home)'),
