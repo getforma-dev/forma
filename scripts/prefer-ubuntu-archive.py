@@ -31,16 +31,21 @@ def _prefer_archive(original):
 ORIGINALS = tuple(_layout(mirror) for mirror in CLOUD_MIRRORS)
 PREFERREDS = tuple(_prefer_archive(original) for original in ORIGINALS)
 ORIGINAL, PREFERRED = ORIGINALS[0], PREFERREDS[0]
-# When the runner's sources name neither cloud mirror, GitHub's image script
+# These additional Ubuntu 24.04 runner layouts require literal LF endings.
+REGIONAL_ORIGINALS = (_layout('http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'),
+                      _layout('http://us-west-2.ec2.archive.ubuntu.com/ubuntu/'))
+REGIONAL_PREFERREDS = tuple(_prefer_archive(original) for original in REGIONAL_ORIGINALS)
+# When the runner's sources name no cloud mirror, GitHub's image script
 # writes no priority-1 line (configure-apt-sources.sh at ubuntu24/20261129.29):
 # the official archive is already the top choice, so the preference is a no-op.
 NO_CLOUD = ('https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
             'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+LF_ONLY = (NO_CLOUD,) + REGIONAL_ORIGINALS + REGIONAL_PREFERREDS
 ACQUIRE_KEYS = ('Acquire::Retries', 'Acquire::http::Timeout', 'Acquire::https::Timeout')
 
 
 def preferred_mirrors(text):
-    for original, preferred in zip(ORIGINALS, PREFERREDS):
+    for original, preferred in zip(ORIGINALS + REGIONAL_ORIGINALS, PREFERREDS + REGIONAL_PREFERREDS):
         if text in (original, preferred):
             return preferred
     if text == NO_CLOUD:
@@ -93,8 +98,8 @@ def validate_sources(text):
 def read_mirrors(path):
     with path.open() as stream:
         text = stream.read()
-        # Universal newlines are part of the existing cloud-layout handling.
-        if text == NO_CLOUD and stream.newlines != '\n':
+        # Keep universal newlines only for the original Azure and us-east-2 layouts.
+        if text in LF_ONLY and stream.newlines != '\n':
             raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
         return text
 
