@@ -416,6 +416,9 @@ function collisions(root: string, req: PageRequest, main: string, build: string,
   // What build.ts gives in a form that is not read is looked for in its text.
   const routesUnread = config.unread.includes('routes') || config.unread.includes('build call');
   const declared = Object.keys(config.routes).some((route) => routeShape(route) === shape) || (routesUnread && [`'${req.route}'`, `"${req.route}"`].some((quoted) => build.includes(quoted)));
+  if (existsSafe(root, `admin/src/${req.name}`)) {
+    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(routed || declared ? null : req.route)]);
+  }
   const named =
     config.entryPoints.some((e) => e.page === req.name) ||
     Object.hasOwn(config.ssrEntryPoints, req.name) ||
@@ -501,9 +504,6 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
   const routes = b.block(ANCHORS.routes, WHERE.routes);
   const ssr = b.block(ANCHORS.ssrEntryPoints, WHERE.ssrEntryPoints);
 
-  if (existsSafe(root, `admin/src/${req.name}`)) {
-    throw new CliRefusal('CLI-018', `admin/src/${req.name}/ already exists; forma add page creates a new page folder and left it as it was`, [door.otherName(req.route)]);
-  }
   const stateBlock = state === null ? '' : mainSource.code.slice(state.start, state.end + 1).join('\n');
   const starts = lineStarts(code);
   const sites = [finalize, favicon, faviconFn, state?.start].flatMap((line) => line === undefined || line < 0 ? [] : [starts[line]!]);
