@@ -81,6 +81,30 @@ class MirrorPreferenceTests(unittest.TestCase):
                             policy.configure(mirrors, sources, lambda *a, **kw: self.fail('apt-config was reached'))
                         self.assertEqual(mirrors.read_bytes(), text.encode())
 
+    def test_regional_fixture_writes_once_and_preserves_sources(self):
+        for region in ('us-east-1', 'us-west-2'):
+            with self.subTest(region=region), tempfile.TemporaryDirectory() as directory:
+                mirrors, sources = Path(directory) / 'mirrors', Path(directory) / 'sources'
+                cloud = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/'
+                mirrors.write_bytes((cloud + '\tpriority:1\n' + NO_CLOUD_MIRRORS).encode())
+                sources.write_bytes(SOURCES.encode())
+                writes = []
+
+                def run(args, **options):
+                    if args[0] == 'apt-config':
+                        return SimpleNamespace(stdout='')
+                    self.assertEqual(args, ['sudo', 'tee', str(mirrors)])
+                    writes.append(options['input'])
+                    mirrors.write_bytes(options['input'].encode())
+
+                with contextlib.redirect_stdout(io.StringIO()):
+                    policy.configure(mirrors, sources, run)
+                    policy.configure(mirrors, sources, run)
+                expected = cloud + '\tpriority:2\n' + NO_CLOUD_MIRRORS.replace('priority:2', 'priority:1')
+                self.assertEqual(writes, [expected])
+                self.assertEqual(mirrors.read_bytes(), expected.encode())
+                self.assertEqual(sources.read_bytes(), SOURCES.encode())
+
     def test_mixed_or_unknown_cloud_mirrors_are_rejected(self):
         azure, aws = policy.ORIGINALS
         for text in [azure.splitlines(True)[0] + aws,
