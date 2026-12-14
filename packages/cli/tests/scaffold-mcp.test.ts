@@ -19,6 +19,22 @@ const ARGUMENTS = 'call scaffold with the arguments its inputSchema in tools/lis
 const APPLY = 'Apply the diff with your own edit tool, then call check';
 
 describe('mcp: scaffold', () => {
+  it('attributes the ASCII and length limits on prop names to the generator', async () => {
+    const root = scaffold('minimal');
+    const client = await connect(root);
+    for (const name of ['prénom', 'a'.repeat(65)]) {
+      const props = name + ':String';
+      const cli = await forma(root, ['add', 'page', 'guest', '--route', '/guest', '--props', props, '--json']);
+      const tool = await call(client, 'scaffold', { kind: 'page', name: 'guest', route: '/guest', props });
+      expect(cli.exit).toBe(2);
+      expect(tool.isError).toBe(true);
+      for (const result of [JSON.parse(cli.out), sc(tool)]) {
+        expect(result.message).toMatch(/generator/i);
+        expect(result.message).toContain(name === 'prénom' ? 'ASCII' : '64');
+      }
+    }
+  });
+
   it.each([
     { kind: 'page', args: PAGE, argv: PAGE_ARGV, hoisted: false, npm: 'npm ci' },
     { kind: 'island', args: { kind: 'island', name: 'Clock', page: 'about' }, argv: ['add', 'island', 'Clock', '--page', 'about'], hoisted: true, npm: 'npm install --no-workspaces' },
