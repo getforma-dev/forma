@@ -22,7 +22,7 @@ export function islandLines(name: string, createSignal = 'createSignal'): string
     `  const [open, setOpen] = ${createSignal}(props.open);`,
     '  return (',
     `    <section aria-label="${name}">`,
-    `      <button onClick={() => setOpen(!open())}>${name}</button>`,
+    `      <button type="button" onClick={() => setOpen(!open())}>${name}</button>`,
     "      <p>{() => (open() ? 'Open' : 'Closed')}</p>",
     '    </section>',
     '  );',

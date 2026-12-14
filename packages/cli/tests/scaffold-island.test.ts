@@ -101,7 +101,7 @@ describe('forma add island: the shapes of a page it edits', () => {
         '  const [open, setOpen] = createSignal(props.open);',
         '  return (',
         '    <section aria-label="Clock">',
-        '      <button onClick={() => setOpen(!open())}>Clock</button>',
+        '      <button type="button" onClick={() => setOpen(!open())}>Clock</button>',
         "      <p>{() => (open() ? 'Open' : 'Closed')}</p>",
         '    </section>',
         '  );',

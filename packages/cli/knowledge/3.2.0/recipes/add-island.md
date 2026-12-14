@@ -15,7 +15,7 @@ function Toggle(props: ToggleProps) {
   const [open, setOpen] = createSignal(props.open);
   return (
     <section aria-label="Details">
-      <button onClick={() => setOpen(!open())}>Details</button>
+      <button type="button" onClick={() => setOpen(!open())}>Details</button>
       <p>{() => (open() ? 'Rendered by Rust, made interactive here.' : '')}</p>
     </section>
   );
@@ -71,7 +71,7 @@ function Row(props: { q: string; a: string }) {
   const [open, setOpen] = createSignal(false);
   return (
     <div>
-      <button onClick={() => setOpen(!open())}>{props.q}</button>
+      <button type="button" onClick={() => setOpen(!open())}>{props.q}</button>
       {createShow(() => open(), () => <p>{props.a}</p>)}
     </div>
   );
