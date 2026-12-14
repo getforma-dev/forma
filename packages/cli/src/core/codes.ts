@@ -43,7 +43,7 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
   'CLI-001': { meaning: 'Version mismatch', exit: 3, next: 'npm i -D -E @getforma/cli@<version>' },
   'CLI-002': { meaning: 'Path outside the root or not resolvable', exit: 2, next: null },
   'CLI-003': { meaning: 'No app, or no install', exit: 3, next: 'npm ci' },
-  'CLI-004': { meaning: 'Anchor not unique', exit: 2, next: 'Place the printed snippet by hand' },
+  'CLI-004': { meaning: 'Cannot place the edit for certain', exit: 2, next: 'Place the printed snippet by hand' },
   'CLI-005': { meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null },
   'CLI-006': { meaning: 'Timeout (default 540 s)', exit: 3, next: 'Re-run the command in the background' },
   'CLI-007': { meaning: 'Stale or browser-mode dist for an SSR page', exit: 2, next: 'Run the SSR build' },
@@ -78,9 +78,10 @@ export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
     exit: 3,
     next: "Fix the permissions on that path, or pick another path",
   },
-  // D65(b) (bug bash BB-032, BB-050): a file forma agents would have to edit
-  // that it cannot edit byte for byte.
-  // Two callers, both in agents.ts: 'not UTF-8 text' is refuseUnplaceable
+  // D65(b) (bug bash BB-032, BB-050): a file forma agents or forma add would
+  // have to edit that it cannot edit byte for byte.
+  // Three callers: forma add's readSource (gen/source.ts), and two in
+  // agents.ts: 'not UTF-8 text' is refuseUnplaceable
   // (BB-050), and 'larger than forma reads' is the write door's refusal of a
   // file over the read cap (BB-032: it is refused, not read whole and
   // appended to).
@@ -108,6 +109,8 @@ export class CliRefusal extends Error {
   readonly exit: 2 | 3;
   readonly next: string[];
   readonly detail: Record<string, unknown> | undefined;
+  /** The next line in place of `next` where an answer cuts the refusal's snippet. */
+  cutNext: string[] | undefined;
 
   constructor(code: CliCode, message: string, next?: string[], detail?: Record<string, unknown>) {
     super(message);

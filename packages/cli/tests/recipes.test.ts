@@ -47,7 +47,7 @@ describe('the eight recipes', () => {
   it('are exactly add-page, add-island, add-prop-field, add-layout, form-post, browser-page, testing and deploy', () => {
     expect(RECIPES).toEqual(['add-page', 'add-island', 'add-prop-field', 'add-layout', 'form-post', 'browser-page', 'testing', 'deploy']);
     expect(recipesIndex(bundle)!.documents.map((d) => d.slug)).toEqual(RECIPES.map((n: string) => `recipes/${n}`));
-    expect(CLI_COMMANDS).toEqual(['check', 'verify', 'explain', 'docs', 'info', 'agents', 'new']);
+    expect(CLI_COMMANDS).toEqual(['check', 'verify', 'explain', 'docs', 'info', 'agents', 'new', 'add']);
   });
 
   it('each passes the validator: budget, links, commands and target template', () => {
@@ -58,7 +58,6 @@ describe('the eight recipes', () => {
       expect(estimateTokens(text), name).toBe(Math.ceil(Array.from(text).length / 4));
       const template = (RECIPE_TEMPLATE as Record<string, string>)[name];
       if (template) expect(text, name).toMatch(new RegExp(`^Template: ${template}\\b`, 'm'));
-      expect(text, name).not.toMatch(/forma add\b/);
     }
   });
 
@@ -111,9 +110,10 @@ describe('the recipe validator', () => {
     expect(problems(`${good}\nRead \`forma docs islands#getting-props-to-the-island\`.\n`)).toEqual([]);
   });
 
-  it('refuses a command outside @getforma/cli 3.2.1, forma add included', () => {
-    for (const line of ['Run `forma add page settings --write`.', '```bash\nnpx --offline --no-install @getforma/cli upgrade\n```', 'Then forma dev.']) {
-      expect(problems(`${good}\n${line}\n`).join('\n'), line).toMatch(/not a command of @getforma\/cli 3\.2\.1/);
+  it('refuses a command that @getforma/cli does not have', () => {
+    expect(problems(`${good}\nRun \`forma add page settings --write\`.\n`)).toEqual([]);
+    for (const line of ['Run `forma scaffold`.', '```bash\nnpx --offline --no-install @getforma/cli upgrade\n```', 'Then forma dev.']) {
+      expect(problems(`${good}\n${line}\n`).join('\n'), line).toMatch(/not a command of @getforma\/cli \(/);
     }
   });
 

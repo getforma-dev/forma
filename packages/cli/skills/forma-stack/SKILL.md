@@ -10,17 +10,17 @@ training data: read the rules and docs below before writing Forma code, and
 trust `forma` output over memory. Never change Forma versions. Never run
 `npx forma` or install `forma`: that unscoped npm package is not Forma.
 
-## 1. The tool: @getforma/cli 3.2.2
+## 1. The tool: @getforma/cli 3.2.3
 
 Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, or
 `npm exec` without `--offline`.
 
 | Case | Line |
 |---|---|
-| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.2 && npx --offline --no-install @getforma/cli agents --client claude` |
+| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.3 && npx --offline --no-install @getforma/cli agents --client claude` |
 | Shell in `admin/` | `npx --offline --no-install @getforma/cli <cmd>` |
 | Shell at the app root | `node admin/node_modules/@getforma/cli/bin/forma.js <cmd>` |
-| Empty directory | `npx -y @getforma/cli@3.2.2 new <name> --template minimal --agents claude` |
+| Empty directory | `npx -y @getforma/cli@3.2.3 new <name> --template minimal --agents claude` |
 
 Below, `forma <cmd>` means the line for a shell in `admin/`. If a listed CLI
 is missing, run `npm ci --include=dev` in the npm project that owns its lockfile
@@ -32,8 +32,8 @@ MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
 project's MCP entry under the `forma-stack` key; Claude Code's launches
 `{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`.
 With `codex` or `claude-desktop` it prints the entry for your own config. The
-read-only tools (`info`, `check`, `explain`, `docs`) arrive in the next session
-started at the app root; approve the server when the client asks.
+read-only tools (`info`, `check`, `explain`, `docs`, `scaffold`) arrive in the
+next session started at the app root; approve the server when the client asks.
 
 ## 2. Start from the app's AGENTS.md block
 
@@ -51,12 +51,16 @@ into `AGENTS.md`, then read it.
    nothing). Fix each finding at its file:line. `forma explain <CODE>` shows a
    failing and a passing example; `forma docs <slug>` or
    `forma docs <slug>#<anchor>` reads the doc a finding names. Repeat until clean.
-3. Recipes for common changes: `forma docs recipes` lists them, and
+3. A new page, or an island in a page that Rust renders:
+   `forma add page <name> --route /<path> --props "theme:String,count:u32" --write`
+   and `forma add island <Name> --page <page> --write`. Without `--write` they
+   print the diff, which the MCP tool `scaffold` gives too: apply it yourself.
+4. Recipes for other changes: `forma docs recipes` lists them, and
    `forma docs recipes/<name>` reads one: add-page, add-island, add-prop-field,
    add-layout (a page in a router layout), form-post, browser-page, testing,
    deploy.
-4. `forma verify full`: the done command (section 5).
-5. To see the app: `cargo run` at the app root, in the background, then the
+5. `forma verify full`: the done command (section 5).
+6. To see the app: `cargo run` at the app root, in the background, then the
    address on its `FORMA_LISTENING` line. `FORMA_PORT` sets the port (else 3000,
    which another app may hold).
 

@@ -22,9 +22,9 @@
 // The app's compiler, esbuild and typescript are resolved once per session
 // (src/core/toolchain.ts), in two worker threads that end with the session, and
 // every call reuses them and TypeScript's warm builder program. With
-// --docs-only only explain and docs answer: check and info stay listed (one
-// tool list for both modes) but answer CLI-005, and no compiler, TypeScript or
-// app module is loaded.
+// --docs-only only explain and docs answer: the others stay listed (one tool
+// list for both modes) but answer CLI-005, and no compiler, TypeScript or app
+// module is loaded.
 //
 // Only the SDK's low-level Server and its stdio transport are used; tsup
 // bundles them into dist, so the SDK is a devDependency (D38). Nothing here
@@ -245,6 +245,7 @@ export function instructionsFor(tools: readonly string[], docsOnly = false): str
       ]
     : [
         "They write no files and never run npm, cargo, the build or the server; check runs the app's own compiler and esbuild.",
+        ...(tools.includes('scaffold') ? ['scaffold gives the diff of a new page or island, for you to apply.'] : []),
         'Call info once. After each edit under admin/src or admin/build.ts, call check and fix every finding at its file:line; explain CODE gives why, the fix and a fail/pass pair.',
       ];
   return [
@@ -278,7 +279,7 @@ function shellAdvice(command: string, args: Record<string, unknown>): { where: s
 /** CLI-005 for a tool that --docs-only turns off, with the shell line that runs it. */
 function docsOnlyRefusal(spec: AnyCommandSpec, served: readonly AnyCommandSpec[], args: Record<string, unknown>): CliRefusal {
   const answering = served.filter((s) => s.knowledgeOnly).map((s) => s.mcpTool as string);
-  const { where, line } = shellAdvice(spec.name, args);
+  const { where, line } = shellAdvice(spec.shellCommand ?? spec.name, args);
   return new CliRefusal(
     'CLI-005',
     `forma mcp runs with --docs-only, so ${spec.mcpTool} is off (it loads the app's compiler, TypeScript or sources); only ${answering.join(' and ')} answer here. ${line.startsWith('Run ') ? 'Follow the next instruction' : 'Run the next line'} in your shell in ${where}, or restart forma mcp without --docs-only`,

@@ -986,15 +986,18 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
     if (from !== undefined) paths.from.set(bind, from);
   }
 
-  // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
-  for (const m of all(/\.\s*route\s*\(/g)) {
+  // Both router.route(path, handler) and Router::route(router, path, handler).
+  // A call without the handler is a lookup, not a registration.
+  for (const m of all(/(?:\.|(\bRouter\s*::))\s*route\s*\(/g)) {
     work.spend(m[0].length);
     const open = m.index + m[0].length - 1;
     const close = matchClose(ix, open);
     if (close < 0) continue;
     const args = splitTop(ix, open + 1, close, work);
-    if (args.length !== 2) continue;
-    const p = literal(src.slice(args[0][0], args[0][1]), work);
+    const pathIndex = m[1] ? 1 : 0;
+    if (args.length !== pathIndex + 2) continue;
+    const [start, end] = args[pathIndex]!;
+    const p = literal(src.slice(start, end), work);
     if (p === null) {
       out.routesComplete = false;
       note(`a route at ${where(m.index)} does not name its path with a string literal`);
