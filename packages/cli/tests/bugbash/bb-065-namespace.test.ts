@@ -3,7 +3,7 @@
 // entry). Resolving every relative name against the npm folder turned that
 // into `admin/forma-virtual:entry`, a file that does not exist; main showed
 // the name as printed. A namespaced name is not a path: it stays as printed,
-// and only its column gets 1 added, as for any esbuild error line.
+// and without its source line, the UTF-16 column is unknown (D81e).
 
 import { describe, expect, it } from 'vitest';
 import { placeBuildFindings } from '../../src/commands/verify.js';
@@ -14,9 +14,9 @@ import { stackApp, verify } from './r3-verify-app.js';
 const fails = (stderr: string) => `process.stderr.write(${JSON.stringify(stderr)});\nprocess.exit(1);\n`;
 
 describe('BB-065: a name with a namespace is not a file under the npm folder', () => {
-  it('verify shows it as the build printed it, with the column from 1', async () => {
+  it('verify preserves the virtual name and line with an unknown column', async () => {
     const r = await verify(stackApp(fails('forma-virtual:entry:1:5: ERROR: Could not resolve "./missing"\n')), 'build');
-    expect(r.data.diagnostics.map((d) => [d.code, d.file, d.line, d.column])).toEqual([['VERIFY-001', 'forma-virtual:entry', 1, 6]]);
+    expect(r.data.diagnostics.map((d) => [d.code, d.file, d.line, d.column])).toEqual([['VERIFY-001', 'forma-virtual:entry', 1, 0]]);
   }, 60_000);
 
   it('a namespace before a path stays; a path with a colon further in, and a drive, are still paths', () => {
@@ -25,9 +25,9 @@ describe('BB-065: a name with a namespace is not a file under the npm folder', (
     const placed = placeBuildFindings(parseBuildOutput(lines.join('\n'), true, npmDir), npmDir, 'output');
     const at = (rel: string) => (process.platform === 'win32' ? `${npmDir}\\${rel.replace(/\//g, '\\')}` : `${npmDir}/${rel}`);
     expect(placed.map((d) => [d.file, d.line, d.column])).toEqual([
-      ['ns.plugin:pages/home.tsx', 2, 1],
-      [at('src/a:b.tsx'), 3, 5],
-      [at('src/c.tsx'), 5, 7],
+      ['ns.plugin:pages/home.tsx', 2, 0],
+      [at('src/a:b.tsx'), 3, 0],
+      [at('src/c.tsx'), 5, 0],
     ]);
   });
 });

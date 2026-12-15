@@ -15,12 +15,13 @@
 //   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, a dynamic-config CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { findingExplainDoc } from './explain.js';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
@@ -334,9 +335,11 @@ function bundleFor(coreVersion: string): Bundle | null {
   }
 }
 
-/** Doc pointers from the bundle for the app's core version; none when this CLI ships no such bundle. */
+/** CLI codes have an explain command. Runtime codes use the app's version-matched bundle. */
 function docLookup(bundle: Bundle | null): DocLookup {
   return (code) => {
+    const own = findingExplainDoc(code);
+    if (own) return own;
     const pointer = bundle ? docPointer(bundle, code) : null;
     return pointer ? { path: pointer.path, lines: pointer.lines } : null;
   };
@@ -407,7 +410,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     // the process is in at that moment, and the launch folder may not stay
     // (BB-031). Every path below is resolved against ctx.cwd, the string.
     if (ctx.ownsProcess) leaveLaunchFolder(project.npmDir);
-    const report = readVersions(project, ctx.cliVersion);
+    const report = readVersions(project, ctx.cliVersion, ctx.cwd);
     assertVersionsMatch(report);
     // The log is read first: a refused input stops the check before any layer runs.
     const logText = args.log === undefined ? null : await readLog({ log: args.log, cwd: ctx.cwd, root: project.root, ...(ctx.stdin ? { stdin: ctx.stdin } : {}) });

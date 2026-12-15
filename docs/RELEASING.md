@@ -22,8 +22,10 @@ string or a pending checklist does not authorize publication.
 
 ## The 3.2.N CLI bridge line
 
-3.2.N (N≥1) belongs to `@getforma/cli` bridge releases; from 3.3.0 the set is
-nine packages.
+3.2.N (N≥1) belongs to `@getforma/cli` bridge releases. The
+[CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
+and source tags for 3.2.1, 3.2.2 and 3.2.3. The framework stays at 3.2.0.
+From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
   `knowledge/3.2.0` bundle for apps built on 3.2.0. Each is tagged `cli-v3.2.N`
@@ -58,8 +60,9 @@ nine packages.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
-- **First publish only (3.2.1): the one-time bootstrap.** `@getforma/cli` is not
-  on npm yet, and npm [requires a package to exist before trusted-publisher
+- **Historical bootstrap for 3.2.1 only.** This procedure is complete.
+  Later releases use trusted publishing. At the first release,
+  `@getforma/cli` had no npm entry, and npm [requires a package to exist before trusted-publisher
   enrollment](https://docs.npmjs.com/cli/v11/commands/npm-trust/), as for the
   router ([router enrollment procedure](release/ROUTER-REGISTRY-ENROLLMENT.md)).
   The steps run in this order. Steps 0a and 0b come first because the

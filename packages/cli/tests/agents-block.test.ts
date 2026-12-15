@@ -25,7 +25,7 @@ describe('agents block checker', () => {
   });
 
   it('passes the 3.2.1 block at the size Appendix A measured, and the v0 block', () => {
-    expect(check(block)).toEqual({ problems: [], stats: { chars: 4154, docsIndex: 445, listed: 26 } });
+    expect(check(block)).toEqual({ problems: [], stats: { chars: 4337, docsIndex: 445, listed: 26 } });
     const result = check(v0, true);
     expect(result.problems).toEqual([]);
     expect(result.stats.chars).toBeLessThanOrEqual(LIMITS.block);
@@ -38,7 +38,7 @@ describe('agents block checker', () => {
 
   it('fails a block over 4,800 characters or a docs index over 1,500', () => {
     const long = block.replace('## 1. Pick the mode first', `${'x'.repeat(700)}\n## 1. Pick the mode first`);
-    expect(check(long).problems).toEqual([`block is ${4154 + 701} characters; the limit is 4800`]);
+    expect(check(long).problems).toEqual([`block is ${4337 + 701} characters; the limit is 4800`]);
     const index = block.replace('internals: fmir-format parity ownership', `internals: fmir-format parity ownership\n${'y'.repeat(1100)}`);
     expect(check(index).problems.some((p: string) => p.startsWith('docs index is'))).toBe(true);
   });
@@ -46,10 +46,10 @@ describe('agents block checker', () => {
   it('fails missing, duplicated or unstamped markers and a stamp that is not this version', () => {
     expect(check(block.replace('<!-- END:forma-agent-rules -->', '')).problems).toContain('expected one END marker, found 0');
     expect(check(`${block}<!-- END:forma-agent-rules -->\n`).problems).toContain('expected one END marker, found 2');
-    expect(check(block.replace(' cli=3.2.1 -->', ' -->')).problems).toContain(
+    expect(check(block.replace(' cli=3.2.3 -->', ' -->')).problems).toContain(
       'the first line must be <!-- BEGIN:forma-agent-rules X.Y.Z cli=X.Y.Z --> (or X.Y.Z v0)',
     );
-    expect(check(block.replace('cli=3.2.1', 'cli=3.2.9')).problems).toEqual([`stamp cli=3.2.9 differs from this package's version ${cliVersion}`]);
+    expect(check(block.replace('cli=3.2.3', 'cli=3.2.9')).problems).toEqual([`stamp cli=3.2.9 differs from this package's version ${cliVersion}`]);
     expect(check(block, true).problems).toContain('a v0 block must be stamped "v0", not cli=');
     expect(check(v0).problems).toContain('the CLI block must be stamped cli=<version>, not v0');
   });

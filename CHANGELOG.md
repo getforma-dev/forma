@@ -1,5 +1,8 @@
 # Changelog
 
+This changelog covers the coordinated framework packages. For `@getforma/cli`
+3.2.1 through 3.2.3, see the [CLI and MCP release notes](packages/cli/CHANGELOG.md).
+
 ## [3.2.0] - 2026-10-27
 
 - Add optional `@getforma/router` for browser routes, generated HTML and typed
@@ -19,6 +22,8 @@
 
 ## [Unreleased]
 
+- Preserve the explanation and anchor of a retired Rust diagnostic when
+  generating a catalogue for a release that emitted it.
 - Guard router-created links with core's existing URL policy, including
   obfuscated executable schemes, while preserving caller-supplied documents.
 - Announce uncertain submission outcomes once and remove the unused

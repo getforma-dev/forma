@@ -15,6 +15,7 @@ import { mcpCommand } from '../commands/mcp.js';
 import { verifyCommand } from '../commands/verify.js';
 import { agentsCommand } from '../commands/agents.js';
 import { newCommand } from '../commands/new.js';
+import { addCommand, scaffoldTool } from '../commands/scaffold.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -58,10 +59,21 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   /** The MCP tool that serves this command, if any (step 5.1). */
   mcpTool?: string;
   /**
+   * Set on a tool that the shell door does not have: the command there that
+   * does its work (the tool scaffold gives forma add's diff, step 6.3).
+   */
+  shellCommand?: string;
+  /**
    * The input key that the command's one positional argument fills
    * (`forma explain CODE`); that key gets no flag.
    */
   positional?: string;
+  /**
+   * The input keys that a command's bare arguments fill, in order, for a
+   * command that takes more than one (`forma add page <name>`); those keys get
+   * no flag. A spec sets `positional` or `positionals`, not both.
+   */
+  positionals?: readonly string[];
   /**
    * The string flag whose value, in the shell door, goes on over the bare
    * words after it, up to the next flag: `forma docs --search shared signal`
@@ -101,7 +113,12 @@ export const COMMANDS: readonly AnyCommandSpec[] = [
   verifyCommand,
   agentsCommand,
   newCommand,
+  addCommand,
+  scaffoldTool,
 ];
+
+/** The shell door's commands: the table without the tools that only MCP has. */
+export const SHELL_COMMANDS: readonly AnyCommandSpec[] = COMMANDS.filter((spec) => spec.shellCommand === undefined);
 
 /** Every way a table breaks the capability rules; empty when it holds. */
 export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[] {
@@ -120,6 +137,7 @@ export function commandTableProblems(specs: readonly AnyCommandSpec[]): string[]
   return problems;
 }
 
+/** The shell door's command of that name. */
 export function findCommand(name: string): AnyCommandSpec | undefined {
-  return COMMANDS.find((spec) => spec.name === name);
+  return SHELL_COMMANDS.find((spec) => spec.name === name);
 }

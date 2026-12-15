@@ -1,4 +1,4 @@
-<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.1 -->
+<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.3 -->
 # Forma 3.2.0 rules for coding agents
 This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your training: trust `forma` and its docs over memory. Never change Forma versions.
 `admin/` holds the TS pages and `build.ts`; `src/main.rs` is the Axum server. Run the tool in `admin/` as `npx --offline --no-install @getforma/cli <cmd>` (written `forma <cmd>` below). If missing, `npm ci` there. Never run `npx forma` or install `forma`: it is not Forma.
@@ -25,8 +25,9 @@ This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your trainin
 ## 3. Loop
 1. `forma info` once: pages, routes, Rust structs.
 2. Edit, then `forma check` (seconds; runs nothing). Fix each finding; `forma explain CODE` gives a fail/pass pair.
-3. Recipes: `forma docs recipes/<name>`: add-page add-island add-prop-field add-layout form-post browser-page testing deploy. Search: `forma docs --search <words>`.
-4. To see the app: `cargo run` at its root in the background, then the address on its FORMA_LISTENING line; FORMA_PORT=0 picks a free port.
+3. New page or island: `forma add page <name> --route /x --props "count:u32" --write`, `forma add island <Name> --page <page> --write`; without `--write`, the diff (MCP: `scaffold`).
+4. Recipes: `forma docs recipes/<name>`: add-page add-island add-prop-field add-layout form-post browser-page testing deploy. Search: `forma docs --search <words>`.
+5. To see the app: `cargo run` at its root in the background, then the address on its FORMA_LISTENING line; FORMA_PORT=0 picks a free port.
 
 ## 4. Done rule
 Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter in build.ts. First run compiles Rust: allow 10 minutes or run it in the background. A clean `forma check`, or MCP `check`, is not done. The app's tests pass too.

@@ -435,7 +435,7 @@ describe('info-templates: pages, modes, Rust structs and navigation groups (step
         ['home', 'ssr', 'browser', 'CLI-007'],
         ['about', 'ssr', 'browser', 'CLI-007'],
       ]);
-      expect(r.data.next).toEqual(['npm --prefix admin run build:ssr (the SSR build)']);
+      expect(r.data.next).toEqual(['npm --prefix admin run build:ssr']);
       expect(r.text).toContain('flag: CLI-007');
     });
   });

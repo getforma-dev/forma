@@ -23,7 +23,8 @@ describe('the forma-stack skill', () => {
       expect(skill, step).toContain(step);
     }
     for (const name of RECIPES) expect(skill, name).toContain(name);
-    expect(skill).not.toMatch(/forma add\b/);
+    expect(skill).toMatch(/forma add page <name>/);
+    expect(skill).toMatch(/forma add island <Name>/);
   });
 
   it('carries the install and launch lines of plan §7 for this version', () => {
@@ -39,9 +40,9 @@ describe('the forma-stack skill', () => {
     expect(skill).not.toMatch(/@getforma\/cli@(latest|\^|~)/);
   });
 
-  it('marks MCP as arriving in 3.2.2 and names no client before it exists (D56)', () => {
-    expect(skill).toContain('MCP clients (from @getforma/cli 3.2.2)');
-    expect(skill).toContain('MCP `check` (from @getforma/cli 3.2.2)');
-    expect(skill).not.toMatch(/\b(cursor|vscode)\b/);
+  it('gives MCP as here, with its clients, and no release it arrives in (D56)', () => {
+    expect(skill).toContain('MCP clients: `forma agents --client claude` (or `cursor`, `vscode`)');
+    expect(skill.replace(/\s+/g, ' ')).toContain('A clean `forma check`, or MCP `check`, is not done.');
+    expect(skill).not.toMatch(/\bfrom @getforma\/cli 3\.2\.2/);
   });
 });

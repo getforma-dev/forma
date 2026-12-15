@@ -1,6 +1,6 @@
 {
   "name": "@getforma/cli",
-  "version": "3.2.1",
+  "version": "3.2.3",
   "description": "The forma command for Forma Stack applications and the coding agents that work in them.",
   "license": "MIT",
   "type": "module",
@@ -29,7 +29,8 @@
   },
   "homepage": "https://getforma.dev",
   "scripts": {
-    "build": "tsc --noEmit && tsup",
+    "build": "tsc --noEmit && node scripts/build-launcher.mjs --check && tsup",
+    "build:launcher": "node scripts/build-launcher.mjs --write",
     "test": "npm run build && vitest run",
     "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
     "check:skill": "node scripts/check-skill.mjs",
@@ -48,6 +49,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "22.20.1",
+    "esbuild": "0.28.1",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

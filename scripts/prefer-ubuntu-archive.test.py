@@ -49,6 +49,62 @@ class MirrorPreferenceTests(unittest.TestCase):
         self.assertEqual(len([(a, b) for a, b in zip(aws, actual) if a != b]), 2)
         self.assertEqual(policy.preferred_mirrors(policy.PREFERREDS[1]), policy.PREFERREDS[1])
 
+    def test_additional_aws_runners_swap_only_archive_priorities(self):
+        for region in ('us-east-1', 'us-west-2'):
+            with self.subTest(region=region):
+                cloud = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/'
+                original = cloud + '\tpriority:1\n' + NO_CLOUD_MIRRORS
+                preferred = (cloud + '\tpriority:2\n'
+                             'https://archive.ubuntu.com/ubuntu/\tpriority:1\n'
+                             'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+                self.assertEqual(policy.preferred_mirrors(original), preferred)
+                self.assertEqual(policy.preferred_mirrors(preferred), preferred)
+
+    def test_additional_aws_layouts_are_literal_before_any_apt_action(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mirrors = Path(directory) / 'mirrors'
+            sources = Path(directory) / 'sources'
+            sources.write_text(SOURCES)
+            for region in ('us-east-1', 'us-west-2'):
+                first = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+                original = first + NO_CLOUD_MIRRORS
+                preferred = first.replace('priority:1', 'priority:2') + NO_CLOUD_MIRRORS.replace('priority:2', 'priority:1')
+                for text in [first + original, original.replace(region, 'us-west-1'),
+                             original.replace('http://', 'https://'),
+                             original.replace('priority:3', 'priority:1'),
+                             original.replace('\t', ' '), original.rstrip('\n'),
+                             original.replace('\n', '\r\n'), original.replace('\n', '\r', 1),
+                             preferred.replace('\n', '\r\n')]:
+                    with self.subTest(text=text):
+                        mirrors.write_bytes(text.encode())
+                        with self.assertRaisesRegex(ValueError, 'Unexpected Ubuntu mirror list'):
+                            policy.configure(mirrors, sources, lambda *a, **kw: self.fail('apt-config was reached'))
+                        self.assertEqual(mirrors.read_bytes(), text.encode())
+
+    def test_regional_fixture_writes_once_and_preserves_sources(self):
+        for region in ('us-east-1', 'us-west-2'):
+            with self.subTest(region=region), tempfile.TemporaryDirectory() as directory:
+                mirrors, sources = Path(directory) / 'mirrors', Path(directory) / 'sources'
+                cloud = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/'
+                mirrors.write_bytes((cloud + '\tpriority:1\n' + NO_CLOUD_MIRRORS).encode())
+                sources.write_bytes(SOURCES.encode())
+                writes = []
+
+                def run(args, **options):
+                    if args[0] == 'apt-config':
+                        return SimpleNamespace(stdout='')
+                    self.assertEqual(args, ['sudo', 'tee', str(mirrors)])
+                    writes.append(options['input'])
+                    mirrors.write_bytes(options['input'].encode())
+
+                with contextlib.redirect_stdout(io.StringIO()):
+                    policy.configure(mirrors, sources, run)
+                    policy.configure(mirrors, sources, run)
+                expected = cloud + '\tpriority:2\n' + NO_CLOUD_MIRRORS.replace('priority:2', 'priority:1')
+                self.assertEqual(writes, [expected])
+                self.assertEqual(mirrors.read_bytes(), expected.encode())
+                self.assertEqual(sources.read_bytes(), SOURCES.encode())
+
     def test_mixed_or_unknown_cloud_mirrors_are_rejected(self):
         azure, aws = policy.ORIGINALS
         for text in [azure.splitlines(True)[0] + aws,

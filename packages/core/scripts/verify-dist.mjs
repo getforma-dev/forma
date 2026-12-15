@@ -19,8 +19,10 @@ import { resolve, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { Script } from 'node:vm';
 import {
   BROWSER_ESM_OUTPUT,
+  BROWSER_GLOBAL_OUTPUT,
   CDN_URL_ARTIFACTS,
   DEV_CONDITION,
   DEV_OUT_DIR,
@@ -124,7 +126,7 @@ function checkRequireLeaves(node, path = 'exports') {
 checkRequireLeaves(pkg.exports);
 
 // ---------------------------------------------------------------------------
-// 2. The browser CDN artifact is self-contained; Node entries are not
+// 2. The browser bundles are self-contained
 // ---------------------------------------------------------------------------
 // A `<script type="module">` loading from a CDN has no resolver: a bare
 // specifier throws "Failed to resolve module specifier", and a relative chunk
@@ -136,12 +138,16 @@ for (const rel of CDN_URL_ARTIFACTS) {
   }
 }
 
-if (!existsSync(resolve(ROOT, BROWSER_ESM_OUTPUT))) {
-  fail(`missing ${BROWSER_ESM_OUTPUT} — the documented ESM CDN recipe has no artifact`);
-} else {
-  const specifiers = parseImportSpecifiers(read(BROWSER_ESM_OUTPUT));
+for (const rel of [BROWSER_ESM_OUTPUT, BROWSER_GLOBAL_OUTPUT]) {
+  if (!existsSync(resolve(ROOT, rel))) continue; // Reported by the CDN inventory above.
+  const code = read(rel);
+  const specifiers = parseImportSpecifiers(code);
   if (specifiers.length > 0) {
-    fail(`${BROWSER_ESM_OUTPUT} is not self-contained; it imports ${specifiers.join(', ')}`);
+    fail(`${rel} is not self-contained; it imports ${specifiers.join(', ')}`);
+  }
+  if (rel === BROWSER_GLOBAL_OUTPUT) {
+    new Script(code, { filename: rel }); // Parse as a classic script, without executing it.
+    if (/sourceMappingURL=/.test(code)) fail(`${rel} references a separate source map`);
   }
 }
 
@@ -211,7 +217,7 @@ for (const rel of jsArtifacts()) {
 
 // The two public activation APIs are shipped by these entries. Their complete
 // graphs must retain the application-defined deployment identity tripwire.
-for (const rel of ['dist/index.js', 'dist/index.cjs', `${DEV_OUT_DIR}/index.js`, `${DEV_OUT_DIR}/index.cjs`, BROWSER_ESM_OUTPUT]) {
+for (const rel of ['dist/index.js', 'dist/index.cjs', `${DEV_OUT_DIR}/index.js`, `${DEV_OUT_DIR}/index.cjs`, BROWSER_ESM_OUTPUT, BROWSER_GLOBAL_OUTPUT]) {
   if (!existsSync(resolve(ROOT, rel))) continue;
   const graph = collectGraph(rel, ROOT).files.map(read).join('\n');
   if (!graph.includes('forma:skew')) fail(`${rel} lost the deployment mismatch guard`);

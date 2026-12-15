@@ -88,6 +88,7 @@ export const FORMA_ALIAS = Object.freeze({ forma: './src' });
  * import specifiers left in it.
  */
 export const BROWSER_ESM_OUTPUT = 'dist/forma.esm.js';
+export const BROWSER_GLOBAL_OUTPUT = 'dist/forma.global.js';
 
 /**
  * Artifacts consumers reach by URL rather than by specifier. Nothing in the
@@ -98,6 +99,7 @@ export const BROWSER_ESM_OUTPUT = 'dist/forma.esm.js';
  */
 export const CDN_URL_ARTIFACTS = Object.freeze([
   BROWSER_ESM_OUTPUT,
+  BROWSER_GLOBAL_OUTPUT,
   'dist/formajs-runtime.global.js',
   'dist/formajs-runtime-hardened.global.js',
   'dist/forma-runtime.js',

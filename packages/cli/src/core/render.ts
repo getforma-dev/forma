@@ -529,8 +529,13 @@ export interface CatalogueEntry {
 /** A code's catalogue entry; `message` and `file` are the finding's, as read, for a code whose fix depends on them (BB-117, BB-205). */
 export type CatalogueLookup = (code: string, message?: string, file?: string) => CatalogueEntry | null;
 
-/** A code's doc pointer from the version-matched knowledge bundle. */
-export type DocLookup = (code: string) => DocLines | null;
+/** A runtime code points into the bundled docs. The CLI explains its own codes. */
+type FindingDoc = DocLines | { see: string };
+export type DocLookup = (code: string) => FindingDoc | null;
+
+function docText(doc: FindingDoc): string {
+  return 'see' in doc ? doc.see : `${doc.path}:${doc.lines[0]}-${doc.lines[1]}`;
+}
 
 /** A finding in the answer: a superset of @getforma/build's BuildDiagnostic. */
 export interface CheckDiagnostic {
@@ -545,8 +550,8 @@ export interface CheckDiagnostic {
   message: string;
   why: string;
   fix: string;
-  /** The bundled docs section for the code (at most 60 lines) or its diagnostics.json entry; null when the bundle has neither. */
-  doc: DocLines | null;
+  /** A version-matched location or a CLI explain command, when available. */
+  doc: FindingDoc | null;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
   /** Log findings only (layer log): the route, the props path, and both locations, each null when the line names none. */
   route?: string;
@@ -625,14 +630,8 @@ export function checkAgain(flags: CheckFlags = {}): string | null {
   return parts.join(' ');
 }
 
-/**
- * The words that send the caller back to the first page of a log check, for
- * pastTheEnd; undefined without --log, where pastTheEnd's own "run forma
- * check" stands (tests/bugbash/bb-021.test.ts pins it, with --no-types too:
- * the first page of the fuller check loses nothing).
- */
-function checkFirstPage(flags: CheckFlags | undefined): string | undefined {
-  if (flags?.log === undefined) return undefined;
+/** Reconstruct the first page of this same check, with its original flags. */
+function checkFirstPage(flags: CheckFlags | undefined): string {
   const again = checkAgain(flags);
   return again !== null ? `run ${again} for the first page` : 'run the same forma check --log command without --cursor for the first page';
 }
@@ -642,7 +641,7 @@ export const CHECK_NEXT = Object.freeze({
   fixThenRecheck: 'Fix each finding at its file:line, then run forma check again',
   /** Where no error has a file and line (BB-129). */
   fixUnplaced: 'Fix each finding, then run forma check again',
-  verifyFull: 'forma verify full (the done command: the real build, the server and its pages)',
+  verifyFull: 'forma verify full',
   oneAtATime:
     'Findings can arrive one at a time: a refusal such as a props-type BUILD-610 hides the later findings of its page until it is fixed, so run forma check again after each fix',
   more: (cursor: number, flags?: CheckFlags) => {
@@ -784,6 +783,29 @@ export function renderCheck(input: CheckInput): CheckData {
   }
 }
 
+/** One finding of a check, as its text form. */
+export function findingLines(d: CheckDiagnostic): string[] {
+  const lines: string[] = [];
+  // A finding with no file is page-level; one with neither (a global TS
+  // diagnostic) is project-level and never prints an empty page.
+  const where = d.file
+    ? d.line > 0
+      ? `${quote(d.file)}:${d.line}:${d.column}`
+      : quote(d.file)
+    : d.page
+      ? `page ${quote(d.page)}`
+      : '(project)';
+  lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
+  lines.push(`  message: ${toJson(d.message)}`);
+  if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
+  if (d.route !== undefined) lines.push(`  route: ${quote(d.route)}${d.prop_path !== undefined ? ` props ${quote(d.prop_path)}` : ''}`);
+  if (d.ts) lines.push(`  ts: ${quote(d.ts.file)}:${d.ts.line}:${d.ts.col}`);
+  if (d.rust) lines.push(`  rust: ${quote(d.rust.file)}:${d.rust.line}:${d.rust.col}`);
+  if (d.fix) lines.push(`  fix: ${d.fix}`);
+  if (d.doc) lines.push(`  doc: ${docText(d.doc)}`);
+  return lines;
+}
+
 /** The text form of a forma-check/1 answer; the untrusted banner is its first line. */
 export function checkText(data: CheckData): string {
   const lines = [UNTRUSTED_BANNER];
@@ -792,25 +814,7 @@ export function checkText(data: CheckData): string {
   lines.push(
     `forma check (fast, static): ${n === 0 ? 'no findings' : `${n} finding${n === 1 ? '' : 's'}`}${ran.length ? ` (layers run: ${ran.join(', ')})` : ' (no layer ran)'}`,
   );
-  for (const d of data.diagnostics) {
-    // A finding with no file is page-level; one with neither (a global TS
-    // diagnostic) is project-level and never prints an empty page.
-    const where = d.file
-      ? d.line > 0
-        ? `${quote(d.file)}:${d.line}:${d.column}`
-        : quote(d.file)
-      : d.page
-        ? `page ${quote(d.page)}`
-        : '(project)';
-    lines.push(`${where} ${d.code}${d.title ? ` ${d.title}` : ''}${d.severity === 'note' ? ' (note)' : ''}`);
-    lines.push(`  message: ${toJson(d.message)}`);
-    if (d.chain?.length) lines.push(`  chain: ${d.chain.map((c) => `${quote(c.component)} (${quote(c.file)}:${c.line})`).join(' > ')}`);
-    if (d.route !== undefined) lines.push(`  route: ${quote(d.route)}${d.prop_path !== undefined ? ` props ${quote(d.prop_path)}` : ''}`);
-    if (d.ts) lines.push(`  ts: ${quote(d.ts.file)}:${d.ts.line}:${d.ts.col}`);
-    if (d.rust) lines.push(`  rust: ${quote(d.rust.file)}:${d.rust.line}:${d.rust.col}`);
-    if (d.fix) lines.push(`  fix: ${d.fix}`);
-    if (d.doc) lines.push(`  doc: ${d.doc.path}:${d.doc.lines[0]}-${d.doc.lines[1]}`);
-  }
+  for (const d of data.diagnostics) lines.push(...findingLines(d));
   if (data.truncated) lines.push(`(showing ${data.diagnostics.length} of ${n}; more with the cursor below)`);
   for (const line of data.info) lines.push(`info: ${line}`);
   lines.push('done: no (a static check; it does not build, bind or serve)');
@@ -865,7 +869,7 @@ export interface VerifyDiagnostic {
   message: string;
   why: string;
   fix: string;
-  doc: null;
+  doc: FindingDoc | null;
   page?: string;
   route?: string;
   prop_path?: string;
@@ -926,7 +930,7 @@ function renderLocation(loc: SourceLocation | null | undefined, ctx: PathContext
 }
 
 /** Renders one verify finding: quoted fields through the strip, catalogue fields by code. */
-export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContext, catalogue: CatalogueLookup): VerifyDiagnostic {
+export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContext, catalogue: CatalogueLookup, docs?: DocLookup): VerifyDiagnostic {
   const code = CODE.test(raw.code) ? raw.code : 'UNKNOWN';
   const entry = code === 'UNKNOWN' ? null : catalogue(code, raw.message);
   const out: VerifyDiagnostic = {
@@ -940,7 +944,7 @@ export function renderVerifyDiagnostic(raw: RawVerifyDiagnostic, ctx: PathContex
     message: renderMessage(raw.message, ctx),
     why: renderCatalogue(entry?.why),
     fix: renderCatalogue(raw.fix ?? entry?.fix),
-    doc: null,
+    doc: code === 'UNKNOWN' ? null : (docs?.(code) ?? null),
   };
   if (raw.page !== undefined) out.page = cap(stripUnsafe(raw.page), 80);
   if (raw.route !== undefined) out.route = cap(stripUnsafe(raw.route), 200);
@@ -969,6 +973,7 @@ export interface VerifyInput {
   output?: { step: VerifyStep; lines: readonly string[] };
   ctx: PathContext;
   catalogue: CatalogueLookup;
+  docs?: DocLookup;
 }
 
 function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: VerifyDiagnostic[]): VerifyData {
@@ -1002,7 +1007,7 @@ function assembleVerify(input: VerifyInput, all: VerifyDiagnostic[], page: Verif
 export function renderVerify(given: VerifyInput): VerifyData {
   const input = given.output ? { ...given, output: { step: given.output.step, lines: lastLines(given.output.lines, given.ctx) } } : given;
   const all = input.diagnostics
-    .map((d) => renderVerifyDiagnostic(d, input.ctx, input.catalogue))
+    .map((d) => renderVerifyDiagnostic(d, input.ctx, input.catalogue, input.docs))
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1));
   let page = all.slice(0, PAGE_SIZE);
   for (;;) {
@@ -1043,6 +1048,7 @@ export function verifyText(data: VerifyData): string {
     if (d.ts || d.rust) lines.push(`  ${[d.ts ? `ts: ${loc(d.ts)}` : '', d.rust ? `rust: ${loc(d.rust)}` : ''].filter(Boolean).join('  ')}`);
     lines.push(`  message: ${toJson(d.message)}`);
     if (d.fix) lines.push(`  fix: ${d.fix}`);
+    if (d.doc) lines.push(`  doc: ${docText(d.doc)}`);
   }
   if (data.truncated) lines.push(`(showing ${data.diagnostics.length} of ${n})`);
   if (data.output) lines.push(`${TOOL_WORDS[data.output.step] ?? data.output.step} printed last:`, ...data.output.lines.map((line) => `  ${toJson(line)}`));

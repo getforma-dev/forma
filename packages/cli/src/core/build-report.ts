@@ -59,6 +59,10 @@ const ERROR_HEADING = /\bBuild failed with \d+ errors?:$/;
 
 /** A line that names the error of a build script (BB-096): a JavaScript error, tsc's, esbuild's, or a shell's for a missing command or file. */
 const NAMES_ERROR = /Error(?: \[\w+\])?:|^error: |\berror TS\d+: |\[ERROR\]|command not found|is not recognized|No such file/;
+// Tailwind prints the missing source before Node's generic command failure.
+const MISSING_CSS_INPUT = /^Specified input file `.+` does not exist\.$/;
+/** A decorative border printed around a build error by tools such as Tailwind. */
+const BOX_BORDER = /^[\s\u2500-\u257f]+$/u;
 /** tsc's own form of an error: `src/a.ts(1,14): error TS2322: text`. */
 const TSC_ERROR = /^(\S.*?)\((\d+),(\d+)\): (error TS\d+: .*)$/;
 /** A line that goes on with the error above it: indented or a list item, and no line of a stack. */
@@ -91,7 +95,7 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
   for (const lines of streams) {
-    const names = (l: string) => NAMES_ERROR.test(l);
+    const names = (l: string) => NAMES_ERROR.test(l) || MISSING_CSS_INPUT.test(l);
     const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
     const at = first < 0 ? lines.findIndex(names) : first;
     if (at < 0) continue;
@@ -100,9 +104,10 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
     const end = under.findIndex((l) => !GOES_ON.test(l));
     const tsc = TSC_ERROR.exec(line);
     const said = tsc?.[4] ?? ERROR_LINE.exec(line)?.[1] ?? line;
-    const own = [said, ...under.slice(0, end < 0 ? under.length : end).map((l) => l.trim())].join(' ').trim();
+    const continued = under.slice(0, end < 0 ? under.length : end).filter((l) => !BOX_BORDER.test(l));
+    const own = [said, ...continued.map((l) => l.trim())].join(' ').trim();
     // Nothing on the line or under it (esbuild's `Error: `, its text after a line break): the next line that says something (BB-159).
-    const message = own || (under.find((l) => l.trim() !== '')?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and said only "${line}"`);
+    const message = own || (under.find((l) => l.trim() !== '' && !BOX_BORDER.test(l))?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and said only "${line}"`);
     return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
   }
   const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];

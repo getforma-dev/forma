@@ -986,15 +986,18 @@ function scanInto(out: FileScan, paths: PathFacts, src: string, file: string, sh
     if (from !== undefined) paths.from.set(bind, from);
   }
 
-  // .route("/path", handler): two arguments (a one-argument `.route(..)` is a lookup).
-  for (const m of all(/\.\s*route\s*\(/g)) {
+  // Both router.route(path, handler) and Router::route(router, path, handler).
+  // A call without the handler is a lookup, not a registration.
+  for (const m of all(/(?:\.|(\bRouter\s*::))\s*route\s*\(/g)) {
     work.spend(m[0].length);
     const open = m.index + m[0].length - 1;
     const close = matchClose(ix, open);
     if (close < 0) continue;
     const args = splitTop(ix, open + 1, close, work);
-    if (args.length !== 2) continue;
-    const p = literal(src.slice(args[0][0], args[0][1]), work);
+    const pathIndex = m[1] ? 1 : 0;
+    if (args.length !== pathIndex + 2) continue;
+    const [start, end] = args[pathIndex]!;
+    const p = literal(src.slice(start, end), work);
     if (p === null) {
       out.routesComplete = false;
       note(`a route at ${where(m.index)} does not name its path with a string literal`);
@@ -1336,17 +1339,43 @@ function shapePattern(shape: string): RegExp {
   return new RegExp(`^${parts.join('')}$`);
 }
 
+/** Whether two parameterized paths can describe the same address. A catch-all
+ * consumes the nonempty remainder. In a segment with parameters on both
+ * sides, incompatible literal prefixes or suffixes rule out a match. */
+function patternsOverlap(a: string, b: string): boolean {
+  const left = a.split('/');
+  const right = b.split('/');
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const x = left[i];
+    const y = right[i];
+    if (x === '{*}') return right.slice(i).join('/').length > 0;
+    if (y === '{*}') return left.slice(i).join('/').length > 0;
+    if (x === y) continue;
+    if (!x.includes('{}') && !y.includes('{}')) return false;
+    if (!x.includes('{}') || !y.includes('{}')) {
+      if (!shapePattern(x).test(y) && !shapePattern(y).test(x)) return false;
+      continue;
+    }
+    const px = x.split('{}');
+    const py = y.split('{}');
+    if (!px[0].startsWith(py[0]) && !py[0].startsWith(px[0])) return false;
+    const sx = px[px.length - 1];
+    const sy = py[py.length - 1];
+    if (!sx.endsWith(sy) && !sy.endsWith(sx)) return false;
+  }
+  return left.length === right.length;
+}
+
 /**
  * Whether the Rust sources register `route`: true, false, or 'unknown'. An
- * equal shape is true. A route with no parameter of its own is an address:
- * where a registered parameter or catch-all route could match it, the
- * handler decides whether it answers, so it is 'unknown' (BB-183).
+ * equal shape is true. When a registered pattern and the page route can
+ * match the same address, the handler decides whether it answers (BB-183).
  */
 export function routeRegistered(scan: RustScan, route: string): boolean | 'unknown' {
   if (!scan.read) return 'unknown';
   const shape = routeShape(route);
   const shapes = scan.routes.flatMap((r) => (r.path === null ? [] : [routeShape(r.path)]));
   if (shapes.includes(shape)) return true;
-  if (!/\{\*?\}/.test(shape) && shapes.some((s) => /\{\*?\}/.test(s) && shapePattern(s).test(shape))) return 'unknown';
+  if (shapes.some((s) => /\{\*?\}/.test(s) && patternsOverlap(s, shape))) return 'unknown';
   return scan.routesComplete ? false : 'unknown';
 }

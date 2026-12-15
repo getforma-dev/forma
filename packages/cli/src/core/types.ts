@@ -263,12 +263,11 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     throw new TypesUnavailable(`node_modules/typescript/package.json was not read: ${why}`);
   }
   const { main, version } = read.value !== null && typeof read.value === 'object' ? (read.value as { main?: unknown; version?: unknown }) : {};
+  const nativeApi = typeof version === 'string' && Number(/^(\d+)\./.exec(version)?.[1]) >= 7
+    ? `TypeScript ${projectText(stripUnsafe(version), 80)} has no JavaScript API for forma; TypeScript 5 or 6 has one`
+    : null;
   if (typeof main !== 'string' || main === '') {
-    // TypeScript 7 (the native compiler) ships no entry: it has no JavaScript API.
-    if (typeof version === 'string' && Number(/^(\d+)\./.exec(version)?.[1]) >= 7) {
-      throw new TypesUnavailable(`TypeScript ${projectText(stripUnsafe(version), 80)} has no JavaScript API for forma; TypeScript 5 or 6 has one`);
-    }
-    throw new TypesUnavailable('node_modules/typescript/package.json names no main entry');
+    throw new TypesUnavailable(nativeApi ?? 'node_modules/typescript/package.json names no main entry');
   }
   const shownMain = projectText(stripUnsafe(main), 80);
   let file: string;
@@ -296,7 +295,7 @@ export function loadTypeScript(npmDir: string): LoadedTypeScript | null {
     throw new TypesUnavailable(`the installed typescript failed to load (${errorName(err)})`);
   }
   if (typeof ts?.createSemanticDiagnosticsBuilderProgram !== 'function') {
-    throw new TypesUnavailable('the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)');
+    throw new TypesUnavailable(nativeApi ?? 'the installed typescript has no JS API (createSemanticDiagnosticsBuilderProgram)');
   }
   return { ts, file };
 }

@@ -163,7 +163,7 @@ describe('agents reads its files with a cap (BB-032)', () => {
     const r = await forma(root, ['agents', '--json']);
     const body = JSON.parse(r.out) as AgentsAnswer;
     expect(body.kind).not.toBe('failure');
-    // D65(b): the code for a file forma cannot edit safely, not CLI-004 ("Anchor not unique").
+    // D65(b): the code for a file forma cannot edit safely, not CLI-004 ("Cannot place the edit for certain").
     expect(body.code).toBe('CLI-021');
     expect(r.exit).toBe(2);
     expect(body.message).toContain('AGENTS.md');

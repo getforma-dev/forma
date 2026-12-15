@@ -1,6 +1,7 @@
 {
   "schema": "forma-diagnostics-rust/1",
-  "about": "Hand-authored text for every diagnostic code the Rust crates emit (FORMA-372, K.2/F7). scripts/diagnostics-json.mjs merges it with the compiler's BUILD catalogue and the runtime codes of docs/DIAGNOSTICS.md; scripts/diagnostics-json.test.mjs keeps its code set equal to the code literals in crates/*/src. Add, change or retire a row in the same change as the code.",
+  "about": "Hand-authored text for Rust diagnostics. The codes array matches the identifiers emitted in crates/*/src. When an identifier retires, move its full row to retired so earlier release catalogues keep its explanation. Each identifier is reserved across both arrays.",
+  "retired": [],
   "codes": [
     {
       "code": "BIND-101",

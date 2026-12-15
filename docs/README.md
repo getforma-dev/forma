@@ -1,20 +1,25 @@
 # Forma documentation
 
-Forma 3.2.0 is the public launch baseline for new applications. It coordinates
-eight packages, including the optional router. Start with the
-[scaffolder](../packages/create-app/README.md) or the
-[browser core quickstart](../packages/core/README.md), then add the capabilities
-your application needs. Use matching 3.2.0 package versions and commit both
-npm and Cargo lockfiles when using the native stack.
-The [release record](https://github.com/getforma-dev/forma/releases/tag/v3.2.0)
-records publication; historical decisions and evidence remain in the
-[release archive](release/README.md).
+[Forma 3.2.0](https://github.com/getforma-dev/forma/releases/tag/v3.2.0)
+coordinates eight framework packages, including the optional router. Use
+matching framework versions and commit both npm and Cargo lockfiles for a
+native app.
+
+[CLI 3.2.3](../packages/cli/README.md) ships separately. In the
+[repair shop tutorial](https://getforma.dev/docs/3.2/agents/), preview a
+route across TypeScript and Rust, make an island respond to a click and
+check the result in the running app. Follow along in your terminal or ask
+an editor for a preview with Forma's read-only MCP tools.
 
 ## Build with Forma
 
 | Need | Start here |
 |---|---|
 | Understand the rendering choices and tradeoffs | [Stack architecture](ARCHITECTURE-3.0.md) |
+| Inspect an existing project or start a new one | [CLI setup](../packages/cli/README.md#install) |
+| Connect an editor to the app's docs and diagnostics | [MCP clients and prompts](../packages/cli/README.md#connect-an-editor) |
+| Add a page and an island | [Preview and apply a diff](../packages/cli/README.md#adding-a-page-or-an-island) |
+| Check the build and server | [What verification covers](../packages/cli/README.md#verify-the-change) |
 | Start a Rust + TypeScript app | [Scaffolder](../packages/create-app/README.md) and [rendering modes](../packages/create-app/docs/RENDERING-PHASES.md) |
 | Build browser UI or a static site | [Core quickstart](../packages/core/README.md) and [API](../packages/core/docs/API.md) |
 | Use Rust request data in a page | [Declared props](DECLARED-PROPS.md) and [server API](../crates/forma-server/README.md) |
@@ -46,6 +51,9 @@ The [canvas composition size reference](evidence/forma-246-composition-canvas-si
 records the exact named native fixture's measured route size and bounded scope.
 
 ## Release status and history
+
+- [CLI releases](../packages/cli/CHANGELOG.md) cover the terminal commands,
+  the local MCP server and page and island previews.
 
 - [3.2 publication and router acceptance](release/3.2-PUBLICATION.md): completed
   qualification, actual publication, explicit waivers and website rollout.
