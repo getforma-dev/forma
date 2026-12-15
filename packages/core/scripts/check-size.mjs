@@ -9,7 +9,7 @@
  *
  * Bare (non-relative) specifiers are reported but not weighed: they are real
  * dependencies the consumer installs, not bytes this repo emits. The browser
- * artifact has none by construction, which is checked separately in
+ * artifacts have none by construction, which is checked separately in
  * scripts/verify-dist.mjs.
  *
  * Usage: node scripts/check-size.mjs [--json]
@@ -112,6 +112,12 @@ export const GATES = [
     entry: 'dist/forma.esm.js',
     limit: 49136,
     note: 'CDN browser ESM bundle (self-contained, inlines alien-signals)',
+  },
+  {
+    // 50,153 B with both license notices. Round up to the next 500 B.
+    entry: 'dist/forma.global.js',
+    limit: 50500,
+    note: 'classic browser core (self-contained, exposes window.Forma)',
   },
   {
     // The preview frame's runtime (FORMA-128), written inline into every

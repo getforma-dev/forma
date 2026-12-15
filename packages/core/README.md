@@ -48,6 +48,11 @@ Add the optional [router](../router/README.md) for client navigation. The
 [routing guide](../../docs/ROUTING.md) explains browser rendering, islands and
 native navigation; core-only applications do not need the router.
 
+**Opening a page from disk?** The [offline counter](https://github.com/getforma-dev/forma/blob/main/packages/core/docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
+uses `window.Forma` to run `h()`, `mount()` and signals with a local
+`vendor/forma.global.js`. This classic script is available from a source
+build on `main`. It is not included in the 3.2.0 package.
+
 For the separate stable 2.1.0 runtime, the following URLs are retained only as
 historical examples. They use the old automatic lifecycle, not the explicit
 3.0 mount contract shown below. For current no-build usage, serve the
@@ -65,15 +70,16 @@ historical examples. They use the old automatic lifecycle, not the explicit
 
 Any bundler works — Vite, esbuild, tsup, webpack, Rollup. FormaJS ships standard ESM and CJS via `package.json` exports. No plugins, no special config. For JSX, set `jsx: "react"`, `jsxFactory: "h"`, `jsxFragmentFactory: "Fragment"`.
 
-Gzipped sizes, measured by `npm run check:size` on the FORMA-294 core candidate at `1d204ba4` on 2026-10-25 (the subsequent opt-in decision changes no core runtime bytes). That script walks the real ESM import graph, weighs shared chunks, and fails if any entry exceeds its limit:
+Gzipped sizes for this source build, measured by `npm run check:size` with Node 24.22.0. That script walks the real ESM import graph, weighs shared chunks, and fails if any entry exceeds its limit:
 
 | Artifact | Gzipped | CI limit |
 |---|---|---|
-| `@getforma/core` entry + every chunk it imports | 48.6 KiB (49,796 B) | 49,926 B |
-| CDN HTML runtime (`formajs-runtime.global.js`) | 40.1 KiB (41,113 B) | 41,500 B |
-| CDN HTML runtime, hardened (`formajs-runtime-hardened.global.js`) | 39.4 KiB (40,384 B) | 40,500 B |
-| CDN browser ESM (`forma.esm.js`, inlines alien-signals) | 47.6 KiB (48,776 B) | 49,136 B |
-| Preview frame runtime (`formajs-frame.global.js`, inlined by the server) | 38.9 KiB (39,867 B) | 40,000 B |
+| `@getforma/core` entry + every chunk it imports | 48.0 KiB (49,164 B) | 49,926 B |
+| CDN HTML runtime (`formajs-runtime.global.js`) | 40.2 KiB (41,131 B) | 41,500 B |
+| CDN HTML runtime, hardened (`formajs-runtime-hardened.global.js`) | 39.5 KiB (40,399 B) | 40,500 B |
+| CDN browser ESM (`forma.esm.js`, inlines alien-signals) | 47.7 KiB (48,876 B) | 49,136 B |
+| Classic browser core (`forma.global.js`, includes license notices) | 49.0 KiB (50,153 B) | 50,500 B |
+| Preview frame runtime (`formajs-frame.global.js`, inlined by the server) | 38.9 KiB (39,882 B) | 40,000 B |
 
 The core figure is **untree-shaken** — it is everything `dist/index.js` pulls in. A bundler that drops what your app does not import ships less. `@getforma/build` still refuses routes above 28,420 B gzip -9 of Forma code. The [3.1 performance decision](../../docs/release/3.1-PERFORMANCE-TRADEOFFS.md) records the earlier effects delivery costs. The separate [FORMA-294 decision](../../docs/release/FORMA-294-COMPILER-CANDIDATE.md) accepts 584 B of package growth and raises only its package cap by 512 B, from 49,414 to 49,926 B. The optional helper itself is excluded from main; splitting its shared dependencies creates most of the transport increase. Template compilation is off by default and remains subject to every route budget. Original failed measurements remain failed; package caps are separate from route budgets.
 
@@ -163,7 +169,7 @@ Verified by `src/__tests__/build-artifacts.test.ts` > "no build emits new Functi
 | [docs/API.md](docs/API.md) | `h()`, signals, control flow, stores, components, async, portals — and the four unsanitized escape hatches |
 | [docs/HTML-RUNTIME.md](docs/HTML-RUNTIME.md) | Every `data-*` directive, and the CSP-safe expression grammar with its limits |
 | [docs/ISLANDS.md](docs/ISLANDS.md) | Hydrating server-rendered HTML, seeding signals from server data, keyed list adoption |
-| [docs/CDN-AND-EXPORTS.md](docs/CDN-AND-EXPORTS.md) | Which CDN build to load, and what each subpath export contains |
+| [docs/CDN-AND-EXPORTS.md](docs/CDN-AND-EXPORTS.md) | Offline pages, CDN builds and package subpaths |
 | [docs/COMPARISONS.md](docs/COMPARISONS.md) | Coming from React, and how this differs from Solid |
 | [docs/STABILITY.md](docs/STABILITY.md) | Shipped APIs, experimental compatibility, and removed entry points |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmarked hot paths, with noise floors |
