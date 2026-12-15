@@ -1500,6 +1500,12 @@
         "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
       },
       {
+        "file": "e2e/classic-script.spec.ts",
+        "sha256": "c5c9cc5c0b8928c93f1ff2721737ff3a982ac1cbc806de2c2aaeb006c95a445e",
+        "phase": "overlap",
+        "reason": "Reads built bundles and the guide. Writes only to the per-test output directory and uses an offline browser context."
+      },
+      {
         "file": "e2e/compiled-template-adoption.spec.ts",
         "sha256": "a4e8fb25221f3afcc7666899c76547ce00deea037c3dcfe7dea0e141ba286417",
         "phase": "overlap",

@@ -55,6 +55,44 @@ The earlier 2.1.0 CDN URLs remain available as historical examples:
 
 Do not use the older release's automatic binding behavior as a 3.x recipe.
 
+## Open an HTML file offline
+
+For a reference page, a field checklist or a demo on a USB drive, keep Forma
+beside the page. The classic script exposes the same exports as
+`forma.esm.js` on `window.Forma`. Browsers such as Chrome can block imports
+of local modules under `file://`. This page uses two ordinary scripts and
+needs no server, bundler or network connection.
+
+**Availability.** This build is new on `main`. The published 3.2.0 package
+does not include it. To try it from a checkout, run `npm ci --ignore-scripts`
+and `npm run build -w packages/core` at the repository root. Copy
+`packages/core/dist/forma.global.js` into a `vendor` folder next to
+`index.html`. Save the following as `index.html` and open it directly.
+
+```html
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Offline counter</title>
+  <main id="app"></main>
+  <script src="./vendor/forma.global.js"></script>
+  <script>
+    const { createSignal, h, mount } = window.Forma;
+    mount(() => {
+      const [count, setCount] = createSignal(0);
+      return h("button", { onClick: () => setCount(n => n + 1) },
+        () => `Count: ${count()}`);
+    }, "#app");
+  </script>
+</html>
+```
+
+Click twice to see `Count: 2`. The function that reads `count()` keeps the
+label up to date. Reloading starts a fresh counter. Keep the relative
+`./vendor/` path when moving the folder and load the file as a classic
+script. The separate `formajs-runtime.global.js` exposes `FormaRuntime` for
+markup directives.
+
 ## ESM import — modern browsers, no bundler
 
 Use `dist/forma.esm.js`. It is the only ESM artifact a browser can load
