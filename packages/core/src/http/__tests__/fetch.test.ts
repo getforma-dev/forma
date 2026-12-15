@@ -127,7 +127,7 @@ describe('createFetch', () => {
     expect(req.data()).toEqual(['Ada', 'Lin']);
   });
 
-  it('resolves a relative path against base and sets params, overriding an existing query value', () => {
+  it('resolves a relative path against base and sets params, overriding an existing query value', async () => {
     const { calls } = deferredFetch();
     createFetch('/v1/search?q=old&page=1', {
       base: 'https://api.test',
@@ -139,9 +139,11 @@ describe('createFetch', () => {
     expect(url.searchParams.get('q')).toBe('new value');
     expect(url.searchParams.get('page')).toBe('1');
     expect(url.searchParams.get('limit')).toBe('10');
+    calls[0]!.resolve({});
+    await flush();
   });
 
-  it('forwards RequestInit fields but never its own options or a caller signal', () => {
+  it('forwards RequestInit fields but never its own options or a caller signal', async () => {
     const { calls } = deferredFetch();
     createFetch('https://api.test/items', {
       method: 'POST',
@@ -160,6 +162,8 @@ describe('createFetch', () => {
     for (const own of ['base', 'params', 'timeout', 'transform']) {
       expect(init).not.toHaveProperty(own);
     }
+    calls[0]!.resolve({});
+    await flush();
   });
 
   it('reports an invalid URL as an error instead of throwing from createFetch', async () => {
@@ -276,6 +280,97 @@ describe('createFetch', () => {
     expect(req.loading()).toBe(false);
     expect(req.error()?.name).toBe('TimeoutError');
     expect(req.error()?.message).toBe('Request timed out after 1000 ms');
+  });
+
+  it('an explicit abort stays silent past the deadline even if fetch ignores cancellation', async () => {
+    vi.useFakeTimers();
+    const { calls } = deferredFetch({ honorAbort: false });
+    const req = createFetch('https://api.test/slow', { timeout: 500 });
+
+    req.abort();
+    await flush();
+    expect(req.loading()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    calls[0]!.resolve('late');
+    await flush();
+    expect(req.error()).toBeNull();
+    expect(req.data()).toBeNull();
+  });
+
+  it('the deadline settles refetch even if the transport ignores its signal', async () => {
+    vi.useFakeTimers();
+    const { calls } = deferredFetch({ honorAbort: false });
+    const req = createFetch('https://api.test/slow', { timeout: 500 });
+    calls[0]!.resolve('saved');
+    await flush();
+
+    const done = vi.fn();
+    void req.refetch().then(done);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(done).toHaveBeenCalledOnce();
+    expect(req.error()?.name).toBe('TimeoutError');
+    expect(req.loading()).toBe(false);
+    expect(req.data()).toBe('saved');
+    expect(vi.getTimerCount()).toBe(0);
+
+    calls[1]!.reject(new Error('late failure'));
+    await flush();
+    expect(req.error()?.name).toBe('TimeoutError');
+  });
+
+  it('the deadline also covers a stalled response body and discards late JSON', async () => {
+    vi.useFakeTimers();
+    const { calls } = deferredFetch();
+    const transform = vi.fn((value: unknown) => value);
+    const req = createFetch('https://api.test/body', { timeout: 500, transform });
+    let finish!: (value: string) => void;
+    calls[0]!.resolve(new Promise<string>(resolve => { finish = resolve; }));
+    await flush();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(req.error()?.name).toBe('TimeoutError');
+    expect(req.loading()).toBe(false);
+    finish('late');
+    await flush();
+    expect(transform).not.toHaveBeenCalled();
+    expect(req.data()).toBeNull();
+  });
+
+  it('a transform that refetches cannot publish the old result', async () => {
+    const { calls } = deferredFetch();
+    const req = createFetch<string>('https://api.test/items', {
+      transform(value) {
+        if (value === 'first') void req.refetch();
+        return String(value);
+      },
+    });
+    calls[0]!.resolve('first');
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(req.loading()).toBe(true);
+    expect(req.data()).toBeNull();
+
+    calls[1]!.resolve('fresh');
+    await flush();
+    expect(req.data()).toBe('fresh');
+    expect(req.loading()).toBe(false);
+  });
+
+  it('an abort inside the transform discards its result', async () => {
+    const { calls } = deferredFetch();
+    const req = createFetch<string>('https://api.test/items', {
+      transform(value) {
+        req.abort();
+        return String(value);
+      },
+    });
+    calls[0]!.resolve('discard');
+    await flush();
+    expect(req.data()).toBeNull();
+    expect(req.error()).toBeNull();
+    expect(req.loading()).toBe(false);
   });
 
   it('times out after 30 s by default', async () => {
