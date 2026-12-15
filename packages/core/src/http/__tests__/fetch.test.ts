@@ -234,6 +234,42 @@ describe('createFetch', () => {
     expect(req.error()).toBeNull();
   });
 
+  it('an abort listener can cancel the replacement before its fetch starts', async () => {
+    vi.useFakeTimers();
+    const { calls } = deferredFetch();
+    const req = createFetch<string>('https://api.test/items');
+    calls[0]!.init.signal!.addEventListener('abort', req.abort, { once: true });
+
+    await req.refetch();
+    expect(calls).toHaveLength(1);
+    expect(req.loading()).toBe(false);
+    expect(req.error()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const retry = req.refetch();
+    calls[1]!.resolve('retry');
+    await retry;
+    expect(req.data()).toBe('retry');
+  });
+
+  it('a nested refetch from an abort listener owns the loading state', async () => {
+    vi.useFakeTimers();
+    const { calls } = deferredFetch();
+    const req = createFetch<string>('https://api.test/items');
+    let nested!: Promise<void>;
+    calls[0]!.init.signal!.addEventListener('abort', () => { nested = req.refetch(); }, { once: true });
+
+    await req.refetch();
+    expect(calls).toHaveLength(2);
+    expect(req.loading()).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    calls[1]!.resolve('nested');
+    await nested;
+    expect(req.data()).toBe('nested');
+    expect(req.loading()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('a superseded request that still resolves never overwrites the newer data', async () => {
     // A fetch that ignores its signal stands for a body that was already read
     // when the newer request started.
