@@ -8,6 +8,7 @@ import {resolveExportedFunction, type ComponentFunction} from './export-resolver
 import {resolveFilePath, type ModuleLoader} from './module-loader';
 import {readSourceFile} from './source-snapshot';
 import {originalPosition} from './diagnostics';
+import {neverReassigned} from './binding';
 import {isCoreCall} from './entry-policy';
 import {PropsSchemaError} from './props-schema';
 import {MAX_KEY_SEGMENTS} from './fmir-constants';
@@ -54,7 +55,7 @@ export function createListProofs(loadModule:ModuleLoader=rawLoad) {
  function core(mod:Module,node:t.Node):string|undefined {
   const name=field(node);if(!name)return undefined;
   const found=mod.paths.get(node)?.scope.getBinding(name),decl=found?.path.node,owner=found?.path.parentPath?.node;
-  if(!found?.constant||!t.isImportSpecifier(decl)||decl.importKind==='type'||!t.isImportDeclaration(owner)||owner.importKind==='type'||!['@getforma/core','formajs'].includes(owner.source.value))return undefined;
+  if(!neverReassigned(found)||!t.isImportSpecifier(decl)||decl.importKind==='type'||!t.isImportDeclaration(owner)||owner.importKind==='type'||!['@getforma/core','formajs'].includes(owner.source.value))return undefined;
   return field(decl.imported);
  }
  function keyPath(mod:Module,node:t.Node,row:Binding,active=new Set<Binding>()):string[] {

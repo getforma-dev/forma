@@ -21,27 +21,31 @@ Scaffold a new [Forma](https://getforma.dev) application — Rust server + TypeS
 
 ## Usage
 
-Use the coordinated `3.2.0` CLI. For a connected native router application:
+`@getforma/create-app@3.2.0` supplies the framework templates. Use it
+directly for a starter, or use the separately released
+[`@getforma/cli@3.2.3`](https://github.com/getforma-dev/forma/tree/main/packages/cli)
+to create the same app with editor setup. The
+[CLI and MCP guide](https://getforma.dev/docs/3.2/agents/) walks through
+previewing a page, adding an interactive island and checking the running app.
+
+For a connected native router application, choose `native-router`.
 
 ```sh
 npx @getforma/create-app@3.2.0 my-routed-app --template native-router
 ```
 
-For unpublished source changes, contributors use the
-[packed candidate workflow](#development).
+For a minimal app, create the project, build its frontend and start the
+Rust server.
 
 ```bash
-npx @getforma/create-app@3.2.0 my-app
+npx @getforma/create-app@3.2.0 my-app --template minimal
 cd my-app
-```
 
-Then:
-```bash
 # Build the frontend
-cd admin && npm ci && npm run build && cd ..
+cd admin && npm ci && npm run build:ssr && cd ..
 
 # Start the Rust server
-cargo run
+cargo run --locked
 ```
 
 Open http://localhost:3000. All templates bind to `127.0.0.1` by default; the
@@ -65,6 +69,77 @@ package (a Rust keyword such as `fn`, `test`, a build directory name such as
 `build`) and a Windows device name (`con`, `nul`); its message names the rule. It checks the
 name before writing anything, and refuses to write into a path that already
 exists.
+
+### For agents and scripts
+
+For structured output with the published tools, run the project CLI with
+an explicit name and template.
+
+```sh
+npx -y @getforma/cli@3.2.3 new my-app --template minimal --json
+```
+
+This command returns `forma-new/1`. The `dir` field is relative to where
+you ran the command. The `files` array lists only files written by agent
+setup, so it is empty in this example without `--agents`.
+
+### Working on the scaffolder in this repository
+
+The `create-app` features below are available in this source checkout.
+The published `@getforma/create-app@3.2.0` lacks its own `--json` mode and
+`createApp()` export. For unpublished changes, follow the
+[packed candidate workflow](#development). From `packages/create-app` after
+a local build, you can exercise the new interface directly.
+
+```sh
+node dist/index.js my-app --template minimal --json
+```
+
+Without a terminal on stdin this build never prompts. A missing project name
+or `--template` exits 2 and identifies the missing input. `--json` prints
+one JSON object to stdout and sends human-readable text to stderr. It also
+works with `--dry-run` to list the files it would create.
+
+```json
+{
+  "schema": "forma-create-app/1",
+  "dir": "/abs/path/my-app",
+  "template": "minimal",
+  "versions": {
+    "createApp": "3.2.0",
+    "npm": { "@getforma/build": "3.2.0", "@getforma/compiler": "3.2.0", "@getforma/core": "3.2.0" },
+    "crates": { "forma-ir": "3.2.0", "forma-ir-derive": "3.2.0", "forma-server": "3.2.0" }
+  },
+  "files": [".github/workflows/build.yml", ".gitignore", "Cargo.lock", "..."],
+  "next": [
+    { "cwd": "/abs/path/my-app/admin", "command": "npm ci" },
+    { "cwd": "/abs/path/my-app/admin", "command": "npm run build" },
+    { "cwd": "/abs/path/my-app", "command": "cargo run" }
+  ]
+}
+```
+
+`versions` holds the locked versions the template ships; `files` is every file
+in the project except `.git/`, sorted; `next` is what to run, in order, each in
+its absolute `cwd`. A refusal (a bad name, an unknown template, an existing
+path) exits 1 and prints nothing on stdout.
+
+The source build also exports `createApp()`. By default it returns the object
+above without prompting or printing. An invalid name, unknown or missing
+template, or existing destination rejects with `CreateAppError` before any
+write. The corresponding codes are `INVALID_NAME`, `INVALID_TEMPLATE`,
+`TEMPLATE_MISSING` and `DESTINATION_EXISTS`.
+
+```ts
+import { createApp } from '@getforma/create-app';
+
+const result = await createApp({ name: 'my-app', template: 'minimal', cwd: '/some/dir' });
+```
+
+Options: `name`, `template`, `cwd` (default `process.cwd()`), `dryRun`,
+`packageManager` (`npm`, `pnpm`, `yarn` or `bun`; the `next` commands follow
+it) and `log` (progress lines for a person). Like the CLI, it runs `git init`
+and an initial commit when git can.
 
 ## Templates
 

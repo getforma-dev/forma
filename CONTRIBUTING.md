@@ -19,8 +19,8 @@ npm run check
 ```
 
 `npm run check` ([`scripts/check.sh`](scripts/check.sh)) is the gate CI runs
-on every push and pull request, and the one command that builds every package
-in both languages and runs every test. It uses Node 24.22.0 (the pinned build toolchain in `.node-version`) and a stable
+for the coordinated framework packages. The [CLI](packages/cli/README.md#development)
+has its own install and test commands. The framework check uses Node 24.22.0 (the pinned build toolchain in `.node-version`) and a stable
 Rust toolchain with `rustfmt` and `clippy`. Its steps, for when you want one of them alone:
 
 | Step | Command |
@@ -78,6 +78,7 @@ change. Read the one for the package you touch.
 | `@getforma/core` | [`packages/core/CONTRIBUTING.md`](packages/core/CONTRIBUTING.md) |
 | `@getforma/compiler`, `@getforma/build` | Their READMEs; forma-tools' guide is archived at [`docs/archive/`](docs/archive/README.md) |
 | `@getforma/router` | [`packages/router/README.md`](packages/router/README.md) |
+| `@getforma/cli` | [CLI and MCP development](packages/cli/README.md#development) |
 | `@getforma/create-app` | [`packages/create-app/CONTRIBUTING.md`](packages/create-app/CONTRIBUTING.md) |
 
 ## Tests
@@ -102,8 +103,12 @@ producer and scope rather than presenting it as a fresh run.
 
 Preserve historical contracts, source snapshots and verification evidence in the
 indexed archives; some are executable test inputs. Internal work boards, quota
-notes and agent handoffs belong outside the source checkout. Preserve existing
-records before relocating them and update active links without rewriting old
+notes and agent handoffs belong outside the source checkout. User-facing agent
+files are product files and may live in the repository: the agents block template
+and knowledge bundle in `packages/cli`, and the `AGENTS.md`, `CLAUDE.md` and client
+MCP configs that create-app templates or `@getforma/cli` write into apps.
+Maintainer material (handoffs, boards, quota notes, personal skills) still stays
+outside. Preserve existing records before relocating them and update active links without rewriting old
 release manifests or Git history. See [documentation placement](docs/REPOSITORY-LAYOUT.md).
 
 ## Workspaces and lockfiles
@@ -114,16 +119,18 @@ release manifests or Git history. See [documentation placement](docs/REPOSITORY-
   which honours the lowest `rust-version` among the members (forma-ir's 1.71)
   for the whole graph, so each crate builds its declared Rust with `--locked`
   and the lock the release packs is the one CI tests.
-- `package-lock.json` is the one npm lockfile; the packages have none of their
-  own. `npm ci --ignore-scripts` installs it; `npm install` may resolve anew and rewrite it, so
-  run that only when you mean to change a dependency, and say so in the PR.
+- The npm workspace uses the root `package-lock.json`. The CLI is outside
+  the workspace and uses `packages/cli/npm-shrinkwrap.json`. Run
+  `npm ci --ignore-scripts` in the corresponding directory. Use `npm install`
+  only for intentional dependency changes and explain them in the PR.
 - Package names and versions are each package's own; do not bump a version in
   a PR. Add CHANGELOG lines under the package's `## [Unreleased]` heading.
 
 ## Releasing
 
-All coordinated packages use one version and one `v*` tag through the merged
-repository workflow: seven in published 3.0/3.1, eight with the next-minor router.
+The coordinated packages use one version and one `v*` tag. Versions 3.0 and
+3.1 included seven packages. Forma 3.2.0 includes eight with the optional
+router. CLI 3.2.x releases use separate `cli-v*` tags.
 See [the release runbook](docs/RELEASING.md) for version
 preparation, packed verification, the two publishing environments and partial
 release recovery. Dry-run rehearsals cannot publish a live milestone.

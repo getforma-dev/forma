@@ -140,7 +140,7 @@ describe('the JSON report', () => {
     expect(json.version).toBe(1);
     expect(json.diagnostics.map((d: BuildDiagnostic) => d.code)).toEqual(['BUILD-403', 'BUILD-610']);
     expect(Object.keys(json.diagnostics[0])).toEqual(
-      ['code', 'severity', 'page', 'file', 'line', 'column', 'message', 'why', 'fix', 'chain'],
+      ['code', 'severity', 'page', 'file', 'line', 'column', 'message', 'why', 'fix', 'chain', 'docs'],
     );
     expect(Object.keys(json.diagnostics[0].chain[0])).toEqual(['component', 'file', 'line', 'column']);
     expect(json.diagnostics[0].chain.map((l: { component: string }) => l.component)).toEqual(['mount()', 'A', 'B', 'C', 'D']);

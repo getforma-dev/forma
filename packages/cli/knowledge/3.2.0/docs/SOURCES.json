@@ -1,0 +1,451 @@
+{
+  "schema": "forma-docs-sources/1",
+  "forma_version": "3.2.0",
+  "documents": [
+    {
+      "file": "minimal-template.md",
+      "slug": "minimal-template",
+      "title": "The minimal application",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/minimal-template.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/create-app/templates/minimal/README.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "88f69efca04dc36e856507c83504de50396c92438ae9bc82be8b03cad2f9012d",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "rendering-modes.md",
+      "slug": "rendering-modes",
+      "title": "Choose a rendering mode",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/rendering-modes.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/create-app/docs/RENDERING-PHASES.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "f076b6b81e9b308d1b3add987b241c246f28bf2002633a186d03d24e88c17d91",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "core-api.md",
+      "slug": "core-api",
+      "title": "Core API",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/core-api.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/API.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "b522e1553c93caa5a9f34d4f14b898ca1d802427442b709f17ea7cac7daecf1b",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "coming-from-react.md",
+      "slug": "coming-from-react",
+      "title": "Coming from React or Solid",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/coming-from-react.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/COMPARISONS.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "3b03290317129912065a8e984b96b6cc02945b40f5f7402836b4d1e6daa2a775",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "html-runtime.md",
+      "slug": "html-runtime",
+      "title": "The HTML runtime",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/html-runtime.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/HTML-RUNTIME.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The obsolete CDN recipe is omitted; the current package supplies the local hardened runtime. The source snapshot is retained unchanged. The runtime-handle section describes the supported lifecycle rather than a launch migration.",
+      "sha256": "4f55cd90a5d96968d4db20f3e161bc642bb4d74c0572b8a2d1f0e64e53bc821e",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "islands.md",
+      "slug": "islands",
+      "title": "Islands and activation",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/islands.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/ISLANDS.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "f01f234e677fc786a66abc5a708cb76068e68fcc3f91158b65f05c85d142ed7b",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "island-state.md",
+      "slug": "island-state",
+      "title": "Island state format",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/island-state.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/ISLAND-STATE.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "d4a691f8e5fdbf49a1631fab68510e3deffd82f1983934ca77a4b9c0e1cac3c4",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "declared-props.md",
+      "slug": "declared-props",
+      "title": "Declared page props",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/declared-props.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/DECLARED-PROPS.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The maintainer inventory of historical consumer applications is omitted from this application guide.",
+      "sha256": "11ffdf6c7fb7e5d3a39d7edede547fa457f9a20c8d9a661655367c87a244b362",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "server.md",
+      "slug": "server",
+      "title": "Rust server API",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/server.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "crates/forma-server/README.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": " The application setup link points to current package and deployment guidance; the source snapshot is retained unchanged.",
+      "sha256": "7925c9154ace4dfaa0504c028e31946a8352ba5298457ecd0d0fad16fa2c28e9",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "rust-overview.md",
+      "slug": "rust-overview",
+      "title": "The Rust crates",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/rust-overview.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "crates/README.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "Package counts and setup links describe the current coordinated stack; the source snapshot is retained unchanged.",
+      "sha256": "6a894c045d98ed8bfa3d30fe5e294c1c27b290150a81ce9a839b8d78d85a72e0",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "ir.md",
+      "slug": "ir",
+      "title": "forma-ir",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/ir.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "crates/forma-ir/README.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "799c4a1bed15482daf4fa44c3752b785a9ed0c5fa8e40a6647a873a5a8f71be6",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "derive.md",
+      "slug": "derive",
+      "title": "forma-ir-derive",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/derive.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "crates/forma-ir-derive/README.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "4dfd876a50aa84e685f53eea491e4dbfa9a47bee4199e591dfed327880ec71d0",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "build.md",
+      "slug": "build",
+      "title": "Build and deployment",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/build.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/build/README.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "Obsolete watch-output and worker-mode descriptions are corrected to match the published 3.0 implementation. Server-function removal is clarified as TypeScript RPC; the linked source snapshot preserves the original text.",
+      "sha256": "12267b484ff00ee32032d7952c28af329803b75c052aeeaf4319065c9bf80c81",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "compiler.md",
+      "slug": "compiler",
+      "title": "Compiler API",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/compiler.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/compiler/README.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "7783c2d604b8fea624fd5e14273bb672fe6e44b9591d1b6bdebb69d377ee2971",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "native-subset.md",
+      "slug": "native-subset",
+      "title": "Native compiler subset",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/native-subset.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/compiler/docs/subset.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The preview-frame installation note uses the current coordinated package set; the linked source snapshot is unchanged. The reports heading describes current compiler diagnostics; historical evidence remains linked.",
+      "sha256": "1d41c455d551a9c4ed44c2aea1690bd1631b895ab91960d49f42c8345746edc6",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "diagnostics.md",
+      "slug": "diagnostics",
+      "title": "Diagnostic catalogue",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/diagnostics.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/DIAGNOSTICS.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "Historical planned-status wording is updated for the error notification and failure handling shipped in 3.0. The linked source snapshot preserves the original wording.",
+      "sha256": "7b139fef715b1b9716c90aaf961beccab93802883e4d06e8622acb34d3ce2605",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "content-security-policy.md",
+      "slug": "content-security-policy",
+      "title": "Content Security Policy",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/content-security-policy.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/CSP.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The historical version table is omitted and the staged-contract label is updated to Forma 3.0; the linked source preserves the original wording.",
+      "sha256": "284e2759840b8414715bf7ff010f958f8ac73c636d81a3e017906bbeceb32585",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "trusted-types.md",
+      "slug": "trusted-types",
+      "title": "Responses and Trusted Types",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/trusted-types.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/TRUSTED-TYPES.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "Superseded staging/publication-status prose is omitted; the linked source preserves the original contract and qualification notes. Headings describe the current server/client boundaries; route-relaxation governance is unchanged.",
+      "sha256": "3ace7dd2610eccb7c32f357d2ea52a0b9373ac22c7c087fc2dac2f80f6b93962",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "security.md",
+      "slug": "security",
+      "title": "Security model",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/security.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/SECURITY.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The threat-model description distinguishes historical automatic binding from the explicit mount contract shipped in 3.0. Two historical “unreleased” labels are clarified as “shipped by 3.0.0”; this does not identify their first release. The linked source snapshot preserves the original wording.",
+      "sha256": "9299b91ec768b012996e7f6246c85bf6c34f90f8820d63dd7fbf21fb004b926b",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "stability.md",
+      "slug": "stability",
+      "title": "API stability",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/stability.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "packages/core/docs/STABILITY.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": " The runtime heading describes current lifecycle rules; historical API notes and the source snapshot remain intact.",
+      "sha256": "03683c22f86bbbc8c2fd20df832e21d19f28e4fd5f11d0dcd399ca07c0603457",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "compatibility.md",
+      "slug": "compatibility",
+      "title": "Package compatibility",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/compatibility.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/compatibility.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "The maintainer qualification table and its historical release-readiness status are omitted from this application guide. The source snapshot is retained unchanged. Setup and headings use current package/deployment terms while preserving reader admission and worker startup requirements.",
+      "sha256": "8371e28d047aa245a8d47f82de2e353020bb31a7e534ce5fdf4c8fc9257757e7",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "fmir-format.md",
+      "slug": "fmir-format",
+      "title": "FMIR binary format",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/fmir-format.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/FMIR-FORMAT.md"
+      },
+      "transform": "the site's curation from content/docs/manifest-3.2.json, then links rewritten",
+      "note": "This format reference retains historical byte vectors at their original writer versions. Use the coordinated 3.2 package set for current applications; the routing guide explains navigation groups.",
+      "sha256": "3785f78345353441e5ed1fa32188aaf510a509d8ecc747f3051cbb166a1122c0",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "parity.md",
+      "slug": "parity",
+      "title": "Native and browser parity",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/parity.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/parity-rules.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "10010c13a4d0edacdf460596ac61c7c395daa9c3cdf89dcf27eaa4c45bb2c6da",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "ownership.md",
+      "slug": "ownership",
+      "title": "Attribute and URL safety",
+      "repo": "https://github.com/getforma-dev/getforma-site",
+      "ref": "d54aa3378735b123629199f8b2aac7d67fbe349e",
+      "path": "content/docs/sources/fc76ea8531f0e3a85d0224087384e41f52040e3c/ownership.md",
+      "upstream": {
+        "repo": "https://github.com/getforma-dev/forma",
+        "ref": "v3.2.0",
+        "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+        "path": "docs/INV1.md"
+      },
+      "transform": "links rewritten",
+      "sha256": "f1f4614b700055660ab6eff413918ba7f2f10f6c90beb6583d8ca50456d932f3",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE; the guide's text is that repo's file at upstream.ref, with the site's curation (gate 1, 2026-12-09: shipped inside @getforma/cli under the monorepo's MIT licence)"
+    },
+    {
+      "file": "routing.md",
+      "slug": "routing",
+      "title": "Routing and navigation",
+      "repo": "https://github.com/getforma-dev/forma",
+      "ref": "v3.2.0",
+      "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+      "path": "docs/ROUTING.md",
+      "transform": "links rewritten",
+      "sha256": "f57e263ca0f5a22bc96cf7d7266f9089722fa72b7b5567940ce0fa3634cbb6d1",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE at the same ref"
+    },
+    {
+      "file": "router-readme.md",
+      "slug": "router-readme",
+      "title": "@getforma/router",
+      "repo": "https://github.com/getforma-dev/forma",
+      "ref": "v3.2.0",
+      "sha": "fc76ea8531f0e3a85d0224087384e41f52040e3c",
+      "path": "packages/router/README.md",
+      "transform": "links rewritten",
+      "sha256": "7029dd5d5c7f626733cec6f6088a218934955b791f617ddb81dd00244f47c8e8",
+      "licence": "MIT: the getforma-dev/forma monorepo LICENSE at the same ref"
+    }
+  ]
+}

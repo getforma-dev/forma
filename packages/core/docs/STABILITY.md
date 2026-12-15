@@ -94,8 +94,8 @@ they do not disappear when this flag is false. `__DEV__` is true in a developmen
 Everything else is a production build and logs none of these development-only warnings: the installed
 package resolved without the condition (the files under `dist/` but
 `dist/dev/`), and every CDN bundle. **The CDN bundles have no development
-build**: `formajs-runtime.global.js`, its hardened and short-named copies, and
-`forma.esm.js` exist in their production form only, so a page that loads core
+build**: `formajs-runtime.global.js`, its hardened and short-named copies,
+`forma.esm.js` and `forma.global.js` exist in their production form only, so a page that loads core
 from a CDN gets none of these warnings. To see them, install the package and
 build with a bundler in development.
 

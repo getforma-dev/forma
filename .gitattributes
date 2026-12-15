@@ -268,7 +268,38 @@ docs/release-evidence/forma-199/** -text
 # Historical release-policy fixture is authenticated byte-for-byte on every OS.
 scripts/fixtures/release-contracts-3.0.0.json -text
 
+# FORMA-388: tests/conformance-coverage.test.ts imports this script. Vite's SSR
+# transform hoists imports below a hashbang only when that line ends in LF, so a
+# CRLF checkout put the import above `#!`: a SyntaxError on Windows (FORMA-374 F1).
+scripts/diagnostics-json.mjs text eol=lf
+
 # FORMA-301 frozen source/license snapshots and raw receipts retain their exact
 # original bytes, including upstream license whitespace and test-log endings.
 docs/design/router/research/** -text -whitespace
 docs/design/router/evidence/*.log -text -whitespace
+
+# pagePropsRust goldens (FORMA-386) are compared byte for byte by the compiler suite.
+crates/forma-ir/tests/fixtures/generated-props/* text eol=lf
+# FORMA-374: the forma launcher keeps LF on Windows checkouts, since a CRLF
+# shebang line breaks `env` on Unix (FORMA-164), and the agents-block templates
+# keep the bytes scripts/check-block.mjs measures.
+packages/cli/bin/forma.js text eol=lf
+packages/cli/templates/** text eol=lf
+# FORMA-374 F1: every text file under packages/cli keeps LF on Windows; a CRLF
+# shebang in scripts/check-block.mjs broke its vitest import. One line per
+# pattern, since gitattributes has no brace expansion.
+packages/cli/**/*.mjs text eol=lf
+packages/cli/**/*.js text eol=lf
+packages/cli/**/*.ts text eol=lf
+packages/cli/**/*.json text eol=lf
+packages/cli/**/*.md text eol=lf
+# FORMA-388: tests/conformance-coverage.test.ts parses subset.md's Example blocks;
+# keep LF on Windows checkouts (the test also normalizes CRLF).
+packages/compiler/docs/subset.md text eol=lf
+# FORMA-374 step 1.6: the knowledge bundle is the byte-exact regeneration of a
+# tag (fixtures in .tsx included) and manifest.json hashes every file, so
+# checkout must never rewrite its line endings.
+packages/cli/knowledge/** -text
+# FORMA-379: forma add page's golden diffs are compared byte for byte with the
+# CLI's stdout; their context lines end in spaces on purpose.
+packages/cli/tests/goldens/** text eol=lf -whitespace

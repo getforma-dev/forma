@@ -1,6 +1,7 @@
 import { parse } from '@babel/parser';
 import _traverse, { type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
+import { neverReassigned } from './binding';
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
 /** A finite entry rewrite must never guess about a used return or side effect. */
@@ -19,7 +20,7 @@ export function refuseEntry(file: string, node: t.Node, detail: string): never {
 export function isCoreCall(path: NodePath<t.CallExpression>, exported: string): boolean {
   if (!t.isIdentifier(path.node.callee)) return false;
   const binding = path.scope.getBinding(path.node.callee.name), declaration = binding?.path.node;
-  if (!binding?.constant || !t.isImportSpecifier(declaration) || declaration.importKind === 'type') return false;
+  if (!neverReassigned(binding) || !t.isImportSpecifier(declaration) || declaration.importKind === 'type') return false;
   const name = t.isIdentifier(declaration.imported) ? declaration.imported.name : declaration.imported.value;
   const owner = binding.path.parentPath?.node;
   return name === exported && t.isImportDeclaration(owner) && owner.importKind !== 'type'
@@ -47,7 +48,7 @@ export function inspectEntryMounts(source: string, file: string): EntryMount | u
           for (const reference of binding?.referencePaths ?? []) {
             if (erased(reference)) continue;
             const member = reference.parentPath?.node;
-            if (!binding?.constant || !(t.isMemberExpression(member) || t.isOptionalMemberExpression(member))
+            if (!neverReassigned(binding) || !(t.isMemberExpression(member) || t.isOptionalMemberExpression(member))
               || member.object !== reference.node) refuseEntry(file, reference.node,
               'a core namespace may only use known non-mount members in a native entry; do not alias, destructure, export or pass the namespace');
             const name = member.computed ? (t.isStringLiteral(member.property) ? member.property.value : undefined)
@@ -65,7 +66,7 @@ export function inspectEntryMounts(source: string, file: string): EntryMount | u
         const binding = path.scope.getBinding(specifier.local.name);
         for (const reference of binding?.referencePaths ?? []) {
           if (erased(reference)) continue;
-          if (!binding?.constant || !reference.parentPath?.isCallExpression()
+          if (!neverReassigned(binding) || !reference.parentPath?.isCallExpression()
             || reference.parentPath.node.callee !== reference.node) refuseEntry(file, reference.node,
             'the core mount import must be called directly as the compile-time root; do not alias, pass, export or optionally call it');
         }

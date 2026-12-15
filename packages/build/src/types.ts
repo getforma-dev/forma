@@ -148,7 +148,10 @@ export interface BuildConfig {
    * Also write every SSR diagnostic as JSON to this path (relative to the
    * working directory), whether or not the build fails: the machine-readable
    * report an agent can act on (N12). It must be outside `outputDir`, which
-   * the build replaces whole and serves.
+   * the build replaces whole and serves. When unset, the environment variable
+   * `FORMA_DIAGNOSTICS_JSON=<path>` asks for the same report (an empty value is
+   * unset); a value set here wins. In watch mode the report is rewritten after
+   * every rebuild, failed or not, by renaming a complete file over it.
    */
   diagnosticsJson?: string;
   /**
@@ -255,6 +258,12 @@ export interface BuildDiagnostic {
   fix: string;
   /** BUILD-403: the composition chain from the page down. */
   chain?: BuildDiagnosticChainLink[];
+  /**
+   * The code's documentation: `https://getforma.dev/docs/<major.minor>/diagnostics/#<code lowercased>`,
+   * under `@getforma/build`'s own version (FORMA-383, F3). Set on every
+   * diagnostic the build reports; optional so a hand-made one still type-checks.
+   */
+  docs?: string;
 }
 
 export interface BuildResult {

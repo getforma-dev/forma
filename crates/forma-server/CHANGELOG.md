@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- FORMA-384: optional `json` feature (off by default; turns on forma-ir's).
+  `RenderError`, `IrLoadError`, `HeadLinkError` and `FrameError` implement
+  `serde::Serialize` and gain `to_json()`, one line with stable fields: `code`,
+  `family`, `message` (the `Display` text), `route`, `prop_path`, `ts`, `rust`,
+  plus `component_path` and `errors` (RenderError), `ir_file` (IrLoadError), and
+  `rel` and `href` (HeadLinkError). The `Display` text is unchanged.
+
 - FORMA-246: exercise the named composition canvas through derived nested/enum PageProps, bind/finalize, all fixture values and the full nonce/CSP/no-store PageResponse.
 
 Current source prepares **3.2.0-rc.3**, which is not yet published. Stable

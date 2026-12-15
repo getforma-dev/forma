@@ -482,7 +482,7 @@ const config: BuildConfig = {
     dashboard: "src/dashboard/app.tsx",
   },
   // strict: true,                   // Legacy no-op: 3.0 always refuses unsupported SSR
-  // diagnosticsJson: "ssr-diagnostics.json", // Also write them as JSON, outside outputDir
+  // diagnosticsJson: "ssr-diagnostics.json", // Also write them as JSON, outside outputDir (or FORMA_DIAGNOSTICS_JSON=<path>)
   // previousDist: "../previous-release/dist", // Keep the live release's assets for open tabs; see "Retention"
   // security: true,                  // This release fixes a vulnerability: retain nothing (or FORMA_SECURITY_RELEASE=1)
   previewFrame: false,                // true: write core's frame runtime, minified, as forma-runtime.js (forma-server's PageResponse::frame)
@@ -703,9 +703,16 @@ The direct compiler plugin applies the same gate.
 behavior. The build reads no command-line flags. A watch rebuild that fails keeps
 the page's last good product, then publishes normally after the source is fixed.
 
+A refusal's message ends with two links: the catalogue on GitHub
+(`packages/compiler/docs/subset.md`) and the diagnostics page for this release,
+`https://getforma.dev/docs/<major.minor>/diagnostics/`. Both stay until the
+GitHub link is dropped.
+
 `diagnosticsJson: "<path>"` writes `{ version, strict: true, diagnostics }`, including
 on failure. Each diagnostic carries `code`, `severity`, `page`, `file`, `line`,
-`column`, `message`, `why` and `fix`. Its path must be outside `outputDir`, including
+`column`, `message`, `why`, `fix` and `docs`, the code's page,
+`https://getforma.dev/docs/<major.minor>/diagnostics/#<code lowercased>`; so does each
+diagnostic in `result.diagnostics` and a refusal's `error.diagnostics`. The report's path must be outside `outputDir`, including
 through symlinks, hard links to files in `outputDir` included: the report is written to a
 new file beside the path and renamed over it, so an existing file (a hard-linked one too)
 is replaced and never written through (a report path that is a symbolic link to a file keeps the link and replaces its target; one that is a symbolic link to nothing is replaced by the report; a FIFO or device such as `/dev/null` is written in place; a report in a directory the build cannot write to fails with `EACCES`). An NFC and an NFD spelling of the same name
@@ -713,6 +720,23 @@ is replaced and never written through (a report path that is a symbolic link to 
 symbolic link to nothing is refused up front, naming the link and its missing target.
 Additive report fields do not change the schema version;
 renaming, removing or changing a field's meaning does.
+
+Without editing the build script, set `FORMA_DIAGNOSTICS_JSON=<path>` in the
+environment of the process that calls `build()`: when the config leaves
+`diagnosticsJson` unset, the build writes the same report to that path, resolved
+against the working directory and checked like `diagnosticsJson` (a refusal names
+the variable). An empty value counts as unset, and a `diagnosticsJson` in the
+config, `""` included, wins over the variable.
+
+```sh
+FORMA_DIAGNOSTICS_JSON=ssr-diagnostics.json npx tsx build.ts
+```
+
+In watch mode the report is first written once every page has compiled, also when a
+page fails and holds back the dev manifest, and then rewritten after every rebuild,
+successful or failed, so it describes the sources as they are now. Each rewrite
+renames a complete file over the report, so a reader never sees a partial one; a
+rewrite that fails is printed and the next rebuild tries again.
 
 Use a registered `browserOnly()` component for an explicitly browser-rendered
 subtree, or `ssr: false` on an entry for a whole browser-only route. An unsupported

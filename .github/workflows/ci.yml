@@ -72,7 +72,7 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The crates' workspace and the e2e lanes' own (e2e/Cargo.toml).
           workspaces: |
@@ -302,6 +302,53 @@ jobs:
       # through npm's .cmd shim.
       - run: node packages/build/scripts/test-raw-lint-bin.mjs
 
+  # @getforma/cli (FORMA-374, agent tooling plan step 1.1) is outside the root
+  # workspaces until 3.3.0 (plan D12): its own npm-shrinkwrap.json, its own
+  # install, on the three operating systems its users run agents on and the
+  # published packages' Node 22 floor beside Node 24. The suite runs bin/forma.js
+  # itself, so the LF launcher and the realpath containment are exercised on
+  # Windows too; both agents-block texts are checked against their budgets.
+  # Locally the knowledge check takes about 2s.
+  cli:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [22, 24]
+    runs-on: ${{ matrix.os }}
+    # Locally: install 5s, build 2s, suite 2s. The slow suite's verify tests
+    # build three scaffolded apps with cargo (one shared target dir; about 15 s
+    # cold locally, several minutes on a cold Windows runner), so 40 bounds it.
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: packages/cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: packages/cli/npm-shrinkwrap.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # Step 1.6 (plan D41): knowledge/3.2.0 is committed and must be the
+      # byte-identical regeneration of tag v3.2.0, which the suite reads too.
+      # The checkout is shallow and tagless, so fetch that one tag first.
+      - run: git fetch --no-tags --depth=1 origin +refs/tags/v3.2.0:refs/tags/v3.2.0
+      - run: npm run bundle-knowledge -- --tag v3.2.0 --check
+      - run: npm test
+      # forma check and forma verify on the published 3.2.0 templates,
+      # scaffolded and installed in a temp directory (registry access; verify
+      # also needs the runner's cargo and crates.io).
+      - run: npm run test:slow
+      - run: node scripts/check-block.mjs
+      - run: node scripts/check-block.mjs --v0
+
   # The crates on Windows, as forma's CI ran them: ksx Studio, the first
   # consumer planned for release, is a Windows app.
   windows-rust:
@@ -316,7 +363,7 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: windows
       - run: cargo fmt --all --check
@@ -340,7 +387,7 @@ jobs:
         with:
           toolchain: stable
           targets: i686-unknown-linux-gnu
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: i686
       - name: Install 32-bit toolchain
@@ -366,7 +413,7 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release
       - run: cargo clippy --locked -p forma-server --all-targets --all-features --release -- -D warnings
@@ -402,12 +449,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
         with:
           toolchain: ${{ matrix.rust }}
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # An MSRV toolchain produces incompatible artifacts; keying by crate
           # AND version stops the legs evicting each other's cache.
           key: msrv-${{ matrix.crate }}-${{ matrix.rust }}
       - run: cargo check -p ${{ matrix.crate }} --all-targets --locked
+      - name: Check forma-ir's json feature at the declared MSRV
+        if: matrix.crate == 'forma-ir'
+        run: cargo check -p forma-ir --all-targets --features json --locked
       - name: Check all optional server features at the declared MSRV
         if: matrix.crate == 'forma-server'
         run: cargo check -p forma-server --all-targets --all-features --locked
@@ -437,7 +487,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install reviewed cargo-deny from its release lockfile
         run: cargo install cargo-deny --version 0.20.2 --locked
       - name: Fresh advisory data, locked root and e2e graphs
@@ -461,7 +511,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: patch-is-live
       - name: forma-server must resolve forma-ir from this workspace

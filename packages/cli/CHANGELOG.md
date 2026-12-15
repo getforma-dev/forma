@@ -1,0 +1,213 @@
+# Changelog
+
+[Install the current CLI](https://github.com/getforma-dev/forma/tree/main/packages/cli#install)
+or [try the repairs page tutorial](https://getforma.dev/docs/3.2/agents/).
+The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
+
+## [Unreleased]
+
+- Document the page and island workflow, five MCP tools, client setup,
+  static diagnostics and the scope of full verification.
+
+## [3.2.3]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.3) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.3/packages/cli)
+
+- Preview a server-rendered page with `forma add page repairs --route /repairs`.
+  Review the TSX component, build entries, Rust props, binding, route and
+  handler in one diff. Use `--props "theme:String,count:u32"` for typed
+  fields or `--island Toggle` to add an island at the same time.
+- Add an interactive starting point to an existing page with
+  `forma add island ArrivalCount --page repairs`.
+- Both commands preview by default. Add `--write` to apply the changes
+  and run `forma check`. A failed check leaves the written files in place.
+  `CLI-004` explains an ambiguous edit and supplies a snippet when possible.
+  `CLI-012` directs browser pages and router layouts to a recipe.
+- Ask an agent for the same preview with `scaffold`, the fifth read-only
+  MCP tool. It has no write option.
+
+## [3.2.2]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.2) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.2/packages/cli)
+
+- Introduce `forma mcp`, a local server with four read-only tools. Use
+  `info` to inspect the app, `check` to find issues, `explain` to look up
+  diagnostics and `docs` for bundled guides. Use `--docs-only` to limit
+  responses to diagnostic explanations and documentation.
+- Set up Claude Code, Cursor or VS Code with `forma agents --client`.
+  Codex and Claude Desktop get an entry to add to user configuration.
+  Approval, trust and autostart settings stay under your control.
+- Support `--skill` for Codex, Cursor and VS Code as well as Claude Code.
+- Reply to invalid JSON and invalid JSON-RPC requests with a standard error
+  and a null ID. The connection can accept the next valid request.
+
+## [3.2.1]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.1) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.1/packages/cli)
+
+The first release introduced the `forma` command. The install examples
+below reproduce that release. For MCP use 3.2.2 or later, and for page and
+island previews use 3.2.3 or later.
+
+- Explain answers the CLI’s own diagnostics before npm install and during a version mismatch. Runtime diagnostics still use the app’s version-matched knowledge.
+
+- Verify identifies redirects it did not follow, the server’s working directory, and the scope of a busy verification resource. When the only build script emits a browser shell for a server-rendered page, its repair step names the required SSR configuration. A dropped trailing URL space is identified at the skipped route.
+- Rust and TypeScript availability messages identify usable toolchain repairs. Workspace members explain why their crate versions were not compared even before Cargo writes a lockfile.
+- Info reports an overlapping registered Rust route pattern as unknown. Check and verify translate esbuild byte columns to source columns, including a first-line byte order mark. An unknown column is reported as 0.
+- A stale Forma install gets the appropriate npm repair when the existing lock or the app’s declared range rules out the installed minor. Before recommending `npm ci`, Forma checks the resolved versions against the current declarations, with `npm-shrinkwrap.json` taking precedence.
+
+- `forma check` reports CHECK-001 when a declared page entry is a directory or its path goes through a dangling link or link loop. It names the entry and exits 2.
+
+- `forma check` reports a syntax error in `build.ts` as CHECK-103 at its line and column and exits 2. A valid dynamic page configuration still gets a CHECK-103 note.
+
+- Verify reads tracing diagnostics from either server stream, including apps that send request errors to stderr.
+
+- Check keeps its flags when returning to the first page. An agents repair command now starts in the app’s npm folder. CLI-002, CLI-019 and CHECK-001 describe unresolved paths, read or write permissions, and both browser and SSR entries.
+
+- Check and verify findings for CLI, CHECK and VERIFY codes now include the matching `forma explain` command.
+
+- After an interrupted npm installation leaves part of the CLI missing, the printed recovery command reinstalls the dependencies in the project that owns the CLI. If that project has no npm lockfile, the command creates one before reinstalling.
+
+- When Forma packages are missing, the CLI recommends `npm install` if the app has no npm lockfile.
+  With `package-lock.json` or `npm-shrinkwrap.json` in the install directory it recommends `npm ci`.
+  The same rule applies when `forma agents` needs the app's declared CLI (BB-207).
+
+### Reproduce the 3.2.1 setup
+
+In an app made with `@getforma/create-app` 3.2.0, install the CLI in `admin/`.
+
+```sh
+npm i -D -E @getforma/cli@3.2.1
+npx --offline --no-install @getforma/cli agents --client claude
+```
+
+Or start a new app with it:
+
+```sh
+npx -y @getforma/cli@3.2.1 new my-app --template minimal --agents claude
+```
+
+It needs Node.js 22 or later. `forma verify full` also needs cargo.
+
+The package is published with npm provenance and carries an
+`npm-shrinkwrap.json`, so its dependencies install at the versions it was
+tested with.
+
+### The commands
+
+- `forma info` shows the app: its root, the Forma versions, the pages with
+  their routes and rendering modes, the Rust props structs and the navigation
+  groups.
+- `forma check` checks the app without running it. It runs the compiler,
+  lint checks and TypeScript, and reports each finding's location when available.
+- `forma verify build` runs the frontend build and reports its findings.
+- `forma verify full` builds the frontend, runs `cargo build --locked`, starts
+  the server and requests each route of build.ts that has no parameter. It is
+  the done command.
+- `forma explain <CODE>` gives the meaning and next step for a diagnostic.
+  It includes examples when the catalogue or bundled fixtures supply them.
+- `forma docs` reads the Forma 3.2 docs and eight recipes bundled with the
+  CLI, with no network.
+- `forma agents` writes the Forma rules for coding agents into `AGENTS.md`,
+  and an `@AGENTS.md` line into `CLAUDE.md`.
+- `forma new` creates an app from a 3.2.0 template.
+- MCP support starts in 3.2.2. The 3.2.1 CLI writes no MCP configuration.
+
+### The done rule
+
+The work is done only when
+`npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`.
+A clean `forma check` is not done: only `verify full` builds the app, starts
+its server and requests the routes of build.ts that have no parameter. Open a
+route with a parameter (such as `/blog/:slug`), and the other routes of
+`src/main.rs`, yourself.
+
+### What to know
+
+**Every command**
+
+- The CLI's minor is the app's Forma minor. 3.2.x works on an app that pins
+  Forma 3.2.x and refuses any other with `CLI-001`, giving the install line
+  that matches.
+- When the app has another version of the CLI installed, the command hands
+  over to that one (except `forma mcp`, which never does).
+- Exit statuses: 0 clean, 1 the tool failed, 2 error findings or a refusal,
+  3 the environment is wrong. Notes and warnings never change the status.
+- Use `forma explain` to look up a refusal code. The README lists the
+  CLI codes and their next steps.
+- `--json` gives machine output, `--help` lists a command's flags.
+- Text read from the app (names, paths, log lines) is cleaned before it is
+  printed. JSON replaces unpaired UTF-16 surrogates with U+FFFD. File locations are shown in
+  full, and paged results include a cursor to continue.
+- Never run `npx forma` or install `forma`: that unscoped npm package is not
+  Forma.
+
+**forma info**
+
+- A page declared server-rendered but built in browser mode is flagged
+  `CLI-007`, with the build line that fixes it. The exit status stays 0.
+- The Rust side is read as text and never built. When it cannot be read for
+  sure, the answer says `unknown`. For a page with multiple routes, the
+  report checks each route and lists the ones the Rust app does not serve.
+
+**forma check**
+
+- `admin/build.ts` is read, never run. Each page goes through the app's own
+  compiler and esbuild.
+- When the installed Babel version prevents the Forma 3.2 compiler from
+  building a page, the suggested npm command preserves a Babel dependency
+  that the app declares itself.
+- `--no-types` skips the TypeScript layer.
+- `--log <file|->` reads a captured server log and reports its BIND, LOAD,
+  RENDER and other coded lines, the same way `verify full` does.
+- A page that cannot be built in time, or reads a file that is not a plain
+  file, is skipped with an info line, never a false finding.
+
+**forma verify**
+
+- The first run of `verify full` compiles Rust: allow 10 minutes, or run it
+  in the background. The default time limit is 540 seconds (`--timeout`).
+- It runs the app's `main()`. Never run it with production credentials in the
+  environment.
+- The server must listen on loopback only (`CLI-008`).
+- One verify runs at a time in an app. A second refuses with `CLI-013`, naming
+  the running one.
+- A `target/` copied from another folder is rebuilt, so the binary never
+  serves another folder's build.
+- `FORMA_CLI_NO_EXEC=1` turns verify off (`CLI-005`).
+
+**forma explain**
+
+- It covers every BUILD, Rust and `FORMA_E_*` code of Forma 3.2.0, and the
+  CLI's own codes, in at most 1,500 characters.
+- An unknown code gets the nearest known code as its next line.
+
+**forma docs**
+
+- `forma docs` lists the documents; `forma docs <slug>[#<anchor>]` reads one
+  or one section; `--search <words>` searches them.
+- `forma docs recipes` lists the recipes: add-page, add-island,
+  add-prop-field, add-layout, form-post, browser-page, testing and deploy.
+
+**forma agents**
+
+- It writes only between its markers in `AGENTS.md`, so the rest of the file
+  stays as it is. A second run changes nothing.
+- `--check` writes nothing and exits 2 when the files are missing or stale.
+- If the lockfile calls for a newer CLI than the one running, the command
+  reports the stale install and leaves the agent files in place.
+- `--skill` installs the `forma-stack` project skill in `.claude/skills/`
+  for Claude Code or `.agents/skills/` for Codex.
+- All files are written, or none: a file it cannot write refuses before any
+  change. It refuses to write through a symlink or a hard link (`CLI-017`).
+
+**forma new**
+
+- `--template` takes `minimal`, `native-router` or `dashboard`.
+- An existing folder is refused (`CLI-018`) and left untouched.
+- `--agents <client>` writes the agent files too.
+
+The first fourteen bug bash rounds covered the packed CLI on Forma 3.2.0 apps.

@@ -2,10 +2,17 @@
 
 ## Current source
 
-[getforma-dev/forma](https://github.com/getforma-dev/forma) owns all seven 3.x
-packages. `packages/` contains the four npm packages, `crates/` the three Rust
-crates, `e2e/` the cross-package fixtures, and `scripts/` the verification and
-release tooling. Package/crate READMEs are the entry points for their APIs.
+[getforma-dev/forma](https://github.com/getforma-dev/forma) contains the eight
+coordinated Forma 3.2.0 framework packages. Five npm packages live in
+`packages/` and three Rust crates in `crates/`. Cross-package fixtures live
+in `e2e/`, and verification and release tooling in `scripts/`. Each package
+and crate has its own README.
+
+[`packages/cli`](../packages/cli/README.md) ships separately as
+[`@getforma/cli` 3.2.3](https://www.npmjs.com/package/@getforma/cli/v/3.2.3).
+It contains the `forma` command, the project MCP server and the managed
+`AGENTS.md` block. It stays outside the root npm workspaces until 3.3.0,
+with its own `npm-shrinkwrap.json` and CI job.
 
 ## Public documentation and internal records
 

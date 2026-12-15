@@ -10,7 +10,7 @@ go next*. Everything with depth is here.
 | [API.md](API.md) | `h()`, signals, control flow, stores, components, context, async, portals — the whole programmatic surface, including the four unsanitized escape hatches |
 | [HTML-RUNTIME.md](HTML-RUNTIME.md) | The zero-build `data-*` runtime: every directive, and the CSP-safe expression grammar with its limits |
 | [ISLANDS.md](ISLANDS.md) | Hydrating server-rendered HTML: getting props in, seeding signals from server data, keyed list adoption, triggers, disposal |
-| [CDN-AND-EXPORTS.md](CDN-AND-EXPORTS.md) | Which build to load from a CDN, and what each subpath export contains |
+| [CDN-AND-EXPORTS.md](CDN-AND-EXPORTS.md) | How to [open a page offline](CDN-AND-EXPORTS.md#open-an-html-file-offline), choose a CDN build or import a package subpath |
 | [COMPARISONS.md](COMPARISONS.md) | Coming from React (and the one habit to break), and how this differs from Solid |
 | [STABILITY.md](STABILITY.md) | Shipped APIs, experimental compatibility, and removed entry points |
 

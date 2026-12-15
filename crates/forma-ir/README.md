@@ -93,6 +93,16 @@ renames, optional direction, integer bounds and signed epoch-millisecond dates.
 `props::encode_props` is a one-shot convenience that also performs the comparison;
 servers should retain a binding and rebind only when the module changes.
 
+### JSON refusals (`json` feature)
+
+With `features = ["json"]` (off by default), `props::PropsError` implements
+`serde::Serialize` and `PropsError::to_json()` returns one line of JSON with
+stable fields: `code`, `family`, `message` (the `Display` text), `route`
+(`null` before binding), `prop_path` (`""` for the props root), and `ts` and
+`rust`, each `{"file", "line", "col"}` or `null`. A bind error carries both
+locations. The `Display` text does not change. The full field list is in
+[docs/DIAGNOSTICS.md](../../docs/DIAGNOSTICS.md#rust-refusals-as-json-forma-384).
+
 ## When You Need This
 
 - **Building your own server** (not Axum) — parse IR and generate HTML yourself

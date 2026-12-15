@@ -2,6 +2,7 @@ import type { Metafile } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { coreOf } from './preview-frame.js';
+import { diagnosticDocsUrl } from './diagnostics.js';
 import type { BuildDiagnostic } from './types.js';
 
 /** Inspect code actually retained by the bundler, including minified/split output. */
@@ -27,5 +28,6 @@ export function duplicateCoreDiagnostic(graphs: readonly Metafile[]): BuildDiagn
     message: `The build contains ${roots.size} physical copies of @getforma/core: ${copies.join('; ')}`,
     why: 'Each copy has independent reactive state and Trusted Types policy initialization, even when their versions match.',
     fix: 'Deduplicate core, use it as a library peer dependency, and make every entry resolve one physical package.',
+    docs: diagnosticDocsUrl('BUILD-816'),
   };
 }

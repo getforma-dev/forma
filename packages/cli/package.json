@@ -1,0 +1,65 @@
+{
+  "name": "@getforma/cli",
+  "version": "3.2.3",
+  "description": "The forma command for Forma Stack applications and the coding agents that work in them.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "forma": "bin/forma.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "knowledge",
+    "templates",
+    "skills",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "npm-shrinkwrap.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getforma-dev/forma.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://getforma.dev",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build-launcher.mjs --check && tsup",
+    "build:launcher": "node scripts/build-launcher.mjs --write",
+    "test": "npm run build && vitest run",
+    "check:block": "node scripts/check-block.mjs && node scripts/check-block.mjs --v0",
+    "check:skill": "node scripts/check-skill.mjs",
+    "check:recipes": "node scripts/check-recipes.mjs",
+    "bundle-knowledge": "node scripts/bundle-knowledge.mjs",
+    "test:slow": "vitest run --config vitest.slow.config.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.18",
+    "@getforma/create-app": "3.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22.20.1",
+    "esbuild": "0.28.1",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "esbuild": "0.28.1",
+    "vite": "7.3.7"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "fsevents": false
+  }
+}
