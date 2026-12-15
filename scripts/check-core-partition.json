@@ -1163,7 +1163,7 @@
       },
       {
         "file": "src/http/__tests__/fetch.test.ts",
-        "sha256": "bf72c9a22338bfd613cc18f87f79fb09c330651e2c0fe0e30ebae62f112a4e84",
+        "sha256": "147aedfedd0393a5a8aea5e5e9b0d88bd15ebd9ddd464c4d1ccc0b0eb132817b",
         "phase": "overlap",
         "reason": "Uses a stubbed fetch, isolated globals and controlled timers. No external requests or wall-clock thresholds."
       },

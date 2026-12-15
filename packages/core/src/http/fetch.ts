@@ -83,22 +83,26 @@ export function createFetch<T>(
     let finish!: () => void;
     const stopped = new Promise<void>(resolve => { finish = resolve; });
     const cancel = () => {
+      clearTimeout(timeoutId);
       finish();
       controller.abort();
     };
-    const previous = cancelCurrent;
-    cancelCurrent = cancel;
-    previous?.();
-    if (signal.aborted) return;
-
     const timeoutId = setTimeout(() => {
       if (signal.aborted) return;
       cancel();
       if (cancelCurrent === cancel) setError(timeoutError(timeoutMs));
     }, timeoutMs);
 
+    const previous = cancelCurrent;
+    cancelCurrent = cancel;
     try {
+      // The previous request's abort listeners can synchronously call abort or refetch.
+      // Verified by: src/http/__tests__/fetch.test.ts > "an abort listener can cancel the replacement before its fetch starts"
+      // Verified by: src/http/__tests__/fetch.test.ts > "a nested refetch from an abort listener owns the loading state"
+      previous?.();
+      if (signal.aborted) return;
       setLoading(true);
+      if (signal.aborted) return;
       setError(null);
 
       const resolvedURL = resolveURL();
