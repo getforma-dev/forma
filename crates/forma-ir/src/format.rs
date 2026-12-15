@@ -631,6 +631,59 @@ impl IrError {
 }
 impl std::error::Error for IrError {}
 
+/// One-line JSON for a loader refusal, behind the `json` feature (FORMA-384).
+/// The same stable keys as every other refusal (`docs/DIAGNOSTICS.md`):
+/// `code`, `family`, `message` (the `Display` text), and `null` for `route`,
+/// `prop_path`, `ts` and `rust`, which an `IrError` never has.
+#[cfg(feature = "json")]
+impl serde::Serialize for IrError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        struct IrErrorJson<'a> {
+            code: &'a str,
+            family: &'a str,
+            message: String,
+            route: Option<()>,
+            prop_path: Option<()>,
+            ts: Option<()>,
+            rust: Option<()>,
+        }
+        let code = self.code();
+        IrErrorJson {
+            code,
+            family: crate::props::json::family(code),
+            message: self.to_string(),
+            route: None,
+            prop_path: None,
+            ts: None,
+            rust: None,
+        }
+        .serialize(serializer)
+    }
+}
+
+#[cfg(feature = "json")]
+impl IrError {
+    /// The refusal as one line of JSON: `code` (a `LOAD-` code), `family`,
+    /// `message` (the `Display` text), and `route`, `prop_path`, `ts` and
+    /// `rust`, always `null`. Requires the `json` feature.
+    pub fn to_json(&self) -> String {
+        // Only string keys and plain values: serializing cannot fail.
+        serde_json::to_string(self).unwrap_or_else(|_| {
+            serde_json::json!({
+                "code": self.code(),
+                "family": crate::props::json::family(self.code()),
+                "message": self.to_string(),
+                "route": null,
+                "prop_path": null,
+                "ts": null,
+                "rust": null,
+            })
+            .to_string()
+        })
+    }
+}
+
 /// Validated FMIR v3 header (24 bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IrHeader {

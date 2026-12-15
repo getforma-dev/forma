@@ -4,6 +4,12 @@
   "groups": {
     "unit": [
       {
+        "file": "src/__tests__/browser-storage-environment.test.ts",
+        "sha256": "7cac716837ed42431c83a09a24641cb1f2da0cc059847372eb5dcce0972eb4b5",
+        "phase": "overlap",
+        "reason": "Uses isolated Happy DOM storage and restores globals after each test. No shared filesystem or timing checks."
+      },
+      {
         "file": "src/__tests__/build-artifacts.test.ts",
         "sha256": "2d8014ec6622e79ce4c4bae4bd81e7ce39674e1a00ed96239de53b892449bbd8",
         "phase": "overlap",
@@ -1500,6 +1506,12 @@
         "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
       },
       {
+        "file": "e2e/classic-script.spec.ts",
+        "sha256": "c5c9cc5c0b8928c93f1ff2721737ff3a982ac1cbc806de2c2aaeb006c95a445e",
+        "phase": "overlap",
+        "reason": "Reads built bundles and the guide. Writes only to the per-test output directory and uses an offline browser context."
+      },
+      {
         "file": "e2e/compiled-template-adoption.spec.ts",
         "sha256": "a4e8fb25221f3afcc7666899c76547ce00deea037c3dcfe7dea0e141ba286417",
         "phase": "overlap",
@@ -1694,7 +1706,7 @@
     },
     {
       "file": "packages/core/vitest.config.ts",
-      "sha256": "cc44292d68c39dca2b2fa3e8d4fd805856919dac9bbe4d7acffea7fadb5f642d"
+      "sha256": "ab51e51b22f3a69423acb5694ae4a1785e0ab2c9bafff54c71606c7ed1c8ad8b"
     }
   ]
 }

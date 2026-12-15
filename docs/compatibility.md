@@ -9,6 +9,11 @@ your npm and Cargo locks, and build the server, manifest and browser assets
 together. See the [routing guide](ROUTING.md) and the
 [reader controls](design/router/qualification.md#writerreader-result-and-release-consequence).
 
+The [project CLI](../packages/cli/README.md#install) has a separate
+release line. Pin `@getforma/cli@3.2.3` in a Forma 3.2.0 project and keep
+the eight framework packages at 3.2.0. Run `forma info` to compare versions.
+The CLI checks the major and minor, so a mismatch gives `CLI-001`.
+
 ## Window and upgrade order
 
 For writer W and reader R, accept exactly when

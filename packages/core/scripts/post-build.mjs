@@ -7,7 +7,8 @@
  * 2. Collapses the duplicate `//# sourceMappingURL` footer that tsup appends
  *    when its Rollup tree-shaking pass runs (Rollup emits one, tsup appends
  *    another), so devtools do not fetch each map twice.
- * 3. Copies the CDN-friendly short names.
+ * 3. Wraps the standalone browser ESM as a classic script.
+ * 4. Copies the CDN-friendly short names.
  *
  * Everything here is deterministic and unconditional: there is no
  * "copy X if Y is missing" fallback any more, because a missing tsup output is
@@ -15,6 +16,8 @@
  */
 import { copyFileSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { transformSync } from 'esbuild';
+import { BROWSER_ESM_OUTPUT, BROWSER_GLOBAL_OUTPUT } from './build-defines.mjs';
 
 const REF = '/// <reference path="./jsx.d.ts" />\n';
 
@@ -55,6 +58,22 @@ function dedupeSourceMapComments(dir) {
 
 const deduped = dedupeSourceMapComments('dist');
 console.log(`post-build: collapsed duplicate sourceMappingURL footers in ${deduped} file(s)`);
+
+const notices = ['LICENSE', 'licenses/alien-signals.txt']
+  .map(path => `/*!\n${readFileSync(path, 'utf8').trim()}\n*/`)
+  .join('\n');
+
+// Build both browser APIs from the same export list.
+// Verified by: e2e/classic-script.spec.ts > "the offline guide loads the browser ESM API as window.Forma from disk"
+const classic = transformSync(readFileSync(BROWSER_ESM_OUTPUT, 'utf8'), {
+  sourcefile: BROWSER_ESM_OUTPUT,
+  target: 'es2022',
+  format: 'iife',
+  globalName: 'Forma',
+  banner: `${notices}\n"use strict";`,
+  minifySyntax: true,
+});
+writeFileSync(BROWSER_GLOBAL_OUTPUT, classic.code);
 
 // CDN-friendly short names (prefixed to avoid overwriting tsup ESM output).
 // The IIFE bundles are classic scripts, not modules: `var FormaRuntime = …` is

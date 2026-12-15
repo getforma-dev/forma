@@ -71,6 +71,8 @@ The complete handle boundary catches unwinding request faults, including custom 
 
 The old `try_render`, tuple loader, public IrModules/RenderMode, PageOutput, render_page, caller-nonce renderer and raw config_script are removed. [The previous staged README](../../docs/archive/2026-10-15-bound-render/forma-server-README.md) is preserved for migration context. The maintained minimal and dashboard templates use the current typed-page and explicit Browser APIs. Publication is controlled by the release milestone gates and trusted-publishing workflow.
 
+With `features = ["json"]` (off by default, and it turns on forma-ir's), `RenderError`, `IrLoadError`, `HeadLinkError` and `FrameError` (and forma-ir's `PropsError`) implement `serde::Serialize` and gain `to_json()`, one line of JSON. Every object has `code`, `family`, `message` (the `Display` text), `route`, `prop_path`, `ts` and `rust` (`{"file", "line", "col"}` or `null`); `RenderError` adds `component_path` and `errors` (a RENDER-405's nested bind refusals), `IrLoadError` adds `ir_file`, `HeadLinkError` adds `rel` and `href`. The `Display` text does not change. The field list is in [docs/DIAGNOSTICS.md](../../docs/DIAGNOSTICS.md#rust-refusals-as-json-forma-384).
+
 Use the [declared-props guide](../../docs/DECLARED-PROPS.md) for typed startup and request data, and the [routing guide](../../docs/ROUTING.md) for native navigation and deployment contracts.
 
 Asset serving, opt-in checked service-worker configuration and the named preview frame retain their existing APIs. See their module documentation and [release runbook](../../docs/RELEASING.md).

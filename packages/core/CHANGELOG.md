@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
+  opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
+  Load it with a classic script tag to use the browser module's exports on
+  `window.Forma`. The file includes both license notices and measures 50,153 B
+  gzipped with a new 50,500 B limit. Existing bundle limits are unchanged.
 - `createFetch` now reports a timed-out request through `error()` as an `Error`
   named `TimeoutError` (`Request timed out after N ms`), matching what
   `data-fetch` already does. Before, a timeout was swallowed with intentional

@@ -13,6 +13,7 @@ const publicNames = [
   'COMPILER_WRITER_VERSION', 'DIAGNOSTIC_CATALOGUE', 'FmirContainerError', 'IrEmitContext',
   'baseWriterVersion', 'collectDiagnostics', 'crc32', 'diagnosticEntry', 'dumpFmir',
   'encodeFmirSections', 'formaClientPlugin', 'formaSsrPlugin', 'formatDiagnostic', 'generateRealIr', 'getSsrEntryProducts', 'makeDiagnostic', 'readFmirContainer', 'transformClientTemplates',
+  'PropsSchemaError', 'analyzeReactiveReads', 'analyzeReactiveReadsFrom', 'pagePropsRust', 'readPageProps',
 ].sort();
 function install(dir, members, artifacts) {
   mkdirSync(dir);

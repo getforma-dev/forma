@@ -10,19 +10,47 @@ import subprocess
 
 MIRRORS = Path('/etc/apt/apt-mirrors.txt')
 SOURCES = Path('/etc/apt/sources.list.d/ubuntu.sources')
-ORIGINAL = ('http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+# GitHub-hosted Ubuntu runners run on Azure or AWS (actions/runner-images #15335,
+# 2026-11-17); each cloud lists Canonical's own regional mirror at priority 1.
+CLOUD_MIRRORS = ('http://azure.archive.ubuntu.com/ubuntu/',
+                 'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/')
+
+
+def _layout(cloud_mirror):
+    return (cloud_mirror + '\tpriority:1\n'
             'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
             'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
-PREFERRED = ORIGINAL.replace('priority:1', 'priority:2', 1).replace(
-    'https://archive.ubuntu.com/ubuntu/\tpriority:2',
-    'https://archive.ubuntu.com/ubuntu/\tpriority:1', 1)
+
+
+def _prefer_archive(original):
+    return original.replace('priority:1', 'priority:2', 1).replace(
+        'https://archive.ubuntu.com/ubuntu/\tpriority:2',
+        'https://archive.ubuntu.com/ubuntu/\tpriority:1', 1)
+
+
+ORIGINALS = tuple(_layout(mirror) for mirror in CLOUD_MIRRORS)
+PREFERREDS = tuple(_prefer_archive(original) for original in ORIGINALS)
+ORIGINAL, PREFERRED = ORIGINALS[0], PREFERREDS[0]
+# These additional Ubuntu 24.04 runner layouts require literal LF endings.
+REGIONAL_ORIGINALS = (_layout('http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'),
+                      _layout('http://us-west-2.ec2.archive.ubuntu.com/ubuntu/'))
+REGIONAL_PREFERREDS = tuple(_prefer_archive(original) for original in REGIONAL_ORIGINALS)
+# When the runner's sources name no cloud mirror, GitHub's image script
+# writes no priority-1 line (configure-apt-sources.sh at ubuntu24/20261129.29):
+# the official archive is already the top choice, so the preference is a no-op.
+NO_CLOUD = ('https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+            'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+LF_ONLY = (NO_CLOUD,) + REGIONAL_ORIGINALS + REGIONAL_PREFERREDS
 ACQUIRE_KEYS = ('Acquire::Retries', 'Acquire::http::Timeout', 'Acquire::https::Timeout')
 
 
 def preferred_mirrors(text):
-    if text not in (ORIGINAL, PREFERRED):
-        raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
-    return PREFERRED
+    for original, preferred in zip(ORIGINALS + REGIONAL_ORIGINALS, PREFERREDS + REGIONAL_PREFERREDS):
+        if text in (original, preferred):
+            return preferred
+    if text == NO_CLOUD:
+        return NO_CLOUD
+    raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
 
 
 def validate_host(release_text, runner_environment, system, machine, github_actions):
@@ -67,8 +95,17 @@ def validate_sources(text):
         raise ValueError('Unexpected Ubuntu suites; refusing mirror change')
 
 
+def read_mirrors(path):
+    with path.open() as stream:
+        text = stream.read()
+        # Keep universal newlines only for the original Azure and us-east-2 layouts.
+        if text in LF_ONLY and stream.newlines != '\n':
+            raise ValueError('Unexpected Ubuntu mirror list; refusing to modify it')
+        return text
+
+
 def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
-    before, sources = mirrors.read_text(), sources_file.read_text()
+    before, sources = read_mirrors(mirrors), sources_file.read_text()
     after = preferred_mirrors(before)
     validate_sources(sources)
     # Query only these public numeric settings; never dump proxy/credential config.
@@ -81,7 +118,7 @@ def configure(mirrors=MIRRORS, sources_file=SOURCES, run=subprocess.run):
     if before != after:
         run(['sudo', 'tee', str(mirrors)], input=after, text=True,
             stdout=subprocess.DEVNULL, check=True, timeout=10)
-    if mirrors.read_text() != after or sources_file.read_text() != sources:
+    if read_mirrors(mirrors) != after or sources_file.read_text() != sources:
         raise RuntimeError('Unexpected apt configuration change during mirror preference')
     print('apt mirror preference after:\n' + after, end='', flush=True)
 

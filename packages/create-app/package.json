@@ -14,12 +14,20 @@
     "create-forma-app": "dist/index.js",
     "create-app": "dist/index.js"
   },
+  "types": "./dist/create-app.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/create-app.d.ts",
+      "import": "./dist/create-app.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist/",
     "templates/"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm",
+    "build": "tsup src/index.ts src/create-app.ts --format esm --dts",
     "test": "npm run build && vitest run"
   },
   "dependencies": {

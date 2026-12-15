@@ -53,6 +53,9 @@ pub mod csp;
 mod deprecations;
 // Documented by its own `//!` docs (the preview frame, DR-14 tier (c)).
 pub mod frame;
+// `Serialize` and `to_json()` for the server's refusals (FORMA-384).
+#[cfg(feature = "json")]
+mod error_json;
 /// Typed homes for the page's head: manifest preloads and head links.
 pub mod head;
 /// Loading and version-checking the per-route `.ir` modules at startup.

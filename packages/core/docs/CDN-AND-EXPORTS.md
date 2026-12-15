@@ -55,6 +55,47 @@ The earlier 2.1.0 CDN URLs remain available as historical examples:
 
 Do not use the older release's automatic binding behavior as a 3.x recipe.
 
+## Open an HTML file offline
+
+For a reference page, a field checklist or a demo on a USB drive, keep Forma
+beside the page. The classic script exposes the same exports as
+`forma.esm.js` on `window.Forma`. Browsers such as Chrome can block imports
+of local modules under `file://`. This page uses two ordinary scripts and
+needs no server, bundler or network connection.
+
+**Availability.** This build is new on `main`. The published 3.2.0 package
+does not include it. To try it from a checkout, run `npm ci --ignore-scripts`
+and `npm run build -w packages/core` at the repository root. Copy
+`packages/core/dist/forma.global.js` into a `vendor` folder next to
+`index.html`. Reserve `window.Forma` for this script. Save the example as
+`index.html` and open it directly.
+
+```html
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Offline counter</title>
+  <main id="app"></main>
+  <script src="./vendor/forma.global.js"></script>
+  <script>
+    const { createSignal, h, mount } = window.Forma;
+    mount(() => {
+      const [count, setCount] = createSignal(0);
+      return h("button", { onClick: () => setCount(n => n + 1) },
+        () => `Count: ${count()}`);
+    }, "#app");
+  </script>
+</html>
+```
+
+Click twice to see `Count: 2`. The function that reads `count()` keeps the
+label up to date. Reloading starts a fresh counter. Keep the relative
+`./vendor/` path when moving the folder and load the file as a classic
+script. The separate `formajs-runtime.global.js` exposes `FormaRuntime` for
+markup directives.
+
+Verified by `e2e/classic-script.spec.ts` > "the offline guide loads the browser ESM API as window.Forma from disk"
+
 ## ESM import — modern browsers, no bundler
 
 Use `dist/forma.esm.js`. It is the only ESM artifact a browser can load
@@ -79,12 +120,12 @@ The following import retains the historical 2.1.0 pin. For 3.0.0, copy its
 
 unpkg equivalent: `https://unpkg.com/@getforma/core@2.1.0/dist/forma.esm.js`
 
-> **Do not mix `forma.esm.js` with the npm entry in one app.** It carries its
-> own private copy of the reactive core, so signals, the owner tree and the
-> island registry would be duplicated. Nothing at runtime says so: the
-> production builds, the CDN bundles among them, keep no instance registry
-> (FORMA-021 C3). The development build (`dist/dev/`, the `development` export
-> condition) counts its copies and warns *"Duplicate @getforma/core instance
+> **Load one copy of core per app.** Choose `forma.global.js`,
+> `forma.esm.js` or the npm entry. Each browser bundle carries a private
+> copy of the reactive core. Mixing copies splits signals, the owner tree
+> and the island registry. Production builds keep no instance registry
+> (FORMA-021 C3) and give no warning. The development build (`dist/dev/`,
+> the `development` export condition) counts its copies and warns *"Duplicate @getforma/core instance
 > detected"*, and `@getforma/build` reports two physical copies of core in one
 > build as `BUILD-816`.
 
@@ -97,15 +138,13 @@ unpkg equivalent: `https://unpkg.com/@getforma/core@2.1.0/dist/forma.esm.js`
 | HTML runtime, standard (short alias) | `forma-runtime.js` |
 | HTML runtime, hardened (short alias) | `forma-runtime-csp.js` |
 | Browser ESM — `h()` / signals / islands, no bundler | `forma.esm.js` |
+| [Classic browser core](#open-an-html-file-offline) — `window.Forma` (unreleased) | `forma.global.js` |
 
-Available from `unpkg.com/@getforma/core@VERSION/dist/` and
-`cdn.jsdelivr.net/npm/@getforma/core@VERSION/dist/`. These five are reached by
-URL only — none of them is behind an `exports` subpath, because the IIFE
-bundles are classic scripts that must not go through a module resolver.
-
-All five are production builds, and none has a development twin: a page that
-loads core from a CDN gets none of core's development warnings. The
-[development build](#development-build) is reached through the npm package.
+Published files are available from `unpkg.com/@getforma/core@VERSION/dist/`
+and `cdn.jsdelivr.net/npm/@getforma/core@VERSION/dist/`. Check that the
+version you pin includes the file you need. These production builds are
+loaded by URL. They have no `exports` subpath or development twin. Use
+the npm [development build](#development-build) for development warnings.
 
 One more file sits beside them and is not a CDN script:
 `formajs-frame.global.js`, the preview frame's runtime (FORMA-128). A server
@@ -288,8 +327,9 @@ Verified by `src/__tests__/development-build.test.ts` > "a process that loads th
 
 | Situation | Load |
 |---|---|
-| A single HTML file, no build step | `formajs-runtime.global.js` |
+| A local page with `h()` and signals, opened from disk | `forma.global.js` |
+| An HTML page with `data-*` directives | `formajs-runtime.global.js` |
 | The same, preferring a slightly smaller, tree-shaken bundle | `formajs-runtime-hardened.global.js` |
-| A page with a `<script type="module">` and no bundler | `forma.esm.js` |
+| A served page with a `<script type="module">` and no bundler | `forma.esm.js` |
 | An app with a bundler | `npm install @getforma/core`, import from the package |
 | Server-rendered pages hydrating islands | the npm package, plus [ISLANDS.md](ISLANDS.md) |

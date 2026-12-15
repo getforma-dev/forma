@@ -22,6 +22,10 @@ forma_check_stage() {
     s04)
       step "FMIR shared constants are current"
       node scripts/generate-fmir-constants.mjs --check
+      # FORMA-372: docs/diagnostics-rust.json equals the Rust code literals, and
+      # the one diagnostics JSON is valid on the working tree (and at v3.2.0
+      # when the tag is fetched).
+      node --test scripts/diagnostics-json.test.mjs
       ;;
     s05)
       step "cargo fmt --all --check"

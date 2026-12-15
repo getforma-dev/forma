@@ -1,5 +1,8 @@
 # Changelog
 
+This changelog covers the coordinated framework packages. For `@getforma/cli`
+3.2.1 through 3.2.3, see the [CLI and MCP release notes](packages/cli/CHANGELOG.md).
+
 ## [3.2.0] - 2026-10-27
 
 - Add optional `@getforma/router` for browser routes, generated HTML and typed
@@ -19,6 +22,8 @@
 
 ## [Unreleased]
 
+- Preserve the explanation and anchor of a retired Rust diagnostic when
+  generating a catalogue for a release that emitted it.
 - Guard router-created links with core's existing URL policy, including
   obfuscated executable schemes, while preserving caller-supplied documents.
 - Announce uncertain submission outcomes once and remove the unused
@@ -26,6 +31,39 @@
 - Clarify that native islands and client navigation work together, with explicit
   document boundaries between rendering profiles. Correct current publication
   pointers and the research-map link.
+- Add one diagnostics JSON (FORMA-372): `scripts/diagnostics-json.mjs` joins
+  the compiler's BUILD catalogue, the hand-authored Rust code text in
+  `docs/diagnostics-rust.json` and the `FORMA_E_*` runtime codes, at any ref,
+  with a versioned docs URL per code; a test keeps the Rust text equal to the
+  code literals the crates emit.
+- Record the release and security rules for `@getforma/cli` (FORMA-377):
+  `docs/RELEASING.md` reserves 3.2.N (N≥1) for CLI bridge releases tagged
+  `cli-v3.2.N`, so the runtime's next release is 3.3.0 with no 3.2.x runtime
+  patch, and from 3.3.0 the set is nine packages; `SECURITY.md` states the
+  agent tooling rules A0 to A4 for the `forma` CLI and its MCP server.
+- The one-time `NPM_BOOTSTRAP_TOKEN` reaches `cli-publish` only on the tag
+  `cli-v3.2.1`; every later `cli-v*` tag publishes through trusted publishing
+  (OIDC) only. `docs/RELEASING.md` orders the bootstrap so the admin-only
+  `cli-v*` tag ruleset and the environment's `cli-v*` rule exist before the
+  token, and `cli-bridge` pins Rust 1.93.1 as `cli-qualify` does (FORMA-377).
+- Document every `FORMA_E_*` runtime code (FORMA-388, step 8.8 part 2):
+  `docs/DIAGNOSTICS.md` gains a title, why, fix and documented example for the
+  36 codes it lacked (expression, tiered mount, raw markup, island state,
+  `data-fetch` and service worker), and examples for the 12 it had. A coverage
+  rule (`runtimeCoverageProblems()` in `scripts/diagnostics-json.mjs`, run by
+  the compiler and CLI suites) fails when a code named in `packages/*/src` has
+  no entry, example or diagnostics JSON row with an anchor and explain text.
+- `scripts/diagnostics-json.mjs --ref <tag>` takes each runtime code's presence
+  from the tag's `packages/*/src` and its text from the working tree's
+  `docs/DIAGNOSTICS.md` (D49), as the Rust family does: `--ref v3.2.0` now
+  gives all 48 runtime codes, and the committed `@getforma/cli` knowledge
+  bundle for 3.2.0 is regenerated with them, so `forma explain` resolves each.
+- Each `FORMA_E_*` row of the diagnostics JSON carries an `example` field, the
+  plain text of its documented example (D52; schema unchanged), and
+  `forma explain FORMA_E_X` shows it, cut on whole lines with a pointer to the
+  docs when the answer would pass 1,500 characters. At an older ref the
+  coverage rule checks only that ref's codes (`stale: false`), so a code
+  documented today but absent at the tag is no failure (D49).
 
 RC3 publication completed on 2026-10-27; its
 [dated outcome](docs/release/3.2-RC3-PUBLICATION.md) supplements the unchanged
