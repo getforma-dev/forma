@@ -2,15 +2,22 @@
 
 ## [Unreleased]
 
-Current source prepares **3.2.0-rc.3**, which is not yet published. Stable
-3.1.0 remains available; the coordinated [3.2.0-rc.2 prerelease](https://github.com/getforma-dev/forma/releases/tag/v3.2.0-rc.2)
-is published. The development notes below retain their earlier scope; the RC3
-entry records the new coordinated preparation separately.
+- Distinguish the project CLI’s published JSON output from the source-only
+  scaffolder API and link the CLI and MCP walkthrough.
+- Make create-app safe for agents (FORMA-387): `--json` prints one `forma-create-app/1` result (`dir`, `template`, `versions`, `files`, `next`) on stdout with the human text on stderr; without a TTY a missing project name or `--template` exits 2 naming them instead of prompting; and the package root exports `createApp(options)` with types, which the bin now uses. The git step and interactive prompts with a TTY are unchanged. The build step now reads `<pm> run build` for every package manager, since bare `bun build` is bun's bundler.
 
-- Add the opt-in `native-router` starter with a checked native group, typed Rust owner branches, persistent layout state, history navigation and ordinary no-JavaScript links. The template is included in published RC2; current RC3 source locks are seeds, not a published install receipt.
+## [3.2.0] - 2026-10-27
+
+- Publish the minimal, dashboard and native-router starters in the
+  [coordinated framework release](https://github.com/getforma-dev/forma/releases/tag/v3.2.0).
+  [CLI 3.2.x](https://github.com/getforma-dev/forma/tree/main/packages/cli)
+  uses these templates and ships separately.
+
+### Historical preparation notes
+
+- Add the opt-in `native-router` starter with a checked native group, typed Rust owner branches, persistent layout state, history navigation and ordinary no-JavaScript links. RC2 included the template. RC3 source locks were seeds for qualification.
 - Move dashboard navigation to the browser router adapter, retaining the layout and disposing replaced route content. The minimal starter keeps its existing rendering model.
 - Verify registry signatures and current npm/Rust advisories in all three generated CI workflows before builds, including development dependencies and refusal on an unavailable advisory feed.
-- Make create-app safe for agents (FORMA-387): `--json` prints one `forma-create-app/1` result (`dir`, `template`, `versions`, `files`, `next`) on stdout with the human text on stderr; without a TTY a missing project name or `--template` exits 2 naming them instead of prompting; and the package root exports `createApp(options)` with types, which the bin now uses. The git step and interactive prompts with a TTY are unchanged. The build step now reads `<pm> run build` for every package manager, since bare `bun build` is bun's bundler.
 
 ## [3.2.0-rc.3] - Prepared; publication pending
 
