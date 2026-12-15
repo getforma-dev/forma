@@ -9,6 +9,12 @@ All notable changes to this project will be documented in this file.
   Load it with a classic script tag to use the browser module's exports on
   `window.Forma`. The file includes both license notices and measures 50,153 B
   gzipped with a new 50,500 B limit. Existing bundle limits are unchanged.
+- `createFetch` now reports a timed-out request through `error()` as an `Error`
+  named `TimeoutError` (`Request timed out after N ms`), matching what
+  `data-fetch` already does. Before, a timeout was swallowed with intentional
+  aborts, leaving `data()` and `error()` both null.
+- `createFetch` no longer lets a superseded or aborted request write its late
+  response or failure over the request that replaced it.
 
 ## [3.2.0] - 2026-10-27
 

@@ -464,6 +464,47 @@ createSuspense(
 
 ---
 
+## Loading JSON with `createFetch`
+
+Import `createFetch` from `@getforma/core/http`. It starts a request
+immediately. Pass a URL getter to reload when a signal changes.
+
+```ts
+import { createSignal } from "@getforma/core";
+import { createFetch } from "@getforma/core/http";
+
+const [page, setPage] = createSignal(1);
+const orders = createFetch<string[]>(() => `/orders?page=${page()}`, {
+  base: "https://api.example.com",
+  params: { status: "open" },
+  timeout: 5_000,
+  transform: body => (body as { names: string[] }).names,
+});
+
+setPage(2); // Supersede page 1 and request /orders?page=2&status=open
+```
+
+Read `orders.loading()`, `orders.error()` and `orders.data()` in a reactive
+accessor. A successful response replaces the data. While a new request is
+pending or if it fails, the last success remains available. The initial data
+and error are `null`.
+
+A URL change or `orders.refetch()` cancels the previous request and clears
+the error. For polling, await `orders.refetch()` before scheduling another
+refresh so a slow response gets a chance to complete. Check `orders.error()`
+for failures. Calling `orders.abort()` stops the request silently.
+
+**Unreleased timeout fix.** The deadline covers both the request and the
+JSON body. It defaults to 30 seconds. When it expires, `loading()` becomes
+false and `error()?.name` is `"TimeoutError"`. In 3.2.0 the timeout can leave
+`error()` empty. The fix also discards late results from cancelled requests.
+
+Verified by `src/http/__tests__/fetch.test.ts` > "the deadline settles refetch even if the transport ignores its signal"
+Verified by `src/http/__tests__/fetch.test.ts` > "the deadline also covers a stalled response body and discards late JSON"
+Verified by `src/http/__tests__/fetch.test.ts` > "a superseded request that still resolves never overwrites the newer data"
+
+---
+
 ## SVG and MathML
 
 `h()` creates each element in the namespace the HTML parser gives the server's

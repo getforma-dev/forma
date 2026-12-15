@@ -14,7 +14,12 @@ import { createSignal, internalEffect } from 'forma/reactive';
 export interface FetchOptions<T> extends Omit<RequestInit, 'signal'> {
   base?: string;
   params?: Record<string, string>;
-  timeout?: number; // ms, default 30000
+  /**
+   * Request and response body deadline in milliseconds (default 30000).
+   * On timeout, `error()` receives an `Error` named `TimeoutError`.
+   * Verified by: src/http/__tests__/fetch.test.ts > "a request that outlives its timeout reports a TimeoutError and stops loading"
+   */
+  timeout?: number;
   transform?: (data: unknown) => T;
 }
 
@@ -48,7 +53,7 @@ export function createFetch<T>(
   const [error, setError] = createSignal<Error | null>(null);
   const [loading, setLoading] = createSignal<boolean>(false);
 
-  let currentController: AbortController | null = null;
+  let cancelCurrent: (() => void) | null = null;
 
   /** Resolve the URL string, applying base and params. */
   function resolveURL(): string {
@@ -67,50 +72,62 @@ export function createFetch<T>(
 
   /** Execute a single fetch request. */
   async function execute(): Promise<void> {
-    // Abort any in-flight request
-    if (currentController) {
-      currentController.abort();
-    }
-
-    currentController = new AbortController();
-    const controller = currentController;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timeoutMs = options?.timeout ?? 30_000;
 
-    // Set up timeout
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    // Race both network waits against cancellation, including when the
+    // transport or the response body ignores the signal.
+    // Verified by: src/http/__tests__/fetch.test.ts > "the deadline settles refetch even if the transport ignores its signal"
+    // Verified by: src/http/__tests__/fetch.test.ts > "the deadline also covers a stalled response body and discards late JSON"
+    let finish!: () => void;
+    const stopped = new Promise<void>(resolve => { finish = resolve; });
+    const cancel = () => {
+      clearTimeout(timeoutId);
+      finish();
+      controller.abort();
+    };
+    const timeoutId = setTimeout(() => {
+      if (signal.aborted) return;
+      cancel();
+      if (cancelCurrent === cancel) setError(timeoutError(timeoutMs));
+    }, timeoutMs);
 
-    setLoading(true);
-    setError(null);
-
+    const previous = cancelCurrent;
+    cancelCurrent = cancel;
     try {
-      const resolvedURL = resolveURL();
+      // The previous request's abort listeners can synchronously call abort or refetch.
+      // Verified by: src/http/__tests__/fetch.test.ts > "an abort listener can cancel the replacement before its fetch starts"
+      // Verified by: src/http/__tests__/fetch.test.ts > "a nested refetch from an abort listener owns the loading state"
+      previous?.();
+      if (signal.aborted) return;
+      setLoading(true);
+      if (signal.aborted) return;
+      setError(null);
 
+      const resolvedURL = resolveURL();
       const { base: _base, params: _params, timeout: _timeout, transform, ...fetchInit } =
         options ?? {};
-
-      const response = await fetch(resolvedURL, {
-        ...fetchInit,
-        signal: controller.signal,
-      });
-
+      if (signal.aborted) return;
+      const response = await Promise.race([fetch(resolvedURL, { ...fetchInit, signal }), stopped]);
+      if (!response || signal.aborted) return;
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      const json: unknown = await response.json();
+      const json: unknown = await Promise.race([response.json(), stopped]);
+      if (signal.aborted) return;
       const transformed = transform ? transform(json) : (json as T);
-      setData(transformed);
+      // A transform may itself cancel or replace the request.
+      // Verified by: src/http/__tests__/fetch.test.ts > "a transform that refetches cannot publish the old result"
+      if (!signal.aborted) setData(transformed);
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        // Ignore aborts — they are intentional or timeouts
-        return;
-      }
+      if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       clearTimeout(timeoutId);
-      // Only update loading if this controller is still current
-      if (currentController === controller) {
-        currentController = null;
+      if (cancelCurrent === cancel) {
+        cancelCurrent = null;
         setLoading(false);
       }
     }
@@ -134,11 +151,15 @@ export function createFetch<T>(
     loading,
     refetch: execute,
     abort() {
-      if (currentController) {
-        currentController.abort();
-      }
+      cancelCurrent?.();
     },
   };
+}
+
+function timeoutError(timeoutMs: number): Error {
+  const error = new Error(`Request timed out after ${timeoutMs} ms`);
+  error.name = 'TimeoutError';
+  return error;
 }
 
 // ---------------------------------------------------------------------------

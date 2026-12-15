@@ -1162,6 +1162,18 @@
         "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
       },
       {
+        "file": "src/http/__tests__/fetch.test.ts",
+        "sha256": "147aedfedd0393a5a8aea5e5e9b0d88bd15ebd9ddd464c4d1ccc0b0eb132817b",
+        "phase": "overlap",
+        "reason": "Uses a stubbed fetch, isolated globals and controlled timers. No external requests or wall-clock thresholds."
+      },
+      {
+        "file": "src/http/__tests__/sse-ws-lifecycle.test.ts",
+        "sha256": "79a7f236ea78235ec338f5326c9824ed7335352c412f5d5b961a0768eeae66b3",
+        "phase": "overlap",
+        "reason": "Uses isolated EventSource and WebSocket doubles with controlled timers. No servers or network access."
+      },
+      {
         "file": "src/http/__tests__/ws-reconnect.test.ts",
         "sha256": "5413e18f99d9070b756b7cc3dcbf05cb990fa447d766b96fab1e2f9e189fc792",
         "phase": "overlap",
