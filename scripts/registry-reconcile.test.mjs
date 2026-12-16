@@ -872,6 +872,8 @@ test('derive bootstrap requires one public receipt on the approved host and tagg
     ['wrong filename', f => { f.asset.name = 'release-record.json'; }],
     ['wrong provider digest', f => { f.asset.digest = 'sha256:' + 'a'.repeat(64); }],
     ['wrong provider length', f => { f.asset.size++; }],
+    ['impossible calendar day', f => { f.host.published_at = '2027-02-30T00:00:00Z'; }],
+    ['no time zone', f => { f.host.published_at = '2027-02-10T00:00:00'; }],
     ['backdated record', f => { f.host.published_at = '2026-10-13T00:00:00Z'; }],
     ['moved tag', f => { f.ref.object.sha = 'd'.repeat(40); }],
     ['wrong source', f => { f.source.content = Buffer.alloc(f.bytes.length).toString('base64'); }],
@@ -918,4 +920,18 @@ test('derive bootstrap checks live inventory and downloaded bytes even with the 
     assert.equal(result.verifiedBootstraps.length, 0);
     assert.equal(result.verifiedArchives.length, 8);
   });
+});
+
+test('the current published inventory requires the bootstrap even when both providers omit it', async () => {
+  const { reconcilePublishedInventory } = await import('./registry-reconcile.mjs');
+  const f = deriveBootstrapFixture();
+  const current = () => reconcilePublishedInventory({policy: f.policy, fetchImpl: f.fetchImpl});
+  assert.equal((await current()).passed, true);
+  f.releases.get('getforma-dev/forma').pop();
+  const data = f.metadata.get(f.row.crate);
+  data.versions.pop(); data.meta.total--;
+  const result = await current();
+  assert.equal(result.passed, false);
+  assert.deepEqual(codes(result), ['MISSING_BOOTSTRAP']);
+  assert.equal(result.verifiedArchives.length, 8);
 });
