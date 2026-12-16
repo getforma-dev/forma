@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {reconcile, validatePolicy} from './registry-reconcile.mjs';
+import {reconcile, reconcilePublishedInventory, validatePolicy} from './registry-reconcile.mjs';
 import {validatePublicationRecoveryProof} from './release-publication-recovery.mjs';
 import {actualPlaceholderBytes, placeholderFixture} from './fixtures/provider-placeholder.mjs';
 import {PLACEHOLDER_HOST, PLACEHOLDER_ASSET, PLACEHOLDER_CONTRACT} from './release-provider-placeholder.mjs';
@@ -800,4 +800,137 @@ test('a coordinated v3.2.1 record cannot stand in for the dedicated compiler rel
   assert(codes(result).includes('RECORD_INVALID'));
   assert(result.findings.some(f => f.code === 'MISS_RECORD' && f.name === '@getforma/compiler'));
   assert.equal(result.verifiedArchives.length, 0);
+});
+
+// The crate and inventory receipt are byte-exact. The GitHub host is synthetic.
+// Read the crate as opaque bytes. Never unpack, install or execute the fixture.
+function deriveBootstrapFixture() {
+  const f = fixture('3.2.0', true), repo = 'getforma-dev/forma';
+  const name = 'forma-ir-derive', tag = 'inventory-forma-ir-derive-0.0.0', commit = 'b'.repeat(40);
+  const file = 'forma-ir-derive-0.0.0.crate';
+  const archive = readFileSync(new URL('./fixtures/' + file, import.meta.url));
+  const asset = {id: 127, name: 'forma-ir-derive-0.0.0.inventory.json'};
+  const path = 'docs/release/' + asset.name;
+  const receipt = readFileSync(new URL('../' + path, import.meta.url));
+  const host = release(79, tag, {target_commitish: commit, prerelease: false,
+    published_at: '2026-12-17T12:00:00Z', assets: [asset]});
+  const ref = {ref: 'refs/tags/' + tag, object: {type: 'commit', sha: commit}};
+  const source = {type: 'file', path, encoding: 'base64'};
+  const row = {crate: name, num: '0.0.0', id: 3498916, created_at: '2026-10-14T23:24:56.221192Z',
+    crate_size: 1981, checksum: 'dbac23b36afd9e2aa413369d6e728552452fc8656f81758bfacc0d7c6b9ba892'};
+  f.metadata.get(name).versions.push(row);
+  f.metadata.get(name).meta.total++;
+  f.archives.set(file, archive);
+  f.releases.get(repo).push(host);
+  function replace(bytes) {
+    f.bytes = bytes;
+    Object.assign(asset, {size: bytes.length, digest: 'sha256:' + sha(bytes)});
+    Object.assign(source, {size: bytes.length, content: bytes.toString('base64')});
+  }
+  replace(receipt);
+  f.overrides.push(url => {
+    if (url.pathname === '/repos/' + repo + '/releases/assets/127') return new Response(f.bytes);
+    if (url.pathname === '/repos/' + repo + '/git/ref/tags/' + tag) return jsonResponse(ref);
+    if (url.pathname === '/repos/' + repo + '/contents/' + path && url.search === '?ref=' + commit)
+      return jsonResponse(source);
+  });
+  return Object.assign(f, {asset, host, ref, source, row, archive, file, replace});
+}
+
+test('derive bootstrap verifies the October crate separately from products and qualification', async () => {
+  const f = deriveBootstrapFixture(), result = await run(f);
+  assert.equal(result.passed, true, JSON.stringify(result.findings));
+  assert.equal(result.verifiedArchives.length, 8);
+  assert.equal(result.verifiedProviderPlaceholders.length, 0);
+  assert.equal(result.verifiedBootstraps.length, 1);
+  const [entry] = result.verifiedBootstraps;
+  assert.equal(entry.name, 'forma-ir-derive');
+  assert.equal(entry.version, '0.0.0');
+  assert.equal(entry.sha256, f.row.checksum);
+  assert.equal(entry.bytes, 1981);
+  assert.equal(entry.source.assetSha256, sha(f.bytes));
+  assert.equal(entry.source.recordCommit, f.ref.object.sha);
+  assert.equal(entry.source.recordedAt, f.host.published_at);
+  assert.equal(entry.source.original.publishedAt, f.row.created_at);
+  assert.equal(entry.source.original.producerCommit, null);
+  assert.equal(entry.source.original.workflowRun, null);
+  for (const field of ['qualificationEligible', 'supportEligible', 'performanceBaselineEligible', 'soakEligible'])
+    assert.equal(entry[field], false);
+  const pkg = result.packages.find(p => p.name === entry.name);
+  assert.deepEqual([pkg.versions, pkg.baseline, pkg.verified, pkg.bootstraps], [2, 0, 1, 1]);
+  assert(f.calls.some(c => c.url === 'https://static.crates.io/crates/forma-ir-derive/' + f.file && !c.authorization));
+});
+
+test('derive bootstrap requires one public receipt on the approved host and tagged source', async t => {
+  for (const [label, change] of [
+    ['missing record', f => f.releases.get('getforma-dev/forma').pop()],
+    ['draft', f => { f.host.draft = true; }],
+    ['prerelease', f => { f.host.prerelease = true; }],
+    ['wrong tag', f => { f.host.tag_name = 'inventory-other'; }],
+    ['different repository', f => f.releases.get('getforma-dev/forma-tools').push(f.releases.get('getforma-dev/forma').pop())],
+    ['second asset', f => f.host.assets.push({...f.asset, id: 145})],
+    ['wrong filename', f => { f.asset.name = 'release-record.json'; }],
+    ['wrong provider digest', f => { f.asset.digest = 'sha256:' + 'a'.repeat(64); }],
+    ['wrong provider length', f => { f.asset.size++; }],
+    ['impossible calendar day', f => { f.host.published_at = '2027-02-30T00:00:00Z'; }],
+    ['no time zone', f => { f.host.published_at = '2027-02-10T00:00:00'; }],
+    ['backdated record', f => { f.host.published_at = '2026-10-13T00:00:00Z'; }],
+    ['moved tag', f => { f.ref.object.sha = 'd'.repeat(40); }],
+    ['wrong source', f => { f.source.content = Buffer.alloc(f.bytes.length).toString('base64'); }],
+    ['invented producer', f => {
+      const other = JSON.parse(f.bytes); other.original.producerCommit = 'f'.repeat(40);
+      f.replace(Buffer.from(JSON.stringify(other, null, 2) + '\n'));
+    }],
+    ['unreviewed claim', f => {
+      const other = JSON.parse(f.bytes); other.qualificationEligible = true;
+      f.replace(Buffer.from(JSON.stringify(other, null, 2) + '\n'));
+    }],
+  ]) await t.test(label, async () => {
+    const f = deriveBootstrapFixture(); change(f);
+    const result = await run(f);
+    assert.equal(result.passed, false);
+    if (!['missing record', 'draft'].includes(label)) assert(codes(result).includes('RECORD_INVALID'));
+    assert(result.findings.some(r => r.code === 'MISS_RECORD' && r.name === f.row.crate && r.version === '0.0.0'));
+    assert.equal(result.verifiedArchives.length, 8);
+  });
+});
+
+test('derive recovery rejects a second receipt on another release', async () => {
+  const f = deriveBootstrapFixture();
+  f.releases.get('getforma-dev/forma').push(release(82, 'inventory-duplicate', {assets: [{...f.asset, id: 145}]}));
+  assert(codes(await run(f)).includes('RECORD_INVALID'));
+});
+
+test('derive bootstrap checks live inventory and downloaded bytes even with the reviewed receipt', async t => {
+  for (const [label, code, change] of [
+    ['missing version', 'REGISTRY_MISSING', f => {
+      const data = f.metadata.get(f.row.crate); data.versions.pop(); data.meta.total--;
+    }],
+    ['wrong version ID', 'BOOTSTRAP_METADATA_MISMATCH', f => { f.row.id++; }],
+    ['wrong publication date', 'BOOTSTRAP_METADATA_MISMATCH', f => { f.row.created_at = f.host.published_at; }],
+    ['wrong size', 'BOOTSTRAP_METADATA_MISMATCH', f => { f.row.crate_size++; }],
+    ['wrong checksum', 'HASH_MISMATCH', f => { f.row.checksum = '0'.repeat(64); }],
+    ['changed bytes', 'HASH_MISMATCH', f => { f.archive[0] ^= 1; }],
+    ['archive and checksum both changed', 'HASH_MISMATCH', f => { f.archive[0] ^= 1; f.row.checksum = sha(f.archive); }],
+    ['archive unavailable', 'ARCHIVE_UNREADABLE', f => f.archives.delete(f.file)],
+  ]) await t.test(label, async () => {
+    const f = deriveBootstrapFixture(); change(f);
+    const result = await run(f);
+    assert(result.findings.some(r => r.code === code && r.name === f.row.crate && r.version === '0.0.0'), JSON.stringify(result.findings));
+    assert.equal(result.verifiedBootstraps.length, 0);
+    assert.equal(result.verifiedArchives.length, 8);
+  });
+});
+
+test('the current published inventory requires the bootstrap even when both providers omit it', async () => {
+  const f = deriveBootstrapFixture();
+  const current = () => reconcilePublishedInventory({policy: f.policy, fetchImpl: f.fetchImpl});
+  assert.equal((await current()).passed, true);
+  f.releases.get('getforma-dev/forma').pop();
+  const data = f.metadata.get(f.row.crate);
+  data.versions.pop(); data.meta.total--;
+  const result = await current();
+  assert.equal(result.passed, false);
+  assert.deepEqual(codes(result), ['MISSING_BOOTSTRAP']);
+  assert.equal(result.verifiedArchives.length, 8);
 });

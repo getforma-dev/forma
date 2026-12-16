@@ -303,3 +303,7 @@ packages/cli/knowledge/** -text
 # FORMA-379: forma add page's golden diffs are compared byte for byte with the
 # CLI's stdout; their context lines end in spaces on purpose.
 packages/cli/tests/goldens/** text eol=lf -whitespace
+
+# The inventory comparison hashes the original crate and the reviewed GitHub asset.
+scripts/fixtures/forma-ir-derive-0.0.0.crate binary
+docs/release/forma-ir-derive-0.0.0.inventory.json text eol=lf

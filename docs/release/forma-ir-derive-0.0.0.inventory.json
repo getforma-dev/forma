@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "disposition": "inventory-only",
+  "tag": "inventory-forma-ir-derive-0.0.0",
+  "preparedAt": "2026-12-16T02:14:43Z",
+  "original": {
+    "purpose": "First publication to reserve the crate for trusted publishing. This placeholder exports no macros.",
+    "registryVersionId": 3498916,
+    "publishedAt": "2026-10-14T23:24:56.221192Z",
+    "producerCommit": null,
+    "workflowRun": null
+  },
+  "archive": {
+    "registry": "crates",
+    "name": "forma-ir-derive",
+    "version": "0.0.0",
+    "file": "forma-ir-derive-0.0.0.crate",
+    "bytes": 1981,
+    "sha256": "dbac23b36afd9e2aa413369d6e728552452fc8656f81758bfacc0d7c6b9ba892"
+  },
+  "evidence": {
+    "registry": "https://crates.io/api/v1/crates/forma-ir-derive/0.0.0",
+    "subsequentImport": "https://github.com/getforma-dev/forma/commit/72c2804bfac5e416257fb4fa5319228643f012fd",
+    "rehearsalChecksum": "https://github.com/getforma-dev/forma/blob/bd01d9de517183788dee693f271116d99342e474/docs/release-evidence/a2-published-SHA256SUMS#L3"
+  },
+  "qualificationEligible": false,
+  "supportEligible": false,
+  "performanceBaselineEligible": false,
+  "soakEligible": false
+}

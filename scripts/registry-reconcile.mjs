@@ -31,6 +31,13 @@ const compilerPackage = {
   registry: 'npm', name: '@getforma/compiler', version: '3.2.1', file: 'getforma-compiler-3.2.1.tgz',
   sha256: '42dd70bdc791c22924810bf9bf3593c807d7bda6bece7c3bba7075350d08172d',
 };
+// A retrospective inventory record, never a product release or producer tag.
+// Pin the complete reviewed receipt, including its null producer fields, even
+// if an altered GitHub asset and the file at the tag agree with each other.
+const bootstrapTag = 'inventory-forma-ir-derive-0.0.0';
+const bootstrapAsset = 'forma-ir-derive-0.0.0.inventory.json';
+const bootstrapPath = 'docs/release/' + bootstrapAsset;
+const bootstrapSha256 = '7ecd97a2a1634d67212e050941e51210b1ba2ba387103202b04b31a3a8698493';
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const key = (registry, name, version) => `${registry}:${name}@${version}`;
@@ -82,7 +89,7 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
   // provider. The CLI exposes neither a plan flag nor an environment override.
   recoveryPlanForTagImpl = recoveryPlanForTag }) {
   const report = { schema: 1, startedAt: new Date().toISOString(), passed: false,
-    externalAlertDelivery: 'deferred-L60', findings: [], packages: [], verifiedArchives: [], verifiedProviderPlaceholders: [] };
+    externalAlertDelivery: 'deferred-L60', findings: [], packages: [], verifiedArchives: [], verifiedProviderPlaceholders: [], verifiedBootstraps: [] };
   const finding = (code, message, detail = {}) => report.findings.push({ code, message, ...detail });
   const finish = () => { report.completedAt = new Date().toISOString(); report.passed = report.findings.length === 0; return report; };
   try { validatePolicy(policy); } catch (e) { finding('BASELINE_INVALID', e.message); return finish(); }
@@ -97,6 +104,8 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
         /^\/repos\/getforma-dev\/forma\/actions\/runs\/[1-9][0-9]*(?:\/attempts\/[1-9][0-9]*(?:\/jobs)?)?$/.test(u.pathname) ||
         u.pathname === `/repos/${repo}/git/ref/tags/${PLACEHOLDER_HOST}` ||
         u.pathname === `/repos/${repo}/git/ref/tags/${compilerTag}` ||
+        u.pathname === `/repos/${repo}/git/ref/tags/${bootstrapTag}` ||
+        (u.pathname === `/repos/${repo}/contents/${bootstrapPath}` && /^[a-f0-9]{40}$/.test(u.searchParams.get('ref') ?? '')) ||
         /^\/repos\/getforma-dev\/forma\/git\/tags\/[a-f0-9]{40}$/.test(u.pathname) ||
         (u.pathname === `/repos/${repo}/contents/${PLACEHOLDER_PLAN_PATH}` && /^[a-f0-9]{40}$/.test(u.searchParams.get('ref') ?? '')))));
   }
@@ -227,6 +236,36 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
     addRecord({ registry: plan.registry, name: plan.name, version: plan.version, file: artifactFilename(plan.registry, plan.name, plan.version), sha256: plan.archive.sha256 },
       { ...source, kind: 'provider-placeholder', disposition: plan.disposition, assetId: asset.id, assetSha256: pointer.sha256, planSha256: binding.sha256, hostObservation });
   }
+  async function bootstrapClaim(release, source) {
+    assert.equal(release.prerelease, false, 'bootstrap inventory cannot be a prerelease');
+    assert(Array.isArray(release.assets) && release.assets.length === 1, 'expected one bootstrap receipt');
+    const [asset] = release.assets, limit = Math.min(budget.recordBytes, 4096);
+    assert.equal(asset.name, bootstrapAsset);
+    assert(Number.isSafeInteger(asset.id) && asset.id > 0 && Number.isSafeInteger(asset.size) &&
+      asset.size > 0 && asset.size <= limit, 'invalid bootstrap receipt size/id');
+    const api = 'https://api.github.com/repos/getforma-dev/forma';
+    const bytes = await read(`${api}/releases/assets/${asset.id}`, limit, { asset: true });
+    const digest = authenticateAsset(asset, bytes, limit).sha256;
+    assert.equal(digest, bootstrapSha256, 'bootstrap receipt differs from reviewed inventory');
+    const { original, preparedAt, archive } = JSON.parse(bytes);
+    const recordedAt = new Date(release.published_at);
+    assert.match(release.published_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/, 'expected UTC record time');
+    assert.equal(recordedAt.toISOString().slice(0, 19), release.published_at.slice(0, 19), 'invalid calendar date');
+    assert(recordedAt.getTime() >= Date.parse(preparedAt), 'bootstrap record predates preparation');
+
+    // This lightweight tag identifies the later record, never the October publication.
+    const ref = await json(`${api}/git/ref/tags/${bootstrapTag}`);
+    assert.equal(ref.ref, 'refs/tags/' + bootstrapTag);
+    assert.equal(ref.object?.type, 'commit');
+    const recordCommit = ref.object.sha;
+    assert.match(recordCommit, /^[a-f0-9]{40}$/);
+    assert.equal(recordCommit, release.target_commitish, 'bootstrap tag differs from release target');
+    const file = await json(`${api}/contents/${bootstrapPath}?ref=${recordCommit}`, Math.min(budget.metadataBytes, 16384));
+    assert(file.type === 'file' && file.path === bootstrapPath && file.encoding === 'base64' &&
+      file.size === bytes.length && Buffer.from(file.content, 'base64').equals(bytes), 'tagged bootstrap receipt differs');
+    addRecord(archive, { ...source, kind: 'derive-bootstrap', assetId: asset.id, assetSha256: digest,
+      recordCommit, recordedAt: release.published_at, original, archiveBytes: archive.bytes });
+  }
   async function compilerClaim(release, source) {
     assert.equal(release.prerelease, false, 'compiler patch must be a stable release');
     assert(Array.isArray(release.assets) && release.assets.length === 1, 'compiler patch requires exactly one asset');
@@ -281,6 +320,13 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
           assert(typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)), 'release publication time missing');
           const tag = release.tag_name;
           const source = { repository: repo, releaseId: release.id, tag, url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}` };
+          if (repo === 'getforma-dev/forma' && tag === bootstrapTag) {
+            try { await bootstrapClaim(release, source); }
+            catch (e) { finding('RECORD_INVALID', e.message, source); }
+            continue;
+          }
+          if (tag === bootstrapTag || (Array.isArray(release.assets) && release.assets.some(a => a?.name === bootstrapAsset)))
+            finding('RECORD_INVALID', 'bootstrap inventory on an unapproved host', source);
           const compilerHost = repo === 'getforma-dev/forma' && tag === compilerTag;
           if (compilerHost) {
             try { await compilerClaim(release, source); }
@@ -345,7 +391,7 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
     } catch (e) { finding('RECORD_UNREADABLE', e.message, { repository: repo }); }
   }
   for (const p of policy.packages) {
-    const detail = { registry: p.registry, name: p.name }, result = { ...detail, versions: 0, baseline: 0, verified: 0, providerPlaceholders: 0 };
+    const detail = { registry: p.registry, name: p.name }, result = { ...detail, versions: 0, baseline: 0, verified: 0, providerPlaceholders: 0, bootstraps: 0 };
     report.packages.push(result);
     let versions, publicationTimes;
     try {
@@ -403,9 +449,19 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
         }
         assert(row.stub !== true, 'ordinary release record cannot qualify a provider placeholder');
         if (p.registry === 'npm') assert.equal(row.dist?.tarball, url, 'npm archive URL differs from canonical package URL');
-        const actual = await read(url, budget.archiveBytes, { hash: true });
+        const bootstrap = expected.source.kind === 'derive-bootstrap';
+        if (bootstrap && (row.id !== expected.source.original.registryVersionId ||
+            row.created_at !== expected.source.original.publishedAt || row.crate_size !== expected.source.archiveBytes)) {
+          finding('BOOTSTRAP_METADATA_MISMATCH', 'crates.io version ID, publication time or size differs from the bootstrap receipt', identity);
+          continue;
+        }
+        const actual = await read(url, bootstrap ? Math.min(budget.archiveBytes, expected.source.archiveBytes) : budget.archiveBytes, { hash: true });
         if (actual.sha256 !== expected.sha256 || (p.registry === 'crates' && actual.sha256 !== row.checksum)) {
           finding('HASH_MISMATCH', 'registry archive differs from release record or registry checksum', { ...identity, source: expected.source, expected: expected.sha256, actual: actual.sha256, registryChecksum: row.checksum ?? null, bytes: actual.bytes });
+        } else if (bootstrap) {
+          result.bootstraps++;
+          report.verifiedBootstraps.push({ ...identity, sha256: actual.sha256, bytes: actual.bytes, archiveUrl: url, source: expected.source,
+            qualificationEligible: false, supportEligible: false, performanceBaselineEligible: false, soakEligible: false });
         } else {
           result.verified++;
           report.verifiedArchives.push({ ...identity, sha256: actual.sha256, bytes: actual.bytes, archiveUrl: url, source: expected.source });
@@ -420,6 +476,18 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
   return finish();
 }
 
+// The general comparator can also examine historical inventories. For the
+// current live sweep, two providers omitting this known crate cannot be a pass.
+export async function reconcilePublishedInventory(options) {
+  const report = await reconcile(options);
+  if (report.passed && report.verifiedBootstraps.length !== 1) {
+    report.findings.push({ code: 'MISSING_BOOTSTRAP', registry: 'crates', name: 'forma-ir-derive',
+      version: '0.0.0', message: 'current inventory requires one verified derive bootstrap' });
+    report.passed = false;
+  }
+  return report;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let output;
   try {
@@ -428,9 +496,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (let i = 0; i < args.length; i += 2) { assert(['--policy', '--output'].includes(args[i]) && !options[args[i]] && args[i + 1], 'unknown/duplicate option'); options[args[i]] = args[i + 1]; }
     assert(options['--output'], '--output required'); output = resolve(options['--output']);
     const policy = JSON.parse(readFileSync(options['--policy'] ?? new URL('./registry-reconcile-policy.json', import.meta.url), 'utf8'));
-    const report = await reconcile({ policy, token: process.env.GH_TOKEN ?? '' });
+    const report = await reconcilePublishedInventory({ policy, token: process.env.GH_TOKEN ?? '' });
     mkdirSync(dirname(output), { recursive: true }); writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
-    console.log(`Registry reconciliation ${report.passed ? 'PASS' : 'FAIL'}: ${report.packages.reduce((n, p) => n + p.verified, 0)} product archives and ${report.verifiedProviderPlaceholders.length} provider placeholders verified; ${report.findings.length} findings. External delivery deferred (L-60).`);
+    console.log(`Registry reconciliation ${report.passed ? 'PASS' : 'FAIL'}: ${report.packages.reduce((n, p) => n + p.verified, 0)} product archives, ${report.verifiedProviderPlaceholders.length} provider placeholders and ${report.verifiedBootstraps.length} bootstrap archives verified; ${report.findings.length} findings. External delivery deferred (L-60).`);
     for (const f of report.findings) console.log(JSON.stringify(f));
     if (!report.passed) process.exitCode = 1;
   } catch (e) {
