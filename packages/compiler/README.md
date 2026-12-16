@@ -12,7 +12,7 @@ The Vite plugins (`formaCompiler`, `formaServer`), `compileFormaJSX` and `transf
 ## Install
 
 For Forma 3.2 SSR, use the [3.2.1 compiler patch](https://www.npmjs.com/package/@getforma/compiler/v/3.2.1)
-once available. Install it in `admin/` in a starter project.
+with the 3.2.0 framework. In a starter project, install it in `admin/`.
 
 ```bash
 npm install --save-dev @getforma/compiler@3.2.1
@@ -23,8 +23,10 @@ select `@babel/traverse` 7.29.16 or later in the 7.x line. Keep core, build
 and the Rust packages at 3.2.0. Run `npm run build:ssr` in `admin/`, then
 `forma verify full` from the app root if you use the Forma CLI.
 
-The original starter lock also works with `npm ci`. For compiler 3.2.0,
-follow the CLI's Babel pin guidance if the dependency pair is affected.
+The original starter lock also works with `npm ci`. If you pinned
+`@babel/traverse@7.29.15` solely for this issue, remove that workaround
+after upgrading and verify again. Commit the updated manifest and lockfile
+together.
 
 ## esbuild SSR Plugin — `formaSsrPlugin`
 

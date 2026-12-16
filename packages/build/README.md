@@ -16,7 +16,7 @@ npm install -D @getforma/build@3.2.0
 ```
 
 This installs `esbuild` automatically. For SSR, add the
-[compiler patch](../compiler/README.md#install) once available. It fixes
+[3.2.1 compiler patch](../compiler/README.md#install). It fixes
 false `BUILD-611` errors after Babel updates and works with build 3.2.0.
 
 ```bash

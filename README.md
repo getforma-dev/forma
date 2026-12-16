@@ -10,6 +10,10 @@ with typed request data. Interactive islands adopt the server's existing DOM.
 The Rust rendering path needs no JavaScript server runtime.
 
 **Forma 3.2.0** coordinates eight packages, including the optional router.
+For Rust SSR, [compiler 3.2.1](packages/compiler/README.md#install) fixes
+a false `BUILD-611` error after Babel upgrades. The rest of the 3.2.0
+framework stays compatible.
+
 [`@getforma/cli` 3.2.3](https://www.npmjs.com/package/@getforma/cli/v/3.2.3)
 ships separately. It can trace a route from TSX to Rust, preview a page across
 three files and check the running app. Its five read-only tools bring the
