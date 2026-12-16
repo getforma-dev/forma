@@ -22,9 +22,9 @@ string or a pending checklist does not authorize publication.
 
 ## The 3.2.N CLI bridge line
 
-3.2.N (N≥1) belongs to `@getforma/cli` bridge releases. The
+3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1, 3.2.2 and 3.2.3. The framework stays at 3.2.0.
+and source tags for 3.2.1, 3.2.2 and 3.2.3. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -99,12 +99,47 @@ From 3.3.0 the coordinated set is nine packages.
      be recreated before the next bridge release.
   5. He revokes the token and deletes `NPM_BOOTSTRAP_TOKEN` from the
      environment. Record only the token's ID, expiry and the removal receipts.
-- **Consequence: no 3.2.x runtime patch.** The runtime's next release is 3.3.0.
-  Main already carries unreleased runtime features, and this process tags only
-  exact main commits, so a runtime fix for 3.2 users ships in 3.3.x and apps
-  migrate to it. Never run `release-set.mjs version` with a 3.2.N version.
+- **Runtime fixes.** The next coordinated release is 3.3.0. Main already
+  carries unreleased features. Except for the compiler release below, runtime
+  fixes ship with the next coordinated release. Never run `release-set.mjs
+  version` with a 3.2.N version.
 - **3.3.0.** From 3.3.0 the coordinated set is nine packages: the eight above
   plus `@getforma/cli`.
+
+## Compiler 3.2.1 exception
+
+On December 15, 2026, the maintainer authorized one release from
+`maintenance/compiler-3.2`, based on `v3.2.0` and [#287](https://github.com/getforma-dev/forma/pull/287).
+This exception covers only `@getforma/compiler@3.2.1`. The CLI, other npm
+packages and Rust crates keep their existing releases. The coordinated
+workflow, qualification requirements and historical decisions still apply to
+their own releases.
+
+A new dependency resolution can give compiler 3.2.0 a version of
+`@babel/traverse` from 7.29.16 onward that makes valid SSR imports fail with
+`BUILD-611`. Keep a working starter lock and use `npm ci`. Until the
+[compiler patch](https://www.npmjs.com/package/@getforma/compiler/v/3.2.1)
+is available, follow the dependency advice from `forma verify build`.
+Once published, install `@getforma/compiler@3.2.1` in `admin/` and run
+`forma verify full` from the app root.
+
+1. Independently review both the dedicated release changes and the one-package
+   [registry verification](release/REGISTRY-RECONCILIATION.md). Require green
+   CI on the exact maintenance revision and on the main reconciliation change.
+   Rebuild the package from locked sources. Verify the SHA-256 against the
+   reviewed artifact and test it in the three published starters on Linux,
+   macOS and Windows with Node 22 and 24.
+2. Protect the exact `compiler-v3.2.1` tag with the admin-only rule before
+   adding it to the `npm-publish` environment. After release authorization,
+   tag the tested maintenance commit once. The tagged `release.yml` permits
+   only the compiler jobs for this tag. It must recheck the revision and
+   qualification, rebuild the same archive and publish through npm trusted
+   publishing with provenance. Never use `v3.2.1` or a CLI tag for this.
+3. Verify the registry bytes, provenance and source revision, then repeat the
+   consumer checks from the public registry. Attach `compiler-release-record.json`
+   to the compiler's GitHub release and verify registry reconciliation. Keep the
+   coordinated framework release marked latest on GitHub. Remove the one-time
+   environment entry after success and retain tag protection. Never move the tag.
 
 ## Public documentation baseline
 
