@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {reconcile, validatePolicy} from './registry-reconcile.mjs';
+import {reconcile, reconcilePublishedInventory, validatePolicy} from './registry-reconcile.mjs';
 import {validatePublicationRecoveryProof} from './release-publication-recovery.mjs';
 import {actualPlaceholderBytes, placeholderFixture} from './fixtures/provider-placeholder.mjs';
 import {PLACEHOLDER_HOST, PLACEHOLDER_ASSET, PLACEHOLDER_CONTRACT} from './release-provider-placeholder.mjs';
@@ -923,7 +923,6 @@ test('derive bootstrap checks live inventory and downloaded bytes even with the 
 });
 
 test('the current published inventory requires the bootstrap even when both providers omit it', async () => {
-  const { reconcilePublishedInventory } = await import('./registry-reconcile.mjs');
   const f = deriveBootstrapFixture();
   const current = () => reconcilePublishedInventory({policy: f.policy, fetchImpl: f.fetchImpl});
   assert.equal((await current()).passed, true);

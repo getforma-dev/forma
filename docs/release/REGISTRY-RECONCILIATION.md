@@ -57,8 +57,9 @@ against the receipt and registry checksum. Trigger a fresh reconciliation and
 confirm one `verifiedBootstraps` entry for the 1,981-byte archive and zero
 findings. The per-package `bootstraps` count is separate from product archives
 and provider placeholders. A missing or altered record still fails, as do
-conflicting claims, a missing version and mismatched bytes. No historical
-exemption or ordinary release record changes.
+conflicting claims, a missing version and mismatched bytes. If both listings
+omit this known crate, the live command reports `MISSING_BOOTSTRAP`. No
+historical exemption or ordinary release record changes.
 
 ## Compiler 3.2.1 maintenance release
 

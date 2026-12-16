@@ -248,7 +248,10 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
     const digest = authenticateAsset(asset, bytes, limit).sha256;
     assert.equal(digest, bootstrapSha256, 'bootstrap receipt differs from reviewed inventory');
     const { original, preparedAt, archive } = JSON.parse(bytes);
-    assert(Date.parse(release.published_at) >= Date.parse(preparedAt), 'bootstrap record predates preparation');
+    const recordedAt = new Date(release.published_at);
+    assert.match(release.published_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/, 'expected UTC record time');
+    assert.equal(recordedAt.toISOString().slice(0, 19), release.published_at.slice(0, 19), 'invalid calendar date');
+    assert(recordedAt.getTime() >= Date.parse(preparedAt), 'bootstrap record predates preparation');
 
     // This lightweight tag identifies the later record, never the October publication.
     const ref = await json(`${api}/git/ref/tags/${bootstrapTag}`);
@@ -473,6 +476,18 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
   return finish();
 }
 
+// The general comparator can also examine historical inventories. For the
+// current live sweep, two providers omitting this known crate cannot be a pass.
+export async function reconcilePublishedInventory(options) {
+  const report = await reconcile(options);
+  if (report.passed && report.verifiedBootstraps.length !== 1) {
+    report.findings.push({ code: 'MISSING_BOOTSTRAP', registry: 'crates', name: 'forma-ir-derive',
+      version: '0.0.0', message: 'current inventory requires one verified derive bootstrap' });
+    report.passed = false;
+  }
+  return report;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let output;
   try {
@@ -481,7 +496,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (let i = 0; i < args.length; i += 2) { assert(['--policy', '--output'].includes(args[i]) && !options[args[i]] && args[i + 1], 'unknown/duplicate option'); options[args[i]] = args[i + 1]; }
     assert(options['--output'], '--output required'); output = resolve(options['--output']);
     const policy = JSON.parse(readFileSync(options['--policy'] ?? new URL('./registry-reconcile-policy.json', import.meta.url), 'utf8'));
-    const report = await reconcile({ policy, token: process.env.GH_TOKEN ?? '' });
+    const report = await reconcilePublishedInventory({ policy, token: process.env.GH_TOKEN ?? '' });
     mkdirSync(dirname(output), { recursive: true }); writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
     console.log(`Registry reconciliation ${report.passed ? 'PASS' : 'FAIL'}: ${report.packages.reduce((n, p) => n + p.verified, 0)} product archives, ${report.verifiedProviderPlaceholders.length} provider placeholders and ${report.verifiedBootstraps.length} bootstrap archives verified; ${report.findings.length} findings. External delivery deferred (L-60).`);
     for (const f of report.findings) console.log(JSON.stringify(f));
