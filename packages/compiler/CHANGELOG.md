@@ -1,17 +1,15 @@
 # Changelog
 
-## [3.2.1] - Prepared
+## [3.2.1]
 
 - Fix false BUILD-611 refusals for valid SSR pages when the compiler uses
   `@babel/traverse` 7.29.16 or later in the supported 7.x range. Imported
   bindings are accepted when the importing module never reassigns them.
 
-## [Unreleased]
+## [3.2.0]
 
-Current source prepares **3.2.0-rc.3**, which is not yet published. Stable
-3.1.0 remains available; the coordinated [3.2.0-rc.2 prerelease](https://github.com/getforma-dev/forma/releases/tag/v3.2.0-rc.2)
-is published. The development notes below retain their earlier scope; the RC3
-entry records the new coordinated preparation separately.
+Published with the [Forma 3.2.0 release](https://github.com/getforma-dev/forma/releases/tag/v3.2.0).
+The release candidate notes below describe earlier preparation.
 
 - FORMA-301: Add supported navigation-owner registry emission and compiler checks for one literal empty child outlet outside island scopes. Attach outlet and original declaration/contract provenance to accepted native products without changing ordinary products or FMIR.
 

@@ -3,7 +3,7 @@ name: Release
 # SR13/SR43: branches, pull requests and dispatch cannot reach the publish jobs.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'compiler-v3.2.1']
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -15,6 +15,7 @@ env:
 
 jobs:
   check:
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       actions: read
@@ -319,3 +320,66 @@ jobs:
           PROVIDER_PLACEHOLDER_DIRECTORY: ${{ needs.check.outputs.placeholder-sha256 != '' && format('{0}/provider-placeholder', runner.temp) || '' }}
           PROVIDER_PLACEHOLDER_SHA256: ${{ needs.check.outputs.placeholder-sha256 }}
         run: node scripts/release-record.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/p17/p17.json"
+
+  # FORMA-447 applies only to this maintenance tag. The seven coordinated
+  # jobs require the runtime check above. Never run them on this compiler tag.
+  compiler-qualify:
+    if: github.ref == 'refs/tags/compiler-v3.2.1'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Require all seven maintenance checks at the tagged revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/compiler-patch.mjs require-push
+      - name: Rebuild, test and match the reviewed archive
+        run: |
+          ruby scripts/check-release-workflow.rb
+          npm ci --ignore-scripts
+          npm run build -w packages/compiler
+          npm test -w packages/compiler -- --maxWorkers=3
+          mkdir "$RUNNER_TEMP/compiler"
+          npm pack -w packages/compiler --ignore-scripts --pack-destination "$RUNNER_TEMP/compiler"
+          node scripts/compiler-patch.mjs verify "$RUNNER_TEMP/compiler"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiler-release
+          path: ${{ runner.temp }}/compiler/getforma-compiler-3.2.1.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  compiler-publish:
+    needs: compiler-qualify
+    if: github.ref == 'refs/tags/compiler-v3.2.1'
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler-release
+          path: ${{ runner.temp }}/compiler
+          digest-mismatch: error
+      - name: Publish only the reviewed compiler archive
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          echo '42dd70bdc791c22924810bf9bf3593c807d7bda6bece7c3bba7075350d08172d  getforma-compiler-3.2.1.tgz' | sha256sum --check --strict
+          npm publish ./getforma-compiler-3.2.1.tgz --ignore-scripts --provenance --access public --tag latest

@@ -11,11 +11,22 @@ The Vite plugins (`formaCompiler`, `formaServer`), `compileFormaJSX` and `transf
 
 ## Install
 
-These examples use the coordinated `3.2.0` package set. Select that version explicitly:
+For server-rendered Forma 3.2 apps, install the compiler in the frontend
+directory (`admin/` in a starter project).
 
 ```bash
-npm install -D @getforma/compiler@3.2.0
+npm install --save-dev @getforma/compiler@3.2.1
 ```
+
+Compiler 3.2.1 fixes a false `BUILD-611` error on valid page imports with
+`@babel/traverse` 7.29.16 and later in the 7.x line. If a dependency update
+broke a working page, upgrade the compiler before changing the page. Keep
+`@getforma/core`, `@getforma/build` and the Rust packages at 3.2.0.
+
+Run `npm run build:ssr` in `admin/`. With the Forma CLI installed, you can
+also run `forma verify full` from the app root to build and test the routes.
+If you pinned Babel solely for this workaround, you can remove that pin
+after updating the compiler and verify again.
 
 ## esbuild SSR Plugin — `formaSsrPlugin`
 
