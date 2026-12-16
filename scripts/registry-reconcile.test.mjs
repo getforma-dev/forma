@@ -794,3 +794,10 @@ test('compiler patch rejects unbound or expanded claims without exempting the pa
     assert.equal(result.verifiedArchives.length, 8);
   });
 });
+
+test('a coordinated v3.2.1 record cannot stand in for the dedicated compiler release', async () => {
+  const result = await run(fixture('3.2.1', true));
+  assert(codes(result).includes('RECORD_INVALID'));
+  assert(result.findings.some(f => f.code === 'MISS_RECORD' && f.name === '@getforma/compiler'));
+  assert.equal(result.verifiedArchives.length, 0);
+});
