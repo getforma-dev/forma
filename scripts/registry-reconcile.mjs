@@ -23,6 +23,14 @@ const identities = [
   ['crates', 'forma-server', 'getforma-dev/forma', 'server-v', '0.2.2'],
   ['npm', '@getforma/router', 'getforma-dev/forma', null, '3.2.0'],
 ];
+// FORMA-448 is a single maintenance release. It never changes the coordinated
+// package set or supplies a framework qualification or performance baseline.
+const compilerTag = 'compiler-v3.2.1';
+const compilerAsset = 'compiler-release-record.json';
+const compilerPackage = {
+  registry: 'npm', name: '@getforma/compiler', version: '3.2.1', file: 'getforma-compiler-3.2.1.tgz',
+  sha256: '42dd70bdc791c22924810bf9bf3593c807d7bda6bece7c3bba7075350d08172d',
+};
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const key = (registry, name, version) => `${registry}:${name}@${version}`;
@@ -88,6 +96,7 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
       (repo === 'getforma-dev/forma' && (
         /^\/repos\/getforma-dev\/forma\/actions\/runs\/[1-9][0-9]*(?:\/attempts\/[1-9][0-9]*(?:\/jobs)?)?$/.test(u.pathname) ||
         u.pathname === `/repos/${repo}/git/ref/tags/${PLACEHOLDER_HOST}` ||
+        u.pathname === `/repos/${repo}/git/ref/tags/${compilerTag}` ||
         /^\/repos\/getforma-dev\/forma\/git\/tags\/[a-f0-9]{40}$/.test(u.pathname) ||
         (u.pathname === `/repos/${repo}/contents/${PLACEHOLDER_PLAN_PATH}` && /^[a-f0-9]{40}$/.test(u.searchParams.get('ref') ?? '')))));
   }
@@ -218,6 +227,43 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
     addRecord({ registry: plan.registry, name: plan.name, version: plan.version, file: artifactFilename(plan.registry, plan.name, plan.version), sha256: plan.archive.sha256 },
       { ...source, kind: 'provider-placeholder', disposition: plan.disposition, assetId: asset.id, assetSha256: pointer.sha256, planSha256: binding.sha256, hostObservation });
   }
+  async function compilerClaim(release, source) {
+    assert.equal(release.prerelease, false, 'compiler patch must be a stable release');
+    assert(Array.isArray(release.assets) && release.assets.length === 1, 'compiler patch requires exactly one asset');
+    const [asset] = release.assets, limit = Math.min(budget.recordBytes, 4096);
+    assert.equal(asset.name, compilerAsset);
+    assert(Number.isSafeInteger(asset.id) && asset.id > 0 && Number.isSafeInteger(asset.size) &&
+      asset.size > 0 && asset.size <= limit, 'invalid compiler release asset size/id');
+    const api = 'https://api.github.com/repos/getforma-dev/forma';
+    const bytes = await read(`${api}/releases/assets/${asset.id}`, limit, { asset: true });
+    const actual = authenticateAsset(asset, bytes, limit);
+    const record = JSON.parse(bytes.toString('utf8'));
+    assert.match(record.commit, /^[a-f0-9]{40}$/);
+    assert.match(record.run, /^[1-9][0-9]*$/);
+    assert(Number.isSafeInteger(Number(record.run)), 'invalid compiler release run id');
+    assert.deepEqual(record, { schema: 1, dryRun: false, tag: compilerTag, commit: record.commit,
+      run: record.run, packages: [compilerPackage] }, 'compiler release record differs from approved patch');
+
+    const ref = await json(`${api}/git/ref/tags/${compilerTag}`);
+    assert.equal(ref.ref, `refs/tags/${compilerTag}`);
+    let object = ref.object;
+    if (object.type === 'tag') {
+      assert.match(object.sha, /^[a-f0-9]{40}$/);
+      const tag = await json(`${api}/git/tags/${object.sha}`);
+      assert.equal(tag.sha, object.sha);
+      assert.equal(tag.tag, compilerTag);
+      object = tag.object;
+    }
+    assert.equal(object.type, 'commit');
+    assert.equal(object.sha, record.commit);
+    const run = await json(`${api}/actions/runs/${record.run}`);
+    assert(run.repository?.full_name === source.repository && run.id === Number(record.run) &&
+      run.path === '.github/workflows/release.yml' && run.event === 'push' && run.head_branch === compilerTag &&
+      run.head_sha === record.commit && run.status === 'completed' && run.conclusion === 'success',
+      'compiler release requires a successful tagged publication run');
+    addRecord(compilerPackage, { ...source, kind: 'compiler-patch', assetId: asset.id,
+      assetSha256: actual.sha256, commit: record.commit, run: record.run });
+  }
   // Inventory releases first, including old maintenance repositories. No missing
   // API response or malformed record becomes an exemption.
   for (const repo of repos) {
@@ -235,9 +281,18 @@ export async function reconcile({ policy, fetchImpl = fetch, token = '', limits 
           assert(typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)), 'release publication time missing');
           const tag = release.tag_name;
           const source = { repository: repo, releaseId: release.id, tag, url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}` };
+          const compilerHost = repo === 'getforma-dev/forma' && tag === compilerTag;
+          if (compilerHost) {
+            try { await compilerClaim(release, source); }
+            catch (e) { finding('RECORD_INVALID', e.message, source); }
+            continue;
+          }
+          if (Array.isArray(release.assets) && release.assets.some(a => a?.name === compilerAsset))
+            finding('RECORD_INVALID', 'compiler release asset on an unapproved host', source);
           const unified = repo === 'getforma-dev/forma' && tag.startsWith('v') && versionPattern.test(tag.slice(1)) && Number(tag.slice(1).split('.')[0]) >= 3;
           if (unified) {
             try {
+              assert.notEqual(tag, 'v3.2.1', 'compiler 3.2.1 requires its dedicated release record');
               assert(Array.isArray(release.assets), 'release assets absent');
               const assets = release.assets.filter(a => a.name === 'release-record.json');
               assert.equal(assets.length, 1, 'missing or duplicate release-record.json');
