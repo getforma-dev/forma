@@ -28,6 +28,29 @@ remain covered. Legacy releases may retain their archive digest in the release
 body rather than an attached unified `release-record.json`; the checker validates
 that format separately.
 
+## Compiler 3.2.1 maintenance release
+
+Only the stable `compiler-v3.2.1` release in `getforma-dev/forma` may record
+`@getforma/compiler@3.2.1`. Its sole uploaded asset must be
+`compiler-release-record.json` (at most 4,096 bytes). GitHub's asset size and
+SHA-256 must match the downloaded bytes. The record has exactly these fields.
+
+- `schema` is 1, `dryRun` is false and `tag` is `compiler-v3.2.1`.
+- `commit` is the tag's full lowercase commit SHA. The positive decimal string
+  `run` identifies a successful `.github/workflows/release.yml` push run for
+  that tag and commit in the same repository.
+- `packages` contains one entry. Its `registry` is `npm`, `name` is
+  `@getforma/compiler`, `version` is `3.2.1`, `file` is
+  `getforma-compiler-3.2.1.tgz` and `sha256` must equal the reviewed archive
+  digest pinned in `scripts/registry-reconcile.mjs`.
+
+After the publication run succeeds, run the weekly workflow and check
+`verifiedArchives` for the compiler entry with source kind `compiler-patch`.
+The checker independently downloads and hashes the npm archive. A missing
+release record, a competing `v3.2.1` claim or changed bytes fail reconciliation.
+This record covers only inventory. It grants no qualification, performance
+baseline or soak credit and leaves the historical exemptions unchanged.
+
 ## Inventory-only publication recovery
 
 A finite, audited recovery plan may bind an earlier publication to a later normal

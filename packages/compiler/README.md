@@ -11,11 +11,20 @@ The Vite plugins (`formaCompiler`, `formaServer`), `compileFormaJSX` and `transf
 
 ## Install
 
-These examples use the coordinated `3.2.0` package set. Select that version explicitly:
+For Forma 3.2 SSR, use the [3.2.1 compiler patch](https://www.npmjs.com/package/@getforma/compiler/v/3.2.1)
+once available. Install it in `admin/` in a starter project.
 
 ```bash
-npm install -D @getforma/compiler@3.2.0
+npm install --save-dev @getforma/compiler@3.2.1
 ```
+
+This patch fixes a false `BUILD-611` error after dependency updates that
+select `@babel/traverse` 7.29.16 or later in the 7.x line. Keep core, build
+and the Rust packages at 3.2.0. Run `npm run build:ssr` in `admin/`, then
+`forma verify full` from the app root if you use the Forma CLI.
+
+The original starter lock also works with `npm ci`. For compiler 3.2.0,
+follow the CLI's Babel pin guidance if the dependency pair is affected.
 
 ## esbuild SSR Plugin — `formaSsrPlugin`
 

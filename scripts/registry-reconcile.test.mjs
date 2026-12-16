@@ -721,3 +721,83 @@ test('later provider attempt does not overwrite the original successful recorder
   assert.deepEqual(observed.recorded, {jobId: 54321, runAttempt: 2});
   assert.deepEqual(observed.latestObserved, {runAttempt: 3, status: 'completed', conclusion: 'failure'});
 });
+
+function compilerPatchFixture() {
+  const f = fixture('3.2.0', true), repo = 'getforma-dev/forma', tag = 'compiler-v3.2.1';
+  const pkg = {registry: 'npm', name: '@getforma/compiler', version: '3.2.1', file: 'getforma-compiler-3.2.1.tgz',
+    sha256: '42dd70bdc791c22924810bf9bf3593c807d7bda6bece7c3bba7075350d08172d'};
+  const patch = {schema: 1, dryRun: false, tag, commit: 'd'.repeat(40), run: '23456', packages: [pkg]};
+  const publisher = {repository: {full_name: repo}, id: 23456, event: 'push', path: '.github/workflows/release.yml',
+    head_branch: tag, head_sha: patch.commit, status: 'completed', conclusion: 'success'};
+  const ref = {ref: 'refs/tags/' + tag, object: {type: 'commit', sha: patch.commit}};
+  const asset = {id: 124, name: 'compiler-release-record.json'};
+  const host = release(78, tag, {prerelease: false, assets: [asset]});
+  f.releases.get(repo).push(host);
+  f.metadata.get(pkg.name).versions[pkg.version] = {name: pkg.name, version: pkg.version,
+    dist: {tarball: 'https://registry.npmjs.org/@getforma/compiler/-/compiler-3.2.1.tgz'}};
+  f.archives.set(pkg.file, Buffer.from('altered registry archive'));
+  function sync() {
+    const bytes = Buffer.from(JSON.stringify(patch));
+    asset.size = bytes.length;
+    asset.digest = 'sha256:' + sha(bytes);
+  }
+  sync();
+  f.overrides.push(url => {
+    if (url.pathname === '/repos/getforma-dev/forma/releases/assets/124') return jsonResponse(patch);
+    if (url.pathname === '/repos/getforma-dev/forma/git/ref/tags/compiler-v3.2.1') return jsonResponse(ref);
+    if (url.pathname === '/repos/getforma-dev/forma/actions/runs/23456') return jsonResponse(publisher);
+  });
+  return Object.assign(f, {pkg, patch, host, asset, ref, publisher, sync});
+}
+
+test('compiler patch admits the reviewed digest and still compares actual registry bytes', async () => {
+  const f = compilerPatchFixture(), result = await run(f);
+  assert.deepEqual(codes(result), ['HASH_MISMATCH']);
+  const [finding] = result.findings;
+  assert.equal(finding.expected, f.pkg.sha256);
+  assert.equal(finding.actual, sha(f.archives.get(f.pkg.file)));
+  assert.equal(finding.source.tag, f.patch.tag);
+  assert.equal(finding.source.assetId, f.asset.id);
+  assert.equal(result.verifiedArchives.length, 8);
+  delete f.metadata.get(f.pkg.name).versions[f.pkg.version];
+  assert.deepEqual(codes(await run(f)), ['REGISTRY_MISSING']);
+});
+
+test('compiler patch rejects unbound or expanded claims without exempting the package', async t => {
+  for (const [name, change] of [
+    ['wrong release tag', f => { f.host.tag_name = 'compiler-v3.2.2'; }],
+    ['wrong host', f => { f.releases.get('getforma-dev/forma-tools').push(f.releases.get('getforma-dev/forma').pop()); }],
+    ['prerelease', f => { f.host.prerelease = true; }],
+    ['missing asset', f => { f.host.assets = []; }],
+    ['duplicate asset', f => { f.host.assets.push({...f.asset, id: 125}); }],
+    ['wrong asset', f => { f.asset.name = 'release-record.json'; }],
+    ['bad provider digest', f => { f.asset.digest = 'sha256:' + 'b'.repeat(64); }],
+    ['bad provider length', f => { f.asset.size++; }],
+    ['rehashed wrong tag', f => { f.patch.tag = 'v3.2.1'; f.sync(); }],
+    ['rehashed dry run', f => { f.patch.dryRun = true; f.sync(); }],
+    ['rehashed extra claim', f => { f.patch.packages.push(f.record.packages[0]); f.sync(); }],
+    ['rehashed extra field', f => { f.patch.publicationRecoveries = []; f.sync(); }],
+    ['rehashed wrong package', f => { f.pkg.name = '@getforma/core'; f.sync(); }],
+    ['rehashed wrong version', f => { f.pkg.version = '3.2.2'; f.sync(); }],
+    ['rehashed wrong archive', f => { f.pkg.file = 'compiler-3.2.1.tgz'; f.sync(); }],
+    ['record and registry both changed', f => { f.pkg.sha256 = sha(f.archives.get(f.pkg.file)); f.sync(); }],
+    ['tag moved', f => { f.ref.object.sha = 'c'.repeat(40); }],
+    ['wrong run', f => { f.publisher.id++; }],
+    ['wrong workflow', f => { f.publisher.path = '.github/workflows/ci.yml'; }],
+    ['wrong revision', f => { f.publisher.head_sha = 'c'.repeat(40); }],
+    ['workflow failure', f => { f.publisher.conclusion = 'failure'; }],
+  ]) await t.test(name, async () => {
+    const f = compilerPatchFixture();
+    change(f);
+    const result = await run(f);
+    assert.deepEqual(codes(result), ['RECORD_INVALID', 'MISS_RECORD']);
+    assert.equal(result.verifiedArchives.length, 8);
+  });
+});
+
+test('a coordinated v3.2.1 record cannot stand in for the dedicated compiler release', async () => {
+  const result = await run(fixture('3.2.1', true));
+  assert(codes(result).includes('RECORD_INVALID'));
+  assert(result.findings.some(f => f.code === 'MISS_RECORD' && f.name === '@getforma/compiler'));
+  assert.equal(result.verifiedArchives.length, 0);
+});

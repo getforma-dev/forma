@@ -9,16 +9,18 @@ Production build pipeline for [FormaJS](https://github.com/getforma-dev/forma) a
 
 ## Install
 
-These examples use the coordinated `3.2.0` package set. Select that version explicitly:
+Install the Forma 3.2 build package in your frontend directory.
 
 ```bash
 npm install -D @getforma/build@3.2.0
 ```
 
-This installs `esbuild` automatically. For SSR features (FMIR emission), also install the compiler:
+This installs `esbuild` automatically. For SSR, add the
+[compiler patch](../compiler/README.md#install) once available. It fixes
+false `BUILD-611` errors after Babel updates and works with build 3.2.0.
 
 ```bash
-npm install -D @getforma/compiler@3.2.0
+npm install -D @getforma/compiler@3.2.1
 ```
 
 ## Quick Start
