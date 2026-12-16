@@ -101,8 +101,8 @@ From 3.3.0 the coordinated set is nine packages.
      environment. Record only the token's ID, expiry and the removal receipts.
 - **Runtime fixes.** The next coordinated release is 3.3.0. Main already
   carries unreleased features. Except for the compiler release below, runtime
-  fixes ship with the next coordinated release. Never run `release-set.mjs
-  version` with a 3.2.N version.
+  fixes ship with the next coordinated release. Never use a 3.2.N version with
+  `release-set.mjs version`.
 - **3.3.0.** From 3.3.0 the coordinated set is nine packages: the eight above
   plus `@getforma/cli`.
 
@@ -115,13 +115,14 @@ packages and Rust crates keep their existing releases. The coordinated
 workflow, qualification requirements and historical decisions still apply to
 their own releases.
 
-A new dependency resolution can give compiler 3.2.0 a version of
-`@babel/traverse` from 7.29.16 onward that makes valid SSR imports fail with
-`BUILD-611`. Keep a working starter lock and use `npm ci`. Until the
-[compiler patch](https://www.npmjs.com/package/@getforma/compiler/v/3.2.1)
-is available, follow the dependency advice from `forma verify build`.
-Once published, install `@getforma/compiler@3.2.1` in `admin/` and run
-`forma verify full` from the app root.
+The [compiler release](https://github.com/getforma-dev/forma/releases/tag/compiler-v3.2.1)
+records the published archive and workflow. For valid SSR pages refused with
+`BUILD-611` after a Babel update, install
+[`@getforma/compiler@3.2.1`](https://www.npmjs.com/package/@getforma/compiler/v/3.2.1)
+in `admin/` and run `forma verify full` from the app root. The original
+starter lock continues to work with `npm ci`.
+
+The following controls applied to that release only.
 
 1. Independently review both the dedicated release changes and the one-package
    [registry verification](release/REGISTRY-RECONCILIATION.md). Require green
