@@ -205,7 +205,8 @@ A complete live reconciliation after RC2 authenticated 93 archives but failed
 with two missing records: npm's router `0.0.0-stage` placeholder and the inherited
 `forma-ir-derive@0.0.0` bootstrap issue tracked by FORMA-224. These findings are
 not historical-baseline exceptions. The [RC3 preparation record](release/3.2-RC3-PREPARATION.md)
-describes the finite router repair; FORMA-224 remains a separate open obligation.
+describes the finite router repair. The [FORMA-224 inventory procedure](release/REGISTRY-RECONCILIATION.md#the-first-rust-derive-publication)
+accounts for the original derive archive separately from product releases.
 Historical 3.0/3.1 records retain their seven-package identities.
 
 ### RC3 provider-placeholder record

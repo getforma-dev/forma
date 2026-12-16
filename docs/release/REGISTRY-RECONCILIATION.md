@@ -28,6 +28,38 @@ remain covered. Legacy releases may retain their archive digest in the release
 body rather than an attached unified `release-record.json`; the checker validates
 that format separately.
 
+## The first Rust derive publication
+
+On October 14, 2026, the founder published [`forma-ir-derive@0.0.0`](https://crates.io/crates/forma-ir-derive/0.0.0)
+to establish the crate before enabling trusted publishing. It exports no macros.
+The [original procedure](ALPHA-RUNBOOK.md#f1-check-what-is-there-10-minutes) documents this one-time
+step. The [later repository import](https://github.com/getforma-dev/forma/commit/72c2804bfac5e416257fb4fa5319228643f012fd)
+copied the published files. The [rehearsal manifest](../release-evidence/a2-published-set.json)
+corroborates the archive checksum, but its `dryRun` is true and its `run` is null.
+Neither the archive nor the registry establishes an original source commit or
+workflow run. The [inventory receipt](forma-ir-derive-0.0.0.inventory.json)
+leaves those fields null.
+
+FORMA-224 records this publication separately. After independent review and
+green main checks, create a single non-latest GitHub release in `getforma-dev/forma`
+with the new lightweight tag `inventory-forma-ir-derive-0.0.0` at the reviewed
+merge commit. Set the release target to that full commit SHA. Attach only the
+exact receipt above, with its original filename. The tag identifies the recovery
+commit. GitHub's publication time dates the record, separately from the original
+crates.io timestamp and the receipt preparation time. Never move the tag,
+republish the crate or count this record toward support, qualification,
+performance baselines or soak.
+
+The checker authenticates the asset using GitHub's length and digest, the
+independently pinned receipt hash and the file at the tagged commit. It checks
+the crates.io version ID, timestamp and size, then hashes the downloaded crate
+against the receipt and registry checksum. Trigger a fresh reconciliation and
+confirm one `verifiedBootstraps` entry for the 1,981-byte archive and zero
+findings. The per-package `bootstraps` count is separate from product archives
+and provider placeholders. A missing or altered record still fails, as do
+conflicting claims, a missing version and mismatched bytes. No historical
+exemption or ordinary release record changes.
+
 ## Compiler 3.2.1 maintenance release
 
 Only the stable `compiler-v3.2.1` release in `getforma-dev/forma` may record
