@@ -90,8 +90,9 @@ cd ..
 cargo run --locked
 ```
 
-Open `http://localhost:3000`. View the source of `/about` as well: that page
-has no island, so the response contains no `<script>` tag.
+Open the address it prints, normally `http://127.0.0.1:3000`. View the source
+of `/about` as well: that page has no island, so the response contains no
+`<script>` tag.
 
 Other ways in:
 
@@ -112,9 +113,9 @@ Each line names where to look, so you can check it on your own machine.
 |---|---|---|
 | FMIR module for the home page | 761 bytes | `admin/dist/home.*.ir` |
 | FMIR module for the About page | 404 bytes | `admin/dist/about.*.ir` |
-| JavaScript sent for `/about` | none | `curl -s localhost:3000/about` has no `<script>` |
+| JavaScript sent for `/about` | none | `curl -s 127.0.0.1:3000/about` has no `<script>` |
 | JavaScript sent for `/`, one island | 26.6 KB gzip | `admin/dist/size-report.json` |
-| Response policy | nonce CSP, Trusted Types, subresource integrity | `curl -sI localhost:3000/` |
+| Response policy | nonce CSP, Trusted Types, subresource integrity | `curl -sI 127.0.0.1:3000/` |
 
 One observation, not a benchmark: on Linux x86-64 with Rust 1.97.0, the
 starter's release build was a 3.5 MB binary whose resident memory peaked at
@@ -227,8 +228,8 @@ Forma has one maintainer and is written with heavy use of coding agents. The
 commit history shows that plainly. What an agent writes has to pass the same
 gates as anything else:
 
-- Unit and browser tests in every package, run by `npm run check` and in
-  [Actions](.github/workflows).
+- Unit tests across the packages and crates, and browser tests for the DOM
+  runtime, run by `npm run check` and in [Actions](.github/workflows).
 - A [parity harness](e2e/parity/README.md) that compares what Rust renders with
   what the browser builds, under these [parity rules](docs/parity-rules.md).
 - [Fuzzing](fuzz/README.md) of the FMIR reader, run nightly.
