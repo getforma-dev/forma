@@ -59,6 +59,14 @@ match home.render(&HomeProps { count: 7 }, &ctx) {
 }
 ```
 
+If the page and the handler disagree, the server does not start. Change the
+Rust field and its value to a `String`, and `cargo run` exits before it opens a
+port, naming both lines:
+
+```text
+BIND-102 route / props count: TypeScript declares number, Rust declares string; TypeScript app.tsx:3:20; Rust src/main.rs:21:5
+```
+
 The server's response already contains the rendered counter. The comment
 markers tell the island which nodes to adopt:
 
@@ -146,6 +154,7 @@ These are different trades, not a ranking.
 | **Forma** | A TSX subset | Rust, walking a compiled binary. No JavaScript engine. | The same components, activated as islands and checked against the server's HTML |
 | Server templates (Askama, Tera, Jinja) with htmx or Alpine | A template language | The server's own language | Written separately from the template |
 | Leptos, Dioxus | Rust | Rust | The same Rust components, compiled to WebAssembly |
+| Topcoat | Rust, in a `view!` macro | Rust | Rust expressions translated to JavaScript, plus fragments the server re-renders |
 | Next.js, Astro | JSX, TSX or framework components | A JavaScript runtime | The same components. React libraries work. |
 | RustJX, rari | React TSX | A JavaScript engine embedded in a Rust server | React itself |
 
