@@ -23,6 +23,7 @@
 - `catalogFromDocument` in `@getforma/a2ui/testing`: a catalog from its JSON Schema document.
 - The renderer, in `@getforma/a2ui`: `mountSurface` and `renderSurfaces` draw a surface inside a labelled frame and keep it in step, so that a change touches only what it is about. A component that throws leaves an empty place and is reported. One surface draws at most 10,000 components and 10,000,000 characters of text.
 - `basicCatalog` in `@getforma/a2ui/basic`, with Text, Row, Column, List, Card and Button in their simplest form, each with its `weight`. The other twelve are known and not drawn yet.
+- TextField and DateTimeInput in the Basic Catalog. What a person types is not overwritten by an update, and a rule that failed is held against them when they leave the field. A date with a zone is shown on the person's clock and written back with its zone.
 - `describeView` in `@getforma/a2ui/testing`: the tree that a view shows.
 - Functions: `{"@call": ...}` in a property, in an argument, in a `${...}` template and as an action, each in the catalog it belongs to, with the caller rule, the gesture rule and one budget for a whole evaluation. `evaluateChecks` runs the `@checks` of a component, and `coerce` gives a resolved value the type its table asks for.
 - The 14 functions of the Basic Catalog. They format in the locale of the page. `openUrl` takes complete http and https addresses, runs only in a gesture, opens one window for a press, and asks `onOpenUrl` first. Neither a pattern of `regex` nor a large text can hang a page. They come with `basicCatalog`.
