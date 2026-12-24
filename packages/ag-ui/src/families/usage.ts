@@ -29,20 +29,17 @@ function add(all: readonly TokenCounts[]): TokenCounts {
 }
 
 function read(reported: readonly TokenUsage[]): RunUsage {
-  const groups = new Map<string, TokenUsage[]>();
-  for (const entry of reported) {
+  const groups = new Map<string, TokenUsage>();
+  for (const { totalTokens, ...entry } of reported) {
     const { provider, model, inputTokens, outputTokens } = entry;
-    const key = JSON.stringify([provider, model]);
     // The total is defined as the two together, so a producer may leave it out.
-    const isKnown = entry.totalTokens === undefined && inputTokens !== undefined && outputTokens !== undefined;
-    const group = groups.get(key) ?? [];
-    group.push(isKnown ? { ...entry, totalTokens: inputTokens + outputTokens } : entry);
-    groups.set(key, group);
+    const sum = inputTokens !== undefined && outputTokens !== undefined ? inputTokens + outputTokens : undefined;
+    const counts = { ...entry, totalTokens: totalTokens ?? sum };
+    const key = JSON.stringify([provider, model]);
+    const group = groups.get(key);
+    groups.set(key, present({ provider, model, ...add(group ? [group, counts] : [counts]) }));
   }
-  const entries = [...groups.values()].map(group => {
-    const { provider, model } = group[0] ?? {};
-    return present({ provider, model, ...add(group) });
-  });
+  const entries = [...groups.values()];
   return { entries, total: add(entries) };
 }
 
