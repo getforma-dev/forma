@@ -167,3 +167,29 @@ async fn the_guarded_route_keeps_a_conversation_for_the_one_who_is_signed_in() {
     let third = events(ask(&app, "demo-ada", "r3", words("m3", "Thanks")).await).await;
     assert_eq!(third[2]["delta"], "This conversation has 5 messages.");
 }
+
+#[tokio::test]
+async fn the_guarded_route_calls_no_tool_the_page_does_not_have() {
+    let app = server::app();
+    let input = json!({
+        "threadId": "t",
+        "runId": "r1",
+        "messages": [{"id": "m1", "role": "user", "content": "Please send it"}],
+    });
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .header("cookie", "session=demo-ada")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let events = events(app.clone().oneshot(request).await.unwrap()).await;
+    assert_eq!(
+        events[2]["delta"],
+        "This page cannot confirm it, so it is not sent."
+    );
+    assert_eq!(
+        events.last().unwrap()["outcome"],
+        json!({"type": "success"})
+    );
+}

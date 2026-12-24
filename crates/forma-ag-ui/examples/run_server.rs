@@ -334,7 +334,13 @@ async fn reply(
     mut run: Run<ThreadSink>,
 ) -> Result<(), RunError<ThreadSinkError>> {
     let id = |what: &str| format!("{}/{what}", input.run_id());
+    let mut page_tools = input.page_tools().iter();
+    let can_confirm = page_tools.any(|tool| tool.name == "confirm");
     let text = match (input.results().first(), input.question()) {
+        // Without its tool the page could not answer the call, now or later.
+        (None, Some(question)) if asks_to_send(question) && !can_confirm => {
+            "This page cannot confirm it, so it is not sent.".to_owned()
+        }
         (None, Some(question)) if asks_to_send(question) => {
             let call = id("confirm");
             run.tool_call_start(&call, "confirm").await?;

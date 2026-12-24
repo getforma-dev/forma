@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use std::{error, fmt};
 
 use serde::{Deserialize, Serialize};
+use serde_json::ser::{Formatter, Serializer};
 
 use crate::input::MAX_ID;
 use crate::limits::BoxFuture;
@@ -52,7 +53,9 @@ struct Waiting {
 /// and the page tools it waits for.
 ///
 /// It is plain data for a [`ThreadStore`], as JSON or in memory. It keeps the
-/// last 200 messages, up to 4 MiB of them, and the last 1,000 run ids.
+/// last 200 messages, up to 4 MiB of them as JSON, and the last 1,000 run ids. A
+/// call that is answered at last stays for that run, however old it is, and so
+/// does what came after it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Thread {
@@ -71,10 +74,20 @@ impl Thread {
     /// The message with this id.
     #[must_use]
     pub fn message(&self, id: &str) -> Option<&Message> {
-        self.entries
+        self.entry(id).map(|entry| &entry.message)
+    }
+
+    pub(crate) fn entry(&self, id: &str) -> Option<&Entry> {
+        let mut entries = self.entries.iter();
+        entries.find(|entry| id_of(&entry.message) == Some(id))
+    }
+
+    pub(crate) fn call(&self, id: &str) -> Option<&ToolCall> {
+        let mut calls = self
+            .entries
             .iter()
-            .map(|entry| &entry.message)
-            .find(|message| id_of(message) == Some(id))
+            .flat_map(|entry| calls_of(&entry.message));
+        calls.find(|call| call.id == id)
     }
 
     /// The name of the page tool behind this call, if the thread waits for its result.
@@ -108,6 +121,7 @@ impl Thread {
         if self.has_run(run_id) {
             return Err(Rejection::RunIdUsed);
         }
+        let mut answered = Vec::new();
         for message in messages {
             let id = id_of(&message).unwrap_or_default();
             if id.len() > MAX_ID {
@@ -122,12 +136,12 @@ impl Thread {
                     .iter()
                     .position(|call| call.id == result.tool_call_id)
                     .ok_or(Rejection::ToolResultRefused)?;
-                self.waiting.remove(call);
+                answered.push(self.waiting.remove(call).id);
             }
             self.put(message, Origin::Page);
         }
         self.run_ids.push_back(run_id.to_owned());
-        self.trim();
+        self.trim(&answered);
         Ok(())
     }
 
@@ -152,8 +166,10 @@ impl Thread {
         call + 1 + results
     }
 
-    /// Lets the oldest go. A result does not stay without its call.
-    fn trim(&mut self) {
+    /// Lets the oldest go. A result does not stay without its call. The calls
+    /// `answered` by this request stay with what follows them: a page whose
+    /// result was taken must not find it gone. The next trim lets them go.
+    fn trim(&mut self, answered: &[String]) {
         let mut room = KEPT_BYTES;
         let mut first = self.entries.len();
         for entry in self.entries.iter().rev().take(KEPT_MESSAGES) {
@@ -165,17 +181,20 @@ impl Thread {
             room = room.saturating_sub(size);
             first -= 1;
         }
+        let is_answered =
+            |entry: &Entry| calls_of(&entry.message).any(|call| answered.contains(&call.id));
+        if let Some(call) = self.entries.iter().position(is_answered) {
+            first = first.min(call);
+        }
         if first > 0 {
             while matches!(self.entries.get(first), Some(entry) if matches!(entry.message, Message::Tool(_)))
             {
                 first += 1;
             }
             self.entries.drain(..first);
-            let entries = &self.entries;
-            self.waiting.retain(|waiting| {
-                let mut calls = entries.iter().flat_map(|entry| calls_of(&entry.message));
-                calls.any(|call| call.id == waiting.id)
-            });
+            let mut waiting = std::mem::take(&mut self.waiting);
+            waiting.retain(|waiting| self.call(&waiting.id).is_some());
+            self.waiting = waiting;
         }
         let old = self.run_ids.len().saturating_sub(KEPT_RUN_IDS);
         self.run_ids.drain(..old);
@@ -241,12 +260,15 @@ impl Thread {
     /// Ends a run, and waits for the page tools it called. A run that did not
     /// end `in_order` may have stopped in the middle of a call: one without a
     /// result whose arguments are no JSON goes. A message that says nothing goes too.
+    ///
+    /// A call from before waits on, unless a snapshot answered it or took it out.
     pub(crate) fn finish(&mut self, in_order: bool, called: Vec<(String, String)>) {
         if !in_order {
             let is_cut = |call: &&ToolCall| {
                 serde_json::from_str::<serde::de::IgnoredAny>(&call.function.arguments).is_err()
             };
             let cut: Vec<String> = unanswered(&self.entries)
+                .filter(|call| self.waiting_tool(&call.id).is_none())
                 .filter(is_cut)
                 .map(|call| call.id.clone())
                 .collect();
@@ -266,13 +288,14 @@ impl Thread {
         let unanswered: Vec<String> = unanswered(&self.entries)
             .map(|call| call.id.clone())
             .collect();
+        self.waiting.retain(|call| unanswered.contains(&call.id));
         self.waiting.extend(
             called
                 .into_iter()
                 .filter(|(id, _)| unanswered.contains(id))
                 .map(|(id, tool)| Waiting { id, tool }),
         );
-        self.trim();
+        self.trim(&[]);
     }
 }
 
@@ -313,19 +336,43 @@ fn calls_of(message: &Message) -> impl Iterator<Item = &ToolCall> {
 
 /// How long `value` is as JSON.
 fn json_size(value: &impl Serialize) -> usize {
-    struct Count(usize);
-    impl Write for Count {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0 += bytes.len();
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
     let mut count = Count(0);
     // It fails for no message. If one did, it would take all the room.
     serde_json::to_writer(&mut count, value).map_or(usize::MAX, |()| count.0)
+}
+
+/// About how much memory `value` takes: its JSON, and a fixed weight for each
+/// value and object in it. Many small ones take up to 85 times their text. This
+/// is an estimate: at least about half of the truth, and too much for some shapes.
+fn memory_size(value: &impl Serialize) -> usize {
+    struct Weigh;
+    impl Formatter for Weigh {
+        fn begin_object<W: Write + ?Sized>(&mut self, out: &mut W) -> io::Result<()> {
+            out.write_all(&[b' '; OBJECT_WEIGHT])
+        }
+        fn begin_array_value<W: Write + ?Sized>(&mut self, out: &mut W, _: bool) -> io::Result<()> {
+            out.write_all(&[b' '; VALUE_WEIGHT])
+        }
+        fn begin_object_value<W: Write + ?Sized>(&mut self, out: &mut W) -> io::Result<()> {
+            out.write_all(&[b' '; VALUE_WEIGHT])
+        }
+    }
+    let mut count = Count(0);
+    let written = value.serialize(&mut Serializer::with_formatter(&mut count, Weigh));
+    written.map_or(usize::MAX, |()| count.0)
+}
+
+/// Counts what is written, and keeps none of it.
+struct Count(usize);
+
+impl Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Why a store did not do what it was asked.
@@ -355,8 +402,8 @@ impl error::Error for StoreError {}
 pub struct Stored {
     /// The conversation.
     pub thread: Thread,
-    /// Changes with every save. A number is never used twice, also not after
-    /// the thread was deleted and made again.
+    /// Changes with every save. A number is never used twice for a thread, also
+    /// not after it was deleted and made again.
     pub revision: u64,
 }
 
@@ -373,6 +420,9 @@ pub struct Stored {
 /// that was deleted meanwhile.
 ///
 /// A [`Thread`] is saved whole. It reads and writes itself with serde.
+///
+/// **Log your own failures.** The page only learns that the store failed, and
+/// the save of a run that was stopped or dropped has no caller to report to.
 pub trait ThreadStore: Send + Sync {
     /// The thread, or `None` if this owner has none with this id.
     fn load<'a>(
@@ -384,6 +434,16 @@ pub trait ThreadStore: Send + Sync {
     /// Saves the thread over the revision it was read at, `None` for a new one,
     /// and gives its new revision. [`StoreError::Conflict`] if it is at another
     /// one by now, or gone.
+    ///
+    /// Three things a database gets wrong without an error:
+    ///
+    /// - `None` is a plain `INSERT`, and a duplicate key is a `Conflict`. An
+    ///   upsert loses the messages of a thread that was made meanwhile.
+    /// - The new revision comes from a sequence of the whole table or is a random
+    ///   number, never `revision + 1`. A thread that is deleted and made again
+    ///   would count from the start, and a late run of the old one overwrite it.
+    /// - The owner and the id are compared byte for byte. Many databases ignore
+    ///   case or spaces at the end, and `Ada` would then read the threads of `ada`.
     fn save<'a>(
         &'a self,
         owner: &'a str,
@@ -438,6 +498,10 @@ impl<T: ThreadStore + ?Sized> ThreadStore for Arc<T> {
 
 /// What a thread weighs at least, for all that is not its text.
 const LEAST_WEIGHT: usize = 16_384;
+/// What a value inside a thread weighs beside its text.
+const VALUE_WEIGHT: usize = 64;
+/// What an object weighs more. The smallest map takes some 600 bytes.
+const OBJECT_WEIGHT: usize = 256;
 /// How often threads that nobody asks for are looked through.
 const SWEEP: Duration = Duration::from_secs(60);
 
@@ -446,7 +510,9 @@ const SWEEP: Duration = Duration::from_secs(60);
 ///
 /// A thread that is not used for 24 hours is forgotten. All threads together
 /// hold 256 MiB. When they would hold more, the owner who holds most loses the
-/// thread they have not used for longest, so nobody can push others out.
+/// thread they have not used for longest. So one owner cannot push others out,
+/// but many can. An application that gives each visitor a key has to limit how
+/// many it gives, or bring a store of its own.
 #[derive(Debug)]
 pub struct MemoryThreadStore {
     idle: Duration,
@@ -499,8 +565,10 @@ impl MemoryThreadStore {
         self
     }
 
-    /// Sets how many bytes all threads hold together, as JSON. A thread counts
-    /// as 16 KiB at least.
+    /// Sets how many bytes all threads hold together. A thread counts as its
+    /// JSON, 64 bytes for each value in it and 256 more for each object, and as
+    /// 16 KiB at least. That is an estimate of the memory it takes. The process
+    /// can hold about twice as much.
     #[must_use]
     pub fn bytes(mut self, bytes: usize) -> Self {
         self.bytes = bytes;
@@ -549,7 +617,7 @@ impl MemoryThreadStore {
         over: Option<u64>,
         thread: &Thread,
     ) -> Result<u64, StoreError> {
-        let weight = json_size(thread).max(LEAST_WEIGHT);
+        let weight = memory_size(thread).max(LEAST_WEIGHT);
         let mut threads = self.lock();
         let held = threads.held(owner, thread_id);
         let live = held.filter(|held| held.used.elapsed() < self.idle);

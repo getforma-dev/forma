@@ -64,6 +64,44 @@ pub trait Owner {
 /// rules. It starts strict. Each `allow_` method lets more in.
 ///
 /// Clones share the store and the counters.
+///
+/// An application whose state holds more, such as the database its sign-in
+/// needs, says where the endpoint is in it. Without this the compiler only says
+/// that the function is no `Handler`:
+///
+/// ```
+/// use axum::extract::FromRef;
+/// use forma_ag_ui::RunEndpoint;
+/// # #[derive(Clone)] struct Database;
+///
+/// #[derive(Clone)]
+/// struct App { agent: RunEndpoint, database: Database }
+///
+/// impl FromRef<App> for RunEndpoint {
+///     fn from_ref(app: &App) -> Self {
+///         app.agent.clone()
+///     }
+/// }
+/// # use axum::{extract::{FromRequestParts, State}, http::{request::Parts, StatusCode}};
+/// # use axum::{routing::post, Router};
+/// # use forma_ag_ui::{MemoryThreadStore, Owner, Rejection, RunRequest, RunStream};
+/// # struct Session;
+/// # impl FromRequestParts<App> for Session {
+/// #     type Rejection = StatusCode;
+/// #     async fn from_request_parts(_: &mut Parts, app: &App) -> Result<Self, StatusCode> {
+/// #         let _ = &app.database;
+/// #         Ok(Self)
+/// #     }
+/// # }
+/// # impl Owner for Session { fn owner_key(&self) -> String { "u-1".into() } }
+/// # async fn agent(_: State<App>, request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+/// #     request.respond(|_, _| async {}).await
+/// # }
+/// # let agent_endpoint = RunEndpoint::new(MemoryThreadStore::new());
+/// # let _: Router = Router::new()
+/// #     .route("/agent", post(agent))
+/// #     .with_state(App { agent: agent_endpoint, database: Database });
+/// ```
 #[derive(Clone)]
 pub struct RunEndpoint {
     store: Arc<dyn ThreadStore>,
@@ -383,6 +421,10 @@ impl<O: Owner> RunRequest<O> {
             parent_run_id: request.parent_run_id.clone(),
         };
         let resume = request.resume.take().unwrap_or_default();
+        let asked = match request.messages.last() {
+            Some(Message::User(message)) => Some(message.id.clone()),
+            _ => None,
+        };
         let admitted = endpoint.policy.admit(request, &thread)?;
         let results = admitted
             .messages
@@ -404,6 +446,7 @@ impl<O: Owner> RunRequest<O> {
                 thread_id: ids.thread_id.clone(),
                 run_id: ids.run_id.clone(),
                 history: thread.entries().to_vec(),
+                asked,
                 results,
                 page_tools: admitted.page_tools,
                 state: admitted.state,

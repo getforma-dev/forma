@@ -659,10 +659,235 @@ fn a_thread_keeps_a_bounded_history() {
     let stored = json!({"entries": entries, "waiting": [{"id": "w", "tool": "confirm"}]});
     let mut thread: Thread = serde_json::from_value(stored).unwrap();
     assert_eq!(thread.waiting_tool("w"), Some("confirm"));
+    let mut answered = thread.clone();
     thread
         .begin("next", vec![message("new".into(), "x".into())])
         .unwrap();
     assert_eq!(thread.entries().len(), 199);
     assert!(thread.message("r").is_none() && thread.message("u0").is_some());
     assert_eq!(thread.waiting_tool("w"), None);
+
+    // A result that is taken is there for its run, also when its call is the
+    // oldest message, and is the next to go after that.
+    let result = json!({"id": "late", "role": "tool", "toolCallId": "w", "content": "yes"});
+    let result: Message = serde_json::from_value(result).unwrap();
+    answered.begin("next", vec![result]).unwrap();
+    assert_eq!(answered.entries().len(), 201);
+    let ids: Vec<_> = ["a", "r", "late", "u0", "u197"]
+        .map(|id| answered.message(id).is_some())
+        .into();
+    assert_eq!(ids, [true; 5]);
+    assert_eq!(answered.waiting_tool("w"), None);
+    answered
+        .begin("after", vec![message("new".into(), "x".into())])
+        .unwrap();
+    assert_eq!(answered.entries().len(), 199);
+    assert!(answered.message("late").is_none() && answered.message("u0").is_some());
+}
+
+#[tokio::test]
+async fn a_question_asked_again_after_a_run_that_failed_is_still_the_question() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let tries = std::sync::atomic::AtomicUsize::new(0);
+    let server = Server::new(
+        RunEndpoint::new(Arc::clone(&store)),
+        move |input, mut run| {
+            let first = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            async move {
+                let id = format!("{}/text", input.run_id());
+                if first {
+                    run.text(id, "Half").await.unwrap();
+                    run.fail("It broke.", "BROKE").await.unwrap();
+                } else {
+                    run.text(id, "Whole").await.unwrap();
+                    run.complete().await.unwrap();
+                }
+            }
+        },
+    );
+    let question = ask("t", "hello");
+    server.run("ada", &question).await;
+    let mut page = vec![question["messages"][0].clone()];
+    server
+        .run("ada", &with(ask("t", ""), json!({"messages": page})))
+        .await;
+    let input = server.last_input();
+    assert_eq!(history(&input), ["user:hello", "assistant:Half"]);
+    let asked = serde_json::to_value(input.question().expect("the question")).unwrap();
+    assert_eq!(asked, page[0]);
+
+    // A new one is the question, and not the one before.
+    page.push(ask("t", "and now?")["messages"][0].clone());
+    server
+        .run("ada", &with(ask("t", ""), json!({"messages": page})))
+        .await;
+    let input = server.last_input();
+    let asked = serde_json::to_value(input.question().unwrap()).unwrap();
+    assert_eq!(asked["content"], "and now?");
+    // A request that brings nothing goes on from a history that has its answer.
+    server
+        .run("ada", &with(ask("t", ""), json!({"messages": []})))
+        .await;
+    assert!(server.last_input().question().is_none());
+}
+
+/// How the save at the end of a run goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum End {
+    Fails,
+    Panics,
+    Hangs,
+    /// The database has it, and its answer takes a moment.
+    AnswersLate,
+}
+
+/// A store that saves the start of a run and then does as it is told.
+struct Ends(MemoryThreadStore, End);
+
+impl ThreadStore for Ends {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.0.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            // The start of a run, without its answer.
+            if thread.message("a").is_none() {
+                return self.0.save(owner, id, over, thread).await;
+            }
+            match self.1 {
+                End::Fails => Err(StoreError::Failed("db down".into())),
+                End::Panics => panic!("a bug in the store"),
+                End::Hangs => std::future::pending().await,
+                End::AnswersLate => {
+                    let saved = self.0.save(owner, id, over, thread).await;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    saved
+                }
+            }
+        })
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.delete_owner(owner)
+    }
+}
+
+/// An agent that says something and ends its run the way the thread id says.
+fn ending(store: &Arc<Ends>) -> Server {
+    Server::new(
+        RunEndpoint::new(Arc::clone(store)),
+        |input, mut run| async move {
+            run.text("a", "Whole answer").await.unwrap();
+            let usage = json!([{"inputTokens": 7, "outputTokens": 1}]);
+            run.set_usage(serde_json::from_value(usage).unwrap())
+                .unwrap();
+            let not_saved = |error| {
+                assert!(matches!(
+                    error,
+                    RunError::Sink(ThreadSinkError::NotSaved(StoreError::Failed(_)))
+                ))
+            };
+            match input.thread_id() {
+                "completes" => not_saved(run.complete().await.unwrap_err()),
+                "fails" => not_saved(run.fail("It broke.", "BROKE").await.unwrap_err()),
+                "cancels" => not_saved(run.cancel().await.unwrap_err()),
+                "gives up" => drop(run),
+                _ => {
+                    let brief = Duration::from_millis(30);
+                    let ended = tokio::time::timeout(brief, run.complete()).await;
+                    assert!(ended.is_err(), "it was not dropped");
+                }
+            }
+        },
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_page_is_told_that_a_run_was_not_saved_however_it_ended() {
+    let hears = |events: Vec<Value>, what: &str| {
+        let last = events.last().unwrap();
+        assert_eq!(last["code"], "THREAD_NOT_SAVED", "{what}");
+        assert_eq!(last["usage"][0]["inputTokens"], 7, "{what}");
+        assert!(!format!("{events:?}").contains("db down"), "{what}");
+    };
+    for how in [End::Fails, End::Panics] {
+        let store = Arc::new(Ends(MemoryThreadStore::new(), how));
+        let server = ending(&store);
+        for thread in ["completes", "fails", "cancels", "gives up"] {
+            hears(server.run("ada", &ask(thread, "hi")).await, thread);
+        }
+    }
+    let store = Arc::new(Ends(MemoryThreadStore::new(), End::Hangs));
+    let server = ending(&store);
+    for (thread, seconds) in [("gives up", 10.0), ("runs late", 10.03)] {
+        let begun = tokio::time::Instant::now();
+        hears(server.run("ada", &ask(thread, "hi")).await, thread);
+        let took = begun.elapsed().as_secs_f64();
+        assert!((took - seconds).abs() < 0.02, "{thread}: {took}");
+        // The thread is free again.
+        let next = server.post("ada", &ask(thread, "again")).await;
+        assert_eq!(next.status(), 200, "{thread}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_save_that_has_begun_goes_on_when_its_ending_is_dropped() {
+    let store = Arc::new(Ends(MemoryThreadStore::new(), End::AnswersLate));
+    let server = ending(&store);
+    let last = server.run("ada", &ask("t", "hi")).await.pop().unwrap();
+    assert_eq!(
+        (&last["type"], &last["outcome"]["type"]),
+        (&json!("RUN_FINISHED"), &json!("success"))
+    );
+    assert_eq!(
+        kept(&store, "ada", "t").await,
+        ["user:hi", "assistant:Whole answer"]
+    );
+}
+
+#[tokio::test]
+async fn many_small_values_count_for_what_they_take() {
+    let thread = |content: &Value| {
+        let run = "r";
+        let message = json!({"id": run, "role": "user", "content": content});
+        let mut thread = Thread::default();
+        thread
+            .begin(run, vec![serde_json::from_value(message).unwrap()])
+            .unwrap();
+        thread
+    };
+    // Less than 1 MB of JSON each. The first two take 4 and 30 MB of memory.
+    let parts = json!(vec![json!({"type": "text", "text": ""}); 33_000]);
+    let objects = vec![json!({"a": 0}); 45_000];
+    let objects = json!([{"type": "text", "text": "", "metadata": objects}]);
+    let text = json!("x".repeat(900_000));
+    for (content, room, fit) in [
+        (parts, 20_000_000, 1),
+        (objects, 30_000_000, 1),
+        (text, 2_000_000, 2),
+    ] {
+        let thread = thread(&content);
+        assert!(serde_json::to_string(&thread).unwrap().len() < 1_000_000);
+        let store = MemoryThreadStore::new().bytes(room);
+        let mut left = 0;
+        for id in ["1", "2"] {
+            store.save("ada", id, None, &thread).await.unwrap();
+        }
+        for id in ["1", "2"] {
+            left += usize::from(store.load("ada", id).await.unwrap().is_some());
+        }
+        assert_eq!(left, fit, "with room for {room}");
+    }
 }

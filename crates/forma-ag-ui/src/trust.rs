@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::store::{id_of, unanswered, Entry, Thread};
+use crate::input::MAX_ID;
+use crate::store::{id_of, unanswered, Entry, Origin, Thread};
 use crate::types::{
     ContentPart, Context, Message, PartSource, ResumeEntry, RunAgentInput, Tool, ToolCall,
     ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
@@ -112,12 +113,13 @@ pub(crate) fn dropped_value(dropped: &[Dropped]) -> Option<Value> {
 
 type Check<T> = Arc<dyn Fn(&T) -> bool + Send + Sync>;
 
-/// Takes the person's message and nothing else. Each `allow_` method lets one
+/// Takes the person's words and nothing else. Each `allow_` method lets one
 /// more thing in.
 ///
 /// | Of the request | Without a call here |
 /// |---|---|
-/// | The last message, if a person wrote it | Taken: its id and its content |
+/// | The person's message at the end | Taken: its id and its content |
+/// | New messages of theirs right in front of it | Taken too. The request that first had them was refused, and the page still shows them |
 /// | Any other message | Dropped. The history is the server's own |
 /// | A message the history has | Skipped. The server's copy counts |
 /// | The state | `{}` or none is taken, any other refuses the request |
@@ -187,7 +189,8 @@ impl DefaultTrustPolicy {
     /// the ones in the request, which could hold instructions.
     ///
     /// A result has to pass `check`, such as [`result_reads_as`] with a type of
-    /// yours. One that does not refuses the request. When the tool failed, the
+    /// yours. One that does not refuses the request, unless a question follows
+    /// it: then it is dropped, and the call waits on. When the tool failed, the
     /// error is taken, and content that fails the check is dropped.
     #[must_use]
     pub fn allow_page_tool(
@@ -212,6 +215,19 @@ impl DefaultTrustPolicy {
     pub fn allow_forwarded_prop(mut self, key: impl Into<String>) -> Self {
         self.forwarded_props.insert(key.into());
         self
+    }
+
+    /// Whether the page repeats the result the thread has from it.
+    fn repeats(
+        &self,
+        result: ToolMessage,
+        known: &Message,
+        thread: &Thread,
+        dropped: &mut Vec<Dropped>,
+    ) -> bool {
+        let tool = thread.call(&result.tool_call_id);
+        tool.and_then(|call| self.admit_result(result, &call.function.name, dropped).ok())
+            .is_some_and(|result| Message::Tool(result) == *known)
     }
 
     fn admit_result(
@@ -264,40 +280,69 @@ impl TrustPolicy for DefaultTrustPolicy {
         };
         let dropped = &mut admitted.dropped;
 
-        let mut answered = BTreeSet::new();
         let last = input.messages.len();
+        let asks = last - ending(&input.messages, thread);
+        let has_question = matches!(input.messages.last(), Some(Message::User(_)));
+        let mut answered = BTreeSet::new();
+        let mut refused = None;
         for (index, message) in input.messages.into_iter().enumerate() {
-            let is_last = index + 1 == last;
-            let known = id_of(&message).and_then(|id| thread.message(id));
+            let at_the_end = index >= asks;
+            let known = id_of(&message).and_then(|id| thread.entry(id));
             match message {
-                Message::User(message) if is_last => {
+                Message::User(message) if at_the_end => {
                     let message = Message::User(admit_words(message, dropped));
                     match known {
                         None => admitted.messages.push(message),
                         // Asked again, as after a run that failed.
-                        Some(known) if *known == message => {}
+                        Some(known) if known.message == message => {}
                         Some(_) => return Err(Rejection::MessageIdUsed),
                     }
                 }
                 Message::Tool(result) => {
-                    let is_echo = matches!(known, Some(Message::Tool(known))
-                        if known.tool_call_id == result.tool_call_id);
-                    if is_echo {
+                    let call = result.tool_call_id.clone();
+                    if let Some(known) = known.filter(|known| {
+                        matches!(&known.message, Message::Tool(known) if known.tool_call_id == call)
+                    }) {
+                        // The server's copy counts. A page that now says something
+                        // else, and asks nothing else, has to know that.
+                        if at_the_end
+                            && known.origin == Origin::Page
+                            && !self.repeats(result, &known.message, thread, dropped)
+                        {
+                            return Err(Rejection::ToolResultRefused);
+                        }
                         continue;
                     }
-                    match thread.waiting_tool(&result.tool_call_id) {
-                        Some(tool) if answered.insert(result.tool_call_id.clone()) => {
-                            let result = self.admit_result(result, tool, dropped)?;
-                            admitted.messages.push(Message::Tool(result));
-                        }
+                    let wanted = thread.waiting_tool(&call);
+                    match wanted.filter(|_| !answered.contains(&call)) {
+                        Some(tool) => match free_id(&result.id, thread, &admitted.messages)
+                            .and_then(|()| self.admit_result(result, tool, dropped))
+                        {
+                            Ok(result) => {
+                                answered.insert(call);
+                                admitted.messages.push(Message::Tool(result));
+                            }
+                            Err(refusal) if at_the_end => return Err(refusal),
+                            // The page sends it again each time. To refuse a
+                            // question for it would close the conversation.
+                            Err(refusal) => {
+                                refused = Some(refusal);
+                                dropped.push(Dropped::new(DroppedKind::ToolResult, &call));
+                            }
+                        },
                         // Nothing else asks for this run, so the page has to know.
-                        _ if is_last => return Err(Rejection::ToolResultRefused),
-                        _ => dropped
-                            .push(Dropped::new(DroppedKind::ToolResult, &result.tool_call_id)),
+                        None if index + 1 == last => return Err(Rejection::ToolResultRefused),
+                        None => dropped.push(Dropped::new(DroppedKind::ToolResult, &call)),
                     }
                 }
                 _ if known.is_some() => {}
                 message => dropped.push(Dropped::new(DroppedKind::Message, role_of(&message))),
+            }
+        }
+        if let Some(refusal) = refused {
+            // A late result stands behind its call, which is not the end.
+            if !has_question && admitted.messages.is_empty() {
+                return Err(refusal);
             }
         }
 
@@ -349,6 +394,37 @@ impl TrustPolicy for DefaultTrustPolicy {
         }
         Ok(admitted)
     }
+}
+
+/// How many messages at the end ask for this run: the results that close it, or
+/// the person's message with the new ones of theirs right in front of it. Those
+/// were in a request that was refused, and the page still shows them.
+fn ending(messages: &[Message], thread: &Thread) -> usize {
+    let from_the_end = messages.iter().rev();
+    let mut ids = BTreeSet::new();
+    let mut is_new =
+        |id: &str| id.len() <= MAX_ID && thread.message(id).is_none() && ids.insert(id.to_owned());
+    match messages.last() {
+        Some(Message::Tool(_)) => from_the_end
+            .take_while(|message| matches!(message, Message::Tool(_)))
+            .count(),
+        Some(Message::User(_)) => from_the_end
+            .take_while(|message| matches!(message, Message::User(message) if is_new(&message.id)))
+            .count()
+            .max(1),
+        _ => 0,
+    }
+}
+
+/// Whether a new message can have this id. [`Thread::begin`] insists on it.
+fn free_id(id: &str, thread: &Thread, new: &[Message]) -> Result<(), Rejection> {
+    if id.len() > MAX_ID {
+        return Err(Rejection::TooComplex);
+    }
+    if thread.message(id).is_some() || new.iter().any(|message| id_of(message) == Some(id)) {
+        return Err(Rejection::MessageIdUsed);
+    }
+    Ok(())
 }
 
 /// What the person wrote, without what else the client put on the message.
@@ -455,6 +531,8 @@ pub struct TrustedInput {
     pub(crate) thread_id: String,
     pub(crate) run_id: String,
     pub(crate) history: Vec<Entry>,
+    /// The id of the person's message this request ends with.
+    pub(crate) asked: Option<String>,
     /// The message ids of the results this request brought.
     pub(crate) results: Vec<String>,
     pub(crate) page_tools: Vec<Tool>,
@@ -483,10 +561,18 @@ impl TrustedInput {
         &self.history
     }
 
-    /// What the person asks, if the history ends with a message of theirs.
+    /// What the person asks: their message at the end of the request, or else at
+    /// the end of the history.
+    ///
+    /// It is there too when they ask the same message again, as after a run that
+    /// failed. The history then goes on behind it, with what that run had said.
+    /// Messages an earlier request did not bring through stand in front of it.
     #[must_use]
     pub fn question(&self) -> Option<&UserMessage> {
-        match &self.history.last()?.message {
+        let asked = self.history.iter().find(|entry| {
+            matches!(&entry.message, Message::User(message) if self.asked.as_ref() == Some(&message.id))
+        });
+        match &asked.or(self.history.last())?.message {
             Message::User(message) => Some(message),
             _ => None,
         }
@@ -494,6 +580,11 @@ impl TrustedInput {
 
     /// The results of page tools that this request brought. In the history each
     /// one is behind its call, which is not always the end.
+    ///
+    /// A result the thread already had is not listed, so that nothing is done
+    /// twice for one answer. A page that sends its last result again, as after a
+    /// run that failed, does get a run: with no results and no question. The
+    /// result is in the history, so answer from there.
     #[must_use]
     pub fn results(&self) -> Vec<&ToolMessage> {
         let messages = self.history.iter().map(|entry| &entry.message);
@@ -506,14 +597,19 @@ impl TrustedInput {
     }
 
     /// The calls in the history without a result, the oldest first. Many models
-    /// refuse a history that has one, so say to the model that there is no
-    /// answer. A page can still send the result of its own tool later.
+    /// refuse a history that has one, so add to what you give the model that
+    /// there is no answer. Do not write that into the run: only the page answers
+    /// a tool of its own, and it can still do so later.
     #[must_use]
     pub fn unanswered_calls(&self) -> Vec<&ToolCall> {
         unanswered(&self.history).collect()
     }
 
     /// The page tools this run may call, as the application described them.
+    ///
+    /// Look here before you call one. A tool that is allowed and not in this list
+    /// was not offered by the page. The run would treat a call to it as one of the
+    /// server's own, and nobody could ever answer it.
     #[must_use]
     pub fn page_tools(&self) -> &[Tool] {
         &self.page_tools

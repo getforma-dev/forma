@@ -281,7 +281,8 @@ async fn a_budget_hook_that_says_no_stops_the_run_before_any_model_call() {
     let store = Arc::new(MemoryThreadStore::new());
     let endpoint = RunEndpoint::new(Arc::clone(&store)).budget(Ledger(Arc::clone(&credit)));
     let server = Server::answering(endpoint);
-    server.run("ada", &ask("t", "first")).await;
+    let first = ask("t", "first");
+    server.run("ada", &first).await;
     let second = ask("t", "second");
     let before = store.load("ada", "t").await.unwrap();
     refused(server.post("ada", &second).await, 429, "BUDGET_SPENT").await;
@@ -295,6 +296,9 @@ async fn a_budget_hook_that_says_no_stops_the_run_before_any_model_call() {
     credit.store(1, Ordering::SeqCst);
     let bad = with(second.clone(), json!({"state": {"x": 1}}));
     refused(server.post("ada", &bad).await, 422, "STATE_REFUSED").await;
+    let used = with(second.clone(), json!({"runId": first["runId"]}));
+    refused(server.post("ada", &used).await, 409, "RUN_ID_USED").await;
+    assert_eq!(credit.load(Ordering::SeqCst), 1);
     // The very same request passes once there is credit.
     let events: Vec<Value> = server.run("ada", &second).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");

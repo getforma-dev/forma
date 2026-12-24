@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use forma_ag_ui::types::Tool;
 use forma_ag_ui::{
-    result_reads_as, DefaultTrustPolicy, MemoryThreadStore, Origin, RunEndpoint, ThreadStore,
+    result_reads_as, DefaultTrustPolicy, MemoryThreadStore, Origin, RunEndpoint, RunError, Thread,
+    ThreadSinkError, ThreadStore,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use support::event;
 use support::http::{ask, dropped, history, refused, with, Server};
 
 #[derive(Deserialize)]
@@ -27,12 +29,19 @@ fn tool(name: &str) -> Tool {
     }
 }
 
-/// An agent that calls `confirm` twice for each question, and answers results in words.
-fn server(store: &Arc<MemoryThreadStore>) -> Server {
+fn endpoint(store: &Arc<MemoryThreadStore>) -> RunEndpoint {
     let policy =
         DefaultTrustPolicy::new().allow_page_tool(tool("confirm"), result_reads_as::<Confirmed>);
-    let endpoint = RunEndpoint::new(Arc::clone(store)).policy(policy);
-    Server::new(endpoint, |input, mut run| async move {
+    RunEndpoint::new(Arc::clone(store)).policy(policy)
+}
+
+async fn kept(store: &MemoryThreadStore) -> Thread {
+    store.load("ada", "t").await.unwrap().unwrap().thread
+}
+
+/// An agent that calls `confirm` twice for each question, and answers results in words.
+fn server(store: &Arc<MemoryThreadStore>) -> Server {
+    Server::new(endpoint(store), |input, mut run| async move {
         let id = input.run_id().to_owned();
         if input.question().is_some() && !input.page_tools().is_empty() {
             for n in 1..=2 {
@@ -282,4 +291,216 @@ async fn a_result_for_a_tool_that_is_no_longer_allowed_is_refused() {
     let strict = Server::answering(RunEndpoint::new(Arc::clone(&store)));
     let input = answer(&[result("r1", &one, json!(YES))]);
     refused(strict.post("ada", &input).await, 409, "TOOL_RESULT_REFUSED").await;
+}
+
+#[tokio::test]
+async fn a_failing_result_does_not_stand_in_the_way_of_a_question() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = server(&store);
+    let [one, two] = asked(&server).await;
+    let words = |id: &str| json!({"id": id, "role": "user", "content": "And now?"});
+    let bad = result("r1", &one, json!("maybe"));
+    let good = result("r2", &two, json!(YES));
+    let taken = store.load("ada", "t").await.unwrap().unwrap().thread;
+    let call = serde_json::to_value(&taken.entries()[1].message).unwrap();
+    // The second one is late: it stands behind its call, and nothing else is new.
+    for messages in [
+        vec![bad.clone()],
+        vec![bad.clone(), call],
+        vec![bad.clone(), good.clone()],
+    ] {
+        let response = server.post("ada", &answer(&messages)).await;
+        refused(response, 422, "TOOL_RESULT_INVALID").await;
+    }
+    assert_eq!(server.runs(), 1);
+
+    // The page sends it again with each question.
+    let mut page = vec![bad];
+    for turn in ["u1", "u2"] {
+        page.push(words(turn));
+        let events = server.run("ada", &answer(&page)).await;
+        assert_eq!(dropped(&events), [format!("toolResult:{one}")]);
+        let input = server.last_input();
+        assert!(input.question().is_some() && input.results().is_empty());
+        assert_eq!(kept(&store).await.waiting_tool(&one), Some("confirm"));
+    }
+    // So does one whose message id is taken, or too long.
+    for id in ["u1".to_owned(), "x".repeat(257)] {
+        let unfit = result(&id, &one, json!(YES));
+        let question = words(&format!("after-{}", id.len()));
+        let events = server.run("ada", &answer(&[unfit, question])).await;
+        assert_eq!(dropped(&events), [format!("toolResult:{one}")]);
+    }
+    // The page can still answer, also in the request that repeats its mistake.
+    let right = result("r3", &one, json!(YES));
+    let wrong = result("r1", &one, json!("maybe"));
+    server
+        .run("ada", &answer(&[wrong, right, words("u5")]))
+        .await;
+    assert_eq!(server.last_input().results().len(), 1);
+    assert_eq!(kept(&store).await.waiting_tool(&one), None);
+}
+
+#[tokio::test]
+async fn a_result_sent_again_is_a_retry_and_a_changed_one_is_refused() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = server(&store);
+    let [one, two] = asked(&server).await;
+    let mut first = result("r1", &one, json!(YES));
+    first["metadata"] = json!({"x": 1});
+    let mut failed = result("r2", &two, json!("no JSON"));
+    failed["error"] = json!("The person closed the window.");
+    for sent in [first, failed] {
+        server
+            .run("ada", &answer(std::slice::from_ref(&sent)))
+            .await;
+        assert_eq!(server.last_input().results().len(), 1);
+        let (before, runs) = (kept(&store).await, server.runs());
+
+        for change in [
+            json!({"content": "{\"yes\":false}"}),
+            json!({"content": "maybe", "error": null}),
+            json!({"error": "Another reason."}),
+        ] {
+            let mut changed = with(sent.clone(), change);
+            if changed["error"].is_null() {
+                changed.as_object_mut().unwrap().remove("error");
+            }
+            let response = server.post("ada", &answer(&[changed])).await;
+            refused(response, 409, "TOOL_RESULT_REFUSED").await;
+        }
+        assert_eq!(kept(&store).await, before);
+        assert_eq!(server.runs(), runs);
+
+        // The same one asks for one more run, and is no new answer.
+        server.run("ada", &answer(&[sent])).await;
+        let input = server.last_input();
+        assert!(input.results().is_empty() && input.question().is_none());
+        let after = kept(&store).await;
+        assert_eq!(after.entries().len(), before.entries().len() + 1);
+    }
+}
+
+#[tokio::test]
+async fn a_request_that_ends_with_the_servers_own_result_is_served() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = Server::new(endpoint(&store), |input, mut run| async move {
+        if input.question().is_some() {
+            run.tool_call_start("c", "count").await.unwrap();
+            run.tool_call_args("c", "{}").await.unwrap();
+            run.tool_call_end("c").await.unwrap();
+            run.tool_call_result("r", "c", "2").await.unwrap();
+        }
+        run.complete().await.unwrap();
+    });
+    server.run("ada", &ask("t", "How many?")).await;
+    // History, whatever the page says it is.
+    server
+        .run("ada", &answer(&[result("r", "c", json!("3"))]))
+        .await;
+    assert_eq!(history(&server.last_input()).last().unwrap(), "tool:2");
+}
+
+/// An agent that calls `confirm` for the first question, and does `later` after that.
+fn once<F>(store: &Arc<MemoryThreadStore>, arguments: &'static str, later: F) -> Server
+where
+    F: Fn(forma_ag_ui::Run<forma_ag_ui::ThreadSink>) -> forma_ag_ui::BoxFuture<'static, ()>
+        + Send
+        + Sync
+        + 'static,
+{
+    let later = Arc::new(later);
+    Server::new(endpoint(store), move |input, mut run| {
+        let later = Arc::clone(&later);
+        async move {
+            if input.history().len() > 1 {
+                return later(run).await;
+            }
+            run.tool_call_start("c", "confirm").await.unwrap();
+            run.tool_call_args("c", arguments).await.unwrap();
+            run.tool_call_end("c").await.unwrap();
+            run.complete().await.unwrap();
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_later_run_cannot_answer_a_page_tool() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = once(&store, "{}", |mut run| {
+        Box::pin(async move {
+            let error = run.tool_call_result("made-up", "c", YES).await.unwrap_err();
+            assert!(matches!(
+                error,
+                RunError::Sink(ThreadSinkError::PageToolAnswered { id }) if id == "c"
+            ));
+        })
+    });
+    let offer = json!({"tools": [tool("confirm")]});
+    server
+        .run("ada", &with(ask("t", "Send it?"), offer.clone()))
+        .await;
+    let events = server.run("ada", &with(ask("t", "Well?"), offer)).await;
+    let types: Vec<_> = events.iter().map(|event| &event["type"]).collect();
+    assert_eq!(types, ["RUN_STARTED", "RUN_ERROR"]);
+    let thread = kept(&store).await;
+    assert_eq!(thread.waiting_tool("c"), Some("confirm"));
+    assert!(thread.message("made-up").is_none());
+}
+
+#[tokio::test]
+async fn a_call_that_a_snapshot_answers_or_takes_out_waits_no_longer() {
+    let call = json!({"id": "c", "role": "assistant", "toolCalls": [
+        {"id": "c", "type": "function", "function": {"name": "confirm", "arguments": "{}"}}]});
+    let gone = json!([{"id": "sum", "role": "assistant", "content": "So far: nothing."}]);
+    let answered = json!([call, result("own", "c", json!("skipped"))]);
+    let open = json!([call]);
+    for (messages, waits) in [(gone, false), (answered, false), (open, true)] {
+        let store = Arc::new(MemoryThreadStore::new());
+        let sent = messages.clone();
+        let server = once(&store, "{}", move |mut run| {
+            let snapshot = event(json!({"type": "MESSAGES_SNAPSHOT", "messages": sent}));
+            Box::pin(async move {
+                run.emit(snapshot).await.unwrap();
+                run.complete().await.unwrap();
+            })
+        });
+        let offer = json!({"tools": [tool("confirm")]});
+        server.run("ada", &with(ask("t", "Send it?"), offer)).await;
+        assert_eq!(kept(&store).await.waiting_tool("c"), Some("confirm"));
+        server.run("ada", &ask("t", "Well?")).await;
+        let before = kept(&store).await;
+        assert_eq!(before.waiting_tool("c").is_some(), waits, "{messages}");
+        assert_eq!(before.entries().len(), messages.as_array().unwrap().len());
+        if !waits {
+            let late = answer(&[result("late", "c", json!(YES))]);
+            refused(server.post("ada", &late).await, 409, "TOOL_RESULT_REFUSED").await;
+            assert_eq!(kept(&store).await, before);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_later_run_that_fails_leaves_a_waiting_call_alone() {
+    let store = Arc::new(MemoryThreadStore::new());
+    // A tool without parameters may be called without arguments.
+    let server = once(&store, "", |run| {
+        Box::pin(async move { drop(run.fail("It broke.", "BROKE").await.unwrap()) })
+    });
+    let offer = json!({"tools": [tool("confirm")]});
+    server.run("ada", &with(ask("t", "Send it?"), offer)).await;
+    server.run("ada", &ask("t", "Well?")).await;
+    assert_eq!(kept(&store).await.waiting_tool("c"), Some("confirm"));
+    server
+        .run("ada", &answer(&[result("r", "c", json!(YES))]))
+        .await;
+    assert_eq!(
+        history(&server.last_input()),
+        [
+            "user:Send it?",
+            "assistant:[confirm]",
+            "tool:{\"yes\":true}",
+            "user:Well?"
+        ]
+    );
 }
