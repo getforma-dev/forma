@@ -71,7 +71,7 @@ for (const component of ['Video', 'AudioPlayer']) test.describe(component, () =>
     for (const [url, word] of [['bad.wav', 'failed'], ['a.wav', 'ready'], ['javascript:alert(1)', 'absent'], ['b.wav', 'ready']] as const) {
       await data(page, '/url', url);
       await expect.poll(() => state(page, 'p')).toBe(word);
-      expect(await page.locator('.a2ui-notice > span').isVisible(), url).toBe(word !== 'ready');
+      expect(await page.locator('.a2ui-media-notice > span').isVisible(), url).toBe(word !== 'ready');
     }
   });
 

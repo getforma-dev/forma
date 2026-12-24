@@ -39,7 +39,7 @@ export class CatalogError extends Error {
 }
 
 /** What a setting holds. `T` is the type of a fixed value and is there for the editor only. */
-export interface Node<T = unknown> {
+export interface SettingType<T = unknown> {
   readonly schema: JsonSchema;
   /** The standard's own type for the value when it may be bound. */
   readonly dynamic?: string;
@@ -49,37 +49,37 @@ export interface Node<T = unknown> {
   readonly bound?: true;
   /** The shared definitions it refers to. */
   readonly defs?: { readonly [name: string]: JsonSchema };
-  readonly raises?: { readonly event: string; readonly context: Context; readonly at: Trace };
+  readonly raises?: { readonly event: string; readonly context: ActionContext; readonly at: Trace };
   readonly '~'?: T;
 }
 /** A shared definition has a sentence of its own, so it can stand alone. */
-export interface Named<T = unknown> extends Node<T> { readonly name: string }
-export type Field = readonly [holds: Node, sentence: string] | Named;
+export interface Named<T = unknown> extends SettingType<T> { readonly name: string }
+export type Field = readonly [holds: SettingType, sentence: string] | Named;
 export type Fields = { readonly [name: string]: Field };
 /** What an action tells the agent, by name: the setting whose value it carries, or a value the agent fills in. */
-export type Context = { readonly [name: string]: string | Field };
+export type ActionContext = { readonly [name: string]: string | Field };
 
 const common = (name: string): JsonSchema => ({ $ref: `common_types.json#/$defs/${name}` });
 const list = (names: readonly unknown[]): string => names.join(', ');
 
-export const string: Node<string> = { schema: { type: 'string' }, dynamic: 'DynamicString' };
-export const number: Node<number> = { schema: { type: 'number' }, dynamic: 'DynamicNumber' };
-export const integer: Node<number> = { schema: { type: 'integer' } };
-export const boolean: Node<boolean> = { schema: { type: 'boolean' }, dynamic: 'DynamicBoolean' };
-export const date: Node<string> = { schema: { type: 'string', format: 'date' } };
-export const time: Node<string> = { schema: { type: 'string', format: 'time' } };
-export const dateTime: Node<string> = { schema: { type: 'string', format: 'date-time' } };
+export const string: SettingType<string> = { schema: { type: 'string' }, dynamic: 'DynamicString' };
+export const number: SettingType<number> = { schema: { type: 'number' }, dynamic: 'DynamicNumber' };
+export const integer: SettingType<number> = { schema: { type: 'integer' } };
+export const boolean: SettingType<boolean> = { schema: { type: 'boolean' }, dynamic: 'DynamicBoolean' };
+export const date: SettingType<string> = { schema: { type: 'string', format: 'date' } };
+export const time: SettingType<string> = { schema: { type: 'string', format: 'time' } };
+export const dateTime: SettingType<string> = { schema: { type: 'string', format: 'date-time' } };
 /** The address of a picture, a sound or a film. The renderer checks it before a view sees it, wherever it stands. */
-export const media: Node<string> = { schema: { type: 'string', 'x-a2ui-url-context': 'media' }, dynamic: 'DynamicString' };
+export const media: SettingType<string> = { schema: { type: 'string', 'x-a2ui-url-context': 'media' }, dynamic: 'DynamicString' };
 /** Any value. Only for a `browserOnly` component: nobody can check it, and a model cannot be told its shape. */
-export const json: Node = { schema: {}, dynamic: 'DynamicValue' };
+export const json: SettingType = { schema: {}, dynamic: 'DynamicValue' };
 /** One other component. */
-export const child: Node<string> = { schema: common('Child') };
+export const child: SettingType<string> = { schema: common('Child') };
 /** Other components, listed or made from a list in the data. */
-export const children: Node<readonly string[]> = { schema: common('ChildList') };
+export const children: SettingType<readonly string[]> = { schema: common('ChildList') };
 
 /** One of these words. */
-export function choice<const V extends string>(...values: readonly V[]): Node<V> {
+export function choice<const V extends string>(...values: readonly V[]): SettingType<V> {
   if (values.length === 0 || new Set(values).size !== values.length) throw new CatalogError(`choice(${list(values)}): give each value once`, here(choice));
   return { schema: { type: 'string', enum: values } };
 }
@@ -95,19 +95,19 @@ function together(parts: readonly (Definitions | undefined)[], at: Trace): Defin
   return all;
 }
 
-const nodeOf = (field: Field): Node => ('name' in field ? field : field[0]);
+const nodeOf = (field: Field): SettingType => ('name' in field ? field : field[0]);
 /** The schema of a node, through the shared names it goes by. */
-function meant({ schema, defs = {} }: Node): JsonSchema {
+function meant({ schema, defs = {} }: SettingType): JsonSchema {
   let found = schema;
   while (typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/')) found = defs[found.$ref.slice('#/$defs/'.length)] ?? {};
   return found;
 }
 /** Whoever raises an action names a setting of the component, so an action that stands deeper could never be raised. */
-function noAction({ raises }: Node, at: Trace): void {
+function noAction({ raises }: SettingType, at: Trace): void {
   if (raises) throw new CatalogError('an action is a setting of the component, not of a row, an object or a list. Declare it beside them, and let the pressed row write a bound setting first', at);
 }
 /** A default is read from the setting or the field that has it. */
-function noDefault({ schema }: Node, at: Trace): void {
+function noDefault({ schema }: SettingType, at: Trace): void {
   if (schema.default !== undefined) throw new CatalogError('a default belongs to a setting or a field, not to a shared type or to the items of a list. Give it where the type is used, as in optional(Tone, "plain")', at);
 }
 interface Recorded { readonly schema: JsonSchema & { readonly properties: Readonly<Record<string, JsonSchema>> }; readonly keys: Readonly<Record<string, string>>; readonly defs: Definitions }
@@ -128,26 +128,26 @@ function record(fields: Fields, at: Trace): Recorded {
 }
 
 /** An object with these fields and no other. */
-export function object(fields: Fields): Node<object> {
+export function object(fields: Fields): SettingType<object> {
   return closed(fields, here(object));
 }
-function closed(fields: Fields, at: Trace): Node<object> {
+function closed(fields: Fields, at: Trace): SettingType<object> {
   for (const field of Object.values(fields)) noAction(nodeOf(field), at);
   const { schema, ...inside } = record(fields, at);
   return { schema: { ...schema, additionalProperties: false }, ...inside };
 }
 
 /** A list of single values. For a list of objects there is `rows`. */
-export function listOf<T>(items: Node<T>): Node<readonly T[]> {
+export function listOf<T>(items: SettingType<T>): SettingType<readonly T[]> {
   const at = here(listOf);
   noAction(items, at);
   noDefault(items, at);
   return { schema: { type: 'array', items: items.schema }, ...(items === string && { dynamic: 'DynamicStringList' }), ...(items.defs && { defs: items.defs }) };
 }
 
-type TextFieldOf<F> = { [K in keyof F]: F[K] extends readonly [Node<string>, string] ? K : never }[keyof F] & string;
+type TextFieldOf<F> = { [K in keyof F]: F[K] extends readonly [SettingType<string>, string] ? K : never }[keyof F] & string;
 /** A list of objects. `key` is the text field that tells one row from another, or "@index" when rows have none. */
-export function rows<const F extends Fields>(key: TextFieldOf<F> | '@index', fields: F): Node<readonly object[]> {
+export function rows<const F extends Fields>(key: TextFieldOf<F> | '@index', fields: F): SettingType<readonly object[]> {
   const at = here(rows);
   let described: Fields = fields;
   if (key !== '@index') {
@@ -160,7 +160,7 @@ export function rows<const F extends Fields>(key: TextFieldOf<F> | '@index', fie
 }
 
 /** One meaning for several settings: `$defs/<name>` of the document. */
-export function named<T>(name: string, holds: Node<T>, sentence: string): Named<T> {
+export function named<T>(name: string, holds: SettingType<T>, sentence: string): Named<T> {
   const at = here(named);
   if (!/^[A-Z]\w*$/.test(name)) throw new CatalogError(`named("${name}"): a name is a capital letter, then letters, digits and "_"`, at);
   if (!sentence?.trim()) throw new CatalogError(`"${name}" has no sentence for the model`, at);
@@ -172,7 +172,7 @@ export function named<T>(name: string, holds: Node<T>, sentence: string): Named<
 const NO_DEFAULT = 'a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then';
 
 /** The agent may write the value, `{"@path"}` for a place in the data, or `{"@call"}` for a function that makes it. */
-export function bound<T>(holds: Node<T>): Node<T> {
+export function bound<T>(holds: SettingType<T>): SettingType<T> {
   const at = here(bound);
   const { dynamic, schema: literal, ...rest } = holds;
   if (/#\/\$defs\/(Child|ChildList|Action)"/.test(JSON.stringify([literal, holds.defs]))) throw new CatalogError('bound: a child or an action is written in the component, never in the data', at);
@@ -186,7 +186,7 @@ export function bound<T>(holds: Node<T>): Node<T> {
 }
 
 /** The agent may leave it out. `fallback` is then what the view gets. */
-export function optional<T, const N extends Node<T>>(holds: N & Node<T>, fallback?: NoInfer<T>): N {
+export function optional<T, const N extends SettingType<T>>(holds: N & SettingType<T>, fallback?: NoInfer<T>): N {
   if (fallback === undefined) return { ...holds, optional: true };
   const at = here(optional);
   if (holds.bound) throw new CatalogError(NO_DEFAULT, at);
@@ -200,7 +200,7 @@ export function optional<T, const N extends Node<T>>(holds: N & Node<T>, fallbac
 }
 
 /** What a person's gesture tells the agent, under the name `event`. */
-export function action(event: string, context: Context = {}): Node<never> {
+export function action(event: string, context: ActionContext = {}): SettingType<never> {
   return { schema: common('Action'), raises: { event, context, at: here(action) } };
 }
 
@@ -235,7 +235,7 @@ export interface Drawing {
   /** The file exports a `ComponentImplementation` and not a view. The server leaves its place empty. */
   readonly browserOnly?: true;
 }
-export interface Component { readonly schema: JsonSchema; readonly drawing: Drawing; readonly defs: Definitions; readonly at: Trace }
+export interface DeclaredComponent { readonly schema: JsonSchema; readonly drawing: Drawing; readonly defs: Definitions; readonly at: Trace }
 
 /** One component. Its name is its key in `defineCatalog`, and the name of the file that draws it. */
 export function defineComponent<const F extends Fields, const S extends { readonly [name: string]: Value } = {}>(declared: {
@@ -250,7 +250,7 @@ export function defineComponent<const F extends Fields, const S extends { readon
   readonly state?: S;
   readonly derive?: { readonly [name: string]: Rule<NoInfer<(keyof F | keyof S) & string>> };
   readonly browserOnly?: true;
-}): Component {
+}): DeclaredComponent {
   const at = here(defineComponent);
   const { description, props, checks, allowedParents, allowedChildren, state, derive, browserOnly } = declared;
   const { schema, keys, defs } = record(props, at);
@@ -300,11 +300,11 @@ export function defineCatalog(declared: {
   readonly description: string;
   /** What a model should know about this catalog as a whole. */
   readonly instructions?: string;
-  readonly components: { readonly [name: string]: Component };
+  readonly components: { readonly [name: string]: DeclaredComponent };
 }): DeclaredCatalog {
   const at = here(defineCatalog);
   const { components, ...about } = declared;
-  const each = <T>(part: (component: Component, name: string) => T): Record<string, T> => Object.fromEntries(Object.entries(components).map(([name, component]) => [name, part(component, name)]));
+  const each = <T>(part: (component: DeclaredComponent, name: string) => T): Record<string, T> => Object.fromEntries(Object.entries(components).map(([name, component]) => [name, part(component, name)]));
   const every = { anyComponent: { oneOf: Object.keys(components).map(name => ({ $ref: `#/components/${name}` })), discriminator: { propertyName: 'component' } }, anyFunction: { not: {} } };
   return {
     at: { catalog: at, components: each(component => component.at) },

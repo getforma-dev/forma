@@ -476,8 +476,8 @@ test('nothing moves for a person who asked for less motion, and a forced palette
   expect(await style(page, '#choice-picker-invalid .a2ui-options', 'border-left-color')).toEqual(await style(page, '#choice-picker-invalid .a2ui-options', 'color'));
   // The drawn sign loses its stroke here and would look like something to choose, so it goes. The sentence stays.
   await openGallery(page, 'video');
-  await expect(page.locator('#video-failed .a2ui-notice > span')).toBeVisible();
-  expect(await page.locator('#video-failed .a2ui-notice > span').evaluate(notice => getComputedStyle(notice, '::before').display)).toBe('none');
+  await expect(page.locator('#video-failed .a2ui-media-notice > span')).toBeVisible();
+  expect(await page.locator('#video-failed .a2ui-media-notice > span').evaluate(notice => getComputedStyle(notice, '::before').display)).toBe('none');
 });
 
 /** Where an element is on the page, to a tenth of a pixel. */
@@ -536,7 +536,7 @@ test('the room that is kept looks like a picture that is loading, as wide as its
 
 test('a part that is missing is said in the frame, under a line below what the agent drew, and an empty sentence takes no room', async ({ page }) => {
   await openGallery(page, 'video', 'theme=light');
-  const player = await style(page, '#video-failed .a2ui-notice > span', 'color', 'font-size', 'display');
+  const player = await style(page, '#video-failed .a2ui-media-notice > span', 'color', 'font-size', 'display');
   await openGallery(page, 'arriving', 'theme=light');
   for (const id of ['arriving-ended', 'arriving-failed']) {
     const notice = `#${id} .a2ui-surface-notice`;
@@ -592,7 +592,7 @@ test('the status beside the surfaces looks like the frame that will be there, is
   // Its words start where those of the surface over it do.
   expect(await style(page, `${failed} > .a2ui-status-text`, 'padding-left')).toEqual(await style(page, '#status-failed .a2ui-surface-content', 'padding-left'));
   await openGallery(page, 'audio-player', 'theme=light');
-  const missing = await style(page, '#audio-player-failed .a2ui-notice > span', 'border-top-style', 'border-top-color', 'color', 'font-size');
+  const missing = await style(page, '#audio-player-failed .a2ui-media-notice > span', 'border-top-style', 'border-top-color', 'color', 'font-size');
   await openGallery(page, 'status', 'theme=light');
   expect(await style(page, failed, 'border-top-style', 'border-top-color')).toEqual(missing.slice(0, 2));
   expect(await style(page, `${failed} > .a2ui-status-text`, 'color', 'font-size')).toEqual(missing.slice(2));
@@ -850,7 +850,7 @@ test('two frames beside each other do not touch, and what says nothing takes no 
 });
 
 test('every sentence of the package is read in its own direction, on a page that runs from right to left too', async ({ page }) => {
-  for (const [name, selector] of [['video', '#video-absent .a2ui-notice > span'], ['arriving', '#arriving-ended .a2ui-surface-notice'], ['status', '#status-failed .a2ui-status-text'], ['question', '#question-default .a2ui-questions-text'], ['question', '#question-several .a2ui-questions [data-a2ui-id=text1] p']] as const) {
+  for (const [name, selector] of [['video', '#video-absent .a2ui-media-notice > span'], ['arriving', '#arriving-ended .a2ui-surface-notice'], ['status', '#status-failed .a2ui-status-text'], ['question', '#question-default .a2ui-questions-text'], ['question', '#question-several .a2ui-questions [data-a2ui-id=text1] p']] as const) {
     await openGallery(page, name, 'dir=rtl');
     const { text, first, last } = await ends(page, selector);
     // The full stop is on the right.

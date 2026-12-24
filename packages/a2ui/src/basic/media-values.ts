@@ -10,7 +10,7 @@ import { contextOf } from '../renderer/compiled.js';
 export const watched = (props: { readonly url?: string }) => (element: Element): void => {
   const address = (): string | undefined => props.url;
   const media = (element.querySelector('audio, video') ?? element) as HTMLImageElement | HTMLMediaElement;
-  const sentence = element.querySelector<HTMLElement>('.a2ui-notice > span');
+  const sentence = element.querySelector<HTMLElement>('.a2ui-media-notice > span');
   const isAwaited = sentence === null ? undefined : contextOf(props).awaited('url');
   const say = (state: string): void => {
     element.setAttribute('data-state', state);

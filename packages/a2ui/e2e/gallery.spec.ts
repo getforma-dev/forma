@@ -34,8 +34,8 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
   },
   // The sentence stands in the room that the film would have had.
   'video-failed': async (page, { id }) => {
-    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This video is not available.');
-    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
+    await expect(page.locator(`#${id} .a2ui-media-notice`)).toHaveText('This video is not available.');
+    await expect(page.locator(`#${id} .a2ui-media-notice > span`)).toBeVisible();
     const [failed, there] = [(await page.locator(`#${id} .a2ui-video`).boundingBox())!, (await page.locator('#video-default .a2ui-video').boundingBox())!];
     expect(Math.round(failed.height)).toBe(Math.round(there.height));
     expect(await page.locator(`#${id} .a2ui-video`).evaluate(box => getComputedStyle(box).outlineStyle)).toBe('dashed');
@@ -43,15 +43,15 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
   // The run of this entry is over, so the address will not come, and the sentence stands.
   'video-absent': async (page, { id }) => {
     await expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'absent');
-    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
-    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This video is not available.');
+    await expect(page.locator(`#${id} .a2ui-media-notice > span`)).toBeVisible();
+    await expect(page.locator(`#${id} .a2ui-media-notice`)).toHaveText('This video is not available.');
   },
   'audio-player-default': (page, { id }) => expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'ready'),
-  'audio-player-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.'),
+  'audio-player-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-media-notice`)).toHaveText('This audio is not available.'),
   'audio-player-absent': async (page, { id }) => {
     await expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'absent');
-    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
-    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.');
+    await expect(page.locator(`#${id} .a2ui-media-notice > span`)).toBeVisible();
+    await expect(page.locator(`#${id} .a2ui-media-notice`)).toHaveText('This audio is not available.');
   },
   'button-disabled': async (page, { id }) => {
     await expect(page.locator(`#${id} .a2ui-button[aria-disabled=true]`)).toHaveCount(3);

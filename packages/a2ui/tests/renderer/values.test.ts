@@ -2,7 +2,7 @@
 // generated like an application's (tests/fixtures/controls), and only its views are these.
 import { createEffect, h } from '@getforma/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createCatalog, MessageProcessor, mountSurface, type A2uiReport, type CatalogParts, type ComponentImplementation, type MountOptions, type Parts } from '../../src/index.js';
+import { createCatalog, MessageProcessor, mountSurface, type A2uiReport, type CatalogParts, type ComponentImplementation, type MountOptions, type ComponentParts } from '../../src/index.js';
 import type { RenderContext } from '../../src/renderer/types.js';
 import { kindsOf } from '../../src/renderer/values.js';
 import { parts } from '../fixtures/controls/generated/page.js';
@@ -16,7 +16,7 @@ afterEach(() => document.body.replaceChildren());
 function drawn<P>(name: string, settings: Settings, dataModel: Settings = {}, options?: MountOptions, change: object = {}) {
   let props: P | undefined;
   const draw = (given: P): unknown => { props = given; return h('div', null); };
-  const components = { ...parts.components, [name]: { ...parts.components[name] as Parts<never>, ...change, draw } as Parts<never> };
+  const components = { ...parts.components, [name]: { ...parts.components[name] as ComponentParts<never>, ...change, draw } as ComponentParts<never> };
   const catalog = createCatalog({ ...parts, components } as CatalogParts);
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
   const reports: A2uiReport[] = [];
@@ -185,13 +185,13 @@ describe('lists and objects', () => {
   });
 
   it('a list of objects without an entry in `keys` is refused when the catalog is made', () => {
-    const incomplete = { ...parts.components.Sheet as Parts<never>, keys: { 'lines.steps': '@index' } };
+    const incomplete = { ...parts.components.Sheet as ComponentParts<never>, keys: { 'lines.steps': '@index' } };
     expect(() => createCatalog({ ...parts, components: { Sheet: incomplete } })).toThrow('The rows of "lines" have no key.');
   });
 });
 
 it('every entry of a list counts against what a surface may draw, also a number and a row without a text', () => {
-  const Sheet = parts.components.Sheet as Parts<never>;
+  const Sheet = parts.components.Sheet as ComponentParts<never>;
   const kind = kindsOf(parts.schema, Sheet, [])(parts.schema[Sheet.at]!.p!.lines as number, 'lines');
   let characters = 0;
   const reading = { context: {} as RenderContext, count: (more: number): void => { characters += more; } };
@@ -236,7 +236,7 @@ describe('a function of the view file that throws', () => {
   });
 
   it('a row that comes with it is drawn, and so is what the agent mends', async () => {
-    const Sheet = { ...parts.components.Sheet as Parts<never>, ...change };
+    const Sheet = { ...parts.components.Sheet as ComponentParts<never>, ...change };
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [createCatalog({ ...parts, components: { Sheet } })], ...optionsFor('permissive') });
     const set = (path: string, value: unknown): void => processor.processMessages({ version: '1.0', updateDataModel: { surfaceId: 's', path, value } });
     processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: parts.id, dataModel: { v: [{ id: 'a', amount: 1, text: 'a' }] }, components: [{ id: 'root', component: 'Sheet', title: 'T', lines: at('/v') }] } });

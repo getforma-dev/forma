@@ -2,7 +2,7 @@
 import { createEffect, createList, createShow, createSignal, h } from '@getforma/core';
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
-import { component as view, createCatalog, type ComponentImplementation, type Parts, type Placed } from '../../src/index.js';
+import { componentParts as view, createCatalog, type ComponentImplementation, type ComponentParts, type ComponentPlace } from '../../src/index.js';
 import { catalogFromDocument } from '../../src/testing.js';
 
 export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
@@ -116,7 +116,7 @@ const document = {
 
 const { components } = catalogFromDocument(document);
 const placeOf = (name: string): number => components[name]!.table.at;
-const drawnBy: Record<string, Parts<never> | Placed> = {
+const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
   SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
   Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),

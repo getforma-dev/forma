@@ -7,6 +7,7 @@ import { jsonEquals, type Json } from '../engine/json.js';
 import { MAX_ROWS, MAX_SURFACES } from '../engine/limits.js';
 import { MessageProcessor } from '../engine/processor.js';
 import type { UserAction } from '../generated/types.js';
+import { byChance } from '../renderer/context.js';
 import { ID } from '../renderer/element.js';
 import { rest } from '../renderer/focus.js';
 import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
@@ -71,7 +72,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   sentence.setAttribute('role', 'status');
 
   /** What the DOM ids of the forms start with: by chance, because a page may hold the questions of two agents. */
-  const idPrefix = `forma-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`;
+  const idPrefix = `forma-${byChance()}`;
   let asked: readonly PendingInterrupt[] = [];
   let shown: Question[] = [];
   let count = 0;
@@ -98,7 +99,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
     // What was asked stands there, and nothing that would say yes or no to it.
-    if (isLost(interrupts)) presses = [];
+    if (interrupts[0]?.lost) presses = [];
     else if (given) {
       texts.push(words('kept', { answer: words(given.press) }));
       presses = ['change'];
@@ -115,7 +116,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     }
     const lines = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
     return [
-      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...(presses.length > 0 ? [{ id: 'buttons' }] : [])].map(({ id }) => id) }, ...lines, ...inputs,
+      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...presses.slice(0, 1).map(() => ({ id: 'buttons' }))].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
         { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isOpen') }] },
@@ -179,14 +180,15 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     question.isTried = true;
     const { payload, wrong } = check(question);
     // A field that nobody has touched is not marked as wrong before it hears that its value counts. A browser says that with `change`.
-    question.form?.fields.forEach(({ control }, index) => {
+    const inputOf = (index: number): HTMLElement | null | undefined => view?.element.querySelector<HTMLElement>(`[${ID}=field${index}] :is(input, textarea)`);
+    form?.fields.forEach(({ control }, index) => {
       // A choice is marked by itself, and would take this for a choice.
-      if (control.component !== 'ChoicePicker') view?.element.querySelector(`[${ID}=field${index}] :is(input, textarea)`)?.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!control.options) inputOf(index)?.dispatchEvent(new Event('change', { bubbles: true }));
     });
     // Half a date is no value, so only the browser knows of it. It says so, in the language of the person.
     const half = view?.element.querySelector<HTMLInputElement>('input:invalid');
     if (half) half.reportValidity();
-    else if (wrong >= 0) view?.element.querySelector<HTMLElement>(`[${ID}=field${wrong}] :is(input, textarea)`)?.focus();
+    else if (wrong >= 0) inputOf(wrong)?.focus();
     if (half || wrong >= 0) return undefined;
     // Without a form there is no payload: the person agreed to the message, and nothing claims to fit the schema.
     return interrupts.map(({ id }) => ({ interruptId: id, status: 'resolved', ...(form && { payload }) }));
@@ -241,9 +243,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       const one = second ? undefined : first;
       let form = formOf(one?.responseSchema, messages);
       // Each form is small, and 32 of them need not be. One that finds no room is what any schema is that has no form.
-      const more = form?.fields.reduce((sum, { control }) => sum + 1 + (Array.isArray(control.options) ? control.options.length : 0), 0) ?? 0;
-      if (inputs + more > MAX_ROWS) form = undefined;
-      else inputs += more;
+      const all = inputs + (form?.fields.flatMap(({ control }) => control.options ?? 0).length ?? 0);
+      if (all > MAX_ROWS) form = undefined;
+      else inputs = all;
       return { id: `question-${(count += 1)}`, interrupts, said: [one?.message, one?.reason].find(isNamed), form, isAsked: isNamed(one?.message) || form?.isNamed === true };
     });
     for (const question of shown) {
@@ -304,7 +306,6 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
 
 /** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */
 const timeless = (interrupts: readonly PendingInterrupt[]): PendingInterrupt[] => interrupts.map(each => ({ ...each, expired: false }));
-/** The server takes all answers of a request or none, so they are lost together. */
-const isLost = (interrupts: readonly PendingInterrupt[]): boolean => interrupts[0]?.lost === true;
-const waits = (interrupts: readonly PendingInterrupt[]): MessageKey => (isLost(interrupts) ? 'lost' : 'asked');
+/** How it stands with what is open. The server takes all answers of a request or none, so they are lost together. */
+const waits = ([first]: readonly PendingInterrupt[]): MessageKey => (first?.lost ? 'lost' : 'asked');
 const cancelled = ({ id }: PendingInterrupt): ResumeEntry => ({ interruptId: id, status: 'cancelled' });

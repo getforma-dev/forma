@@ -172,16 +172,16 @@ export const on: ChoicePickerHandlers = {
 
 ```ts
 // @getforma/a2ui/define: no DOM, no import, never in a page
-type Field = readonly [holds: Node, sentence: string] | Named;         // a setting without a sentence does not compile
-const string, number, integer, boolean, date, time, dateTime, media, json, child, children: Node;
-function choice<V extends string>(...values: V[]): Node<V>;  function listOf<T>(items: Node<T>): Node<T[]>;
-function object(fields: Record<string, Field>): Node;                  // closed: no other field is allowed
-function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
+type Field = readonly [holds: SettingType, sentence: string] | Named;         // a setting without a sentence does not compile
+const string, number, integer, boolean, date, time, dateTime, media, json, child, children: SettingType;
+function choice<V extends string>(...values: V[]): SettingType<V>;  function listOf<T>(items: SettingType<T>): SettingType<T[]>;
+function object(fields: Record<string, Field>): SettingType;                  // closed: no other field is allowed
+function rows<F>(key: TextFieldOf<F> | '@index', fields: F): SettingType;     // a list of objects. Adds "No two rows share it." to the key's sentence.
                                                                        // '@index': rows with no key, each given its position as `key`
-function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
-function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
-function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
-function action(event: string, context?: Record<string, SettingName | Field>): Node;
+function named<T>(name: string, holds: SettingType<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
+function bound<T>(holds: SettingType<T>): SettingType<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
+function optional<T>(holds: SettingType<T>, fallback?: T): SettingType<T>;           // a setting is required unless this is said. No default with `bound`
+function action(event: string, context?: Record<string, SettingName | Field>): SettingType;
 function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
 interface Drawing {                                                    // private to the page and its server
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
@@ -190,25 +190,25 @@ interface Drawing {                                                    // privat
   browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
-  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
+  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): DeclaredComponent;
 function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
-  components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
+  components: Record<string, DeclaredComponent> }): DeclaredCatalog;           // a component's name is its key here
 function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
 // @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would, from `folder`. Throws CatalogError { file?, line?, column? }
 function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
 function emitCatalog(declared: DeclaredCatalog, folder: string): Map<string, string>;   // the same files as text
 // @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
 function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
-interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
+interface CatalogParts { id: string; schema: Schema; components: Record<string, ComponentParts | ComponentPlace>;
   document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
-interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
-interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
+interface ComponentPlace { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
+interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
   keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
   inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never, has: Has) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
 type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
-function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
+function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
 type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;

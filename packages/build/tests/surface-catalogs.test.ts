@@ -29,7 +29,7 @@ beforeAll(async () => {
   const { name, version, type, exports } = JSON.parse(readFileSync(join(A2UI, 'package.json'), 'utf8')) as Record<string, unknown>;
   mkdirSync(join(installed, 'dist'));
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ name, version, type, exports }));
-  writeFileSync(join(installed, 'dist/index.js'), 'export const createCatalog = parts => parts; export const component = parts => parts; export const extendSchema = (id, rows) => rows;');
+  writeFileSync(join(installed, 'dist/index.js'), 'export const createCatalog = parts => parts; export const componentParts = parts => parts; export const extendSchema = (id, rows) => rows;');
   await bundle({ entryPoints: { build: join(A2UI, 'src/build/index.ts'), define: join(A2UI, 'src/define.ts') }, outdir: join(installed, 'dist'), bundle: true, splitting: true, format: 'esm', platform: 'node', logLevel: 'warning' });
   await bundleBuildRunner(join(scratch, `build-runner-${process.pid}.mjs`));
 });
@@ -38,9 +38,9 @@ afterEach(() => remove(temporary.splice(0)));
 
 const ID = 'https://example.com/catalogs/notes/v1/catalog.json';
 const SERVED = 'catalogs/notes/v1/catalog.json';
-const CATALOG = `import { defineCatalog, defineComponent, bound, string, type Component } from '@getforma/a2ui/define';
+const CATALOG = `import { defineCatalog, defineComponent, bound, string, type DeclaredComponent } from '@getforma/a2ui/define';
 
-const Note: Component = defineComponent({
+const Note: DeclaredComponent = defineComponent({
   description: 'A note.',
   props: { text: [bound(string), 'The words of the note.'] },
 });

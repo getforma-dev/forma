@@ -41,7 +41,7 @@ function sentence(className: string): HTMLElement {
  * with one box, which stay while any of them is being made. After that it is one sentence if one of them failed, and
  * otherwise nothing. Gives the function that takes it away, which also happens when the root or effect it was called in ends.
  */
-export function renderStatuses(statuses: () => readonly Status[], host: Element, messages?: Messages): () => void {
+export function renderStatuses(statuses: () => readonly Status[], host: Element, { messages }: { readonly messages?: Messages } = {}): () => void {
   return createRoot(end => {
     const element = document.createElement('div');
     element.className = STATUS;

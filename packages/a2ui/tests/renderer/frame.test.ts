@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
 import { optionsFor } from './options.js';
@@ -46,4 +46,21 @@ it('no message changes the frame, whatever it carries', () => {
   // An id that looks like the frame's own parts is only an id.
   send('updateComponents', { components: [{ id: 'root', component: 'Column', children: ['label'] }, { id: 'label', component: 'Text', text: '<img src=x onerror=alert(1)>' }] });
   expect([frameOf(), host.querySelector('img'), frame.lastElementChild!.textContent]).toEqual([before, null, '<img src=x onerror=alert(1)>']);
+});
+
+it('two surfaces of one page have the names that the application gives them, on their frames and when there is news', async () => {
+  vi.useFakeTimers();
+  try {
+    const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
+    const host = document.body.appendChild(document.createElement('main'));
+    renderSurfaces(processor, host, { label: id => `Reports: ${id}` });
+    for (const surfaceId of ['March', 'April']) {
+      processor.processMessages({ version: '1.0', createSurface: { surfaceId, catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Text', text: surfaceId }] } });
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(host.querySelector('.a2ui-surface-news')?.textContent).toBe(`Reports: ${surfaceId}: new content`);
+    }
+    expect([...host.children].map(frame => [frame.getAttribute('aria-label'), frame.querySelector('.a2ui-surface-label')?.textContent])).toEqual([['Reports: March', 'Reports: March'], ['Reports: April', 'Reports: April']]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

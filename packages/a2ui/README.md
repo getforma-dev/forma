@@ -1,7 +1,7 @@
 # @getforma/a2ui
 
 For a page that draws a screen an agent composed, by the A2UI 1.0 standard, only from
-the component catalogs it was built with. Today it draws six of the standard's components, in a simple form.
+the component catalogs it was built with. It draws all 18 components of the standard's Basic Catalog, and components of your own.
 
 **Experimental and unpublished.** This package is being built in the open on its
 own 0.x line. It is not part of the coordinated Forma release.
@@ -10,7 +10,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 |---|---|---|
 | `@getforma/a2ui` | The engine and the renderer | Works |
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
-| `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
+| `@getforma/a2ui/basic` | The standard's 18 basic components and its 14 functions | Works |
 | `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
@@ -30,14 +30,63 @@ processor.onReport(report => { /* what went wrong, for you and for the agent */ 
 processor.processMessages(messages);   // as they arrive
 ```
 
+The 18 are Text, Image, Icon, Video, AudioPlayer, Row, Column, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox,
+ChoicePicker, Slider and DateTimeInput.
+
+An agent may write Markdown in a Text. `basicCatalog` shows it as it is written, `## Orders` too. To draw headings, lists, emphasis
+and code, make the catalog with `richText`:
+
+```ts
+import { createBasicCatalog, richText } from '@getforma/a2ui/basic';
+
+const basicCatalog = createBasicCatalog({ components: { Text: { impl: richText } } });
+```
+
 Each surface stands in a frame with your label, which no message can change or cover.
 What a component throws in a binding after its first run reaches only `onError` of
 `@getforma/core`, and a production build prints nothing about it. Register that handler.
 
 ## Components of your own
 
-Declare them in a `catalog.ts`, write a view for each, and let `writeCatalog` write the rest. The page then imports
-`catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
+Declare them in a `catalog.ts`, and write a view for each, a file of the same name beside it:
+
+```ts
+// catalog.ts
+import { bound, defineCatalog, defineComponent, string } from '@getforma/a2ui/define';
+
+export default defineCatalog({
+  catalogId: 'https://example.com/catalogs/reports/v1/catalog.json', title: 'Reports',
+  components: {
+    Total: defineComponent({
+      description: 'One number with its name.',
+      props: { label: [string, 'What the number counts.'], amount: [bound(string), 'The number as it is shown, with its unit.'] },
+    }),
+  },
+});
+```
+
+```tsx
+// Total.tsx
+import { h } from '@getforma/core';
+import type { TotalProps } from './generated/types';
+
+export function Total(props: TotalProps) {
+  return <p class="total">{() => props.label}: <strong>{() => props.amount}</strong></p>;
+}
+```
+
+The Forma build writes the rest when you name the file in `build.ts`, as `catalogs: ['src/catalogs/reports/catalog.ts']`. Without that
+build, run these lines with Node when the declaration changes:
+
+```ts
+// write.ts, beside catalog.ts
+import { writeCatalog } from '@getforma/a2ui/build';
+import declared from './catalog.ts';
+
+writeCatalog(declared, import.meta.dirname);
+```
+
+The page then imports `catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
 [How a component and a catalog are declared](../../docs/design/agent-ui/DEFINITION.md) has two examples in full.
 
 Pictures, sound and films load from the page's own origin only. To allow another one, name every origin you want,
@@ -61,16 +110,20 @@ cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles
 
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
 that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
-surface, and the status that `renderStatuses` puts beside surfaces.
+surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces.
 
 What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
 look of its own can:
 
 | Class | What it is |
 |---|---|
+| `a2ui-surface`, `a2ui-surface-label`, `a2ui-surface-content` | The frame of a surface, your label in it, and the box that everything of the agent is in |
+| `a2ui-surface-layer` | The box around an open dialog, over the rest of its surface |
 | `a2ui-placeholder` | The room that is kept for a component that has not come, and for a surface that is being made. Its height is set in code |
 | `a2ui-surface-notice` | The sentence in the frame, under what the agent drew, when a part of a surface is missing. It is there and empty before |
 | `a2ui-status`, `a2ui-status-text` | What `renderStatuses` draws, and its sentence. It holds an `a2ui-placeholder` while a surface is being made, and is there and empty when it has nothing to say |
+| `a2ui-questions`, `a2ui-questions-text` | What `renderInterrupts` draws, and its sentence. Each question in it is an `a2ui-surface`. It is there and empty when nothing is asked |
+| `a2ui-media-notice` | The line of a player. The sentence in it is hidden while there is something to play |
 | `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
 | `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
 | `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
@@ -124,8 +177,12 @@ properties of the standard's web renderers, which you set on `:root` or on anyth
 | `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner. An avatar stays round | `--border` of a Forma page for lines that divide. The edge of a field contrasts 3 to 1 |
 | `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | `0.5rem` |
 | `--a2ui-font-size`, `--a2ui-font-scale`, `--a2ui-font-size-s` to `-2xl` | The size of text, and the step to a caption and to a heading | Your page's size, and 1.2 |
+| `--a2ui-top` | The height of a header that stays at the top of your page, such as `64px`. The label of a surface stays in sight below it. Without it a sticky or fixed header covers the label | `0px` |
 | `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
+
+In one element the surfaces come first, then what is being made, then what the agent asks. They stand apart by a margin above
+each but the first. If the element has a `gap`, take the margin away: `.a2ui-surface, .a2ui-status, .a2ui-questions { margin: 0; }`.
 
 `.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
 nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.
@@ -171,13 +228,14 @@ missing when the run ends, or cannot be drawn at all, is said in one sentence be
 import { createSignal } from '@getforma/core';
 import { renderStatuses, renderSurfaces } from '@getforma/a2ui';
 
+const messages = { lang: 'de', close: 'Schließen', building: 'Wird vorbereitet.', incomplete: 'Ein Teil fehlt.', icons: { shoppingCart: 'Warenkorb' } };
 renderSurfaces(processor, main, {
+  messages,
   fallbacks: { error: ({ componentId }) => myNote(componentId) },   // in its place, instead of the sentence. Null shows nothing
-  messages: { lang: 'de', close: 'Schließen', incomplete: 'Ein Teil fehlt.', icons: { shoppingCart: 'Warenkorb' } },
 });
 // One sentence while surfaces are being made, or when one failed. What failed before the last question is left out.
 const [earlier, setEarlier] = createSignal(bridge.statuses());
-renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), main);
+renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), main, { messages });
 // And before each question, in `run` below: setEarlier(bridge.statuses());
 ```
 
@@ -185,10 +243,10 @@ renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(stat
 |---|---|
 | The end of a run | The bridge knows it. Without the bridge call `processor.complete()`, or `processor.settle()` when the run broke off, or nobody can say that something is missing |
 | `fallbacks` | `pending` for what may still come, `error` for the rest. Each makes a new element or gives null. One that throws, or gives an element a second time, is reported, and the page stands |
-| `messages` | Every word that the package says by itself. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
+| `messages` | Every word that the package says by itself. Give the same to `renderSurfaces`, `renderStatuses` and `renderInterrupts`. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
 | Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
 | One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
-| The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. If you add elements of your own to that element, give the status one of its own, under it |
+| The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. The questions of the agent stand after it. If you add elements of your own to that element, give the status one of its own, under it |
 | A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
 
 ## For a person who does not see the page
@@ -200,7 +258,15 @@ paints the surface again, a person stays in the field that they were in. New con
 - An agent can give any component a label, a description, a live region or `hidden` with `@accessibility`.
 - In a component of your own, put `data-control` on the element that a person uses, if it is not the component's own element. The label goes there. Name the element with a `<label>`.
 - In development `onReport` gets a warning for a control that has no name.
-- Give two surfaces that stand beside each other different labels. The label is how a person tells one region from the other.
+- Give two surfaces that stand beside each other different labels: `label: surfaceId => names[surfaceId]`. The label is how a person tells one region from the other.
+
+An agent keeps what a person is doing in a row when the list changes its order, if it says which field is the key of a row. Without
+that, rows are matched by their place, as the standard has it, and what was typed stays at the place:
+
+```json
+{ "id": "orders", "component": "List", "children": { "path": "/orders", "componentId": "order" },
+  "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } } }
+```
 
 [The check with a screen reader](../../docs/design/agent-ui/A11Y-CHECK.md) takes a person twenty minutes.
 
@@ -271,6 +337,19 @@ renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector(
 The question is the agent's. The buttons and all other words are the package's, or yours through `messages`, so an agent
 cannot name the button that a person presses. No message of the agent reaches a form.
 
+While a question is open the client sends nothing but the answers, and a request for the thread (`replay`). A press on a surface,
+Undo and Back then come to nothing: `run` gives the status `rejected`. Say so to the person, and put these lines in place of
+`processor.onAction` above:
+
+```ts
+import { selectInterrupts } from '@getforma/ag-ui';
+
+processor.onAction(action => {
+  if (selectInterrupts(client.store).length > 0) document.querySelector('.a2ui-questions')?.scrollIntoView();
+  else void run({ action });
+});
+```
+
 | The interrupt | The form | What goes out |
 |---|---|---|
 | No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
@@ -302,6 +381,9 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 - Several questions are answered together, as the standard asks. Each has its own form, and an answer can be changed until
   the last one has its own. More than 32 at once can only be declined.
 - After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
+- If the server does not know the question any more, as after a restart, the form says that the answer did not count. It then has
+  no button, and leaves with the next run.
+- All forms together hold 10,000 inputs and options. A question that finds no room is one without fields.
 - No form takes a press for half a second after one of them came or changed, so the second click of a double click never
   answers a question. The buttons look as always meanwhile.
 

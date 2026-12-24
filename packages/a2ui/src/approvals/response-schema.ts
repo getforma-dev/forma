@@ -1,6 +1,6 @@
 // The part of JSON Schema that a form can ask for. docs/design/agent-ui/ARCHITECTURE.md, D38, has the table. A schema is
 // the agent's data: it is read to a fixed depth, and one with anything else in it gives no form.
-import { isObject, isPrototypeKey, type Json } from '../engine/json.js';
+import { isObject, isPrototypeKey, jsonEquals, type Json } from '../engine/json.js';
 import { questionWords, type MessageKey, type Messages, type Values } from '../renderer/messages.js';
 
 /** Properties of a schema, and options of one property. */
@@ -110,10 +110,9 @@ type Say = (key: MessageKey, values?: Values) => string;
 
 /** One type or null, as many generators write what may be left out. Where the property has to be there, what is left empty goes out as null. */
 function nullable(name: string, { anyOf, ...notes }: Schema, isRequired: boolean, say: Say): Field {
-  need(Array.isArray(anyOf) && anyOf.length === 2 && !Object.hasOwn(notes, 'type'));
-  const isNull = (each: unknown): boolean => isObject(each) && each.type === 'null' && Object.keys(each).length === 1;
-  const [one, other] = anyOf.filter(each => !isNull(each)) as unknown[];
-  need(isObject(one) && other === undefined && !Object.hasOwn(one, 'anyOf'));
+  need(Array.isArray(anyOf) && !Object.hasOwn(notes, 'type'));
+  const [one, ...others] = anyOf.filter(each => !jsonEquals(each, { type: 'null' })) as unknown[];
+  need(isObject(one) && others.length === 0 && anyOf.length === 2 && !Object.hasOwn(one, 'anyOf'));
   const field = fieldOf(name, { ...one, ...notes }, false, say);
   return { ...field, read: entered => ({ ...(isRequired && { value: null }), ...field.read(entered) }) };
 }

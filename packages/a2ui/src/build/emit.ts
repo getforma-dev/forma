@@ -78,10 +78,10 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
       ...(rules.length > 0 ? [`derive: {\n${rules.join('')}      }`] : []),
       ...some('first', first), ...(exports.derive ? [`later: ${local(name, 'derive')}`] : []),
     ];
-    return `    ${name}: /* @__PURE__ */ component<${name}Props>({\n${lines.map(line => `      ${line},\n`).join('')}    }),\n`;
+    return `    ${name}: /* @__PURE__ */ componentParts<${name}Props>({\n${lines.map(line => `      ${line},\n`).join('')}    }),\n`;
   });
 
-  const names = [...(drawn.length > 0 ? ['component'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
+  const names = [...(drawn.length > 0 ? ['componentParts'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
   const imports = [
     names.length > 0 ? `import { ${names.join(', ')}, type CatalogParts } from '${runtime}';\n` : `import type { CatalogParts } from '${runtime}';\n`,
     own ? '' : `import { A2UI_BASIC_SCHEMA, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,

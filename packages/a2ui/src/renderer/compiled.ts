@@ -7,7 +7,7 @@ import { isObject, own } from '../engine/json.js';
 import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
-import type { CatalogParts, Has, Parts } from './parts.js';
+import type { CatalogParts, ComponentParts, Has } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 
@@ -47,7 +47,7 @@ export const messagesOf = (props: object): Messages | undefined => contextOf(pro
 /** What an instance draws with, for a view that the package brings. */
 export const contextOf = (props: object): RenderContext => (props as { readonly [SELF]: Self })[SELF].context;
 
-function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
+function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;
   const { p: settings = {} } = schema[at] ?? {};
   /** What is in each list that a rule asked about. A list that a view reads is another one when it holds something else. */

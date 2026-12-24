@@ -21,6 +21,9 @@ import type { Count, RenderContext, WritableBinding } from './types.js';
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
 export type Place = (view: View, parent: Held, property: string, references: References) => Node;
 
+/** A start for DOM ids that nothing else on the page has. */
+export const byChance = (): string => crypto.getRandomValues(new Uint32Array(3)).join('-');
+
 /**
  * What the DOM ids of an instance start with, or those of the view: the way from the root, because one component may
  * stand in several places, for the same row too. The way repeats the id and the row of everything around the instance,
@@ -31,7 +34,7 @@ function wayOf(view: View, instance?: Held): string {
     if (view.way === undefined) {
       const way = isLong(view.idPrefix) ? view.idPrefix : `${step(view.idPrefix)}:`;
       // The next surface may have such a long id too, so this one is told apart by chance.
-      view.way = isLong(way) ? `a2ui~${crypto.getRandomValues(new Uint32Array(3)).join('-')}:` : way;
+      view.way = isLong(way) ? `a2ui~${byChance()}:` : way;
     }
     return view.way;
   }

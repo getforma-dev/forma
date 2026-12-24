@@ -57,7 +57,7 @@ export interface Voice {
 }
 export type Live = 'polite' | 'assertive';
 
-export function createVoice(label: string, messages?: Messages): Voice {
+export function createVoice(messages?: Messages): Voice {
   let line: HTMLElement | undefined;
   let changed: Element | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -86,7 +86,8 @@ export function createVoice(label: string, messages?: Messages): Voice {
       if (line.lang === '') line.removeAttribute('lang');
     }, SOON);
   };
-  const news = paced(() => { if (changed?.isConnected) put(changed, wordsFor('news', messages, { label }), 'polite', true); });
+  // By the name of its frame, which another surface may not share.
+  const news = paced(() => { if (changed?.isConnected) put(changed, wordsFor('news', messages, { label: changed.getAttribute('aria-label') ?? '' }), 'polite', true); });
   return {
     say: (frame, text, ...how) => put(frame, { text }, ...how),
     news(frame) {

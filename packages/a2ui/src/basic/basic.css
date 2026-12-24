@@ -95,7 +95,7 @@
      * stays on the page for a screen reader, and only its words come and go. It weighs nothing, so each place can set it.
      * It is the application's, or English: it reads in its own direction, whatever that of the page is.
      */
-    :where(.a2ui-notice > span:not([hidden]), .a2ui-surface-notice:not(:empty), .a2ui-status-text:only-child:not(:empty)) {
+    :where(.a2ui-media-notice > span:not([hidden]), .a2ui-surface-notice:not(:empty), .a2ui-status-text:only-child:not(:empty)) {
       display: flex;
       align-items: center;
       gap: var(--_a2ui-m);
@@ -322,7 +322,7 @@
         outline-offset: calc(-1 * var(--_a2ui-stroke));
         > video { visibility: hidden; }
       }
-      > .a2ui-notice { place-self: center; }
+      > .a2ui-media-notice { place-self: center; }
     }
     .a2ui-audio-player {
       display: flex;
@@ -337,7 +337,7 @@
         block-size: 3.375rem;
       }
       &:is([data-state="absent"], [data-state="failed"]) > audio { display: none; }
-      &:is([data-state="absent"], [data-state="failed"]) > .a2ui-notice > span {
+      &:is([data-state="absent"], [data-state="failed"]) > .a2ui-media-notice > span {
         box-sizing: border-box;
         min-block-size: 3.375rem;
         border: var(--_a2ui-stroke) dashed var(--_a2ui-edge);
@@ -345,7 +345,7 @@
       }
     }
     /* The line of a player. Its sentence is drawn as every sentence about what is not there. */
-    .a2ui-notice {
+    .a2ui-media-notice {
       margin: 0;
       min-inline-size: 0;
     }

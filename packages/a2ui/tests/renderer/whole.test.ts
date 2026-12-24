@@ -3,7 +3,7 @@
 import { h } from '@getforma/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_ROWS } from '../../src/engine/limits.js';
-import { createCatalog, MessageProcessor, mountSurface, type A2uiReport, type CatalogParts, type ComponentImplementation, type Parts } from '../../src/index.js';
+import { createCatalog, MessageProcessor, mountSurface, type A2uiReport, type CatalogParts, type ComponentImplementation, type ComponentParts } from '../../src/index.js';
 import type { Schema } from '../../../shared/check.js';
 import type { Has } from '../../src/renderer/parts.js';
 import type { RenderContext } from '../../src/renderer/types.js';
@@ -17,9 +17,9 @@ afterEach(() => document.body.replaceChildren());
 
 function sheet(settings: object, dataModel: object = {}, derive: object = {}) {
   let props: SheetProps | undefined;
-  const ours = parts.components.Sheet as Parts<never>;
+  const ours = parts.components.Sheet as ComponentParts<never>;
   const draw = (given: SheetProps): unknown => { props = given; return h('div', null); };
-  const catalog = createCatalog({ ...parts, components: { ...parts.components, Sheet: { ...ours, draw, derive: { ...ours.derive, ...derive } } as Parts<never> } } as CatalogParts);
+  const catalog = createCatalog({ ...parts, components: { ...parts.components, Sheet: { ...ours, draw, derive: { ...ours.derive, ...derive } } as ComponentParts<never> } } as CatalogParts);
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));

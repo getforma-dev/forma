@@ -10,7 +10,7 @@ import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import { wordsFor } from './messages.js';
 import { endOf, watchAbsent } from './status.js';
-import type { ComponentImplementation, MountOptions } from './types.js';
+import type { ComponentImplementation, MountOptions, SurfacesOptions } from './types.js';
 
 export interface SurfaceView {
   /** The frame around the surface. */
@@ -26,12 +26,11 @@ export interface SurfaceView {
  * in step until it is disposed, the surface is deleted, or the root or effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
-  const { leave: _, ...view } = mount(surface, host, options, voiceFor(options), new Room());
+  const { leave: _, ...view } = mount(surface, host, options, createVoice(options.messages), new Room());
   return view;
 }
 
 const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
-const voiceFor = (options: MountOptions): Voice => createVoice(labelOf(options), options.messages);
 
 /** `leave` gives what the next drawing of the same surface needs, as `kept`. */
 function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept): SurfaceView & { leave(): Kept } {
@@ -109,12 +108,12 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
 export function renderSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
-  options?: MountOptions,
+  { label, ...options }: SurfacesOptions = {},
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
   /** For each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   const places = new Map<string, { readonly place: Comment; readonly kept: Kept | undefined }>();
-  const voice = voiceFor(options ?? {});
+  const voice = createVoice(options.messages);
   const room = new Room();
   const placeFor = (id: string): Element | undefined => (typeof host === 'function' ? host(id) : host);
 
@@ -135,7 +134,7 @@ export function renderSurfaces(
     });
     // Whoever sends the message must not own what it draws.
     const before = places.get(id);
-    view = createUnownedRoot(() => mount(surface, into, options ?? {}, voice, room, before?.kept));
+    view = createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept));
     views.set(id, { view, forget });
     if (before?.place.parentNode === into) before.place.replaceWith(view.element);
     if (isNew) voice.news(view.element);

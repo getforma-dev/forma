@@ -12,7 +12,7 @@ type Kind = Status['status'];
 function statusLine(messages?: Messages) {
   const host = document.body.appendChild(document.createElement('div'));
   const [statuses, set] = createSignal<readonly Status[]>([]);
-  const end = renderStatuses(statuses, host, messages);
+  const end = renderStatuses(statuses, host, { ...(messages && { messages }) });
   const line = host.querySelector('.a2ui-status-text')!;
   return {
     host, line, end,
