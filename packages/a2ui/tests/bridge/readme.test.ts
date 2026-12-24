@@ -9,7 +9,8 @@ import * as basic from '../../src/basic.js';
 import * as a2ui from '../../src/index.js';
 import { append, components, create, data, label, snapshot, type Fields } from './support.js';
 
-const at = (file: string): string => resolve(__dirname, file);
+// With forward slashes, as the compiler names every file, on Windows too.
+const at = (file: string): string => resolve(__dirname, file).replaceAll('\\', '/');
 const section = readFileSync(at('../../README.md'), 'utf8').split('## Carry it on AG-UI')[1]!.split('\n## ')[0]!;
 const CODE = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
 
