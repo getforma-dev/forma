@@ -1,5 +1,8 @@
 // From a question to the answer that goes out: once, together, checked, and only by a person's press on this very question.
+import { h } from '@getforma/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createBasicCatalog } from '../../src/basic.js';
+import type { ComponentImplementation } from '../../src/index.js';
 import { APPROVED, BROKEN, DONE, ask, object, openPage, told } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -70,6 +73,21 @@ it('a second press sends nothing, on the same button or on the other one', async
   await Promise.resolve();
   expect(answered).toEqual([[{ interruptId: 'i', status: 'resolved' }]]);
   expect(page.buttons().map(button => button.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+});
+
+it('a button of the application that looks at no check cannot send twice either, or before the form has stood for a moment', async () => {
+  const Button: ComponentImplementation = { render: context => h('button', { class: 'a2ui-button', onClick: context.action('action') }, context.child('child')) };
+  const answered: unknown[] = [];
+  const page = openPage({ catalog: createBasicCatalog({ components: { Button: { impl: Button } } }), answer: entries => { answered.push(entries); return new Promise(() => undefined); } });
+  await page.asks({ id: 'i', message: 'Delete it?' });
+  const [approve, decline] = page.buttons();
+  approve?.click();
+  expect(answered).toEqual([]);
+  await vi.advanceTimersByTimeAsync(600);
+  for (const button of [approve, approve, decline]) button?.click();
+  await vi.advanceTimersByTimeAsync(600);
+  approve?.click();
+  expect(answered).toEqual([[{ interruptId: 'i', status: 'resolved' }]]);
 });
 
 it('the second click of a double click does not answer the question that comes next', async () => {

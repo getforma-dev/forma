@@ -69,6 +69,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   let shown: Question[] = [];
   let count = 0;
   let isSending = false;
+  let isReady = false;
   let settles: ReturnType<typeof setTimeout> | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
 
@@ -121,7 +122,10 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   /** Takes no press until the forms have stood for a moment, and none while an answer is on its way. */
   const arm = (): void => {
     clearTimeout(settles);
-    const ready = (isReady: boolean): void => shown.forEach(question => write(question, '/isReady', isReady));
+    const ready = (now: boolean): void => {
+      isReady = now;
+      shown.forEach(question => write(question, '/isReady', now));
+    };
     ready(false);
     if (!isSending) settles = setTimeout(ready, SETTLES, true);
   };
@@ -191,8 +195,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   processor.onReport(({ level, message }) => { if (level === 'error') globalThis.reportError?.(new Error(message)); });
   processor.onAction(({ surfaceId, name: pressed }: UserAction) => {
     const question = shown.find(({ id }) => id === surfaceId);
-    // Also when the time went by without the timer, as on a computer that slept: the person has seen another form.
-    if (!question || isSending || expire()) return;
+    // The buttons know the first of these too, unless the application has a Button of its own that does not look. The time
+    // may have gone by without the timer, as on a computer that slept.
+    if (!question || !isReady || expire()) return;
     const press = pressed as Press;
     if (press === 'change') return keep(question);
     const entries = press === 'approve' || press === 'send' ? entriesOf(question) : question.interrupts.map(cancelled);

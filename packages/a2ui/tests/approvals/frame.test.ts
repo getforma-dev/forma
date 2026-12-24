@@ -72,7 +72,7 @@ it('no id on the page is there twice beside a surface of the agent, whatever tha
   await page.asks({ id: 'i', responseSchema: APPROVED });
   const processor = new MessageProcessor({ catalogs: [basicCatalog] });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 'question-1', catalogId: basicCatalog.id, components: [
-    { id: 'root', component: 'ChoicePicker', label: 'approved', options: [{ label: 'Yes', value: '0' }], value: ['0'] }] } });
+    { id: 'root', component: 'Column', children: ['field0'] }, { id: 'field0', component: 'ChoicePicker', label: 'approved', options: [{ label: 'Yes', value: '0' }], value: ['0'] }] } });
   mountSurface(processor.surface('question-1') as never, document.body);
   const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id);
   expect(ids.length).toBeGreaterThan(3);
