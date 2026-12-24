@@ -9,7 +9,7 @@ This benchmark compares `@getforma/a2ui` with the official A2UI renderer for Lit
 You need Node 24, Google Chrome, and `npm ci` and `npm run build` at the root of the repository. Close other programs, and connect the power supply.
 
 ```sh
-npm run bench:agent-ui              # the run that decides: a clean checkout, about an hour
+npm run bench:agent-ui              # the run that decides: a clean checkout, about 45 minutes
 npm run bench:agent-ui -- --dry     # the same run, marked as one that decides nothing
 npm run bench:agent-ui -- --dry --rounds=1 --runs=5 --out=/tmp/result.json   # a look, in a few minutes
 npm run bench:agent-ui -- --check   # only whether all show the same picture
