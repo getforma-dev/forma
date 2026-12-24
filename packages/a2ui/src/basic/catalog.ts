@@ -14,12 +14,14 @@ export default fromDocument(document, {
     },
   },
   DateTimeInput: {
+    state: { stage: '', form: '', range: '' },
     derive: {
       type: when('enableDate', {
         true: when('enableTime', { true: 'datetime-local', false: 'date' }),
         false: when('enableTime', { true: 'time', false: 'date' }),
       }),
       shown: inPage(''), earliest: inPage(''), latest: inPage(''),
+      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
   },
   Icon: { derive: { path: inPage('') } },
@@ -35,9 +37,12 @@ export default fromDocument(document, {
     },
   },
   TextField: {
+    state: { stage: '' },
     derive: {
-      type: when('variant', { shortText: 'text', longText: 'text', number: 'text', obscured: 'password' }),
       multiline: when('variant', { shortText: false, longText: true, number: false, obscured: false }),
+      secret: when('variant', { shortText: false, longText: false, number: false, obscured: true }),
+      keyboard: when('variant', { shortText: 'text', longText: 'text', number: 'decimal', obscured: 'text' }),
+      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
   },
 }, {
@@ -46,6 +51,5 @@ export default fromDocument(document, {
     Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
     Tabs: 'FORMA-490', Modal: 'FORMA-490',
     CheckBox: 'FORMA-491', ChoicePicker: 'FORMA-491', Slider: 'FORMA-491',
-    TextField: 'FORMA-492', DateTimeInput: 'FORMA-492',
   },
 });

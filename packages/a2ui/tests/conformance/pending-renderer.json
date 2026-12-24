@@ -21,14 +21,11 @@
   },
   "FORMA-491": {
     "conformance/core/adapter_conformance.yaml": [
-      "two_way_binding_control_write_updates_dependents",
       "action_execution_event_vs_local_function_call"
     ]
   },
   "FORMA-492": {
     "conformance/core/adapter_conformance.yaml": [
-      "validation_results_error_disables_warning_allows",
-      "type_change_under_same_id_resets_view_state",
       "divider_and_slider_datetime_render",
       "two_way_binding_inputs_checkbox_choice_slider_datetime"
     ]
