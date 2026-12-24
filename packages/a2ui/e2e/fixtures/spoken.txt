@@ -1,0 +1,242 @@
+Text:
+  StaticText "Some words"
+Text with a label:
+  group "Note"
+    StaticText "Some words"
+Text that is live:
+  generic [live=polite]
+    StaticText "3 of 5 done"
+Text that is hidden:
+  StaticText "Heard"
+Image:
+  image "A blue sign"
+Image without a description:
+Image with a label:
+  image "Logo"
+Image that is missing:
+  image "A blue sign"
+Icon:
+Icon with a label:
+  image "Favourite"
+Video:
+  Video "How it works" (Two minutes.)
+  status [live=polite]
+Video that is not available:
+  Video "Unable to play media." [disabled=true]
+  status [live=polite]
+    StaticText "This video is not available."
+AudioPlayer:
+  StaticText "The call"
+  Audio "The call"
+  status [live=polite]
+AudioPlayer with a label:
+  StaticText "The call"
+  Audio "Call of Monday"
+  status [live=polite]
+Divider:
+  StaticText "Above"
+  separator [orientation=horizontal]
+  StaticText "Below"
+Row, Column, List and Card:
+  StaticText "First"
+  StaticText "First"
+  StaticText "Second"
+  StaticText "First"
+Card with a label:
+  group "Your trip" (Two days.)
+    StaticText "Lisbon"
+Button:
+  button "Save changes"
+    StaticText "Save changes"
+Button that is disabled:
+  button "Save changes" (Accept the terms first.) [disabled=true]
+    StaticText "Save changes"
+Button with an icon alone:
+  button "shopping cart"
+    image "shopping cart"
+Button with an icon and a label:
+  button "Your cart"
+    image "shopping cart"
+Button with a label that says more:
+  button "Save changes to the trip"
+    StaticText "Save changes"
+Button with a label that says something else:
+  button "Cancel" (Save changes)
+    StaticText "Save changes"
+Button with a label and a description, and disabled:
+  button "Save changes now" (Agent description. Accept the terms first.) [disabled=true]
+    StaticText "Save changes"
+Button that is hidden:
+  StaticText "Heard"
+TextField:
+  StaticText "Name"
+  textbox "Name"
+    StaticText "Bob"
+TextField that is wrong:
+  StaticText "Name"
+  textbox "Name" (That does not fit.) [invalid=true]
+    StaticText "Bob"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+TextField with advice:
+  StaticText "Name"
+  textbox "Name" (Fewer would do.)
+    StaticText "Bob"
+  paragraph [live=polite]
+    StaticText "Fewer would do."
+TextField with a label and a description, and wrong:
+  StaticText "Name"
+  textbox "Agent label" (Name. Agent description. That does not fit.) [invalid=true]
+    StaticText "Bob"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+TextField of several lines:
+  StaticText "Story"
+  textbox "Story"
+    StaticText "Once"
+TextField of a secret:
+  StaticText "Code"
+  textbox "Code"
+    StaticText "•••"
+CheckBox:
+  checkbox "I agree" [checked=true]
+  StaticText "I agree"
+CheckBox that is wrong:
+  checkbox "I agree" (That does not fit.) [checked=true invalid=true]
+  StaticText "I agree"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+CheckBox with advice:
+  checkbox "I agree" (Fewer would do.) [checked=true]
+  StaticText "I agree"
+  paragraph [live=polite]
+    StaticText "Fewer would do."
+CheckBox with a label and a description, and wrong:
+  checkbox "Agent label" (I agree. Agent description. That does not fit.) [checked=true invalid=true]
+  StaticText "I agree"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+ChoicePicker:
+  radiogroup "Fruit"
+    StaticText "Fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=true]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+ChoicePicker that is wrong:
+  radiogroup "Fruit" (That does not fit.) [invalid=true]
+    StaticText "Fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=true]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    paragraph [live=polite]
+      StaticText "That does not fit."
+ChoicePicker with advice:
+  radiogroup "Fruit" (Fewer would do.)
+    StaticText "Fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=true]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    paragraph [live=polite]
+      StaticText "Fewer would do."
+ChoicePicker with a label and a description, and wrong:
+  radiogroup "Agent label" (Fruit. Agent description. That does not fit.) [invalid=true]
+    StaticText "Fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=true]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    paragraph [live=polite]
+      StaticText "That does not fit."
+ChoicePicker of several with a filter:
+  group "Fruit"
+    StaticText "Fruit"
+    searchbox "Fruit"
+    checkbox "Apple" [checked=false]
+    StaticText "Apple"
+    checkbox "Pear" [checked=true]
+    StaticText "Pear"
+    checkbox "Plum" [checked=false]
+    StaticText "Plum"
+    status [live=polite]
+ChoicePicker without a label, with a filter:
+  radiogroup "Your fruit"
+    searchbox "Your fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=false]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    status [live=polite]
+Slider:
+  StaticText "Volume"
+  slider "Volume" [orientation=horizontal valuetext=4]
+Slider that is wrong:
+  StaticText "Volume"
+  slider "Volume" (That does not fit.) [invalid=true orientation=horizontal valuetext=4]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+Slider with advice:
+  StaticText "Volume"
+  slider "Volume" (Fewer would do.) [orientation=horizontal valuetext=4]
+  paragraph [live=polite]
+    StaticText "Fewer would do."
+Slider with a label and a description, and wrong:
+  StaticText "Volume"
+  slider "Agent label" (Volume. Agent description. That does not fit.) [invalid=true orientation=horizontal valuetext=4]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+DateTimeInput:
+  StaticText "Day"
+  Date "Day"
+DateTimeInput that is wrong:
+  StaticText "Day"
+  Date "Day" (That does not fit.) [invalid=true]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+DateTimeInput with advice:
+  StaticText "Day"
+  Date "Day" (Fewer would do.)
+  paragraph [live=polite]
+    StaticText "Fewer would do."
+DateTimeInput with a label and a description, and wrong:
+  StaticText "Day"
+  Date "Agent label" (Day. Agent description. That does not fit.) [invalid=true]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+DateTimeInput for a time:
+  StaticText "Time"
+  InputTime "Time"
+Tabs:
+  tablist [orientation=horizontal]
+    tab "Trip" [selected=true]
+      StaticText "Trip"
+    tab "Cost"
+      StaticText "Cost"
+  tabpanel "Trip"
+    StaticText "Lisbon"
+Tabs with a label:
+  tablist "Your plan" [orientation=horizontal]
+    tab "Trip" [selected=true]
+      StaticText "Trip"
+    tab "Cost"
+      StaticText "Cost"
+  tabpanel "Trip"
+    StaticText "Lisbon"
+Modal:
+  button "Details"
+    StaticText "Details"
+Modal that a text opens:
+  button "Details"
+    StaticText "Details"

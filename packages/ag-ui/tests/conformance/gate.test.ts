@@ -10,8 +10,8 @@ import { STREAMS, SUITE, WEAK, attempt, judge, load, names, read, readFixture, r
 // says what each must print. The gate has no pending list, so nothing unfinished can pass it.
 const DOCUMENTS = 'spec/1.0/fixtures';
 const text = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-/** Past the console that a test runner may hold back. */
-const print = (...lines: string[]): void => void process.stdout.write(`${lines.join('\n')}\n`);
+/** Past the console that a test runner may hold back. Each entry is one line, whatever upstream named a case: the upstream report reads them. */
+const print = (...lines: string[]): void => void process.stdout.write(`${lines.map(line => line.replace(/[\r\n]/g, ' ')).join('\n')}\n`);
 
 /** What stands in the way of the gate. `there`: the cases that upstream's folders hold. */
 function problemsOf(outcomes: Outcomes, pending: Pending, there: Record<string, readonly string[]>): string[] {

@@ -1,11 +1,13 @@
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+import { counted } from './choice-values';
+import { calledBy } from './words';
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+    <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
       <legend>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-label={() => props.label} /> as HTMLElement)}
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} ref={calledBy(props, 'filter')} /> as HTMLElement)}
       <div class="a2ui-options">
         {createList(() => props.options, option => option.value, option => (
           <label hidden={() => option.hidden}>
@@ -14,14 +16,17 @@ export function ChoicePicker(props: ChoicePickerProps) {
           </label> as HTMLElement
         ))}
       </div>
+      {createShow(() => props.filterable, () => <p class="a2ui-count" role="status" ref={counted(props)}></p> as HTMLElement)}
       <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" role="alert">{() => props.error}</p>
-        <p class="a2ui-hint">{() => props.hint}</p>
+        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
+        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
       </div>
     </fieldset>
   );
 }
 export const derive: ChoicePickerDerive = {
+  // The field above the options is named after all of them, also when the agent gives them another name.
+  group: ({ domId }) => `${domId}-group`,
   picked({ options, value }) {
     const keys = new Set(options.map(option => option.value));
     return value.find(key => keys.has(key)) ?? '';

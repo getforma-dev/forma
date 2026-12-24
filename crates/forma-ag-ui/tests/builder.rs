@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use forma_ag_ui::types::{Event, Message, RunFinishedOutcome, TokenUsage};
 use forma_ag_ui::{
-    Run, RunError, RunIds, SequenceError, Sequencer, PROTOCOL_VERSION, RUN_ABANDONED,
+    count_values, Run, RunError, RunIds, SequenceError, Sequencer, PROTOCOL_VERSION, RUN_ABANDONED,
 };
 use serde_json::{json, Value};
 use support::reader::Reader;
@@ -934,6 +934,45 @@ async fn a_state_delta_is_computed_against_the_admitted_input_state() {
     send(&mut run, [state_delta(json!([was(3)]))]).await;
     run.state_snapshot(json!({"n": 7})).await.unwrap();
     send(&mut run, [state_delta(json!([was(7)]))]).await;
+}
+
+#[tokio::test]
+async fn a_state_that_no_page_takes_is_refused_and_the_run_goes_on_with_the_one_before() {
+    let (mut run, page) = run().await;
+    let refused = || Err(SequenceError::StateTooLarge.into());
+    // The object, the list and 99,998 numbers. Then a text, which is two values from 16 characters on.
+    let full = |more: usize| json!({"list": vec![0; 99_998 + more]});
+    assert_eq!(run.state_snapshot(full(1)).await, refused());
+    let text = |length: usize| json!([vec![0; 99_997], "é".repeat(length)]);
+    assert_eq!(run.state_snapshot(text(16)).await, refused());
+    run.state_snapshot(text(15)).await.unwrap();
+    run.state_snapshot(full(0)).await.unwrap();
+    let add = json!({"op": "add", "path": "/list/-", "value": 1});
+    let copy = json!({"op": "copy", "path": "/list/-", "from": "/list/0"});
+    let remove = json!({"op": "remove", "path": "/list/0"});
+    let before = page.types().len();
+    for patch in [json!([add]), json!([copy]), json!([remove, add, add])] {
+        assert_eq!(run.emit(event(state_delta(patch))).await, refused());
+    }
+    assert_eq!(page.types().len(), before);
+    // What was refused left nothing behind, and there is room for one when one goes.
+    for patch in [json!([remove, add]), json!([remove]), json!([copy])] {
+        run.emit(event(state_delta(patch))).await.unwrap();
+    }
+    assert_eq!(run.emit(event(state_delta(json!([copy])))).await, refused());
+    // A small change can copy a large part.
+    let half = json!({"list": vec![0; 60_000]});
+    run.state_snapshot(half).await.unwrap();
+    let copy = json!([{"op": "copy", "path": "/more", "from": "/list"}]);
+    assert_eq!(run.emit(event(state_delta(copy))).await, refused());
+}
+
+/// "is counted as the server counts it" in packages/ag-ui/tests/state/patch-caps.test.ts has the same value.
+#[test]
+fn values_are_counted_as_a_page_counts_them() {
+    let texts = ["x".repeat(15), "é".repeat(16), "\u{1F600}".repeat(8)];
+    let value = json!({"a": [texts[0], texts[1], texts[2], null, true, 1.5], "k".repeat(99): {}});
+    assert_eq!(count_values(&value), 11);
 }
 
 #[tokio::test]

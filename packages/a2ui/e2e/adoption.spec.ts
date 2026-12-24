@@ -36,3 +36,56 @@ test('the same tree adopts server HTML without making or writing a node, and the
   expect(seen.steps.slice(2)).toMatchObject([dom({ texts: 2 }), { created: 5, removed: 0, texts: 0 }, dom({ texts: 1 }), dom({ texts: 1 }), dom({ created: 2 }), { created: 0, texts: 0 }]);
   expect(seen).toMatchObject({ text: 'NewlateTx12y92', actions: ['go'], errors: [], subscriptions: 0 });
 });
+
+test('the settings of @accessibility that a server wrote are not written again, and go when the agent takes them back', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { adopt, counter, messages, serve } = rig;
+    const say = (label: string): object => ({ '@accessibility': { label, description: 'From the agent.', live: 'polite' } });
+    const all = (said: boolean): Record<string, unknown>[] => [
+      { id: 'root', component: 'Card', child: 'go', ...(said && say('Your trip')) }, { id: 'go', component: 'Button', child: 'word', action: { event: { name: 'go' } }, ...(said && say('Go there')) }, { id: 'word', component: 'Text', text: 'Go' }];
+    const set = rig.draw({ catalogId: rig.basicCatalog.id, components: all(true) });
+    const served = serve(set.view, () => undefined);
+    const [card, button] = ['.a2ui-card', 'button'].map(selector => served.querySelector(selector)!) as [Element, Element];
+    // A server adds attributes to those of the view, and takes none away.
+    button.setAttribute('aria-describedby', button.querySelector('.a2ui-notes')!.id);
+    set.view.dispose();
+    set.host.append(served);
+    const count = counter(set.host);
+    const adopted = adopt(set.surface, served);
+    adopted.done();
+    const spoken = (): unknown[] => [card, button].map(each => ['role', 'aria-label', 'aria-description', 'aria-live', 'aria-describedby'].map(name => each.getAttribute(name)?.replace(/^adopted.*/, 'its notes') ?? null));
+    const steps: unknown[] = [count(), spoken()];
+    set.send(messages.components(all(false)));
+    steps.push(spoken(), [served.querySelector('.a2ui-card') === card, served.querySelector('button') === button]);
+    adopted.dispose();
+    return { steps, errors: rig.errors };
+  });
+  expect(seen).toEqual({
+    steps: [
+      dom({ attributes: 1 }), [['group', 'Your trip', 'From the agent.', 'polite', null], [null, 'Go there', 'From the agent.', 'polite', null]],
+      [[null, null, null, null, null], [null, null, null, null, 'its notes']], [true, true],
+    ], errors: [],
+  });
+});
+
+test('no fallback is asked for while the page takes over what the server drew, which has none', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { adopt, counter, messages, serve } = rig;
+    const column = (...children: string[]): Record<string, unknown> => messages.components([{ id: 'root', component: 'Column', children }]);
+    const set = rig.draw({ components: [{ id: 'root', component: 'Column', children: ['a', 'late', 'odd'] }, { id: 'a', component: 'Text', text: 'A' }, { id: 'odd', component: 'NotOfThisCatalog' }] });
+    const served = serve(set.view, () => undefined);
+    set.view.dispose();
+    set.host.append(served);
+    const count = counter(set.host);
+    const asked: string[] = [];
+    const stand = ({ componentId }: { componentId: string }): Element => { asked.push(componentId); return document.createElement('i'); };
+    const adopted = adopt(set.surface, served, { fallbacks: { pending: stand, error: stand } });
+    const before = [[...asked], count(), served.textContent];
+    adopted.done();
+    set.send(column('late', 'a', 'odd'));
+    const after = [[...asked], served.querySelectorAll('i').length, served.textContent];
+    adopted.dispose();
+    return { before, after, errors: rig.errors };
+  });
+  expect(seen).toEqual({ before: [[], dom(), 'A'], after: [['late', 'odd'], 2, 'A'], errors: [] });
+});

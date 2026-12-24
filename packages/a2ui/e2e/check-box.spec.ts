@@ -53,16 +53,16 @@ test('what is no yes or no is read by the table of the standard, and written onl
 test('its rule is said with the box and beside it, and goes when the box is checked', async ({ page }) => {
   await draw(page, [{ ...FORM[1]!, id: 'root', '@checks': [{ condition: at('/agreed'), message: 'Please agree.' }] }], { agreed: false });
   expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: 'Please agree.', states: { invalid: 'true', checked: 'false' } });
-  await expect(page.getByRole('alert')).toHaveText('Please agree.');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('Please agree.');
   // It is still theirs to change: only an action waits for a rule.
   await page.getByRole('checkbox').click();
   expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: '', states: { invalid: 'false', checked: 'true' } });
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
   // A warning is said too. It makes nothing invalid, and alarms nobody.
   await data(page, '/agreed', { valid: false, severity: 'warning', message: 'You agreed before.' });
   expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: 'You agreed before.', states: { invalid: 'false' } });
   await expect(page.getByText('You agreed before.')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
 });
 
 test('a value that is bound to nothing stays with the person, and nothing is written', async ({ page }) => {

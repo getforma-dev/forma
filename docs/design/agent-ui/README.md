@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes `@getforma/build` (the size allowance, and the options `isolated` on an entry and `catalogs`), the texts of BUILD-819 and BUILD-827 in `@getforma/compiler`, and `forma check` in `@getforma/cli`, which reads `isolated`. A build that uses none of them writes what it wrote before.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes three packages. `@getforma/build`: the size allowance, the options `isolated` on an entry and `catalogs`, the entry `@getforma/build/catalogs`, and new codes. `@getforma/compiler`: the texts of BUILD-819 and BUILD-827. `@getforma/cli`: the command `forma catalog`, the tool `catalog_diff`, which its MCP server lists for every application, and `forma check`, which reads `isolated` and `catalogs`. A build that uses none of them writes what it wrote before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.
@@ -15,7 +15,9 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
+| [A11Y-CHECK.md](A11Y-CHECK.md) | What a person listens for with a screen reader, step by step, in twenty minutes (FORMA-495) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
+| [UPSTREAM.md](UPSTREAM.md) | The runbook for an upstream update: the weekly report, the commands, what needs a person (FORMA-538) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
 Sources. The two standards are vendored, pinned by commit and checksummed, under `spec/vendor/a2ui/` and `spec/vendor/ag-ui/` (FORMA-454); a claim about a standard cites a file there.
@@ -63,7 +65,7 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
 | `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
-| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, and later server rendering and the model kit | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
+| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit, and later server rendering | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
 
 The Rust side is not a second engine. It validates and builds what our own server sends, and later renders it as HTML. It does not process incoming surfaces.
 
@@ -130,7 +132,7 @@ Each decision has its reason and what it costs if it is wrong. A change to one i
 ### AU-1. Standards at the edges, Forma in the middle
 
 - **Decision.** We implement the wire formats ourselves and ship no vendor SDK.
-- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the dependencies of [`@a2ui/lit`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/renderers/lit/package.json) and [`@a2ui/web_core`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/core/web_core/package.json) at the pinned commit).
+- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the dependencies of [`@a2ui/lit`](https://github.com/a2ui-project/a2ui/blob/c2e13e5a6018f0a4305a808212bcfe155e8262e0/typescript/renderers/lit/package.json) and [`@a2ui/web_core`](https://github.com/a2ui-project/a2ui/blob/c2e13e5a6018f0a4305a808212bcfe155e8262e0/typescript/core/web_core/package.json) at the pinned commit).
 - **Cost if wrong.** We maintain our own implementations. The fallback is to host upstream's core behind our surface, which is the stop branch of G3 (FORMA-499).
 
 ### AU-2. Additions travel only in the standards' extension points

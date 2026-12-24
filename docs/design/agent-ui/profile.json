@@ -351,7 +351,7 @@
       "path": "conformance/core/message_processor_v1_0.yaml",
       "protocol": "a2ui",
       "tests": "The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports",
-      "cases": 84,
+      "cases": 87,
       "unlabelled": "1.0",
       "rules": "permissive",
       "sides": {
@@ -828,7 +828,7 @@
       "path": "conformance/agent/express/compiler.yaml",
       "protocol": "a2ui",
       "tests": "The Express notation to messages",
-      "cases": 139,
+      "cases": 140,
       "unlabelled": "1.0",
       "rules": null,
       "sides": {}
@@ -1512,7 +1512,7 @@
       "title": "Functions and expressions (the 15 standard functions)",
       "status": "adapt",
       "use": "Approvals, the dashboard",
-      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\".",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\". `regex` applies the safety check of A2UI `1dec625a`. The stricter one of `c2e13e5a` has no case yet: patterns that only it refuses, such as `(a{1,2})+` and a lookahead inside a lookahead, are still matched, in time that grows with the pattern and the value.",
       "ticket": [
         "FORMA-478",
         "FORMA-556"
@@ -1729,7 +1729,10 @@
             "test_v10_create_surface_theme_rejected_strict",
             "test_v10_component_update_without_catalog_id_uses_surface_default",
             "test_v10_component_naming_catalog_is_checked_against_that_catalog",
-            "test_batch_atomic_rollback_on_candidate_topology_cycle"
+            "test_batch_atomic_rollback_on_candidate_topology_cycle",
+            "test_expanded_node_limit_dag_bomb_error",
+            "test_expanded_node_limit_at_limit",
+            "test_expanded_node_limit_one_past_limit_error"
           ],
           "ticket": "FORMA-554"
         }
@@ -3324,9 +3327,9 @@
       "ticket": [
         "FORMA-520"
       ],
-      "where": "Snapshots at the head of a response, from the server's store",
-      "versionField": "Not needed: ordinary snapshots",
-      "peer": "Reads them as ordinary snapshots",
+      "where": "The request's `forwardedProps.forma.replay` asks for it. The answer is snapshots, from the server's store. A page whose messages show that it missed something gets them without asking, at the head of its next run",
+      "versionField": "`forwardedProps.forma.replay.version`, and `metadata.forma.version` on the snapshot of a conversation that is not whole",
+      "peer": "A client reads ordinary snapshots. An agent ignores the ask, and may answer the last message again",
       "discussion": "Reconnect and replay (#4620)",
       "covers": []
     },
@@ -3370,7 +3373,7 @@
       "ticket": [
         "FORMA-497"
       ],
-      "where": "Component metadata: `@metadata.extensions.dev_getforma_placeholder`",
+      "where": "Component metadata: `@metadata.extensions.dev_getforma_placeholder`, whose `lines` says how high each child will be, by its id",
       "versionField": "`version` inside the entry",
       "peer": "Keeps it and ignores it",
       "discussion": "Missing components while streaming (#2013)",

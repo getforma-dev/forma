@@ -29,8 +29,8 @@ This page lists every suite, how to run a case, and what each gate must print. [
 |---|---|---|---|---|---|
 | G1 (FORMA-474) | reader | 273 | 7 | 7 | 287 |
 | G1 (FORMA-474) | producer | 219 | 0 | 0 | 219 |
-| G2 (FORMA-485) | engine | 688 | 128 | 267 | 1083 |
-| G2 (FORMA-485) | validator | 404 | 123 | 98 | 625 |
+| G2 (FORMA-485) | engine | 691 | 128 | 267 | 1086 |
+| G2 (FORMA-485) | validator | 407 | 123 | 98 | 628 |
 | adapter (FORMA-498) | renderer | 43 | 1 | 20 | 64 |
 | catalogs (FORMA-503) | validator | 13 | 0 | 15 | 28 |
 <!-- end: gates -->
@@ -233,7 +233,7 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 | FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
 | FORMA-480 | engine | 35 |
-| FORMA-554 | engine | 91 |
+| FORMA-554 | engine | 94 |
 | FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |
 | FORMA-489 | renderer | 8 |
@@ -246,7 +246,7 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 | FORMA-482 | validator | 190 |
 | FORMA-483 | validator | 19 |
 | FORMA-503 | validator | 13 |
-| FORMA-555 | validator | 179 |
+| FORMA-555 | validator | 182 |
 | FORMA-465 | reader | 219 |
 | FORMA-469 | reader | 28 |
 | FORMA-470 | reader | 11 |
@@ -282,7 +282,7 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `core/message_processor_scaling.yaml` | 3 | 1.0 ×3 | Many small messages cost time in proportion to their number | engine, FORMA-554: 3 / 0 / 0 | permissive |
 | `core/message_processor_v0_8.yaml` | 9 | 0.8 ×6, none ×3 (read as 0.8) | The message processor, protocol 0.8 | engine, FORMA-476: 0 / 0 / 9 | permissive |
 | `core/message_processor_v0_9.yaml` | 48 | none ×36 (read as 0.9), 0.9 ×11, 0.9.1 ×1 | The message processor, protocol 0.9 | engine, FORMA-476: 4 / 0 / 44 | permissive |
-| `core/message_processor_v1_0.yaml` | 84 | 1.0 ×76, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 81 / 0 / 3<br>validator, FORMA-555: 72 / 0 / 12 | permissive |
+| `core/message_processor_v1_0.yaml` | 87 | 1.0 ×79, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 84 / 0 / 3<br>validator, FORMA-555: 75 / 0 / 12 | permissive |
 | `core/multi_catalog.yaml` | 8 | 1.0 ×6, none ×2 (read as 1.0) | Which catalog a component or a call belongs to | engine, FORMA-480: 7 / 0 / 1 | strict |
 | `core/node_resolution.yaml` | 34 | none ×34 (read as 1.0) | Upstream's tree of resolved node objects: identity, callbacks, disposal | engine, FORMA-476: 0 / 0 / 34 | permissive |
 | `core/reserved_keys.yaml` | 10 | 1.0 ×10 | Keys that start with @, and how to escape them | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-555: 8 / 0 / 2 | strict |
@@ -319,7 +319,7 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `agent/direct_json/scaling.yaml` | 7 | none ×7 | Time to parse direct JSON | none: Later, `a2ui-direct-json-text` |  |
 | `agent/elemental/compiler.yaml` | 8 | none ×8 | The experimental Elemental format | none: Decline, `a2ui-agent-sdk` |  |
 | `agent/experimental/catalog_inspector.yaml` | 17 | 1.0 ×14, 0.9 ×2, 0.8 ×1 | Upstream's catalog inspector | none: Decline, `a2ui-agent-sdk` |  |
-| `agent/express/compiler.yaml` | 139 | none ×139 | The Express notation to messages | none: Later, `a2ui-express` |  |
+| `agent/express/compiler.yaml` | 140 | none ×140 | The Express notation to messages | none: Later, `a2ui-express` |  |
 | `agent/express/decompiler.yaml` | 52 | none ×52 | Messages to Express | none: Later, `a2ui-express` |  |
 | `agent/express/prompt_generator.yaml` | 32 | none ×32 | Upstream's prompt text for Express | none: Later, `a2ui-express` |  |
 | `agent/express/response_parser.yaml` | 39 | none ×39 | Finding Express blocks in model text | none: Later, `a2ui-express` |  |

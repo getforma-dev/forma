@@ -129,7 +129,7 @@ test('an update while a person types in the dialog leaves them there, and one th
 
   // What had the focus goes. The keys are still the dialog's.
   await send(page, column('inside', 'note'));
-  expect(await focused(page)).toBe('<body>');
+  expect(await page.evaluate(() => [document.activeElement?.matches('dialog .a2ui-column'), document.activeElement?.getAttribute('data-a2ui-id')])).toEqual([true, 'inside']);
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog')).toHaveCount(0);
   expect(await focused(page)).toBe('Open details');

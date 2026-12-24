@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
 import { createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, selectState, state, text, tools } from '../../packages/ag-ui/dist/index.js';
 import { startServer } from './server.mjs';
-import { LIMIT_MS, assertValid, called, eventsIn, isEvent, isRequest, said } from './support.mjs';
+import { LIMIT_MS, assertValid, called, cutting, eventsIn, isEvent, isRequest, said } from './support.mjs';
 
 let server;
 before(async () => { server = await startServer(); });
@@ -153,42 +153,6 @@ test('a message that waited behind a question is acted on once the question has 
   const heard = page.store.conversation().flatMap(({ role, content }) => role === 'assistant' && content ? [content] : []);
   assert.deepEqual(heard, ['The spring report is deleted.', 'One moment.', 'The page said: {"seat":"12A"}']);
 });
-
-/**
- * Cuts one response after some of its events. `lost`: the server did all of its work and the page heard a part.
- * `closed`: the connection closes there, so the server stops its run too.
- */
-function cutting(fetch, which, events, how) {
-  let count = 0;
-  return async (url, init) => {
-    const isCut = count++ === which;
-    if (!isCut) return fetch(url, init);
-    const connection = new AbortController();
-    const response = await fetch(url, { ...init, signal: connection.signal });
-    if (!response.ok) { count--; return response; }
-    const heard = [];
-    if (how === 'lost') {
-      const whole = await response.text();
-      heard.push(...whole.split(/(?<=\n\n)/).slice(0, events));
-    } else {
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let sofar = '';
-      while (sofar.split('\n\n').length <= events) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        sofar += value;
-      }
-      connection.abort();
-      reader.cancel().catch(() => undefined);
-      heard.push(...sofar.split(/(?<=\n\n)/).slice(0, events));
-    }
-    if (events === 0) throw new TypeError('the connection was lost');
-    return new Response(new ReadableStream({
-      start(out) { for (const block of heard) out.enqueue(new TextEncoder().encode(block)); },
-      pull(out) { out.error(new TypeError('the connection was lost')); },
-    }), { headers: response.headers });
-  };
-}
 
 /** What an application does for one message: sends it, runs the tools, approves what is asked, and tries again what failed. */
 async function converse(page, message) {

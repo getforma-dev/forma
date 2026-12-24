@@ -40,8 +40,10 @@ forma_check_stage() {
       cargo test --locked --workspace
       ;;
     s08)
-      step "cargo test --locked -p forma-server --all-features"
+      step "cargo test --locked -p forma-server --all-features, and the agent UI crates"
       cargo test --locked -p forma-server --all-features
+      # The bridge, the model kit and both example servers are behind features.
+      cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features
       ;;
     s09)
       step "actual renderer 3.1 accepts older writers and refuses 3.2 before bind"

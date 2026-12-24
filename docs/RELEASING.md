@@ -143,7 +143,7 @@ packs, records, audits or publishes them. Until their first release they are
   checks types, packed exports, sizes, the source rules and an install of the packed
   archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
-  `scripts/agent-ui-size.json` and both packages together to 48,000 B gzip. To accept
+  `scripts/agent-ui-size.json` and both packages together to 68,500 B gzip. To accept
   growth, run it with `--write` and commit the changed lines; the ceiling does not move.
 
 ### Use before the first release

@@ -1,6 +1,7 @@
 //! What of a request the server believes.
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -10,10 +11,11 @@ use serde_json::{json, Map, Value};
 
 use crate::input::MAX_ID;
 use crate::interrupt::Answer;
-use crate::store::{id_of, unanswered, Entry, Origin, Thread};
+use crate::patch;
+use crate::store::{calls_of, id_of, unanswered, Entry, Origin, Thread};
 use crate::types::{
-    ContentPart, Context, Message, PartSource, RunAgentInput, Tool, ToolCall, ToolMessage,
-    ToolMessageContent, UserMessage, UserMessageContent,
+    ActivityMessage, ContentPart, Context, Message, PartSource, RunAgentInput, Tool, ToolCall,
+    ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
 };
 use crate::Rejection;
 
@@ -456,6 +458,22 @@ fn free_id(
     Ok(())
 }
 
+/// A message of the page's in a form that every page reads. Not for the thread.
+#[cfg(feature = "axum")]
+pub(crate) fn plain_words(message: Message) -> Message {
+    let dropped = &mut Vec::new();
+    match message {
+        Message::User(message) => Message::User(admit_words(message, dropped)),
+        Message::Tool(mut message) => {
+            if let ToolMessageContent::Array(parts) = &mut message.content {
+                drop_unknown_parts(parts, dropped);
+            }
+            Message::Tool(message)
+        }
+        message => message,
+    }
+}
+
 /// What the person wrote, without what else the client put on the message.
 fn admit_words(message: UserMessage, dropped: &mut Vec<Dropped>) -> UserMessage {
     let mut content = message.content;
@@ -570,7 +588,17 @@ pub struct TrustedInput {
     pub(crate) forwarded_props: Map<String, Value>,
     pub(crate) answers: Vec<Answer>,
     pub(crate) repeated_answers: Vec<Answer>,
+    pub(crate) activities: Vec<ActivityMessage>,
+    pub(crate) kept: BTreeMap<String, Value>,
+    /// The state the thread's last run left.
+    pub(crate) last_state: Option<Value>,
+    /// Whether the page has all that was said, by a run that came to its end.
+    pub(crate) page_is_current: bool,
 }
+
+/// What stands for the result of a call that has none, in
+/// [`TrustedInput::answered_history`].
+pub const NO_RESULT: &str = "No result came back: the run or the page ended before the tool answered. Nobody knows whether it did its work.";
 
 impl TrustedInput {
     /// The conversation.
@@ -627,12 +655,74 @@ impl TrustedInput {
     }
 
     /// The calls in the history without a result, the oldest first. Many models
-    /// refuse a history that has one, so add to what you give the model that
-    /// there is no answer. Do not write that into the run: only the page answers
-    /// a tool of its own, and it can still do so later.
+    /// refuse a history that has one, so give the model the
+    /// [`answered_history`](Self::answered_history). Do not write an answer into the
+    /// run: only the page answers a tool of its own, and it can still do so later.
     #[must_use]
     pub fn unanswered_calls(&self) -> Vec<&ToolCall> {
         unanswered(&self.history).collect()
+    }
+
+    /// The history as a model takes it: each call without a result is followed by
+    /// one that says so, with the words of [`NO_RESULT`].
+    ///
+    /// That is how the agent hears of a tool that nobody answered, because the page
+    /// was closed or the person went on. It is said to the model and not written
+    /// down: a page that is still there may answer later, and its answer then stands
+    /// in this place. An approval that nobody gave is not among these. The thread
+    /// waits for it, and once its time is over the page can only cancel it.
+    #[must_use]
+    pub fn answered_history(&self) -> Vec<Cow<'_, Message>> {
+        let open: BTreeSet<&str> = unanswered(&self.history).map(|call| &*call.id).collect();
+        let mut told = Vec::with_capacity(self.history.len() + open.len());
+        // The results that are there stand behind the call, and these behind them.
+        let mut missing: Vec<&str> = Vec::new();
+        let none = |id: &str| {
+            Cow::Owned(Message::Tool(ToolMessage {
+                id: format!("{id}/no-result"),
+                content: ToolMessageContent::String(NO_RESULT.to_owned()),
+                tool_call_id: id.to_owned(),
+                error: Some(NO_RESULT.to_owned()),
+                encrypted_value: None,
+                metadata: None,
+                subagent_run_id: None,
+            }))
+        };
+        for Entry { message, .. } in &self.history {
+            if !matches!(message, Message::Tool(_)) {
+                told.extend(missing.drain(..).map(none));
+            }
+            told.push(Cow::Borrowed(message));
+            let calls = calls_of(message).map(|call| &*call.id);
+            missing.extend(calls.filter(|id| open.contains(id)));
+        }
+        told.extend(missing.into_iter().map(none));
+        told
+    }
+
+    /// What earlier runs left on the page, such as surfaces: the last content of
+    /// each activity, as this server sent it.
+    #[must_use]
+    pub fn activities(&self) -> &[ActivityMessage] {
+        &self.activities
+    }
+
+    /// What an earlier run kept with the thread: [`Run::keep`](crate::Run::keep).
+    #[must_use]
+    pub fn kept(&self, name: &str) -> Option<&Value> {
+        self.kept.get(name)
+    }
+
+    /// Whether a page whose activities were drawn from the state `shown` has what this
+    /// server sent last, so that a change of them can be sent.
+    ///
+    /// Not when it missed a run, or another tab had one, or the last run stopped
+    /// before its end. A server that does not know the thread, as after a restart,
+    /// takes the page at its word.
+    #[must_use]
+    pub fn page_shows(&self, shown: &Value) -> bool {
+        let last = self.last_state.as_ref();
+        self.page_is_current && last.is_none_or(|last| patch::same(last, shown))
     }
 
     /// The page tools this run may call, as the application described them.
@@ -645,7 +735,8 @@ impl TrustedInput {
         &self.page_tools
     }
 
-    /// The state the run starts from, `{}` if the page has none.
+    /// The state the run starts from, `{}` if there is none. It is the page's. Of a
+    /// page that missed a run it is the one this server has.
     #[must_use]
     pub fn state(&self) -> &Value {
         &self.state

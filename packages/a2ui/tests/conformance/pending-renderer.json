@@ -1,18 +1,4 @@
 {
-  "FORMA-495": {
-    "conformance/core/accessibility.yaml": [
-      "test_accessibility_attributes_plumbing",
-      "test_accessibility_live_region_assertive",
-      "test_accessibility_hidden_subtree",
-      "test_accessibility_implicit_label_inference",
-      "test_accessibility_interactive_roles_and_states",
-      "test_accessibility_dynamic_label_and_hidden_binding",
-      "test_accessibility_v1_0_legacy_bare_accessibility_dual_read"
-    ],
-    "conformance/core/adapter_conformance.yaml": [
-      "accessibility_attributes_and_implicit_label_override"
-    ]
-  },
   "FORMA-498": {
     "conformance/core/adapter_conformance.yaml": [
       "multi_catalog_mixed_surface_rendering"

@@ -33,7 +33,7 @@ Four rules hold the profile together.
 | The data model and bindings by JSON Pointer | **Adopt** | The dashboard |  | FORMA-476 |
 | Inputs that write back to the data model | **Adopt** | Approvals |  | FORMA-491, FORMA-492 |
 | Actions and error reports to the agent | **Adopt** | The dashboard | Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names. | FORMA-476, FORMA-483 |
-| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". | FORMA-478, FORMA-556 |
+| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". `regex` applies the safety check of A2UI `1dec625a`. The stricter one of `c2e13e5a` has no case yet: patterns that only it refuses, such as `(a{1,2})+` and a lookahead inside a lookahead, are still matched, in time that grows with the pattern and the value. | FORMA-478, FORMA-556 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
 | Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-554, FORMA-482, FORMA-555 |
 | The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`. | FORMA-479, FORMA-503 |
@@ -161,10 +161,10 @@ Each one sits in an extension point and carries a version.
 | A run that does not finish makes the next request a full paint | Nothing on the wire: the page leaves `forwardedProps.forma.surface` out | Not needed | Is not affected |  | FORMA-484 |
 | Draw the state I sent: Undo | The request's `forwardedProps.forma.paint` | `forwardedProps.forma.paint.version` | Ignores it, and may answer the last message again |  | FORMA-484 |
 | A2UI's reports, capabilities and data model on the way to the agent | The request's `forwardedProps.forma.a2ui`, under A2UI's own names. The same name is reserved for a custom event to the page | `forwardedProps.forma.a2ui.version` | Ignores it. It still reads the preferred catalog from the context entry upstream's middleware uses |  | FORMA-479, FORMA-484 |
-| Replay after a reload | Snapshots at the head of a response, from the server's store | Not needed: ordinary snapshots | Reads them as ordinary snapshots | Reconnect and replay (#4620) | FORMA-520 |
+| Replay after a reload | The request's `forwardedProps.forma.replay` asks for it. The answer is snapshots, from the server's store. A page whose messages show that it missed something gets them without asking, at the head of its next run | `forwardedProps.forma.replay.version`, and `metadata.forma.version` on the snapshot of a conversation that is not whole | A client reads ordinary snapshots. An agent ignores the ask, and may answer the last message again | Reconnect and replay (#4620) | FORMA-520 |
 | Step details for the inspector | `metadata.forma` on step events | `metadata.forma.version` | Ignores it |  | FORMA-525 |
 | What the trust policy dropped | A custom event named `forma.input.dropped` | `value.version` | Passes it through or ignores it |  | FORMA-467 |
-| The placeholder hint | Component metadata: `@metadata.extensions.dev_getforma_placeholder` | `version` inside the entry | Keeps it and ignores it | Missing components while streaming (#2013) | FORMA-497 |
+| The placeholder hint | Component metadata: `@metadata.extensions.dev_getforma_placeholder`, whose `lines` says how high each child will be, by its id | `version` inside the entry | Keeps it and ignores it | Missing components while streaming (#2013) | FORMA-497 |
 | The key hint for list children | Component metadata: `@metadata.extensions.dev_getforma_key`, whose `path` names the field of a row | `version` inside the entry | Ignores it and matches by position | Unkeyed children (#1745) | FORMA-490 |
 | The actions a component can raise | The catalog document: `metadata.extensions.dev_getforma_actions` on a component | `version` inside the entry | Ignores it |  | FORMA-488 |
 | The server-rendering handshake | A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1) | `v` in the block | Is not involved: it draws from the stream as usual |  | FORMA-507, FORMA-511 |
@@ -176,10 +176,10 @@ Each one sits in an extension point and carries a version.
 1. **Pinned and untouched.** Specifications, conformance suites and the bridge's sources are [vendored](../../../spec/vendor/README.md) at a named commit with checksums. Vendored files are never edited.
 2. **Owned.** Every upstream suite has an owner ticket or a status in this profile.
 3. **Generated.** Types and validators come from the official schemas.
-4. **Reported weekly.** A scheduled job compares upstream with our pins and keeps one issue up to date. FORMA-481 adds regeneration, the suites and the upstream discussions that touch our additions.
+4. **Reported weekly.** A scheduled job compares upstream with our pins and keeps one issue up to date. For a newer commit it also regenerates, runs both gates against the fetched files, and says what changes for us. It lists the state of the upstream discussions that touch our additions.
 5. **An edit inside a version** is treated like a new minor: a report and a decision before the pin moves. A2UI's 1.0 schemas are still being edited.
 6. **Minor versions** are absorbed by regeneration and new test cases. **A major version** means a profile review and a decision record before any work.
-7. **Proved once before stable.** One real update is absorbed end to end, with a runbook.
+7. **Proved once before stable.** One real update has been absorbed end to end. [UPSTREAM.md](UPSTREAM.md) is the runbook.
 8. **No SDK in what we ship.** Upstream packages are development tools only: pinned exactly, installed on demand with install scripts off, and absent from every published dependency graph.
 9. **Proposed upstream.** Each addition is tied to the discussion upstream already has. Formal proposals follow the first release (FORMA-539), and a maintainer approves each text before it is posted.
 

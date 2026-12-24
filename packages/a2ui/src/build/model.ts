@@ -100,6 +100,8 @@ const COMPOSED_KEYWORDS: typeof KEYWORDS = {
 const URL_CONTEXT = 'x-a2ui-url-context';
 const TYPES = ['boolean', 'string', 'integer', 'number', 'array', 'object'];
 const JSON_SCHEMA = 'https://json-schema.org/draft/2020-12/schema';
+/** What TypeScript and Rust both take as the name of a type. */
+const TYPE_NAME = /^[_\p{ID_Start}]\p{ID_Continue}*$/u;
 
 export class SchemaError extends Error {
   readonly pointer: string;
@@ -184,6 +186,8 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
   const definitions = new Map<string, Definition>();
   const reading = new Set<string>();
   const place = (pointer: string, name: string, file: string, read: Place['read'], member?: Member): void => {
+    // A definition's name is written as it is, as the name of a type and in a comment. Any other text would be code.
+    if (!TYPE_NAME.test(name)) fail(pointer, `${JSON.stringify(name)} cannot be the name of a type`);
     if (pointers.has(name)) fail(pointer, `the name ${name} is taken by ${pointers.get(name)}`);
     pointers.set(name, pointer);
     places.set(pointer, { name, file, read, member });

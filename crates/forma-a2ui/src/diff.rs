@@ -50,14 +50,22 @@ pub enum Difference {
 ///
 /// Why `new` cannot be painted.
 pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>> {
+    let (paint, changes) = compare(old, new)?;
+    Ok(changes.map_or_else(
+        || Difference::FullPaint(Box::new(paint)),
+        Difference::Changes,
+    ))
+}
+
+/// The full paint of `new`, and the changes when they do instead.
+pub(crate) fn compare(
+    old: &Surface,
+    new: &Surface,
+) -> Result<(AgentToRendererMessage, Option<Vec<AgentToRendererMessage>>), Vec<Problem>> {
     let paint = new.paint()?;
-    match changes(old, new, json_bytes(&paint)) {
-        Some(messages) => {
-            let messages = messages.into_iter().map(typed);
-            Ok(Difference::Changes(messages.collect::<Result<_, _>>()?))
-        }
-        None => Ok(Difference::FullPaint(Box::new(paint))),
-    }
+    let changes = changes(old, new, json_bytes(&paint));
+    let changes = changes.map(|messages| messages.into_iter().map(typed).collect());
+    Ok((paint, changes.transpose()?))
 }
 
 /// The messages, if they are allowed, right, and no more bytes than `most`.

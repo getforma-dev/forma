@@ -22,6 +22,7 @@ it('every cap of the threat model is here with its number', () => {
     'What one action carries, its context and its sentence': [limits.MAX_ACTION_VALUES, limits.MAX_ACTION_BYTES],
     'List index in a data path': [limits.MAX_LIST_INDEX],
     'Expanded nodes in one surface': [limits.MAX_NODES],
+    'Components that one drawing of a surface holds': [limits.MAX_HELD],
     'Text drawn by one surface': [limits.MAX_TEXT],
     'Components held in one surface': [limits.MAX_COMPONENTS],
     'Live surfaces in one engine': [limits.MAX_SURFACES],

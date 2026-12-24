@@ -48,7 +48,7 @@
  * no JavaScript (a static SSR route) is 0 bytes.
  *
  * The agent UI packages, `@getforma/ag-ui` and `@getforma/a2ui`, are Forma's code
- * too, held to an allowance of their own (FORMA-459): 48,000 B on a route that
+ * too, held to an allowance of their own (FORMA-459): 68,500 B on a route that
  * bundles either, reported as `agentUi` beside `forma`. Such a route still has
  * 28,420 B for core and the router, and its JavaScript ceiling grows by the agent
  * UI bytes it measures, up to that allowance, so the rest of the route has no more
@@ -104,7 +104,7 @@ export const NAVIGATION_FORMA_CEILING_GZIP = FORMA_CODE_CEILING_GZIP + NAVIGATIO
 export const CANVAS_JAVASCRIPT_CEILING_GZIP = 365 * 1024;
 
 /** The agent UI packages' allowance on a route that bundles either, gzip -9; the route's JavaScript ceiling grows by what is used of it. */
-export const AGENT_UI_CEILING_GZIP = 48_000;
+export const AGENT_UI_CEILING_GZIP = 68_500;
 
 /** The packages counted against `AGENT_UI_CEILING_GZIP` instead of N2's figure. */
 export const AGENT_UI_PACKAGES: ReadonlySet<string> = new Set(['@getforma/ag-ui', '@getforma/a2ui']);

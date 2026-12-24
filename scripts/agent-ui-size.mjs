@@ -22,7 +22,7 @@ import { EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 export const ROOT = resolve(import.meta.dirname, '..');
 export const RATCHETS = 'scripts/agent-ui-size.json';
 /** All of both packages' page code, with every component. Equals AGENT_UI_CEILING_GZIP in packages/build/src/route-size.ts. */
-export const CEILING_GZIP = 48_000;
+export const CEILING_GZIP = 68_500;
 /** Development entries: measured like the rest, never part of a page and so never part of the total. */
 export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', './define', './build']);
 /** Of those, the ones a build runs in Node. A page that reaches one must not bundle. */

@@ -118,10 +118,12 @@ a field and a button, which these lines are from.
 let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
 ```
 
-A handler reads what the page says before the run starts. `surfaces` is the `PageSurfaces` that you keep with each thread
-of each owner.
+A handler reads what the page says before the run starts. The thread keeps the `PageSurfaces`, so they go when it is
+deleted or expires.
 
 ```rust
+// What this visitor's thread has kept. A thread id alone says nothing: anyone can send it.
+let surfaces = PageSurfaces::of(request.input());
 // An HTTP 422 when the page has none of these catalogs.
 let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
 ```
@@ -156,18 +158,23 @@ Then it takes the page to the next surface. That is a change if the page asked f
 ```rust
 let new = screen(&page.catalogs, &shopping, draft).map_err(Failed::Surface)?;
 let update = surfaces.show(old.as_ref(), &new).map_err(Failed::Surface)?;
-keep(&surfaces); // before the page can press anything on it
+surfaces.keep(&mut run); // before the page can press anything on it
 update.send(&mut run).await?;
-run.complete().await?;
 ```
 
 | | |
 |---|---|
 | `screen` | One function from a state to a surface. The state of the request makes the new one, and the state that the page names makes the old one, so the server needs no copy of what it sent |
-| Save before you send | A page that loses the connection still shows the old surface. When the new one is saved first, a button that it does not have any more cannot be used twice |
+| Keep before you send | A page that loses the connection still shows the old surface. When the new one is kept first, a button that it does not have any more cannot be used twice |
 | `Asks::Refused` | Someone used what this thread does not offer now, as on an old page or after a restart. Do nothing of it, and draw the surface. After a restart the next press is taken. If the page shows a button of an earlier release, the next press is refused too and brings the whole new surface, and the one after it is taken |
 | `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed has to be sent again. `remove_again` gives those at the start of each run, until the page says that it has everything |
+| A surface that a run of another tab took away | Stays on this one until its next run, which brings it the thread. What is pressed on it is refused. What a run without words took away can stay longer, so say something in a run that takes a surface away |
+| Another layout in a new release | An open page gets the changes of the data and keeps the earlier layout, unless a press on it is refused. To bring it the new one, put a number into the state that you raise with the layout, and pass no `old` for a state with another number |
+| A surface that is too large | `show` refuses one whose full paint is over 1,048,576 bytes, also when little of it changed: a page reads no larger event, and one that lost the connection needs all of it. Nothing is recorded then. Show fewer rows |
 | What a person typed | `page.data`, for a surface built with `send_data_model`. Build both surfaces with it, and the text stays, also through a full paint |
+| A page that was loaded again | Asks with `bridge.input({ replay: true })`. The endpoint gives it the conversation, the state and the surfaces from the thread, and your code does not run. The next change is a small one |
+| A page that missed a run, or a second tab | Gets the same at the head of its next run, and the state of the thread instead of its own. `page.shown` is `None`, so it is painted in full |
+| A long life | After 256 messages with changes, or changes of more than 50,000 JSON values in one run, a surface is painted in full. So a page always takes the next change, and what a thread keeps of a surface has a bound |
 | `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
 | Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |
 

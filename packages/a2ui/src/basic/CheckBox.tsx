@@ -5,12 +5,12 @@ export function CheckBox(props: CheckBoxProps) {
   return (
     <div class="a2ui-checkbox">
       <label>
-        <input type="checkbox" checked={() => props.value} aria-invalid={() => props.invalid} aria-describedby={props.domId} />
+        <input type="checkbox" data-control="" checked={() => props.value} aria-invalid={() => props.invalid} aria-describedby={props.domId} />
         <span>{() => props.label}</span>
       </label>
       <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" role="alert">{() => props.error}</p>
-        <p class="a2ui-hint">{() => props.hint}</p>
+        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
+        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
       </div>
     </div>
   );
