@@ -22,6 +22,7 @@ use crate::record::{Open, Place, Record, ThreadSink};
 use crate::run::{Run, RunIds};
 use crate::store::{StoreError, Thread, ThreadStore};
 use crate::trust::{dropped_value, DefaultTrustPolicy, TrustPolicy, TrustedInput, INPUT_DROPPED};
+use crate::types::Message;
 use crate::Rejection;
 
 /// Who is asking. The application implements it for what its own sign-in
@@ -386,6 +387,14 @@ impl<O: Owner> RunRequest<O> {
         };
         let resume = request.resume.take().unwrap_or_default();
         let admitted = endpoint.policy.admit(request, &thread)?;
+        let results = admitted
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool(result) => Some(result.id.clone()),
+                _ => None,
+            });
+        let results = results.collect();
         thread.begin(&ids.run_id, admitted.messages)?;
         if let Some(budget) = &endpoint.budget {
             if !budget.allow(&key, &ids.thread_id).await {
@@ -398,6 +407,7 @@ impl<O: Owner> RunRequest<O> {
                 thread_id: ids.thread_id.clone(),
                 run_id: ids.run_id.clone(),
                 history: thread.entries().to_vec(),
+                results,
                 page_tools: admitted.page_tools,
                 state: admitted.state,
                 context: admitted.context,

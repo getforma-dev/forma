@@ -22,8 +22,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 use forma_ag_ui::types::{
-    AddOperation, JsonPatchOperation, Message, ReplaceOperation, RunAgentInput, RunFinishedOutcome,
-    Tool, ToolMessageContent, UserMessage, UserMessageContent,
+    AddOperation, JsonPatchOperation, ReplaceOperation, RunAgentInput, RunFinishedOutcome, Tool,
+    ToolMessageContent, UserMessage, UserMessageContent,
 };
 use forma_ag_ui::{
     reads_as, result_reads_as, DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection,
@@ -334,9 +334,8 @@ async fn reply(
     mut run: Run<ThreadSink>,
 ) -> Result<(), RunError<ThreadSinkError>> {
     let id = |what: &str| format!("{}/{what}", input.run_id());
-    let last = input.history().last().map(|entry| &entry.message);
-    let text = match last {
-        Some(Message::User(message)) if asks_to_send(message) => {
+    let text = match (input.results().first(), input.question()) {
+        (None, Some(question)) if asks_to_send(question) => {
             let call = id("confirm");
             run.tool_call_start(&call, "confirm").await?;
             run.tool_call_args(&call, "{\"question\":\"Send it?\"}")
@@ -345,7 +344,7 @@ async fn reply(
             run.complete().await?;
             return Ok(());
         }
-        Some(Message::Tool(result)) => match &result.content {
+        (Some(result), _) => match &result.content {
             ToolMessageContent::String(text)
                 if serde_json::from_str(text).is_ok_and(|answer: Confirmed| answer.yes) =>
             {

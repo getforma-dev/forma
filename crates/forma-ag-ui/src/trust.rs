@@ -455,6 +455,8 @@ pub struct TrustedInput {
     pub(crate) thread_id: String,
     pub(crate) run_id: String,
     pub(crate) history: Vec<Entry>,
+    /// The message ids of the results this request brought.
+    pub(crate) results: Vec<String>,
     pub(crate) page_tools: Vec<Tool>,
     pub(crate) state: Value,
     pub(crate) context: Vec<Context>,
@@ -488,6 +490,19 @@ impl TrustedInput {
             Message::User(message) => Some(message),
             _ => None,
         }
+    }
+
+    /// The results of page tools that this request brought. In the history each
+    /// one is behind its call, which is not always the end.
+    #[must_use]
+    pub fn results(&self) -> Vec<&ToolMessage> {
+        let messages = self.history.iter().map(|entry| &entry.message);
+        messages
+            .filter_map(|message| match message {
+                Message::Tool(result) if self.results.contains(&result.id) => Some(result),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The calls in the history without a result, the oldest first. Many models
