@@ -261,11 +261,15 @@ impl Tree {
         value: Option<&Value>,
         data: &Data,
     ) -> Result<usize, Fault> {
+        // A delete makes no list longer and brings no row, so the surface draws no more than before.
+        let Some(value) = value.filter(|value| !value.is_null()) else {
+            return Ok(self.longest);
+        };
         // A write past the end of a list makes it longer. One that brings no row cannot make the surface draw more.
         let brought = segments
             .iter()
             .map(|name| length_for(name))
-            .fold(value.map_or(0, longest_list), usize::max);
+            .fold(longest_list(value), usize::max);
         if brought == 0 {
             return Ok(self.longest);
         }
@@ -278,7 +282,7 @@ impl Tree {
             let Some((parted, name)) = parted else {
                 // At or below the place that is written, the new value counts.
                 let below = at.get(segments.len()..).unwrap_or_default();
-                let list = below.iter().try_fold(value?, |node, name| match node {
+                let list = below.iter().try_fold(value, |node, name| match node {
                     Value::Array(items) => items.get(index(name)?),
                     other => other.get(name),
                 });

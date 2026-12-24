@@ -144,6 +144,20 @@
       "forma": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
       "permissive": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
       "strict": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}]
+    },
+    {
+      "name": "a null written far out in a list that a template draws",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":{"componentId":"a","path":"/gone"}},{"id":"a","component":"Box","children":["b"]},{"id":"b","component":"Text","text":"b"}],"dataModel":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/4998","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/4999","value":1}}
+      ],
+      "forma": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
+      "permissive": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
+      "strict": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}]
     }
   ]
 }

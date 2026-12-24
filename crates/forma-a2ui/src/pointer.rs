@@ -83,13 +83,14 @@ impl DataPath {
 }
 
 fn segments(text: &str) -> Result<Vec<String>, PointerError> {
+    // The syntax of the whole path comes first: it counts also where a prototype key does not.
+    let mut after_tilde = text.split('~').skip(1);
+    if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {
+        return Err(PointerError::Syntax);
+    }
     text.split('/')
         .filter(|segment| !segment.is_empty())
         .map(|segment| {
-            let mut after_tilde = segment.split('~').skip(1);
-            if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {
-                return Err(PointerError::Syntax);
-            }
             let name = segment.replace("~1", "/").replace("~0", "~");
             if is_prototype_key(&name) {
                 return Err(PointerError::PrototypeKey);
@@ -194,6 +195,9 @@ mod tests {
             assert_eq!(parse(path), Err(PointerError::PrototypeKey), "{path}");
         }
         assert!(parse("/a/__proto/proto").is_ok());
+        for path in ["/__proto__/a~2", "/a~2/__proto__", "/__proto__~/a"] {
+            assert_eq!(parse(path), Err(PointerError::Syntax), "{path}");
+        }
     }
 
     #[test]
@@ -206,6 +210,7 @@ mod tests {
             check_binding("a/__proto__"),
             Err(PointerError::PrototypeKey)
         );
+        assert_eq!(check_binding("__proto__/~2"), Err(PointerError::Syntax));
     }
 
     #[test]

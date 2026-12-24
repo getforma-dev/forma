@@ -200,7 +200,10 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
         found.add_limit(of_body(&limit.path, kind), &limit);
         return found.into();
     }
-    for issue in check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message) {
+    let mut issues = check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message);
+    // A body may hold a `version` too, and its path is the same. The message's own comes first and is kept.
+    issues.sort_by_key(|issue| issue.path != "/version");
+    for issue in issues {
         let path = of_body(&issue.path, kind);
         let passes = match issue.kind {
             Kind::Unknown => newer.properties && !path.starts_with("/components/"),

@@ -560,6 +560,28 @@ fn several_problems_make_one_report() {
     assert_eq!(refusal_of(&[]), None);
 }
 
+#[test]
+fn a_version_in_the_body_hides_no_other_problem() {
+    let mut message = update(&json!([
+        { "id": "a", "component": "Nope" },
+        { "id": "b", "component": "Text" }
+    ]));
+    message["updateComponents"]["version"] = json!("1.0");
+    let all = [
+        "VALIDATION_FAILED /version -",
+        "VALIDATION_FAILED /components/0/component a",
+        "VALIDATION_FAILED /components/1/text b",
+    ];
+    assert_eq!(seen(surface().check(&message)), all);
+
+    // Of a message in another version nothing else can be said, and its own version is what is wrong.
+    message["version"] = json!("2.0");
+    let own = surface().check(&message).expect_err("another version");
+    message["updateComponents"] = json!({ "surfaceId": "s", "components": [] });
+    assert_eq!(surface().check(&message), Err(own.clone()));
+    assert_eq!(seen(Err(own)), all[..1]);
+}
+
 /// A root with this many columns of the Basic Catalog, each with this many texts.
 fn page(columns: usize, texts: usize) -> Validator {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

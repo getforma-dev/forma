@@ -15,6 +15,7 @@ use crate::evaluator::Reference;
 use crate::pointer;
 use crate::topology::{Fault, Placed, Tree};
 use crate::types::ErrorCode;
+use crate::PROTOCOL_VERSION;
 
 /// How many surfaces may be live at once: a page refuses one more.
 const MAX_SURFACES: usize = 32;
@@ -203,7 +204,7 @@ impl Validator {
         };
         let judged = judge(message, scope, newer);
         if !judged.problems.is_empty() {
-            return Err(as_the_page_says(judged.problems, kind, body));
+            return Err(as_the_page_says(judged.problems, message, kind, body));
         }
 
         let fail = |fault: Fault| vec![problem(id, fault)];
@@ -341,10 +342,18 @@ fn data_path(body: &Value) -> &str {
 }
 
 /// The paths of a stateless check, where the page's engine gives another place for the same problem.
-fn as_the_page_says(problems: Vec<Problem>, kind: &str, body: &Value) -> Vec<Problem> {
-    // Of a message in another version, or with no one operation, nothing else can be said.
+fn as_the_page_says(
+    problems: Vec<Problem>,
+    message: &Value,
+    kind: &str,
+    body: &Value,
+) -> Vec<Problem> {
+    // Of a message in another version, or with no one operation, nothing else can be said. A `version` in the
+    // body has the same path, and is one unknown property among others.
     let whole = |path: &str| problems.iter().position(|problem| problem.path == path);
-    if let Some(index) = whole("/version").or_else(|| whole("")) {
+    let this_version = message.get("version").and_then(Value::as_str) == Some(PROTOCOL_VERSION);
+    let version = whole("/version").filter(|_| !this_version);
+    if let Some(index) = version.or_else(|| whole("")) {
         return problems.into_iter().skip(index).take(1).collect();
     }
     let page_path = |problem: &Problem| match (&problem.code, kind) {

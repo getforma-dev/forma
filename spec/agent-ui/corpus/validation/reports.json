@@ -88,6 +88,32 @@
       "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@path"}],
       "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@path"}],
       "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@path"}]
+    },
+    {
+      "name": "a path that is malformed and names a prototype key",
+      "messages": [
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/__proto__/a~2","value":1}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/__proto__/a~2","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a~2/__proto__","value":1}}
+      ],
+      "forma": [{"code":"VALIDATION_FAILED","path":"/path"},null,{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
+      "permissive": [{"code":"VALIDATION_FAILED","path":"/path"},null,{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
+      "strict": [{"code":"VALIDATION_FAILED","path":"/path"},null,{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}]
+    },
+    {
+      "name": "a version in the body",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}]}},
+        {"version":"1.0","updateComponents":{"components":[{"id":"a","component":"Text","text":"a"}],"surfaceId":"s","version":"1.0"}},
+        {"version":"1.0","updateComponents":{"components":[{"id":"1","component":"Text","text":"1"}],"surfaceId":"s","version":"1.0"}},
+        {"version":"1.0","updateComponents":{"components":[{"id":"1","component":"Text","text":"1"}],"surfaceId":"s","version":"2.0"}},
+        {"version":"2.0","updateComponents":{"components":[{"id":"1","component":"Text","text":"1"}],"surfaceId":"s","version":"1.0"}},
+        {"updateComponents":{"components":[{"id":"1","component":"Text","text":"1"}],"surfaceId":"s","version":"1.0"}}
+      ],
+      "forma": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/version"},{"code":"VALIDATION_FAILED","path":"/version"}],
+      "permissive": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/version"},{"code":"VALIDATION_FAILED","path":"/version"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/version"},{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/components/0/id"},{"code":"VALIDATION_FAILED","path":"/version"},{"code":"VALIDATION_FAILED","path":"/version"}]
     }
   ]
 }
