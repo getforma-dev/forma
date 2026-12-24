@@ -1,5 +1,5 @@
 // The one reader of the generated tables: what is wrong with a message, and which children a component names.
-import { check, type Issue, type Schema } from '../../../shared/check.js';
+import { check, MAX_PATHS, type Issue, type Schema } from '../../../shared/check.js';
 import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, COMPONENT_ID, DATA_BINDING, EXTENSIONS, FUNCTION_CALL } from '../generated/schema.js';
 import type { Component } from '../generated/types.js';
 import type { Catalog, ComponentTable } from './catalog.js';
@@ -36,7 +36,7 @@ export interface Reference {
   readonly template?: string;
 }
 
-/** Problems that no setting lets through, before the rest of a message is left unread. One is enough to refuse it. */
+/** Problems of one rule that are kept, and of one component that are looked for. One is enough to refuse a message. */
 const ENOUGH = 100;
 
 const isName = (name: string): boolean => check(A2UI_SCHEMA, COMPONENT_ID, name).length === 0;
@@ -58,18 +58,27 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   if (!isObject(body)) return [{ code: 'VALIDATION_FAILED', message: `${operation} must be an object.`, path: '' }];
   const { components, surfaceId } = body;
   const found = new Map<string, Problem>();
-  let refused = 0;
+  /**
+   * What the problems of each rule took of MAX_PATHS. A path holds names the sender chose, so a count is no bound. Each
+   * rule has its own, because behind many problems that a setting lets through there may be one that none does.
+   */
+  const spent = new Map<Problem['rule'], number>();
+  const full = (rule?: Problem['rule']): boolean => (spent.get(rule) ?? 0) >= MAX_PATHS;
+  // Nothing reads the characters of a path before there is room for them: put together from parts, it costs nothing until then.
   const add = (path: string, message: string, code: ReportCode = 'VALIDATION_FAILED', rule?: Problem['rule']): void => {
+    if (full(rule)) return;
+    spent.set(rule, (spent.get(rule) ?? 0) + MAX_PATHS / ENOUGH + path.length + message.length);
     const index = /^\/components\/(\d+)/.exec(path)?.[1];
     const id = index === undefined ? undefined : (components as Component[])[Number(index)]?.id;
     // A component is read by the protocol's table and by its own, and both may say the same.
     const key = `${path} ${rule}`;
-    if (found.has(key) || refused > ENOUGH) return;
-    if (rule === undefined) refused += 1;
-    found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
+    if (!found.has(key)) found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
   };
   const run = (schema: Schema, at: number, value: unknown, path: string): void => {
-    for (const issue of check(schema, at, value, ENOUGH)) add(path + issue.path, describeIssue(issue, path + issue.path), codeOf(issue));
+    for (const issue of check(schema, at, value, ENOUGH)) {
+      if (full()) return;
+      add(path + issue.path, describeIssue(issue, path + issue.path), codeOf(issue));
+    }
   };
 
   for (const issue of issues) {
@@ -118,7 +127,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   };
   /** Calls, bindings and reserved keys, wherever they are in a component's settings. At the top are the settings themselves. */
   const checkDynamic = (value: unknown, path: string, top = false): void => {
-    if (refused > ENOUGH) return;
+    if (full()) return;
     if (Array.isArray(value)) return value.forEach((item, index) => checkDynamic(item, `${path}/${index}`));
     if (!isObject(value)) return;
     if (!top && Object.hasOwn(value, '@call')) checkCall(value, path);
@@ -127,6 +136,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
       checkPath(value['@path'], `${path}/@path`);
     }
     for (const [key, member] of Object.entries(value)) {
+      if (full()) return;
       const place = join(path, key);
       if (/^@(?!@)/.test(key) && !(top ? /^@(accessibility|checks)$/ : /^@(call|path)$/).test(key)) add(place, `${place.slice(1)} is a reserved key. Write "@${key}" for data.`, 'INVALID_RESERVED_KEY');
       checkDynamic(member, place);
@@ -148,7 +158,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
       else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
         run(entry.table.schema, entry.table.at, component, path);
-        for (const { path: at, template } of references(entry.table, component as Component)) checkPath(template, `${path}${at.replace(/componentId$/, 'path')}`);
+        for (const { path: at, template } of references(entry.table, component as Component)) if (template !== undefined) checkPath(template, `${path}${at.replace(/componentId$/, 'path')}`);
       }
     }
     checkDynamic(settings, path, true);

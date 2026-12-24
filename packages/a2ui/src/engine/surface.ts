@@ -9,7 +9,7 @@ import { jsonEquals, own, type Json } from './json.js';
 import { MAX_COMPONENTS } from './limits.js';
 import { Listeners } from './listeners.js';
 import { parsePointer } from './pointer.js';
-import { componentTree, type ComponentTree, type Placed } from './topology.js';
+import { componentTree, listOf, type ComponentTree, type Placed } from './topology.js';
 import type { ValidationConfig } from './validation.js';
 
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
@@ -163,7 +163,7 @@ export class SurfaceModel<out I = unknown> {
     this.sendDataModel = host.sendDataModel;
     this.environment = host.environment;
     this.dataModel = host.dataModel;
-    this.tree = componentTree(host.dataModel.get('/'), path => host.dataModel.get(path));
+    this.tree = componentTree(() => host.dataModel.get('/'));
   }
 
   /** For the message processor only. */
@@ -240,7 +240,7 @@ export class SurfaceModel<out I = unknown> {
     const placed = incoming.map(({ component, catalog }): Placed => {
       const { id, component: type, '@metadata': _, ...settings } = component;
       const table = own(catalog.components, type)?.table;
-      return { id, type, table, references: table === undefined ? [] : references(table, component), indexCall: indexCallIn(settings) };
+      return { id, type, table, references: table === undefined ? [] : references(table, component).map(reference => ({ ...reference, list: listOf(reference) })), indexCall: indexCallIn(settings) };
     });
     // A child that is named costs memory too, whether it comes or not.
     const ids = new Set(placed.flatMap(({ id, references }) => [id, ...references.map(({ componentId }) => componentId)]));

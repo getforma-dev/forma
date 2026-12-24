@@ -1,7 +1,7 @@
 // The settings rule by rule, and what is still open when a run ends.
 import { describe, expect, it } from 'vitest';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, toWireError, type ValidationConfig } from '../../src/engine.js';
-import { box, create, page, rowsOf, text, update } from './support.js';
+import { box, create, page, rowsOf, text, update, type Sent } from './support.js';
 
 const accepted = (validation: ValidationConfig, ...messages: unknown[]): boolean => {
   const { errors, send } = page(validation);
@@ -77,18 +77,51 @@ describe('complete()', () => {
     expect(reports.map(({ componentId }) => componentId)).toEqual(['loading']);
   });
 
-  it('is for one surface when it is told which, says a thing once, and says it again when the component comes again', () => {
+  it('is for one surface when it is told which, or for all', () => {
     const { processor, reports, send } = page();
     send(create([box('root', 'a')]), create([box('root', 'a')], {}, 't'));
     processor.complete('t');
     processor.complete('none');
     expect(reports.map(({ surfaceId }) => surfaceId)).toEqual(['t']);
     processor.complete();
+    expect(reports.map(({ surfaceId }) => surfaceId)).toEqual(['t', 's', 't']);
+  });
+
+  it('says in every run what is still missing, and of a component that nothing reaches only in the run that sent it', () => {
+    const { processor, reports, send } = page();
+    const endRun = () => {
+      reports.length = 0;
+      processor.complete();
+      return reports.map(({ message }) => message);
+    };
+    const [noRoot, noX] = ["Missing root component: no component has the id 'root'.", "Dangling reference: component 'c' references non-existent component 'x' in field 'children[0]'."];
+    send(create([text('a')]));
+    expect(endRun()).toEqual([noRoot]);
+    send(update(text('b')));
+    expect(endRun()).toEqual([noRoot]);
+    send(update(box('c', 'x')));
+    expect(endRun()).toEqual([noRoot, noX]);
+    send(update(box('root', 'a', 'c')));
+    expect(endRun()).toEqual([noX]);
+    expect(endRun()).toEqual([noX]);
+    send(update(text('x'), text('lost')));
+    expect(endRun()).toEqual(["Component 'lost' is not reachable from 'root'."]);
+    expect(endRun()).toEqual([]);
+  });
+
+  it('names the place where a child is named now', () => {
+    const { processor, reports, send } = page();
+    send(create([box('root', 'x')]), update({ id: 'root', component: 'Box', child: 'x' }));
     processor.complete();
-    expect(reports.map(({ surfaceId }) => surfaceId)).toEqual(['t', 's']);
-    send(update(box('root', 'a')));
+    expect(reports.map(({ message }) => message)).toEqual(["Dangling reference: component 'root' references non-existent component 'x' in field 'child'."]);
+  });
+
+  it('is not silenced by a report of the renderer for the same component', () => {
+    const { processor, reports, send } = page();
+    send(create([box('root', 'a')]));
+    processor.surface('s')!.report({ code: 'INTEGRITY_ERROR', level: 'error', origin: 'message', message: 'm', componentId: 'root' });
     processor.complete();
-    expect(reports.map(({ surfaceId }) => surfaceId)).toEqual(['t', 's', 's']);
+    expect(reports.map(({ message }) => message)).toEqual(['m', "Dangling reference: component 'root' references non-existent component 'a' in field 'children[0]'."]);
   });
 
   it('does nothing with settings that do not ask for it, and is bounded', () => {
@@ -100,6 +133,32 @@ describe('complete()', () => {
     send(create([text('root'), ...Array.from({ length: 5_000 }, (_, index) => text(`c${index}`))]));
     processor.complete();
     expect(reports).toHaveLength(100);
+  });
+});
+
+it('a surface that may still be without its root may have components that nothing reaches, as upstream has it', () => {
+  const messages = [create([box('root', 'x')]), update(text('late'))];
+  const streaming = { ...STRICT_VALIDATION, allowDanglingReferences: true };
+  expect(accepted({ ...streaming, allowMissingRoot: true }, ...messages)).toBe(true);
+  expect(accepted(streaming, ...messages)).toBe(false);
+});
+
+describe('a fault in a component that came before', () => {
+  /** What the agent hears when the root comes last. It gets no component id apart from the sentence. */
+  const heard = (...earlier: Sent[]) => {
+    const { reports, send } = page();
+    send(create(undefined), ...earlier.map(component => update(component)));
+    expect(reports).toEqual([]);
+    send(update(box('root', earlier.at(-1)!.id)));
+    return reports.map(toWireError);
+  };
+
+  it('is told with the id of that component', () => {
+    expect(heard(text('number', { '@call': '@index' }), box('between', 'number'))).toEqual([
+      { code: 'VALIDATION_FAILED', surfaceId: 's', path: '/components', message: "@index function can only be evaluated inside a collection template iteration scope. Component 'number' can be reached outside one." },
+    ]);
+    const line = Array.from({ length: 51 }, (_, index) => (index === 0 ? text('c0') : box(`c${index}`, `c${index - 1}`)));
+    expect(heard(...line)).toEqual([{ code: 'RECURSION_LIMIT_EXCEEDED', surfaceId: 's', path: '/components/0', message: "Global recursion limit exceeded: the components nest too deep at 'root'." }]);
   });
 });
 

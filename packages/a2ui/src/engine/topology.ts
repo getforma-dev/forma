@@ -1,13 +1,25 @@
 // The tree of a surface, as ids: what names what, how deep it is and how much it draws. A message is laid over it, judged, and taken out again if it is refused.
 import type { ComponentTable } from './catalog.js';
 import type { Reference } from './check.js';
+import { readAt } from './data-model.js';
 import { A2uiError, type ReportCode } from './errors.js';
-import { isObject, jsonEquals, own, type Json } from './json.js';
+import { isObject, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, MAX_NODES, MAX_WARNINGS } from './limits.js';
-import { parsePointer, resolvePath } from './pointer.js';
+import { dataPath, type DataPath } from './pointer.js';
 import type { ValidationConfig } from './validation.js';
 
 const ROOT = 'root';
+
+/** A child, and for a template where its rows are. */
+interface Child extends Reference {
+  readonly list: DataPath | undefined;
+}
+
+/** The list of a template. Undefined for a child without one, and for a path so long that no data can be there. */
+export function listOf({ template }: Reference): DataPath | undefined {
+  const list = template === undefined ? undefined : dataPath(template);
+  return list !== undefined && list.segments.length <= MAX_NESTING ? list : undefined;
+}
 
 /** What the tree has to know of a component. */
 export interface Placed {
@@ -15,7 +27,7 @@ export interface Placed {
   readonly type: string;
   /** Undefined for a type that its catalog does not have. */
   readonly table: ComponentTable | undefined;
-  readonly references: readonly Reference[];
+  readonly references: readonly Child[];
   /** The path of a call of `@index`, from the component. */
   readonly indexCall: string | undefined;
 }
@@ -28,7 +40,7 @@ export interface ComponentTree {
   /** Takes the components of one message in, or throws and is as it was. No id comes twice. */
   accept(incoming: readonly Placed[], config: ValidationConfig): void;
   /** Throws if the rows that a write to the data brings could make the surface draw too much. */
-  acceptData(segments: readonly string[], value: unknown): void;
+  acceptData(segments: readonly string[], value: Json | undefined): void;
   /** What a run left open: no root, children that did not come, and the components sent since the last call that the root does not reach. */
   unresolved(): { readonly message: string; readonly componentId: string }[];
 }
@@ -43,6 +55,9 @@ type Edge = [plain: number, repeated: number];
  *   templates. So a list that grows changes no count.
  */
 interface Size { height: number; counts: number[] }
+
+/** A child that has not arrived. The renderer keeps a place for it, so it counts as one node, on no level. */
+const PENDING: Readonly<Size> = { height: -1, counts: [0, 1] };
 
 /** Adds what a child draws to what its parent does. A template puts everything one level further in. */
 function add(counts: number[], child: readonly number[], [plain, repeated]: Edge): void {
@@ -68,13 +83,18 @@ const lengthFor = (segment: string): number => (/^\d+$/.test(segment) && Number(
 
 // The sentences hold the words that upstream's cases look for.
 const NO_ROOT = `Missing root component: no component has the id '${ROOT}'.`;
-const TOO_DEEP = 'Global recursion limit exceeded: the components nest too deep.';
+const tooDeep = (id: string): string => `Global recursion limit exceeded: the components nest too deep at '${id}'.`;
+const noRow = (id: string): string => `@index function can only be evaluated inside a collection template iteration scope. Component '${id}' can be reached outside one.`;
 const unreachable = (id: string): string => `Component '${id}' is not reachable from '${ROOT}'.`;
 const dangling = (id: string, references: readonly Reference[]): string => `Dangling reference: component '${id}' references non-existent component ${
   references.slice(0, 10).map(({ componentId, path }) => `'${componentId}' in field '${path.slice(1).replace(/\/(\d+)/g, '[$1]').replace(/\//g, '.')}'`).join(', ')}.`;
 
-/** `read` gives the data at an absolute path, and `data` is all of it now. */
-export function componentTree(data: unknown, read: (path: string) => Json | undefined): ComponentTree {
+/** Whether two versions of a component name the same children. Where they name them does not matter, and may be long. */
+const sameChildren = (a: readonly Reference[], b: readonly Reference[]): boolean =>
+  a.length === b.length && a.every(({ componentId, template }, index) => componentId === b[index]?.componentId && template === b[index]?.template);
+
+/** `data` gives all the data of the surface as it is now. */
+export function componentTree(data: () => Json | undefined): ComponentTree {
   const placed = new Map<string, Placed>();
   /** For each id that is named, who names it. */
   const parents = new Map<string, Map<string, Edge>>();
@@ -87,7 +107,7 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
   /** Undefined while there is a cycle, which only a setting lets in: then nothing has a size. */
   let sizes: Map<string, Size> | undefined = new Map();
   /** No list in the data is longer than this. */
-  let longest = longestList(data);
+  let longest = longestList(data());
   /** The place in the message of each component it brings. */
   let places = new Map<string, number>();
 
@@ -160,7 +180,7 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
         refuse('RECURSION_LIMIT_EXCEEDED', `Circular reference detected. ${parents.get(id)?.has(id) ? 'Self-reference detected' : 'Circular component reference'}: '${id}' is inside itself.`, id);
       }
       if (state !== undefined) return !state;
-      if (depth > maxDepth) refuse('RECURSION_LIMIT_EXCEEDED', TOO_DEEP, id);
+      if (depth > maxDepth) refuse('RECURSION_LIMIT_EXCEEDED', tooDeep(id), id);
       climbing.set(id, true);
       for (const [parent] of parentsOf(id)) if (!climb(parent, depth + 1)) return false;
       climbing.set(id, false);
@@ -181,22 +201,21 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
         const { indexCall, references } = placed.get(id) as Placed;
         size = { height: 0, counts: [indexCall === undefined ? 0 : 1, 1] };
         for (const { componentId, template } of references) {
-          const child = measured.get(componentId) ?? known?.get(componentId);
-          if (child === undefined) continue;
+          const child = measured.get(componentId) ?? known?.get(componentId) ?? PENDING;
           size.height = Math.max(size.height, child.height + 1);
           add(size.counts, child.counts, template === undefined ? [1, 0] : [0, 1]);
         }
       }
       if (size.height > maxDepth) {
         // Without anything known the height is exact.
-        return known === undefined ? refuse('RECURSION_LIMIT_EXCEEDED', TOO_DEEP, id) : measure([], config, undefined);
+        return known === undefined ? refuse('RECURSION_LIMIT_EXCEEDED', tooDeep(id), id) : measure([], config, undefined);
       }
-      // Also with one row in each list. It keeps the numbers small, whatever multiplies here.
+      // Also with one row in each list: one without rows counts as much. It keeps the numbers small, whatever multiplies here.
       if (nodesOf(size, 1) > MAX_NODES) tooMany(id);
       measured.set(id, size);
-      // What it draws more than before, or less.
+      // What it draws more than before, or less. Before it arrived it was pending.
       const more = [...size.counts];
-      if (was !== undefined) add(more, was.counts, [-1, 0]);
+      add(more, (was ?? PENDING).counts, [-1, 0]);
       for (const [parent, edge] of parentsOf(id)) {
         const gain = gained.get(parent) ?? { height: 0, counts: [] };
         gain.height = Math.max(gain.height, size.height + 1);
@@ -211,33 +230,39 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
   const tooMany = (id: string, path?: string): never => refuse('INTEGRITY_ERROR', `The surface would draw more than ${MAX_NODES} nodes.`, id, path);
 
   /** Counts the nodes, with a row for each item of a list. Only a surface that could draw too much is walked. */
-  const checkDrawn = (sizeOf: ((id: string) => Size | undefined) | undefined, longest: number, rows: (path: string) => number, maxDepth: number, path: string): void => {
+  const checkDrawn = (sizeOf: ((id: string) => Size | undefined) | undefined, longest: number, rows: (list: readonly string[]) => number, maxDepth: number, path: string): void => {
     const root = sizeOf?.(ROOT);
     if (sizeOf !== undefined && (root === undefined || nodesOf(root, longest) <= MAX_NODES)) return;
     let left = MAX_NODES;
     const above = new Set<string>();
-    const draw = (id: string, scope: string): void => {
+    const spend = (nodes: number, id: string): void => {
+      left -= nodes;
+      if (left < 0) tooMany(id, path);
+    };
+    const draw = (id: string, scope: readonly string[]): void => {
       const component = placed.get(id);
-      if (component === undefined) return;
-      const counts = sizeOf?.(id)?.counts;
+      const { counts } = (component === undefined ? PENDING : sizeOf?.(id)) ?? {};
       // Without a template below it, a component always draws the same.
       const fixed = counts?.length === 2 ? counts[1] : undefined;
-      left -= fixed ?? 1;
-      if (left < 0) tooMany(id, path);
+      spend(fixed ?? 1, id);
       // A component inside itself is drawn as a fallback.
-      if (fixed !== undefined || above.has(id)) return;
-      if (above.size > maxDepth) refuse('RECURSION_LIMIT_EXCEEDED', TOO_DEEP, id, path);
+      if (component === undefined || fixed !== undefined || above.has(id)) return;
+      if (above.size > maxDepth) refuse('RECURSION_LIMIT_EXCEEDED', tooDeep(id), id, path);
       above.add(id);
-      for (const { componentId, template } of component.references) {
-        if (template === undefined) draw(componentId, scope);
-        else if (placed.has(componentId)) {
-          const list = resolvePath(template, scope);
-          for (let row = 0, count = rows(list); row < count; row += 1) draw(componentId, `${list}/${row}`);
+      for (const { componentId, template, list } of component.references) {
+        if (template === undefined) {
+          draw(componentId, scope);
+          continue;
         }
+        const at = list?.relative ? [...scope, ...list.segments] : list?.segments ?? [];
+        const count = list === undefined ? 0 : rows(at);
+        // The renderer keeps a place for a list without rows too, and to look at it takes time.
+        if (count === 0) spend(1, id);
+        for (let row = 0; row < count; row += 1) draw(componentId, [...at, String(row)]);
       }
       above.delete(id);
     };
-    draw(ROOT, '/');
+    draw(ROOT, []);
   };
 
   /** Every rule about the tree as a whole, with the message in it. The new sizes, if it may stay. */
@@ -262,15 +287,15 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
 
     const measured = measure(changed.map(({ id }) => id), config, sizes);
     const sizeOf = measured && ((id: string): Size | undefined => measured.get(id) ?? sizes?.get(id));
-    if (changed.length > 0) checkDrawn(sizeOf, longest, path => rowsOf(read(path)), config.maxDepth, '/components');
+    if (changed.length > 0) checkDrawn(sizeOf, longest, list => rowsOf(readAt(data(), list)), config.maxDepth, '/components');
 
     // `@index` is the number of a row, so a component that calls it may be reached only through a template.
     if (sizeOf === undefined || sizeOf(ROOT)?.counts[0]) for (const id of reach([ROOT], false)) {
       const call = placed.get(id)?.indexCall;
-      if (call !== undefined) refuse('VALIDATION_FAILED', '@index function can only be evaluated inside a collection template iteration scope.', id, placeOf(id, call));
+      if (call !== undefined) refuse('VALIDATION_FAILED', noRow(id), id, placeOf(id, call));
     }
 
-    if (!config.allowOrphanComponents && placed.has(ROOT)) {
+    if (!config.allowOrphanComponents && !config.allowMissingRoot) {
       let lost = loose;
       if (measured === undefined) {
         const reached = reach([ROOT]);
@@ -288,9 +313,11 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
       const before = incoming.map(({ id }) => placed.get(id));
       const changed = incoming.filter((component, index) => {
         const was = before[index];
-        return was?.table !== component.table || was?.type !== component.type || was.indexCall !== component.indexCall || !jsonEquals(was.references, component.references);
+        return was?.table !== component.table || was?.type !== component.type || was.indexCall !== component.indexCall || !sameChildren(was.references, component.references);
       });
       for (const component of changed) put(component.id, component);
+      // The others name the same children, but maybe at other places.
+      for (const component of incoming) placed.set(component.id, component);
       try {
         const measured = judge(incoming, changed, config);
         if (sizes === undefined || measured === undefined) sizes = measured;
@@ -312,12 +339,11 @@ export function componentTree(data: unknown, read: (path: string) => Json | unde
       const brought = segments.reduce((longest, segment) => Math.max(longest, lengthFor(segment)), longestList(value));
       if (brought === 0) return;
       const longer = Math.max(longest, brought);
-      const rows = (path: string): number => {
-        const at = parsePointer(path);
+      const rows = (at: readonly string[]): number => {
         const parted = segments.findIndex((segment, index) => segment !== at[index]);
         // At or below the place that is written, the new value counts.
-        if (parted === -1) return rowsOf(at.slice(segments.length).reduce<unknown>((node, segment) => (node !== null && typeof node === 'object' ? own(node as Record<string, unknown>, segment) : undefined), value));
-        const there = read(path);
+        if (parted === -1) return rowsOf(readAt(value, at.slice(segments.length)));
+        const there = readAt(data(), at);
         return Math.max(rowsOf(there), parted === at.length && !isObject(there) ? lengthFor(segments[parted] as string) : 0);
       };
       const known = sizes;

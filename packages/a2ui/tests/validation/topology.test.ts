@@ -16,7 +16,8 @@ const refsOf = ({ children, child }: Sent): { id: string; path?: string }[] => {
 /** Every rule that the surface breaks as a whole, by the code it is refused with. */
 function broken(tree: Tree, rows: Rows, config: ValidationConfig): Set<string> {
   const codes = new Set<string>();
-  const refs = (id: string) => refsOf(tree.get(id)!).filter(({ id }) => tree.has(id));
+  const allRefs = (id: string) => refsOf(tree.get(id)!);
+  const refs = (id: string) => allRefs(id).filter(({ id }) => tree.has(id));
   const reached = new Set<string>();
   const reach = (id: string): void => { if (!reached.has(id)) { reached.add(id); refs(id).forEach(({ id }) => reach(id)); } };
   if (tree.has('root')) reach('root');
@@ -35,13 +36,16 @@ function broken(tree: Tree, rows: Rows, config: ValidationConfig): Set<string> {
   const draw = (id: string, scope: Rows, above: string[]): void => {
     if (nodes > MAX_NODES) return;
     nodes += 1;
-    if (above.includes(id)) return;
+    // A child that has not arrived has a place, and so has a list without rows.
+    if (!tree.has(id) || above.includes(id)) return;
     if (above.length > config.maxDepth) { codes.add('RECURSION_LIMIT_EXCEEDED'); return; }
     if (typeof tree.get(id)!.text === 'object' && scope === rows) codes.add('VALIDATION_FAILED');
-    for (const { id: child, path } of refs(id)) {
+    for (const { id: child, path } of allRefs(id)) {
       if (nodes > MAX_NODES) return;
-      if (path === undefined) draw(child, scope, [...above, id]);
-      else for (const row of ((path.startsWith('/') ? rows : scope)[path.replace('/', '')] ?? []) as Rows[]) draw(child, row, [...above, id]);
+      if (path === undefined) { draw(child, scope, [...above, id]); continue; }
+      const list = ((path.startsWith('/') ? rows : scope)[path.replace('/', '')] ?? []) as Rows[];
+      if (list.length === 0) nodes += 1;
+      for (const row of list) draw(child, row, [...above, id]);
     }
   };
   if (tree.has('root')) draw('root', rows, []);
@@ -49,7 +53,7 @@ function broken(tree: Tree, rows: Rows, config: ValidationConfig): Set<string> {
 
   if (!config.allowMissingRoot && !tree.has('root')) codes.add('INTEGRITY_ERROR');
   if (!config.allowDanglingReferences && [...tree.values()].some(component => refsOf(component).some(({ id }) => !tree.has(id)))) codes.add('INTEGRITY_ERROR');
-  if (!config.allowOrphanComponents && tree.has('root') && reached.size < tree.size) codes.add('INTEGRITY_ERROR');
+  if (!config.allowOrphanComponents && !config.allowMissingRoot && tree.has('root') && reached.size < tree.size) codes.add('INTEGRITY_ERROR');
 
   const typeOf = (id: string): string => tree.get(id)!.component;
   for (const id of tree.keys()) for (const { id: child } of refs(id)) {
@@ -73,7 +77,8 @@ function randomFrom(seed: number): (below: number) => number {
 const IDS = ['root', 'a', 'b', 'c', 'd', 'e', 'f', 'g'];
 const SETTINGS: ValidationConfig[] = [
   { ...FORMA_VALIDATION, maxDepth: 3 }, { ...FORMA_VALIDATION, maxDepth: 4 }, { ...PERMISSIVE_VALIDATION, maxDepth: 5 }, { ...STRICT_VALIDATION, maxDepth: 4 },
-  { ...PERMISSIVE_VALIDATION, maxDepth: 4, allowOrphanComponents: false }, { ...STRICT_VALIDATION, allowDanglingReferences: true, allowMissingRoot: true },
+  { ...PERMISSIVE_VALIDATION, maxDepth: 4, allowOrphanComponents: false, allowMissingRoot: false }, { ...STRICT_VALIDATION, allowDanglingReferences: true, allowMissingRoot: true },
+  { ...STRICT_VALIDATION, allowDanglingReferences: true },
 ];
 
 it('a message gets the answer that a look at the whole surface gives', () => {

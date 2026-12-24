@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type ValidationConfig } from '../../src/engine.js';
 import { MAX_COMPONENTS, MAX_NESTING, MAX_NODES, MAX_SURFACES } from '../../src/engine/limits.js';
-import { box, create, data, page, rowsOf, text, update, type Sent } from './support.js';
+import { checkMessage } from '../../src/engine/check.js';
+import { box, CATALOG, create, data, page, rowsOf, text, update, type Sent } from './support.js';
 
 const list = (length: number, item: unknown = 0): unknown[] => Array.from({ length }, () => item);
 /** Boxes inside each other: the last is `levels` below the root. */
@@ -148,5 +149,96 @@ describe('the nodes that a surface draws', () => {
     send(update(text('a')), update(box('a', 'b'), text('b')));
     processor.processMessages(update(text('b')), { validationConfig: STRICT_VALIDATION });
     expect(errors()).toHaveLength(2);
+  });
+});
+
+describe('a place that the renderer keeps', () => {
+  it('counts as a node for a child that has not arrived, as often as it is named', () => {
+    const { processor, errors, send } = page();
+    const pending = (count: number) => [rowsOf('root', 'p', '/rows'), { id: 'p', component: 'Box', children: list(count, 'm') } as Sent];
+    // 1 + 100 * (1 + 99) nodes are one too many, whether `m` is there or not.
+    send(create(pending(99), { dataModel: { rows: list(100) } }));
+    expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
+    send(create(pending(98), { dataModel: { rows: list(100) } }), update(text('m')), update(text('m', 'again')));
+    expect([errors().length, processor.surface('s')!.component('m').property('text')]).toEqual([1, 'again']);
+  });
+
+  it('counts once, before the child arrives and after', () => {
+    const { errors, send } = page();
+    // 1 + 6,000 of `m`. Counted twice, that would be too many.
+    send(create([box('root', ...list(6_000, 'm') as string[])]), update(text('m')), update(box('m')), update(text('m')));
+    expect(errors()).toEqual([]);
+    send(update(box('m', 'late')));
+    expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
+  });
+
+  it('is none for the depth of the tree', () => {
+    const { errors, send } = page();
+    send(create([...chain(MAX_NESTING).slice(0, -1), box(`c${MAX_NESTING}`, 'late')]));
+    expect(errors()).toEqual([]);
+    send(update(text('late')));
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', expect.any(String), 's']]);
+  });
+
+  it('counts as a node for a list without rows', () => {
+    const { errors, send } = page();
+    const tree = [rowsOf('root', 'p', '/rows'), rowsOf('p', 'cell', 'none'), text('cell')];
+    // The root, and two for each row.
+    send(create(tree, { dataModel: { rows: list(4_999) } }));
+    expect(errors()).toEqual([]);
+    send(data('/rows', list(5_000)));
+    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+  });
+});
+
+describe('a message costs its size, not its size times its names', () => {
+  /** In processor time, so that a busy machine does not fail it. Most of these take tens of milliseconds, and without their bound seconds or minutes. */
+  const quickly = (work: () => void): void => {
+    const from = process.cpuUsage();
+    work();
+    const { user, system } = process.cpuUsage(from);
+    expect((user + system) / 1_000).toBeLessThan(3_000);
+  };
+  const LONG = 'k'.repeat(400_000);
+  const unknown = list(4_000, { '@call': 'nope' });
+
+  it.each(ANY)('with unknown calls under a long name, with %s', (name, validation) => {
+    const { reports, errors, send } = page(validation);
+    quickly(() => send(create([{ id: 'root', component: 'Box', title: { [LONG]: unknown } }])));
+    expect(reports).toHaveLength(name === 'permissive settings' ? 0 : 1);
+    // What no setting lets through is found behind any number of what one does.
+    if (name === 'permissive settings') quickly(() => send(update({ id: 'x', component: 'Box', title: { [LONG]: unknown } }, { id: 'y', component: 'Text' })));
+    if (name === 'permissive settings') expect(errors()).toEqual([['VALIDATION_FAILED', '/components/1/text', 's']]);
+  });
+
+  it('with reserved keys, and with wrong arguments, under a long name', () => {
+    const { reports, send } = page();
+    const keys = Object.fromEntries(Array.from({ length: 4_000 }, (_, index) => [`@x${index}`, 0]));
+    quickly(() => send(create([{ id: 'root', component: 'Box', title: { [LONG]: keys } }])));
+    quickly(() => send(create([{ id: 'root', component: 'Box', title: { [LONG]: list(4_000, { '@call': 'shout', args: {} }) } }])));
+    expect(reports.map(({ code }) => code)).toEqual(['INVALID_RESERVED_KEY', 'VALIDATION_FAILED']);
+    // The sentence names the place that holds all problems, and the first.
+    for (const { message } of reports) expect(message.length).toBeLessThan(2 * LONG.length + 500);
+    // Of this many problems only the first few were written down.
+    expect(checkMessage(create([{ id: 'root', component: 'Box', title: { [LONG]: keys } }]), { catalog: () => CATALOG, surface: () => undefined }).length).toBeLessThan(5);
+  });
+
+  it.each([
+    ['many parts', 'a/'.repeat(400_000)],
+    ['one long part', LONG],
+  ])('with a template inside a list whose path has %s', (_name, path) => {
+    const { errors, send } = page();
+    quickly(() => send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', path), text('x')], { dataModel: { rows: list(4_000, {}) } })));
+    for (let write = 0; write < 5; write += 1) quickly(() => send(data('/k', [write])));
+    expect(errors()).toEqual([]);
+    // Its rows still count.
+    if (path === LONG) send(data('/rows/0', { [LONG]: list(9_000) }));
+    if (path === LONG) expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+  });
+
+  it('with a child that never comes, named many times inside a list', () => {
+    const { processor, errors, send } = page();
+    quickly(() => send(create([rowsOf('root', 'p', '/rows'), { id: 'p', component: 'Box', children: list(100_000, 'm') } as Sent], { dataModel: { rows: list(1_000) } })));
+    expect([errors(), processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', '/components/1', 's']], []]);
   });
 });

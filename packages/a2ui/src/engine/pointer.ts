@@ -25,11 +25,23 @@ export function formatPointer(segments: readonly string[]): string {
   return `/${segments.map(segment => segment.replace(/~/g, '~0').replace(/\//g, '~1')).join('/')}`;
 }
 
+/** A path of a binding or a template, read once for the many scopes it is used in. */
+export interface DataPath {
+  /** Whether it continues the scope. */
+  readonly relative: boolean;
+  readonly segments: readonly string[];
+}
+
+/** Throws like parsePointer. */
+export function dataPath(path: string): DataPath {
+  return { relative: !path.startsWith('/'), segments: path === '.' ? [] : parsePointer(path) };
+}
+
 /**
  * The absolute, canonical path a binding means inside a scope: a path that starts with "/" stands alone, "" and "."
  * are the scope itself, and any other path continues the scope. Throws like parsePointer.
  */
 export function resolvePath(path: string, scopePath: string): string {
-  if (path.startsWith('/')) return formatPointer(parsePointer(path));
-  return formatPointer([...parsePointer(scopePath), ...(path === '.' ? [] : parsePointer(path))]);
+  const { relative, segments } = dataPath(path);
+  return formatPointer(relative ? [...parsePointer(scopePath), ...segments] : segments);
 }

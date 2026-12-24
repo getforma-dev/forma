@@ -12,7 +12,7 @@ export interface ValidationConfig {
   readonly allowUnknownElements: boolean;
   /** A child that has not arrived. */
   readonly allowDanglingReferences: boolean;
-  /** A component that cannot be reached from the root. */
+  /** A component that cannot be reached from the root. As upstream has it, `allowMissingRoot` lets it through too. */
   readonly allowOrphanComponents: boolean;
   /** Components without a root. */
   readonly allowMissingRoot: boolean;

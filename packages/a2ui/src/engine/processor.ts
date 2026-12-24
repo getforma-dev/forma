@@ -79,13 +79,13 @@ export class MessageProcessor<out I = unknown> {
   /**
    * The end of a run, for one surface or for all: what is still unresolved is reported. That is a missing root, a child
    * that did not arrive, and a component sent since the last call that the root does not reach. A component that a later
-   * message left behind is not reported, because no message can delete one.
+   * message left behind is not reported, because no message can delete one. What is still missing at the end of a later
+   * run is reported again, so this goes past the surface's own rule of one report until the component is sent again.
    */
   complete(surfaceId?: string): void {
     if (!this.validation.requireComplete) return;
     for (const id of surfaceId === undefined ? this.surfaceIds() : [surfaceId]) {
-      const control = this.surfaces.get(id);
-      for (const problem of control?.unresolved() ?? []) control?.surface.report({ ...problem, code: 'INTEGRITY_ERROR', level: 'error', origin: 'message' });
+      for (const problem of this.surfaces.get(id)?.unresolved() ?? []) this.report({ ...problem, code: 'INTEGRITY_ERROR', level: 'error', origin: 'message', surfaceId: id });
     }
   }
 
