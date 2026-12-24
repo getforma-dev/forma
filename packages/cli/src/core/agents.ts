@@ -86,7 +86,7 @@ export interface ClientEntry {
 }
 
 export interface AgentsOutcome {
-  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.4`. */
+  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.5`. */
   block: string;
   files: AgentsFile[];
   steps: string[];
@@ -132,7 +132,7 @@ function shownStamp(stamp: string): string {
   return projectText(stripUnsafe(stamp), 60);
 }
 
-/** `3.2.0 cli=3.2.4` from a BEGIN line. */
+/** `3.2.0 cli=3.2.5` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }

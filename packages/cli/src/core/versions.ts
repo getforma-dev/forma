@@ -21,7 +21,7 @@ import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_S
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
-export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.4' });
+export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.5' });
 
 /** The first next line for an app below the oldest minor the CLI serves. */
 export const UPGRADE_GUIDE_LINE =

@@ -6,6 +6,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+## [3.2.5]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.5/packages/cli)
+
 - Where npm leaves out dev dependencies, for example with
   `NODE_ENV=production` or `omit=dev`, every install command that the CLI
   prints ends with `--include=dev`, and `CLI-003` says why. Before, its
