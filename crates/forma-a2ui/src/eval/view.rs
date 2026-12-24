@@ -211,9 +211,7 @@ fn members(
 /// `===`, for a text, a number or a boolean.
 fn is_same(one: &Value, value: View<'_>) -> bool {
     match (one, value) {
-        (Value::Number(one), View::Json(Value::Number(other))) => {
-            double(one).total_cmp(&double(other)).is_eq() || double(one) == double(other)
-        }
+        (Value::Number(one), View::Json(Value::Number(other))) => double(one) == double(other),
         (_, View::Json(other)) => one == other,
         _ => false,
     }
@@ -226,7 +224,7 @@ fn is_same(one: &Value, value: View<'_>) -> bool {
 ///
 /// | Rule | Its value |
 /// |---|---|
-/// | `keyIn` | Whether the key of the row is the setting, or is in it. A state that names no row counts as its first value |
+/// | `keyIn` | Whether the key of the row is the setting, or is in it. A state has its first value |
 /// | `when` | The result for the value that a setting, a state or a field of the row has. Without a value it is absent |
 /// | `inPage` | Its first value: the rest takes the page |
 pub fn derive(notes: &Value, props: &mut Map<String, Value>) {
@@ -245,9 +243,7 @@ pub fn derive(notes: &Value, props: &mut Map<String, Value>) {
         let key = key.filter(|key| *key != "@index").unwrap_or("key");
         let chosen = rules.iter().filter_map(|(name, rule)| {
             let setting = rule.get("keyIn")?.as_str()?;
-            let first = state.and_then(|state| state.get(setting));
-            let rows = || props.get(list).and_then(Value::as_array);
-            Some((*name, chosen(props.get(setting), first, rows, key)))
+            Some((*name, chosen(props.get(setting))))
         });
         let scope = Rules {
             chosen: chosen.collect(),
@@ -264,7 +260,7 @@ pub fn derive(notes: &Value, props: &mut Map<String, Value>) {
         let [name, way @ ..] = way.as_slice() else {
             continue;
         };
-        // Out of the props for as long as it is written. No rule reads a list but for its keys, which are read above.
+        // Out of the props for as long as it is written. No rule of a list reads the list itself.
         if let Some(mut rows) = props.remove(*name) {
             each_row(&mut rows, way, &mut |row| {
                 let derived = scope.derived(row, props);
@@ -275,24 +271,13 @@ pub fn derive(notes: &Value, props: &mut Map<String, Value>) {
     }
 }
 
-/// The keys that a `keyIn` finds chosen.
-fn chosen<'p>(
-    setting: Option<&Value>,
-    first: Option<&Value>,
-    rows: impl Fn() -> Option<&'p Vec<Value>>,
-    key: &str,
-) -> HashSet<String> {
+/// The keys that a `keyIn` finds chosen. The page lets a state that names no row count as its first value. Here it has
+/// that value.
+fn chosen(setting: Option<&Value>) -> HashSet<String> {
     let text = |value: &Value| value.as_str().map(str::to_owned);
-    match (setting, first) {
-        (Some(Value::Array(keys)), _) => keys.iter().filter_map(text).collect(),
-        (Some(setting), Some(first)) => {
-            let mut rows = rows().into_iter().flatten();
-            let is_there = rows.any(|row| row.get(key) == Some(setting));
-            text(if is_there { setting } else { first })
-                .into_iter()
-                .collect()
-        }
-        (setting, _) => setting.and_then(text).into_iter().collect(),
+    match setting {
+        Some(Value::Array(keys)) => keys.iter().filter_map(text).collect(),
+        setting => setting.and_then(text).into_iter().collect(),
     }
 }
 

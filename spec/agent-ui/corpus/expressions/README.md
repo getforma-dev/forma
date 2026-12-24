@@ -35,10 +35,12 @@ In these answers a function that a server does not compute is late on the page t
 
 The first line of `matches.txt` has one letter for each pattern: `y` for a match, `n` for none, `.` for a pattern that is refused. The second line has the work for each thousand of them.
 
-## Two rules for the data
+## What the data never has
 
-- **The names of an object are sorted**, but for `cases.json`, where whole numbers may stand anywhere. The data of a surface has no order of names in `forma-a2ui`, which writes them sorted. The page reads what the server wrote.
-- **No half of a surrogate pair.** JSON can hold one as an escape and JavaScript keeps it, but a text in Rust cannot, so no server that uses `serde_json` has one in its data. Nothing that is computed there makes one either.
+- **Another order of names than the sorted one.** The data of a surface has no order of names in `forma-a2ui`, which writes them sorted, and the page reads what the server wrote. JavaScript then puts whole numbers first, and so does the evaluator.
+- **Half of a surrogate pair.** JSON can hold one as an escape and JavaScript keeps it, but a text in Rust cannot, so no server that uses `serde_json` has one in its data. Nothing that is computed there makes one either.
+
+- **A number past the largest double.** `JSON.parse` makes `Infinity` of `1e999`, and `serde_json` refuses it. A template that has one fails on both sides.
 
 ## Tests
 
