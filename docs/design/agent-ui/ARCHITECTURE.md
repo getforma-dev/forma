@@ -227,7 +227,7 @@ All paths are under `packages/a2ui/src/`.
 | `generated/renderer-to-agent-schema.ts`, `generated/capabilities-schema.ts` | `A2UI_RENDERER_TO_AGENT_SCHEMA`; `A2UI_CAPABILITIES_SCHEMA`. Each starts with the rows of `A2UI_SCHEMA` | FORMA-475 |
 | `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
-| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath` | FORMA-476 |
+| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476 |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
 | `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-479 adds `document`; FORMA-480 adds the version check |
@@ -318,6 +318,10 @@ export interface ComponentModel<I = unknown> {
 
 **What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
 
+That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap: about 1.5 ms a write on a surface of 9,801 nodes in nested lists. A write that brings no list costs nothing here.
+
+**Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows.
+
 The unit is the message because the standard validates one message against one candidate graph (`a2ui_core.blueprint.md`, "Graph Validation Runs Before Mutation, Against a Candidate Graph"), and it requires the data before the components ("`createSurface` operation ordering"). It also asks for one write per top-level key, so that no subscriber hears of a replaced root. Here nobody can subscribe before the data is in place, so there is nobody to tell and the data is laid down at once. A call is not one transaction: undoing data writes and deletions across messages would be a second mechanism, and after any refused message the bridge already asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
 
 ### 4.5 Validation settings
@@ -344,22 +348,23 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 | A setting that the catalog does not give a component it knows | fixed | refused | refused | refused |
 | A cycle among components | `allowCycles` | false: refused whole | true: the fallback is drawn | false |
 | A child that has not arrived | `allowDanglingReferences` | true | true | false |
-| A component not yet reachable from the root | `allowOrphanComponents` | true | true | false |
+| A component not yet reachable from the root | `allowOrphanComponents`. As upstream has it, `allowMissingRoot` lets it through too | true | true | false |
 | No root yet | `allowMissingRoot` | true | true | false |
 | Still unresolved at `complete()` | `requireComplete` | true: reported | false | true |
 | An unknown message kind | `allowUnknownMessages` | true: ignored, with a warning | false | false |
-| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: dropped | false |
+| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
 | A message that breaks the protocol's schema; duplicate ids in one message; a parent or child the catalog does not allow | fixed | refused | refused | refused |
 | Depth or size beyond a cap | `maxDepth`, `engine/limits.ts` | refused | refused | refused |
 
 - A message that carries a function call (`callRendererFunction`, `agentFunctionResponse`) is ignored with a warning until FORMA-523.
 - The rules in the rows marked fixed have no field: no preset and no upstream case turns them off. A catalog that the page does not have is one of them, and so is a static `@index` outside a list template.
 - The root, missing children and unreachable components are judged for the whole surface as the message leaves it, whichever message brought them. A setting of one call holds for that call.
-- `complete()` reports with `INTEGRITY_ERROR` and names a component: the root when it is missing, each component that names a child that did not arrive, and each component sent since the last call that the root does not reach. A component that a later message left behind is not reported, also when both came in one run. At most 100 reports for a surface.
+- `complete()` reports with `INTEGRITY_ERROR` and names a component: the root when it is missing, each component that names a child that did not arrive, and each component sent since the last call that the root does not reach. A component that a later message left behind is not reported, also when both came in one run. A missing root and a missing child are reported at the end of every run until they come. At most 100 reports for a surface and a run.
 - The table follows [PROFILE.md](PROFILE.md), "Validation, rule by rule". If the two differ, the profile wins and this table is corrected.
 - A conformance case takes its rules from [`conformance.json`](conformance.json) ([CONFORMANCE.md](CONFORMANCE.md), "Rules for a case with no mark"): its `strictMode`, else its suite's column. An unmarked `validate` case is strict. `strict` runs `STRICT_VALIDATION`, `permissive` runs `PERMISSIVE_VALIDATION`, and `streaming` runs `STRICT_VALIDATION` with a missing child, an unreachable component and a missing root allowed. A `validationConfig` on a case or a step is laid over `STRICT_VALIDATION`, through `ExecutionContext`.
 - The cap on components counts ids: those that were sent, those that a component names and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
-- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components and expanded nodes in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked before memory grows. The drawn nodes count each row of each list, so a message that writes data can pass that cap too. A row that the page itself adds is counted at the next message, and by the renderer when it draws.
+- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components and expanded nodes in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked before memory grows. The drawn nodes count each row of each list, so a message that writes data can pass that cap too. A child that has not arrived counts as one node each time it is named, and a list without rows counts as one, because the renderer keeps a place for each. A row that the page itself adds is counted at the next message, and by the renderer when it draws.
+- **Known limit: depth counts the components that the root does not reach.** A chain that a later message left behind still has its depth. A message that puts more below it, and so passes the cap, is refused even if what the root reaches is shallow. That takes a chain of nearly 50 levels that was left behind. Counting from the root alone would let a chain of any length wait for its root, and refuse the message that brings it. Both validators count this way.
 
 ### 4.6 The catalog object and the one checker
 
@@ -509,7 +514,7 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
 - `toWireError` is the one rule for what is sent: `level` is error and `origin` is not host. The bridge queues what it returns for the next request ([BRIDGE.md](BRIDGE.md) 3.3).
-- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. A processor gives one warning once, and at most 100 in all.
+- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. `complete()` is the exception: it goes past this rule, because a component that is missing is never sent again, and each run must hear of it. A processor gives one warning once, and at most 100 in all.
 - A refused message gives one report, whatever is wrong with it. When a component has several problems, the path is the place that holds them all, and the sentence is that of the first.
 - A cycle refused by validation reports `RECURSION_LIMIT_EXCEEDED`, as upstream's case `test_batch_atomic_rollback_on_candidate_topology_cycle` expects. The drawn fallback reports `CYCLIC_REFERENCE`.
 
@@ -583,7 +588,7 @@ export function renderStatuses(
 | **Slot** | One per component reference. It runs again only when the component's type or resolved catalog changes: the old instance is disposed and a new one built. Every other change reaches the instance through its getters |
 | **Instance table** | One per mount: `instanceId` to `{ componentId, type, element, scope }`. Focus, adoption, the inspector and `describeView` read it. Only `kernel.ts` writes it |
 | **Child lists** | A list of ids is matched by position and id: a reorder moves nodes. An id listed twice is two instances |
-| **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end |
+| **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. The path of the list is read once with `dataPath` and not again for each row, because it may be as long as a message (AS-5) |
 | **Key hint** | Optional: a `dev_getforma_` extension on the component ([PROFILE.md](PROFILE.md), Forma's additions). Rows are then matched by the value at that path, and a reorder moves nodes. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal. Without the hint, or with a duplicate key, rows are matched by index |
 | **Late children** | A reference to an id that has not arrived leaves a comment marker `a2ui:pending:<id>` and no element, so it takes no space. The slot reads `SurfaceModel.component(id)`, which exists before the component does, and draws in place when it arrives. Nothing already drawn is rebuilt |
 | **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. The default draws nothing. A fallback never reports: the engine or the slot already has |

@@ -93,7 +93,7 @@ The unit is one message: it is applied whole or not at all. A refused message do
 
 The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that.
 
-A comparison with upstream's own validator, used as a development tool, runs over 27,000 messages, whole and with one thing changed (FORMA-554, [the corpus](../../../spec/agent-ui/corpus/validation/README.md)). With our strict settings we refuse everything that its strict mode refuses. With our default and with the permissive settings we refuse everything that its permissive mode refuses, with one exception: the last row. Upstream refuses an unknown property there and drops only the older `theme`; we drop every one, with a warning.
+A comparison with upstream's own validator, used as a development tool, runs over 27,000 messages, whole and with one thing changed (FORMA-554, [the corpus](../../../spec/agent-ui/corpus/validation/README.md)). With our strict settings we refuse everything that its strict mode refuses. With our default and with the permissive settings we refuse everything that its permissive mode refuses, with one exception: the last row. Upstream refuses an unknown property there and drops only the older `theme`; we ignore every one, with a warning.
 
 We refuse more than upstream's validator does. These are all the reasons:
 
