@@ -72,8 +72,8 @@ const PACKAGE = /^((?:@[^/]+\/)?[^/]+)(.*)$/s;
 const NPM_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
 const URL_LIKE = /^(?:https?|data):|^\/\//;
 const DECLARATIONS = /\.d\.[cm]?ts$/;
-/** The conditions of package.json's `exports` that the build takes; then with TypeScript's, for a package that is not built yet. */
-const CONDITIONS = [['import', 'module', 'browser', 'default'], ['import', 'module', 'browser', 'default', 'types']];
+/** The conditions of package.json's `exports` that the build takes. */
+const CONDITIONS = ['import', 'module', 'browser', 'default'];
 /** The most configs that extend one another in a row. */
 const EXTENDS_DEPTH = 8;
 
@@ -89,12 +89,12 @@ function matched(table: Table, name: string): { value: unknown; star: string } |
   return best && { value: table[best.key], star: name.slice(best.head.length, name.length - best.tail.length) };
 }
 
-/** The first target that a value of package.json's `exports` gives under these conditions. */
-function target(value: unknown, conditions: readonly string[]): string | null {
+/** The first target that a value of package.json's `exports` gives under the build's conditions. */
+function target(value: unknown): string | null {
   if (typeof value === 'string') return value;
-  const options = Array.isArray(value) ? value : isTable(value) ? Object.keys(value).filter((name) => conditions.includes(name)).map((name) => value[name]) : [];
+  const options = Array.isArray(value) ? value : isTable(value) ? Object.keys(value).filter((name) => CONDITIONS.includes(name)).map((name) => value[name]) : [];
   for (const option of options) {
-    const found = target(option, conditions);
+    const found = target(option);
     if (found !== null) return found;
   }
   return null;
@@ -156,13 +156,10 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
   /** The file that package.json's `exports` or `imports` give for a name: they name it in full. */
   const exported = (folder: string, map: unknown, name: string): string | null => {
     const found = matched(isTable(map) && Object.keys(map).some((key) => /^[.#]/.test(key)) ? map : { '.': map }, name);
-    for (const conditions of found ? CONDITIONS : []) {
-      const to = target(found!.value, conditions)?.replaceAll('*', () => found!.star);
-      const base = to?.startsWith('./') ? path.join(folder, to) : null;
-      const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
-      if (file !== undefined && !DECLARATIONS.test(file)) return file;
-    }
-    return null;
+    const to = found && target(found.value)?.replaceAll('*', () => found.star);
+    const base = to?.startsWith('./') ? path.join(folder, to) : null;
+    const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
+    return file === undefined || DECLARATIONS.test(file) ? null : file;
   };
 
   const configs = new Map<string, Aliases>();

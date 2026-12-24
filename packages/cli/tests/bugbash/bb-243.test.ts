@@ -100,6 +100,8 @@ const TABLE: Array<[string, Case]> = [
   ['a third-party package that an alias for anything matches', { from: 'clicker', files: { 'tsconfig.json': paths({ '*': ['./types/*'] }), 'node_modules/clicker/index.jsx': READ_ONCE }, bundles: [] }],
   ['an alias to nowhere', { from: '@/gone', files: { 'tsconfig.json': paths({ '@/*': ['./src/*'] }) } }],
   ['a linked package whose entry is not there', { from: '@acme/ui', files: pkg('ui', { exports: './dist/index.js' }, 'src/index.tsx') }],
+  ['a linked package that is not built yet, and has only its types', { from: '@acme/ui', files: pkg('ui', { exports: { '.': { types: './src/index.tsx', import: './dist/index.js' } } }, 'src/index.tsx') }],
+  ['a linked package whose exports give only types', { from: '@acme/ui', files: pkg('ui', { exports: { types: './src/index.tsx' } }, 'src/index.tsx') }],
 ];
 
 describe.each(DOORS)('BB-243, %s: the lint reads what the build bundles', (_door, door) => {
