@@ -15,10 +15,10 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { ROOT, bundle, measureEntries } from './agent-ui-size.mjs';
 
-/** The rows of the byte plan, and the modules of each as `package:path`. A module is in the first row that names it. */
+/** The rows of the byte plan, and the modules of each as `package:path`. A row names its modules one by one, so that a new module has to be given a row. */
 export const ROWS = [
   ['ag-ui: transport, stop, timeouts, framing, limits, client', /^ag-ui:(src\/(transport|stop|timeout|sse|limits|client|failure|json|messages|version)\.ts|\.\.\/shared\/json\.ts)$/],
-  ['ag-ui: enforcement, its table and the checker', /^ag-ui:(src\/enforce\.ts|src\/generated\/|\.\.\/shared\/check\.ts)/],
+  ['ag-ui: enforcement, its table and the checker', /^ag-ui:(src\/enforce\.ts|src\/generated\/schema\.ts|\.\.\/shared\/check\.ts)$/],
   ['ag-ui: sequence check, store, text(), steps(), activities()', /^ag-ui:src\/(sequence|store|families\/(text|steps|activities))\.ts$/],
   ['ag-ui: chunks.ts', /^ag-ui:src\/chunks\.ts$/],
   ['ag-ui: json-patch.ts', /^ag-ui:src\/json-patch\.ts$/],
@@ -31,14 +31,14 @@ export const ROWS = [
   ['a2ui engine: reports, capabilities, metadata', /^a2ui:src\/engine\/(errors|capabilities|metadata)\.ts$/],
   ['a2ui renderer: compiled.ts', /^a2ui:src\/renderer\/compiled\.ts$/],
   ['a2ui renderer: binding, checks, the editing rule, accessibility, focus, fallbacks', /^a2ui:src\/renderer\/(binding|accessibility|focus|fallbacks|status)\.ts$/],
-  ['a2ui renderer: kernel, context, child lists, mount', /^a2ui:src\/renderer\//],
+  ['a2ui renderer: kernel, context, child lists, mount', /^a2ui:src\/renderer\/(kernel|context|tracked|children|element|mount)\.ts$/],
   ['a2ui basic: the tables and the catalog', /^a2ui:src\/(generated\/basic-|basic\/index\.ts$)/],
   ['a2ui basic: the 14 functions', /^a2ui:src\/basic\/(functions|date|regex)\.ts$/],
   ['a2ui basic: display set', /^a2ui:src\/basic\/(simple\/)?(Text|Image|Icon|Divider|Video|AudioPlayer|icons|rich-text)\./],
   ['a2ui basic: layout set', /^a2ui:src\/basic\/(simple\/)?(Row|Column|List|Card|Tabs|Modal)\./],
   ['a2ui basic: choice inputs', /^a2ui:src\/basic\/(simple\/)?(Button|CheckBox|ChoicePicker|Slider)\./],
   ['a2ui basic: text inputs', /^a2ui:src\/basic\/(simple\/)?(TextField|DateTimeInput)\./],
-  ['a2ui/ag-ui: the bridge', /^a2ui:(src\/bridge\/|\.\.\/shared\/json\.ts$)/],
+  ['a2ui/ag-ui: the bridge', /^a2ui:(src\/bridge\/(index|carriage|repaint)\.ts|\.\.\/shared\/json\.ts)$/],
   ['what joins the chunks of a package', /:(\(joins\)|src\/(index|engine|basic|ag-ui)\.ts)$/],
 ];
 

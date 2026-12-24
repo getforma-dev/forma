@@ -19,11 +19,11 @@ test('every module of the page is in a row of the byte plan, and the rows hold t
   assert(rows.find(row => row.key === 'what joins the chunks of a package').raw < raw / 100);
 });
 
-test('a module is in the first row that names it, and one that no row names has none', () => {
+test('a row names its modules one by one, and a module that no row names has none', () => {
   assert.equal(rowOf('a2ui:src/renderer/compiled.ts'), 'a2ui renderer: compiled.ts');
   assert.equal(rowOf('a2ui:src/renderer/kernel.ts'), 'a2ui renderer: kernel, context, child lists, mount');
   assert.equal(rowOf('ag-ui:../shared/check.ts'), 'ag-ui: enforcement, its table and the checker');
   assert.equal(rowOf('a2ui:src/basic/Tabs.tsx'), 'a2ui basic: layout set');
-  assert.equal(rowOf('a2ui:src/gallery/page.ts'), undefined);
+  for (const module of ['a2ui:src/gallery/page.ts', 'a2ui:src/renderer/new.ts', 'a2ui:src/bridge/new.ts', 'ag-ui:src/generated/capabilities-schema.ts']) assert.equal(rowOf(module), undefined, module);
   assert.equal(new Set(ROWS.map(([row]) => row)).size, ROWS.length);
 });
