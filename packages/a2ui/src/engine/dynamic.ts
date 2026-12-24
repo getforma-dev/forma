@@ -49,6 +49,11 @@ export interface Evaluation {
    * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
+  /**
+   * With `failed`: hears the length of each text that a call has made, before the next binding is resolved. What it
+   * throws ends the whole value. A list may hold thousands of calls, and each may write up to its own budget.
+   */
+  readonly made?: (characters: number) => void;
 }
 
 export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
@@ -74,13 +79,17 @@ export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown 
 function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation): unknown {
   const { failed } = evaluation;
   if (failed !== undefined) {
+    let result: unknown;
     try {
       // What is inside this binding throws up to here.
-      return resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
+      result = resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
     } catch (error) {
       failed(error);
       return null;
     }
+    // A text at a path is the data's own, and takes no room again.
+    if (typeof result === 'string' && !Object.hasOwn(value, '@path')) evaluation.made?.(result.length);
+    return result;
   }
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];

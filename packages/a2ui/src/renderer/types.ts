@@ -27,6 +27,9 @@ export interface RenderContext {
    * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
    * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
    *
+   * Call it once for each property and keep the getter, never in a function that runs again. Each call makes another
+   * getter, and its text counts and its data subscriptions stay for as long as the instance does.
+   *
    * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
    * one of the same large object, and only the surface as a whole can tell that it is too much.
    */

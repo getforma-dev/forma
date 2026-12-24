@@ -48,7 +48,10 @@ export class Context implements RenderContext {
     };
     return tracked(view, instance, read => {
       hold(0);
-      return as(this.resolve(this.model.property(name), read), count);
+      // What the calls in it make counts while they make it. Then only what is handed on does.
+      const value = this.resolve(this.model.property(name), read, count);
+      hold(0);
+      return as(value, count);
     });
   }
 
@@ -94,11 +97,11 @@ export class Context implements RenderContext {
     return [this.view.idPrefix, ...steps].map(encodeURIComponent).join(':');
   }
 
-  private resolve(value: unknown, read: Read): unknown {
+  private resolve(value: unknown, read: Read, made: Count): unknown {
     if (typeof value !== 'object') return value;
     return resolveDynamic(value, {
       surface: this.view.surface, scope: this.scope, read, isUserActivated: false, inAction: false, budget: newBudget(),
-      failed: error => this.view.report(error, this.instance),
+      failed: error => this.view.report(error, this.instance), made,
     });
   }
 }

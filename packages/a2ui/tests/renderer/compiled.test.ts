@@ -1,6 +1,7 @@
 import { createList, h } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
 import { coerce, MessageProcessor, renderSurfaces, type A2uiReport, type Catalog, type ComponentImplementation } from '../../src/index.js';
+import { functions } from '../../src/basic/functions.js';
 import { compiled } from '../../src/renderer/compiled.js';
 import { catalogFromDocument } from '../../src/testing.js';
 import { optionsFor } from './options.js';
@@ -16,7 +17,10 @@ interface Cells { id: string; on: boolean; text: string }
 const show = (props: Omit<Cells, 'id'>): unknown[] => [() => JSON.stringify([props.on, props.text])];
 const draw = (props: Omit<Cells, 'id'> & { rows: Cells[] }): unknown =>
   h('div', null, h('b', null, ...show(props) as Node[]), h('ul', null, createList(() => props.rows, row => row.id, row => h('li', null, ...show(row) as Node[]) as HTMLElement)));
-const catalog: Catalog<ComponentImplementation> = { id, protocolVersion: '1.0', functions: {}, components: { Table: { ...Table!, impl: compiled({ draw, keys: { rows: 'id' } }, Table!.table) } } };
+const { formatString } = functions;
+let written = 0;
+const counted: typeof formatString = { ...formatString!, execute: (...args) => { written += 1; return formatString!.execute!(...args); } };
+const catalog: Catalog<ComponentImplementation> = { id, protocolVersion: '1.0', functions: { formatString: counted }, components: { Table: { ...Table!, impl: compiled({ draw, keys: { rows: 'id' } }, Table!.table) } } };
 
 function page(properties: object, dataModel: object) {
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
@@ -52,4 +56,16 @@ it('a list that names one large object in each of its rows stops at the text tha
   refused.processor.processMessages({ version: '1.0', updateDataModel: { surfaceId: 's', path: '/large', value: 'short' } });
   expect(new Set(refused.texts('li'))).toEqual(new Set(['[true,"short"]']));
   expect(refused.texts('li')).toHaveLength(100);
+});
+
+it('a list with a call in each of its cells stops at the first text over the cap, before the others are written', async () => {
+  const text = { '@call': 'formatString', args: { value: 'x${/large}' } };
+  const rows = Array.from({ length: 3000 }, (_, index) => ({ id: `r${index}`, on: true, text }));
+  const { processor, texts, reports } = page({ on: true, text: 'title', rows }, { large: 'y'.repeat(99_999) });
+  expect([texts('li').length, texts('b')]).toEqual([0, ['[true,"title"]']]);
+  expect(await reports()).toEqual([['RECURSION_LIMIT_EXCEEDED', 'root']]);
+  // A hundred texts of 100,000 characters fit.
+  expect(written).toBeLessThanOrEqual(101);
+  processor.processMessages({ version: '1.0', updateDataModel: { surfaceId: 's', path: '/large', value: 'short' } });
+  expect(texts('li')).toEqual(rows.map(() => '[true,"xshort"]'));
 });

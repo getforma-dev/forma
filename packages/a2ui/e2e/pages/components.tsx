@@ -53,7 +53,13 @@ const byHand: Record<string, ComponentImplementation> = {
       return h('output', { title: () => { count(context.componentId); return String(value()); } });
     },
   },
-  ThrowsInBody: { render: context => { if (context.prop('text')() === 'bad') broken('body'); return h('i', null, () => String(context.prop('text')())); } },
+  ThrowsInBody: {
+    render(context) {
+      const value = context.prop('text');
+      if (value() === 'bad') broken('body');
+      return h('i', null, () => String(value()));
+    },
+  },
   ThrowsInBinding: {
     render(context) {
       const value = context.prop('text');

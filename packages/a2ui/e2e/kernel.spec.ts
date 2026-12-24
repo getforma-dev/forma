@@ -227,6 +227,35 @@ test.describe('what cannot be drawn', () => {
     expect(seen).toEqual([1, 2, 3, 4].map(() => [9999, 100, ['RECURSION_LIMIT_EXCEEDED row']]));
   });
 
+  test('a list with a call in every cell, under the cap of one event, does not fill the memory of the tab', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const cell = { '@call': 'formatString', args: { value: 'x${/l}' } };
+      const rows = Array.from({ length: 5450 }, (_, index) => ({ id: `${index}`, label: cell, value: cell, delta: cell }));
+      const update = messages.components([{ id: 'table', component: 'SummaryTable', title: 'title', rows }]);
+      const set = rig.draw({ dataModel: { l: '\u6f22'.repeat(99_990) }, components: [{ id: 'root', component: 'Column', children: ['table'] }] });
+      set.count.stop();
+      set.send(update);
+      await null;
+      const steps: unknown[] = [JSON.stringify(update).length < 1_048_576, set.find('caption').textContent, set.findAll('tr').length, set.codes()];
+      set.send(messages.data('/l', 'y'));
+      steps.push(set.findAll('tr').length, set.find('tr').textContent);
+      return steps;
+    });
+    expect(seen).toEqual([true, 'title', 0, ['RECURSION_LIMIT_EXCEEDED table'], 5450, 'xyxyxy']);
+  });
+
+  test('a component written by hand counts only the text it shows now, however often that changed', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const set = rig.draw({ dataModel: { t: '' }, components: [{ id: 'root', component: 'ThrowsInBody', text: { '@path': '/t' } }] });
+      for (let index = 0; index < 14; index += 1) set.send(rig.messages.data('/t', String.fromCharCode(97 + index).repeat(1_000_000)));
+      await null;
+      const text = set.find('i').textContent!;
+      return [text.length, text.charAt(0), set.codes(), set.processor.activeSubscriptions()];
+    });
+    expect(seen).toEqual([1_000_000, 'n', [], 1]);
+  });
+
   test('text that makes room for other text does not count against the ten million characters', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
