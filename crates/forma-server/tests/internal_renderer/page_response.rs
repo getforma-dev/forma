@@ -481,6 +481,7 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
     let mut rng = Rng(0x5EED_F0E1_A2B3_C4D5);
     let (mut accepted, mut refused) = (0, 0);
     let (mut endpoints_accepted, mut endpoints_refused) = (0, 0);
+    let mut with_media = 0;
 
     for case in 0..2_000 {
         let mut extensions = PolicyExtensions::new();
@@ -499,14 +500,15 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
                 ),
                 _ => rng.pick(FRAGMENTS).to_string(),
             };
-            let which = rng.next() % 3;
+            let which = rng.next() % 4;
             extensions = match which {
                 0 => extensions.img_src(source.clone()),
                 1 => extensions.frame_src(source.clone()),
+                2 => extensions.media_src(source.clone()),
                 _ => extensions.form_action(source.clone()),
             };
             added.push((
-                ["img-src", "frame-src", "form-action"][which as usize],
+                ["img-src", "frame-src", "media-src", "form-action"][which as usize],
                 source,
             ));
         }
@@ -608,11 +610,12 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
                 assert_eq!(theirs, ours, "case {case}: {name} changed in {csp}");
             }
         }
-        // Only frame-src may be new, and every source in the policy is either
+        // Only frame-src and media-src may be new, and every source in the policy is either
         // the strict policy's own or one the handler added to that directive.
+        with_media += usize::from(names.contains(&"media-src"));
         for name in &names {
             assert!(
-                directive(&strict, name).is_some() || *name == "frame-src",
+                directive(&strict, name).is_some() || matches!(*name, "frame-src" | "media-src"),
                 "case {case}: new directive {name} in {csp}"
             );
             for source in directive(csp, name).expect("listed") {
@@ -685,6 +688,7 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
         endpoints_accepted > 50 && endpoints_refused > 50,
         "{endpoints_accepted} endpoints accepted, {endpoints_refused} refused"
     );
+    assert!(with_media > 10, "{with_media} policies with a media source");
 }
 
 // -- The raw parts and the counts -------------------------------------------
