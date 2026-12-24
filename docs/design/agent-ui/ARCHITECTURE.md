@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D30, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D31, each with its reason.
 
 ## 1. Rules for builders
 
@@ -297,13 +297,13 @@ All paths are under `packages/a2ui/src/`.
 | `generated/renderer-to-agent-schema.ts`, `generated/capabilities-schema.ts` | `A2UI_RENDERER_TO_AGENT_SCHEMA`; `A2UI_CAPABILITIES_SCHEMA`. Each starts with the rows of `A2UI_SCHEMA` | FORMA-475 |
 | `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
-| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476 |
+| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476; FORMA-565 adds `isLong` and `readable`, the length that a path or an id may have where a surface is drawn |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
 | `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document` |
 | `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476; FORMA-554 lets nothing be stored that the tree refuses |
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog; FORMA-563 the budget of a call |
-| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants; `Work`, the count of what one processor's calls cost | FORMA-476; FORMA-563 adds `Work` |
+| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants; `Work`, the count of what one processor's calls cost | FORMA-476; FORMA-563 adds `Work`; FORMA-565 adds the four caps on what a row of a template multiplies |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
 | `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
@@ -357,7 +357,7 @@ export class SurfaceModel<I = unknown> {
   readonly id: string;                      readonly rootId: string;          // "root"
   readonly catalogId: string | undefined;   readonly sendDataModel: boolean;  // catalogId is the surface default
   readonly environment: Environment;        // from ProcessorOptions, the same object for every surface
-  readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof
+  readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof. version: another number after each write that changed something (FORMA-565)
   component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
   componentIds(): string[];                 // the components that have arrived; not tracked
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
@@ -577,11 +577,11 @@ export interface Evaluation {
   readonly templateCatalogId?: string;       // set only while a `${...}` template is resolved (D10)
   readonly isUserActivated: boolean;         // true only inside an action's handler, for a trusted event
   readonly inAction: boolean;                // only then may a function write data
-  readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one, but for `input`
+  readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one, but for `input` and `values`
   readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
-export interface Budget { steps: number; depth: number; text: number; output: number; input: number }
-export function newBudget(input?: number): Budget;                          // full, from engine/limits.ts, or with this much `input`
+export interface Budget { steps: number; depth: number; text: number; output: number; input: number; values: number }
+export function newBudget(input?: number, values?: number): Budget;         // full, from engine/limits.ts, or with this much `input` and this many `values`
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
 export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation, metadata?: Metadata): UserAction | undefined;   // throws A2uiError
@@ -634,6 +634,8 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
 **The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one, and so has each rule of `@checks`. Only the 10,000,000 characters are shared (`withOwnBudget`): by the bindings of one `resolveDynamic`, by the rules of one `evaluateChecks`, and by all that one drawing of a surface resolves before the page has its next turn (`View.budget`). A template draws one binding in thousands of rows, and each of them may read the same large text. What such a list may make in all is up to `Evaluation.made`, which hears the length of each text that a call has made and may end the whole value. The renderer counts it against what the surface may draw.
+
+**An evaluation also looks at 1,000,000 values and no more** (`Budget.values`, FORMA-565). The two caps on characters let through a list of 40,000 numbers in every row of a template, or a thousand check rules: nothing in them is text. So `resolveDynamic` takes one for each entry of a list and each member of an object before it reads them, and one for each binding and each call. `evaluateChecks` takes one for each rule before it judges any, and a step of work on a pattern is ten. It is shared exactly as the 10,000,000 characters are: by the bindings of one value, by the rules of one component, and by all that one drawing of a surface resolves and brings to a type before the page has its next turn. [SSR.md](SSR.md) section 3 holds the same number on the server. A path of more than 1,024 characters is not read (`readable` in `pointer.ts`): the binding fails with `DATA_ERROR` before its path is taken apart, because each row of a template would write the whole path anew.
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
@@ -707,6 +709,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side. FORMA-490 adds `openDialog` |
 | `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
+| `bounds.ts` | `Bounds`: what one drawing of a surface holds of each thing that a row of a template multiplies, the most it may hold, and what was left out and waits for room. `Full`, which ends a setting or a component as a whole (D31) | FORMA-565 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
 | `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepControls`: a slider stays on its value when its range changes, and checkboxes and radio buttons stay as chosen when one kind becomes the other. `keepPressable`: what stands for a button is one for the keyboard too | FORMA-486; FORMA-488; FORMA-490; FORMA-491 |
 | `dialog.ts` | `openDialog`: a dialog inside the content box of the frame, with everything that the browser does for `showModal()`, which would cover the label (AS-12) | FORMA-490 |
@@ -727,7 +730,7 @@ export interface ComponentImplementation {
 }
 export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
-  prop<T = unknown>(name: string, as?: (value: unknown, count: (characters: number) => void) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`. Called once for each property, and the getter is kept: never in a function that runs again
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`, and one that reads a list its length and the rows it will draw. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
   bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
@@ -738,11 +741,13 @@ export interface RenderContext {
   metadata(): () => Metadata | undefined;              // (FORMA-480)
   openDialog(dialog: HTMLDialogElement | null): void;  // over the rest of the surface, under the label. Never showModal(). In the handler of the person's gesture (FORMA-490)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
-  domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
+  text(value: unknown): string;                        // the text of any value. That of an object in the data is made once for all that show it, until the data changes (FORMA-565)
+  domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root. Its length counts as text of the surface
   adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
   report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;   // the rest is filled in
   focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
+export type Count = (characters: number, values?: number, rows?: number) => void;   // what a value costs that will be drawn. Throws when the surface is full, or the drawing has looked at all it may
 export interface WritableBinding<T> {
   value(): T | undefined;                              // tracked
   set(value: T): boolean;                              // writes the bound path. False without one, for a path that refuses, and once the component has left
@@ -795,7 +800,9 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
 | **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
 | **Owners** | A view belongs to the root or effect it was mounted in, and one that `renderSurfaces` makes to nobody else. What is made for an instance belongs to the instance, in a root that no other effect owns: core would give it to the effect that its list happened to run in, and take it down when that effect runs again (FORMA-336). The position ends its instances when they leave and when it ends itself. A `createList` of a component's own reads its rows through `rows` |
-| **The cap on drawn components** | An instance stops counting when it is about to leave, before its replacement is made. So a surface that never holds more than the cap is drawn whole |
+| **The cap on drawn components** | An instance counts from the moment it has a place, whether it is drawn, waits for its component or failed. It stops counting when it is about to leave, before its replacement is made. So a surface that never holds more than the cap is drawn whole. A position asks for no more references than could have a place, and of the rows of a list it leaves the first ones out: core makes its rows from the end. So a list that the page's own code or a person's typing made long costs no more than one that a message brought |
+| **What does not fit** | D31. A view counts its components, the characters of its text, the rows of the lists in its settings and its data subscriptions (`bounds.ts`). What would pass a cap is left out whole: a component with everything below it, or one setting of a component. It is reported once for its component, and tried again when something else has left the surface. A try is one write in `View.commit`, so each list is drawn once for all its rows |
+| **The text of an object** | Made once for all that show the same object of the data, and again when `DataModel.version` has changed: data is written in place (`View.text`, `RenderContext.text`). A template of 9,998 rows that each showed one object of five million characters made that text 9,998 times |
 | **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
@@ -804,6 +811,13 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture. With `'once'` the second click of a double click runs nothing when the first one ran the same action, unless that is a function that needs no gesture ([DEFINITION.md](DEFINITION.md) section 9) |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
+
+**D31. What a row of a template multiplies is counted for the surface, and what does not fit is left out whole (FORMA-565).** A template draws one component for each row of a list, so whatever one row may ask for has a bound on the sum, or a message of a few hundred bytes asks for gigabytes. [SECURITY.md](SECURITY.md) section 6 has the list, each with its dearest message. Four choices are in it.
+
+- **A bound counts things or work, never time.** So every machine leaves the same things out. What is held is counted for the view and given back when its holder leaves. Work is counted for one drawing, which is one turn of the page.
+- **The unit is a setting, or a component with all below it.** A list is drawn with all its rows or none, and a setting whose bindings run into a limit is absent, never resolved in part: `Evaluation.failed` hands a `Full`, and any failure after the drawing has used up its work, on to end the whole value. A component is left out whole when it has no place, or when its DOM id has no room.
+- **What was left out for room is tried again when something else leaves.** What a drawing left out for its work is not tried again by itself: the same work one turn later would be the work of a longer drawing. It comes back when its component or the data it had read changes, or with the other things that wait. The report puts the surface in doubt, so the next request asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
+- **The limit on paths and ids is where a surface is drawn, not where a message is checked.** `forma-a2ui` refuses a message whose path or id has more than 1,024 bytes. The engine takes one as long as a message: it reads a name once, and its tests hold that a message costs its size (`packages/a2ui/tests/validation/caps.test.ts`). What repeats a path for every row is drawing. So a binding or a template with a longer path reads nothing, a component with a longer id is not drawn, and both are reported. The page counts characters of a JavaScript string, which are never more than the bytes, so whatever the server lets through is drawn.
 
 **D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
 
@@ -1303,6 +1317,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 45,317, 743 less than the page as the script cuts it, which is 13 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
+- The bounds of FORMA-565 cost 1,203 bytes gzip on the page of the gate: 183 in the engine and the rest in the renderer, where `bounds.ts` is 367.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
