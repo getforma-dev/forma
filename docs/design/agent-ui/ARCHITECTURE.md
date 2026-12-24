@@ -901,12 +901,13 @@ The crate is not a second engine. It checks and builds what our own server sends
 |---|---|---|
 | `src/generated/` | Both message directions, the common types, the catalog definition, `ErrorCode`, and the check table with its checker. Not the Basic Catalog: a component is open data, checked against a catalog document | FORMA-475 |
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
-| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
+| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482; FORMA-483 adds where a component holds its actions |
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
-| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the returned data model (AS-15) and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
+| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the rest of what a page declares and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
-| `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
+| `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
+| `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
@@ -956,8 +957,33 @@ impl Validator {
     pub fn surface_ids(&self) -> impl Iterator<Item = &str>;
 }
 pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
-pub fn diff(old: &Surface, new: &Surface) -> Vec<AgentToRendererMessage>;
-pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Result<DecodedAction, ActionError>;
+
+/// One whole surface, checked step by step while it is built. `catalogs` are the page's, the surface's own first.
+impl Surface {
+    pub fn new(id: &str, catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>>;
+    pub fn component(&mut self, id: &str, component: &str, settings: Value) -> Result<&mut Self, Vec<Problem>>;
+    pub fn data(&mut self, path: &str, value: Value) -> Result<&mut Self, Vec<Problem>>;   // as `updateDataModel` writes
+    pub fn send_data_model(&mut self) -> &mut Self;
+    pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>>;                    // one `createSurface`, strict
+}
+/// `FullPaint` is a `createSurface`: the page has to drop the old surface first.
+pub enum Difference { Changes(Vec<AgentToRendererMessage>), FullPaint(Box<AgentToRendererMessage>) }
+pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>>;              // `Err`: `new` cannot be painted
+
+/// What a thread's surfaces offer. Plain data with serde, one for each thread. Empty is the default.
+pub struct IssuedActions(/* private */);
+impl IssuedActions {
+    pub fn issue(&mut self, surface: &Surface);                                             // with every surface that is sent
+    pub fn withdraw(&mut self, surface_id: &str);
+    pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError>;         // for an action that must not run twice
+}
+/// `action` is the bare body, as `forwardedProps.a2uiAction.userAction` holds it.
+pub fn decode_action(action: &Value, issued: &IssuedActions, catalogs: &[Arc<Catalog>]) -> Result<DecodedAction, ActionError>;
+pub struct DecodedAction { pub name: String, pub surface_id: String, pub component_id: String, pub timestamp: String,
+                           pub user_message: Option<String>, pub context: Map<String, Value> }
+pub enum ActionError { Malformed(Vec<Problem>), NotIssued, Context { entry: String }, CatalogNotFound { id: String }, Repeated }
+pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>>;       // any message of a page
+pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
 ```
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
@@ -981,7 +1007,20 @@ What `Validator` gives for a refused message:
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
 - A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
-**D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one.
+**D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one, in this crate and in the browser's engine.
+
+- It applies its messages to the old surface with `Validator` before it gives them back, and compares the result with the new one. It answers with a full paint when they do not give it, when they are more bytes than the paint, when they are more than the 200 messages a page keeps ([BRIDGE.md](BRIDGE.md) 2.4), and when the id, the default catalog or `sendDataModel` differs.
+- **A member of an object that did not change is not sent again** while its neighbours can be written one by one, also in the rows of a list. A person may have typed into it, and the server does not know. So `{"sum": 1, "total": 1, "note": ""}` with two new numbers is two messages, although one would be shorter. An object that gets a `null` or changes under an empty name is written whole, because `updateDataModel` cannot say either. Only members that the server's data names are safe: what was typed at a path without a value is deleted when the object around it is written whole. So a server gives every path that an input is bound to a first value, such as `""`.
+- **An object is written whole before the surface is painted.** A full paint sends all of the data, so it overwrites what was typed anywhere. When the writes that keep every such member are more than 200 messages, or more bytes than the paint, the differ plans again and writes a place whole where that is shorter or where it would take too many messages. It starts with the deepest objects and goes one level up only while the writes still do not fit, so an object that did not change at all is sent again only when nothing less will do. Only when a plan with the root written whole fails too is the answer a full paint.
+- A list that keeps its length is written item by item when a member in it did not change, and otherwise item by item or whole, whichever is shorter. For a list that got longer only the length counts: its rows may have moved, so what was typed belongs to no place. A list that got shorter is written whole. The standard has no way to insert or remove an item, so one row in the middle writes the rows after it too. Rows that are components, named in `children`, do not have that cost.
+- **A component that is gone stays on the page.** No message can delete one. The differ knows those of the old surface and judges by them. Those of earlier surfaces it does not know: should one ever make a page refuse a message, the page reports it, and its next request gets a full paint (BRIDGE.md 2.7). It takes a catalog with `allowedChildren` or the like, and an id that comes back as another component. A server that keeps a `Validator` for the thread's page applies the messages to it first, and paints in full if one is refused.
+- Measured on the captured change of one panel in the reference dashboard: the full paint is 28,573 bytes of A2UI, the proof's hand-written differ sent 2,499, and `diff` sends 570.
+
+**What `decode_action` holds an action to.** The component offers an action of that name on that surface now, as the catalog types it: data that only looks like an action offers nothing. The context has the entries of the offer and no others.
+
+- What the server wrote out has to come back as it was, and the application gets the server's own value. A page may leave out an entry whose binding led nowhere.
+- What the server bound or had computed is user input. It is held to what the component's catalog declares in `dev_getforma_actions` ([DEFINITION.md](DEFINITION.md), section 8), under whatever name the server gave the event. A value that holds a binding or a call is refused, so that it cannot become one when the application writes it into the next surface.
+- `take_once` tells presses apart by surface, component, name and `timestamp`. A second press is another press. To offer a button for one press, send the surface without it and `issue` that.
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|

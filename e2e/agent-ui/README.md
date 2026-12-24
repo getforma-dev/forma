@@ -33,6 +33,10 @@ new HttpAgent({ url: `${origin}/agent`, headers: { Origin: origin, Cookie: 'sess
 application/json` by itself; one written by hand has to. A server whose callers sign in with a token can let the
 origin be left out: `RunEndpoint::allow_requests_without_origin`.
 
+`difference.test.mjs` is the browser's half of a property of [`forma-a2ui`](../../crates/forma-a2ui/tests/diff.rs): what its
+differ sends takes a page from one surface to the next. The example `differences` writes 6,000 pairs from a seed, and the
+engine of `@getforma/a2ui` applies them.
+
 ## The pin
 
 `@ag-ui/client` is a development tool, installed here and nowhere else. It is 1.0.5, the newest release that is
