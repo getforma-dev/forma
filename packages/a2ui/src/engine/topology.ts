@@ -61,14 +61,6 @@ interface Size { height: number; below?: string | undefined; counts: number[] }
 /** A child that has not arrived. The renderer keeps a place for it, so it counts as one node, on no level. */
 const PENDING: Readonly<Size> = { height: -1, counts: [0, 1] };
 
-/** Adds what a child draws to what its parent does. A template puts everything one level further in. */
-function add(counts: number[], child: readonly number[], [plain, repeated]: Edge): void {
-  child.forEach((count, level) => {
-    counts[level] = (counts[level] ?? 0) + plain * count;
-    if (level > 0 && repeated !== 0) counts[level + 1] = (counts[level + 1] ?? 0) + repeated * count;
-  });
-}
-
 /** The nodes of a component when no list has more than `rows` rows. */
 const nodesOf = ({ counts }: Size, rows: number): number => counts.reduceRight((sum, count, level) => (level === 0 ? sum : sum * rows + count), 0);
 
@@ -148,6 +140,15 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     }
   };
 
+  /** Adds what a child draws to what its parent does. A template puts everything one level further in. */
+  const add = (counts: number[], child: readonly number[], [plain, repeated]: Edge): void => {
+    work.done += child.length;
+    child.forEach((count, level) => {
+      counts[level] = (counts[level] ?? 0) + plain * count;
+      if (level > 0 && repeated !== 0) counts[level + 1] = (counts[level + 1] ?? 0) + repeated * count;
+    });
+  };
+
   /** The components under some ids, those included. */
   const reach = (ids: string[], throughTemplates = true): Set<string> => {
     const reached = new Set<string>();
@@ -168,7 +169,8 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     if (code === undefined) return;
     // The standard names the child's own place for the first code, and its place in the parent for the second.
     const here = placeOf(child.id);
-    const inParent = placeOf(parent.id, pointerTo(parent.references.find(({ componentId }) => componentId === child.id)?.way ?? []));
+    // Only a parent that the message brings has a place in it. Another may have thousands of children to look through.
+    const inParent = places.has(parent.id) ? placeOf(parent.id, pointerTo(parent.references.find(({ componentId }) => componentId === child.id)?.way ?? [])) : undefined;
     refuse(code, `Component '${child.id}' (${child.type}) may not be inside '${parent.id}' (${parent.type}).`, child.id, code === 'UNALLOWED_PARENT' ? here ?? inParent : inParent ?? here);
   };
 
@@ -179,6 +181,7 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
    */
   const measure = (changed: Iterable<string>, config: ValidationConfig, known: ReadonlyMap<string, Size> | undefined): Map<string, Size> | undefined => {
     const { allowCycles, maxDepth } = config;
+    if (known === undefined) work.done += placed.size;
     const again = new Set(known === undefined ? placed.keys() : changed);
     // Parents before their children. A longer way up than the cap is refused, so this never goes deep.
     const order: string[] = [];
@@ -213,6 +216,7 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
       const was = known?.get(id);
       let size = gained.get(id) ?? { height: 0, counts: [] };
       if (was !== undefined && !again.has(id)) {
+        work.done += TREE_WORK;
         if (was.height >= size.height) size = { ...size, height: was.height, below: was.below };
         add(size.counts, was.counts, [1, 0]);
       } else {
@@ -299,7 +303,10 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
   const judge = (incoming: readonly Placed[], changed: readonly Placed[], config: ValidationConfig): Map<string, Size> | undefined => {
     for (const component of changed) {
       if (component.id === ROOT) checkPair({ id: 'Surface', type: 'Surface', table: undefined, references: [] }, component);
-      for (const [parent] of parentsOf(component.id)) checkPair(placed.get(parent) as Placed, component);
+      for (const [parent] of parentsOf(component.id)) {
+        work.done += 1;
+        checkPair(placed.get(parent) as Placed, component);
+      }
       for (const { componentId } of component.references) {
         const child = placed.get(componentId);
         if (child !== undefined) checkPair(component, child);
@@ -311,8 +318,13 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     if (!config.allowDanglingReferences && absent !== undefined) {
       // One that this message names, if there is one.
       const names = ({ references }: Placed): Reference[] => references.filter(({ componentId }) => missing.has(componentId));
-      const holder = incoming.find(component => names(component).length > 0) ?? placed.get([...parentsOf(absent)][0]?.[0] ?? '');
-      if (holder !== undefined) refuse('INTEGRITY_ERROR', dangling(holder.id, names(holder)), holder.id, placeOf(holder.id, pointerTo(names(holder)[0]?.way ?? [])));
+      const [first] = parentsOf(absent);
+      const holder = incoming.find(component => names(component).length > 0) ?? placed.get(first?.[0] ?? '');
+      if (holder !== undefined) {
+        work.done += holder.references.length;
+        const named = names(holder);
+        refuse('INTEGRITY_ERROR', dangling(holder.id, named), holder.id, placeOf(holder.id, pointerTo(named[0]?.way ?? [])));
+      }
     }
 
     const measured = measure(changed.map(({ id }) => id), config, sizes);
@@ -329,6 +341,7 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
       let lost = loose;
       if (measured === undefined) {
         const reached = reach([ROOT]);
+        work.done += placed.size;
         lost = new Set([...placed.keys()].filter(id => !reached.has(id)));
       }
       const id = incoming.find(({ id }) => lost.has(id))?.id ?? lost.values().next().value;

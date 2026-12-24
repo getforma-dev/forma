@@ -1,6 +1,10 @@
 // The work of one call (AS-5, FORMA-563). Each message here is small, and dear because of what is already there.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, type ValidationConfig } from '../../src/engine.js';
 import { box, create, data, page, rowsOf, text, update, type Sent } from './support.js';
+
+// What is measured here is processor time. The runner's own limit is wall time, and a busy machine takes a multiple of it.
+vi.setConfig({ testTimeout: 30_000 });
 
 const list = <T>(length: number, item: (index: number) => T): T[] => Array.from({ length }, (_, index) => item(index));
 const SPENT = 'The messages of one call take too much work. This one and all after it were not applied.';
@@ -18,15 +22,21 @@ const cut = [
 const wide = [create([box('root', ...list(9_000, index => `c${index}`))])];
 const nested = [create([rowsOf('root', 'row', '/rows'), rowsOf('row', 'cell', 'cells'), text('cell')], { dataModel: { rows: list(4_900, () => ({})) } })];
 const shared = [create([box('root', ...list(4_000, index => `p${index}`)), ...list(4_000, index => box(`p${index}`, 'x')), text('x')])];
+/** Every Grid would take the Cell `x`. The Box, which comes last, does not. */
+const grids = [create([...list(9_000, (index): Sent => ({ id: `g${index}`, component: 'Grid', children: ['x'] })), box('b', 'x')])];
+const cycle = [create([box('root', 'root'), ...list(9_900, index => text(`c${index}`))])];
+/** 48 templates, one in the other, with a text in the last. */
+const templates = [...list(48, level => rowsOf(`t${level}`, `t${level + 1}`, '/none')), text('t48')];
+const callsIndex = (id: string) => (index: number) => update(text(id, index % 2 === 0 ? { '@call': '@index' } : id));
 
-/** Sends `setup`, then in one call a write that is right, `count` of the messages, and a write that comes too late. */
-function flood(setup: unknown[], count: number, message: (index: number) => unknown) {
-  const { processor, errors, reports, send } = page();
+/** Sends `setup`, then in one call a write that is right, `count` of the messages, and a write that comes too late. The call may have settings of its own. */
+function flood(setup: unknown[], count: number, message: (index: number) => unknown, validation?: ValidationConfig, validationConfig = validation) {
+  const { processor, errors, reports, send } = page(validation);
   send(...setup);
   expect(errors()).toEqual([]);
   const messages = JSON.parse(JSON.stringify([data('/first', 1), ...list(count, message), data('/last', 1)])) as unknown[];
   const before = process.cpuUsage();
-  send(...messages);
+  processor.processMessages(messages, { validationConfig });
   const { user, system } = process.cpuUsage(before);
   return { ms: (user + system) / 1_000, reports, send, model: processor.surface('s')!.dataModel };
 }
@@ -39,14 +49,21 @@ describe('one event of 1 MB', () => {
     expect([reports.length, model.get('/')]).toEqual([7_500, { first: 1, last: 1 }]);
   });
 
-  it.each([
+  it.each<[string, unknown[], number, (index: number) => unknown, ValidationConfig?, ValidationConfig?]>([
     ['refused updates of a parent with 9,000 children', wide, 8_500, () => update(box('root', 'root'))],
     ['writes that bring a row, under nested lists', nested, 11_000, (index: number) => data('/k', [index])],
     ['updates whose depth is measured again, and that are refused for something else', cut, 2_000, () => update(...list(12, index => box(`y${index}`, index === 11 ? 'a0' : `y${index + 1}`)), text('c', { '@call': '@index' }))],
     ['calls of @index that the root reaches', wide, 8_000, () => update(text('c5', { '@call': '@index' }))],
     ['updates of a component that 4,000 others hold', shared, 9_000, (index: number) => update(index % 2 === 0 ? box('x', 'y') : text('x'))],
-  ])('of %s ends early, with one report for the rest', (_, setup, count, message) => {
-    const { ms, reports, send, model } = flood(setup, count, message);
+    ['components that the last of 9,001 parents refuses', grids, 8_000, () => update({ id: 'x', component: 'Cell' })],
+    ['small updates while a cycle is stored', cycle, 8_000, index => update(index % 2 === 0 ? box('c5', 'c6') : text('c5')), PERMISSIVE_VALIDATION],
+    ['updates that close a cycle and leave components behind', [create([text('root'), ...list(9_900, index => text(`c${index}`))])], 8_000, () => update(box('root', 'root')),
+      PERMISSIVE_VALIDATION, { ...PERMISSIVE_VALIDATION, allowMissingRoot: false, allowOrphanComponents: false }],
+    ['updates under a parent whose 9,000 children did not come, with settings that ask for them', wide, 8_000, () => update(text('c5')), FORMA_VALIDATION, { ...FORMA_VALIDATION, allowDanglingReferences: false }],
+    ['updates below 48 templates that 9,000 others hold', [create([...templates, ...list(9_000, index => box(`p${index}`, 't0'))])], 180, callsIndex('t48')],
+    ['updates of a component whose 9,000 parents also hold 48 templates', [create([...templates, text('x'), ...list(9_000, index => box(`p${index}`, 'x', 't0'))])], 180, callsIndex('x')],
+  ])('of %s ends early, with one report for the rest', (_, setup, count, message, validation, forCall) => {
+    const { ms, reports, send, model } = flood(setup, count, message, validation, forCall);
     expect(ms).toBeLessThan(3_000);
     expect(reports.at(-1)).toEqual({ code: 'RECURSION_LIMIT_EXCEEDED', level: 'error', origin: 'message', message: SPENT, surfaceId: 's' });
     expect(reports.filter(({ message }) => message === SPENT)).toHaveLength(1);
@@ -87,8 +104,17 @@ describe('200 honest messages in one call pass', () => {
     expect([model.get('/report/by/group/4989/cells/of/kind/0'), model.get('/last')]).toEqual([1, 1]);
   });
 
-  it('that each add a child to a parent of 5,000', () => {
-    const { reports, model } = flood([create([box('root', ...list(5_000, index => `c${index}`))])], 200, index => update(box('root', ...list(5_001 + index, child => `c${child}`))));
+  it('that each add a row to lists nested four deep, by paths of five parts', () => {
+    const row = list(3, () => 0).reduce<unknown>(rows => ({ a: { b: { c: { d: { e: [rows] } } } } }), {});
+    const { reports, model } = flood([
+      create([rowsOf('root', 'l0', '/rows'), ...list(3, level => rowsOf(`l${level}`, `l${level + 1}`, 'a/b/c/d/e')), text('l3')], { dataModel: { rows: list(2_298, () => row) } }),
+    ], 200, index => data(`/rows/${2_298 + index}`, row));
+    expect(reports).toEqual([]);
+    expect([model.get('/rows/2497'), model.get('/last')]).toEqual([row, 1]);
+  });
+
+  it('that each add a child to a parent of 6,000', () => {
+    const { reports, model } = flood([create([box('root', ...list(6_000, index => `c${index}`))])], 200, index => update(box('root', ...list(6_001 + index, child => `c${child}`))));
     expect([reports, model.get('/last')]).toEqual([[], 1]);
   });
 });
