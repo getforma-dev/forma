@@ -1,8 +1,9 @@
 /** Application policy is separate from immutable framework measurements. */
-import { routeCeilings, type RouteSize, type SizeReport } from './route-size.js';
+import { AGENT_UI_CEILING_GZIP, SIZE_METRICS, routeCeilings, type RouteSize, type SizeReport } from './route-size.js';
 import type { BuildConfig } from './types.js';
 
-export type SizeMetric = 'forma' | 'javascript';
+/** `agentUi` is the code of `@getforma/ag-ui` and `@getforma/a2ui`; it applies only to a route that bundles either. */
+export type SizeMetric = (typeof SIZE_METRICS)[number];
 export interface SizeBudgetThresholds {
   /** Warn strictly above this integer number of gzip -9 bytes. */
   warning?: number;
@@ -17,25 +18,25 @@ export interface SizeBudgets {
   routes?: Record<string, SizeBudgetMetrics>;
 }
 export type SizePolicy = 'application' | 'framework';
+export interface SizeMetricEvaluation {
+  actual: number;
+  estimated: boolean;
+  default: { warning: number; error: number };
+  effective: { warning: number; error: number | null };
+  source: 'default' | 'application' | 'route' | 'framework' | 'no-javascript';
+  configured?: SizeBudgetThresholds;
+  severity: 'ok' | 'warning' | 'error';
+  warningExcess: number;
+  errorExcess: number;
+  defaultExcess: number;
+}
 export interface SizeBudgetEvaluation {
   version: 1;
   policy: SizePolicy;
-  metrics: Record<SizeMetric, {
-    actual: number;
-    estimated: boolean;
-    default: { warning: number; error: number };
-    effective: { warning: number; error: number | null };
-    source: 'default' | 'application' | 'route' | 'framework' | 'no-javascript';
-    configured?: SizeBudgetThresholds;
-    severity: 'ok' | 'warning' | 'error';
-    warningExcess: number;
-    errorExcess: number;
-    defaultExcess: number;
-  }>;
+  metrics: Record<Exclude<SizeMetric, 'agentUi'>, SizeMetricEvaluation> & { agentUi?: SizeMetricEvaluation };
   severity: 'ok' | 'warning' | 'error';
 }
 
-const metrics: SizeMetric[] = ['forma', 'javascript'];
 const fail = (message: string): never => { throw new Error(`BUILD-826 invalid size budget: ${message}`); };
 function record(value: unknown, at: string, allowed?: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail(`${at} must be a plain object`);
@@ -46,7 +47,7 @@ function record(value: unknown, at: string, allowed?: readonly string[]): Record
   return object;
 }
 function validateMetrics(value: unknown, at: string): void {
-  const object = record(value, at, metrics);
+  const object = record(value, at, SIZE_METRICS);
   if (!Object.keys(object).length) fail(`${at} must name at least one metric`);
   for (const [metric, thresholds] of Object.entries(object)) {
     const rule = record(thresholds, `${at}.${metric}`, ['warning', 'error']);
@@ -76,8 +77,8 @@ export function validateResolvedSizeBudgets(config: BuildConfig): void {
     if (mapping.js.length === 0) continue; // No application threshold can change mandatory zero-JS.
     const grouped = config.navigationGroups?.some(group => group.owners.includes(mapping.js[0]));
     const ceilings = routeCeilings(grouped ? 'navigation-group' : mapping.js.length ? 'whole-page-mount' : 'no-interactive-region', mapping.canvas);
-    for (const metric of metrics) {
-      resolveThresholds(route, metric, ceilings[metric], config.sizeBudgets?.routes?.[route]?.[metric] ?? config.sizeBudgets?.defaults?.[metric]);
+    for (const metric of SIZE_METRICS) {
+      resolveThresholds(route, metric, ceilings[metric] ?? AGENT_UI_CEILING_GZIP, config.sizeBudgets?.routes?.[route]?.[metric] ?? config.sizeBudgets?.defaults?.[metric]);
     }
   }
 }
@@ -97,22 +98,23 @@ export function sizePolicyFromEnvironment(value: string | undefined): SizePolicy
 export function applySizeBudgets(sizes: RouteSize[], config: SizeBudgets | undefined, policy: SizePolicy): void {
   for (const size of sizes) {
     const evaluated = {} as SizeBudgetEvaluation['metrics'];
-    for (const metric of metrics) {
-      const ceiling = size.ceilings[metric];
+    for (const metric of SIZE_METRICS) {
+      const measured = size[metric], ceiling = size.ceilings[metric];
+      if (measured === undefined || ceiling === undefined) continue; // The route bundles no agent UI code.
       const baseline = { warning: Math.floor(ceiling * 0.9), error: ceiling };
       const routeRule = config?.routes?.[size.route]?.[metric];
       const applicationRule = config?.defaults?.[metric];
       const configured = routeRule ?? applicationRule;
-      let source: SizeBudgetEvaluation['metrics'][SizeMetric]['source'] = routeRule ? 'route' : applicationRule ? 'application' : 'default';
+      let source: SizeMetricEvaluation['source'] = routeRule ? 'route' : applicationRule ? 'application' : 'default';
       // Validate resolved values even in framework mode; invalid app policy never disappears.
       let effective = size.class === 'no-interactive-region' ? baseline : resolveThresholds(size.route, metric, ceiling, configured);
       if (policy === 'framework') { effective = baseline; source = 'framework'; }
       if (size.class === 'no-interactive-region') { effective = { warning: 0, error: 0 }; source = 'no-javascript'; }
-      const actual = size[metric].gzip;
+      const actual = measured.gzip;
       const warningExcess = Math.max(0, actual - effective.warning);
       const errorExcess = effective.error === null ? 0 : Math.max(0, actual - effective.error);
       evaluated[metric] = {
-        actual, estimated: metric === 'forma', default: baseline, effective, source,
+        actual, estimated: metric !== 'javascript', default: baseline, effective, source,
         ...(configured ? { configured: { ...configured } } : {}),
         severity: errorExcess > 0 ? 'error' : warningExcess > 0 ? 'warning' : 'ok',
         warningExcess, errorExcess, defaultExcess: Math.max(0, actual - ceiling),
@@ -120,16 +122,17 @@ export function applySizeBudgets(sizes: RouteSize[], config: SizeBudgets | undef
     }
     size.budget = {
       version: 1, policy, metrics: evaluated,
-      severity: metrics.some(metric => evaluated[metric].severity === 'error') ? 'error'
-        : metrics.some(metric => evaluated[metric].severity === 'warning') ? 'warning' : 'ok',
+      severity: SIZE_METRICS.some(metric => evaluated[metric]?.severity === 'error') ? 'error'
+        : SIZE_METRICS.some(metric => evaluated[metric]?.severity === 'warning') ? 'warning' : 'ok',
     };
   }
 }
+const WARNING_LABEL: Readonly<Record<SizeMetric, string>> = { forma: 'estimated Forma code', agentUi: 'estimated agent UI code', javascript: 'cold JavaScript' };
 export function sizeBudgetWarnings(sizes: readonly RouteSize[]): string[] {
-  return sizes.flatMap(size => metrics.flatMap(metric => {
+  return sizes.flatMap(size => SIZE_METRICS.flatMap(metric => {
     const result = size.budget?.metrics[metric];
     return result?.severity === 'warning'
-      ? [`BUILD-819 warning: ${size.route} ${metric === 'forma' ? 'estimated Forma code' : 'cold JavaScript'} ${result.actual} B exceeds warning ${result.effective.warning} B by ${result.warningExcess} B (${result.source}; error ${result.effective.error === null ? 'disabled explicitly' : `${result.effective.error} B`}; default error ${result.default.error} B)`]
+      ? [`BUILD-819 warning: ${size.route} ${WARNING_LABEL[metric]} ${result.actual} B exceeds warning ${result.effective.warning} B by ${result.warningExcess} B (${result.source}; error ${result.effective.error === null ? 'disabled explicitly' : `${result.effective.error} B`}; default error ${result.default.error} B)`]
       : [];
   }));
 }

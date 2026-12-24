@@ -95,9 +95,9 @@ test('one authoritative catalogue covers the full serial and concurrent schedule
     assert.equal(catalogue.split(command).length - 1, 1, command);
   assert(!readFileSync(resolve(ROOT, 'scripts/check-scheduler-lanes.sh'), 'utf8').includes('npm test'), 'lane must use shared bodies');
   const workspaces = JSON.parse(readFileSync(resolve(ROOT, 'package.json'))).workspaces;
-  assert.deepEqual(workspaces, ['packages/core', 'packages/router', 'packages/compiler', 'packages/build', 'packages/create-app']);
+  assert.deepEqual(workspaces, ['packages/core', 'packages/router', 'packages/ag-ui', 'packages/a2ui', 'packages/compiler', 'packages/build', 'packages/create-app']);
   assert(catalogue.includes('npm test --workspaces'));
-  assert(catalogue.includes('npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app'));
+  assert(catalogue.includes('npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app -w packages/ag-ui -w packages/a2ui'));
   assert.match(readFileSync(resolve(ROOT, 'packages/router/vitest.config.ts'), 'utf8'), /tests\/\*\*\/\*\.test\.ts/);
   assert(readFileSync(resolve(ROOT, 'packages/router/tests/components.test.ts')).length > 0, 'current Link regressions are in normal discovery');
 });

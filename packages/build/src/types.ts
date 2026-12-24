@@ -41,7 +41,8 @@ export interface RouteMapping {
    * Declare the route a canvas (N2, FORMA-190): a page that hosts many modules
    * and is JavaScript-heavy by design. The size report holds all of its
    * JavaScript to 365 KiB gzip -9 instead of the 75 KiB of other pages; Forma's
-   * own code stays under N2's 28,420 B either way. It raises nothing for a
+   * own code stays under N2's 28,420 B either way (the agent UI packages have
+   * their own 48,000 B, canvas or not). It raises nothing for a
    * route without JavaScript. A heavy page that is not a canvas can use an
    * explicit measured sizeBudgets policy after bounded optimization.
    */
@@ -281,7 +282,9 @@ export interface BuildResult {
    * Without application policy, these are:
    * Forma's code over N2's `FORMA_CODE_CEILING_GZIP` (28,420 B under the 3.1
    * performance decision; authenticated navigation groups use 40,708 B), all of its JavaScript over its class's (64 KiB for a group, none for a
-   * route without an interactive region, 75 KiB, 365 KiB for a canvas). Empty in watch mode,
+   * route without an interactive region, 75 KiB, 365 KiB for a canvas). A route that bundles `@getforma/ag-ui` or
+   * `@getforma/a2ui` reports that code as `agentUi`, against 48,000 B of its own that
+   * its JavaScript ceiling grows by. Empty in watch mode,
    * whose unminified bytes are not what a route ships. The same objects as
    * `sizeReport.routes`.
    */

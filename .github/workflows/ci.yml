@@ -298,6 +298,8 @@ jobs:
       # that fixture only; its own suite still runs on Linux.
       - run: npm run build -w packages/core -w packages/router
       - run: npm test -w packages/compiler -w packages/build -w packages/router
+      - run: npm run build -w packages/ag-ui -w packages/a2ui
+      - run: npm test -w packages/ag-ui -w packages/a2ui
       # SR8 through the package as an application installs it (FORMA-126),
       # through npm's .cmd shim.
       - run: node packages/build/scripts/test-raw-lint-bin.mjs
@@ -443,6 +445,10 @@ jobs:
           - crate: forma-ir-derive
             rust: "1.71"
           - crate: forma-server
+            rust: "1.85"
+          - crate: forma-ag-ui
+            rust: "1.85"
+          - crate: forma-a2ui
             rust: "1.85"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

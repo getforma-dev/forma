@@ -131,7 +131,7 @@ node scripts/check-compile-phase.mjs "$scheduler_evidence/compile" "$started"
 if [ "$COMPILE_CONTROL_MODE" = corrupt-output ]; then printf 'changed' > packages/core/dist/extra-chunk.js; fi
 source scripts/check-builds.sh
 forma_check_import_compile "$scheduler_evidence/compile"
-for package_dir in packages/compiler packages/build packages/core packages/router packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done
+for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done
 if node scripts/check-compile-phase.mjs --verify-import "$scheduler_evidence/compile"; then exit 97; fi
 echo COMPILE-AND-PRIVATE-REUSE-PASSED
 `;
@@ -139,7 +139,7 @@ echo COMPILE-AND-PRIVATE-REUSE-PASSED
     // Instrument only the synthetic s07 boundary; check.sh itself is exact.
     // Reuse is checked before the fake Cargo test exits53, preventing later work.
     const stages = readFileSync(resolve(root, 'scripts/check-stages.sh'), 'utf8');
-    write('scripts/check-stages.sh', stages.replace('    s07)\n', '    s07)\n      for package_dir in packages/compiler packages/build packages/core packages/router packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done\n'));
+    write('scripts/check-stages.sh', stages.replace('    s07)\n', '    s07)\n      for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done\n'));
   }
   write('driver.sh', actualCheck ? 'set -euo pipefail\nexec bash scripts/check.sh\n' : script);
   const git = args => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr); };
@@ -209,7 +209,7 @@ test('actual owned compile phase transfers all fresh products once and preserves
   const { result, commands, phase, root, env } = compileFixture('success', 'success');
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /COMPILE-AND-PRIVATE-REUSE-PASSED/);
-  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, 5, 'imported products must not cause five duplicate builds');
+  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, buildPackages.length, 'imported products must not cause duplicate builds');
   assert.deepEqual(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').map(row => row.cwd), buildPackages.map(path => resolve(root, path)));
   assert.deepEqual(commands.filter(row => row.tool === 'npm').slice(0, 3).map(row => row.args), [['ci', '--ignore-scripts'], ['audit', '--omit=dev'], ['audit', 'signatures']]);
   assert.deepEqual(commands.filter(row => row.tool === 'cargo').map(row => row.args[0]), ['fmt', 'clippy', 'doc']);
@@ -235,7 +235,7 @@ test('actual check entrypoint reaches its first Rust runtime guard only after co
   const { result, commands, env } = compileFixture('entrypoint-boundary', 'success', true);
   assert.equal(result.status, 53, result.stdout + result.stderr);
   assert.equal(readFileSync(resolve(env.RUNNER_TEMP, 'runtime-guard-boundary'), 'utf8'), 'after-complete-join-and-import');
-  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, 5);
+  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, buildPackages.length);
 });
 test('a dead original parent held as a zombie cancels and joins both actual owned producers', () => {
   const { result, env, join, phase } = compileFixture('dead-parent', 'parent-death');
