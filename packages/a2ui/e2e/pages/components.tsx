@@ -62,6 +62,8 @@ const byHand: Record<string, ComponentImplementation> = {
     },
   },
   Calls: { render: () => { hook.call(); return h('i', null); } },
+  /** It cannot read every text. */
+  Picky: { render: context => h('i', null, context.prop('text', value => (value === 'bad' ? broken('reading') : String(value)))) },
   ReturnsNothing: { render: () => null },
   ReturnsTwo: { render: () => [h('i', null), h('i', null)] },
   Handles: {
@@ -80,7 +82,7 @@ const document = {
   components: {
     SummaryTable: component('SummaryTable', { title: text, rows: bound({ type: 'array', items: { type: 'object', properties: cells, required: ['id', 'label', 'value', 'delta'] } }) }, ['title', 'rows']),
     Field: component('Field', { label: text, value: text }, ['label', 'value']),
-    Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: { enum: ['small', 'large'] }, count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
+    Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: bound({ type: 'string', enum: ['small', 'large'] }), count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
     ...Object.fromEntries(Object.keys(byHand).map(name => [name, component(name, { text, press: { $ref: 'common_types.json#/$defs/Action' } })])),
   },
 };

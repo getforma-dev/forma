@@ -57,10 +57,10 @@ test('what goes wrong in an action is reported, and a missing action does nothin
 test('a component written by hand gets the same action, and ids that no other instance has', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { messages, mountSurface } = rig;
-    const handles = { id: 'h', component: 'Handles', press: { event: { name: 'pressed', context: { n: { '@call': '@index' } } } } };
+    const handles = { id: 'h', component: 'Handles', press: { event: { name: 'pressed' } } };
     const set = rig.draw({ dataModel: { 'my rows': [0, 0] }, components: [
       // The same component twice in one list, in another parent, and once for each row.
-      { id: 'root', component: 'Column', children: ['h', 'h', 'card', 'list', 'h_0'] }, { ...handles, press: { event: { name: 'pressed' } } }, { ...handles, id: 'h_0', press: { event: { name: 'other' } } },
+      { id: 'root', component: 'Column', children: ['h', 'h', 'card', 'list', 'h_0'] }, handles, { ...handles, id: 'h_0', press: { event: { name: 'other' } } },
       { id: 'card', component: 'Card', child: 'h' }, { id: 'list', component: 'List', children: { path: '/my rows', componentId: 'h' } }] });
     mountSurface(set.surface, set.host, { idPrefix: 'second' });
     const buttons = set.findAll('button');

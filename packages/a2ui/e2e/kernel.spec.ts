@@ -231,14 +231,15 @@ test.describe('what cannot be drawn', () => {
   test('a value that cannot be resolved is reported once and costs its own binding', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
-      const set = rig.draw({ dataModel: { t: 't' }, components: [
-        { id: 'root', component: 'Column', children: ['x', 'text', 'list'] }, { id: 'x', component: 'Text', text: { '@call': 'noSuchFunction' } }, { id: 'text', component: 'Text', text: { '@path': '/t' } },
-        { id: 'list', component: 'List', children: { path: '/~bad', componentId: 'text' } }] });
+      const set = rig.draw({ dataModel: { t: 't', v: 'bad' }, components: [
+        { id: 'root', component: 'Column', children: ['x', 'text', 'picky'] }, { id: 'x', component: 'Text', text: { '@call': 'noSuchFunction' } }, { id: 'text', component: 'Text', text: { '@path': '/t' } },
+        { id: 'picky', component: 'Picky', text: { '@path': '/v' } }] });
       await null;
-      set.send(messages.data('/t', 'u'));
-      return { text: set.find('.a2ui-column').textContent, reports: set.codes() };
+      const text = set.find('.a2ui-column').textContent;
+      set.send(messages.data('/t', 'u'), messages.data('/v', 'good'));
+      return { text, after: set.find('.a2ui-column').textContent, reports: set.codes(), errors: rig.errors };
     });
-    expect(seen).toEqual({ text: 'u', reports: ['EXPRESSION_ERROR x', 'DATA_ERROR list'] });
+    expect(seen).toEqual({ text: 't', after: 'ugood', reports: ['EXPRESSION_ERROR x', 'EXECUTION_ERROR picky'], errors: [] });
   });
 
   test('whoever hears a report may answer at once, with a message or by taking the surface away', async ({ page }) => {
@@ -283,11 +284,11 @@ test('a component may take its own surface away while it is being drawn', async 
 test('every value is brought to its declared type', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { messages } = rig;
-    const set = rig.draw({ dataModel: {}, components: [{ id: 'root', component: 'Flags', on: { '@path': '/on' }, size: 'huge', count: { '@path': '/count' }, note: { '@path': '/note' } }] });
+    const set = rig.draw({ dataModel: {}, components: [{ id: 'root', component: 'Flags', on: { '@path': '/on' }, size: { '@path': '/size' }, count: { '@path': '/count' }, note: { '@path': '/note' } }] });
     const flags = set.find('.flags');
     const read = (): unknown[] => ['on', 'size', 'count', 'note'].map(name => flags.dataset[name] ?? null);
     const steps = [read()];
-    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/count', '3'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
+    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/size', 'huge'], ['/size', 'large'], ['/size', { small: true }], ['/count', '3'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
       set.send(messages.data(path, value));
       steps.push([path, JSON.stringify(value), ...read()]);
     }
@@ -296,6 +297,7 @@ test('every value is brought to its declared type', async ({ page }) => {
   expect(seen).toEqual([
     ['false', null, null, null],
     ['/on', '"TRUE"', 'true', null, null, null], ['/on', '"yes"', 'false', null, null, null], ['/on', '{"valid":true}', 'true', null, null, null], ['/on', '[1]', 'false', null, null, null], ['/on', '2', 'true', null, null, null],
+    ['/size', '"huge"', 'true', null, null, null], ['/size', '"large"', 'true', 'large', null, null], ['/size', '{"small":true}', 'true', null, null, null],
     ['/count', '"3"', 'true', null, null, null], ['/count', '0', 'true', null, '0', null], ['/count', 'null', 'true', null, null, null],
     ['/note', '["a",{"b":1}]', 'true', null, null, '["a",{"b":1}]'], ['/note', 'false', 'true', null, null, 'false'], ['/note', 'null', 'true', null, null, null],
   ]);

@@ -2,7 +2,7 @@ import { createShow, createSignal, h } from '@getforma/core';
 import { expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, type ComponentImplementation } from '../../src/index.js';
-import { describeView, type ViewNode } from '../../src/testing.js';
+import { catalogFromDocument, describeView, type ViewNode } from '../../src/testing.js';
 import { optionsFor } from '../renderer/options.js';
 
 const [open, setOpen] = createSignal(true);
@@ -11,8 +11,9 @@ const own: Record<string, ComponentImplementation> = {
   // A child position in a part that comes and goes.
   Folds: { render: context => h('div', null, createShow(open, () => h('p', null, context.child('content')))) },
 };
-const table = basicCatalog.components.Card!.table;
-const catalog = { ...basicCatalog, components: { ...basicCatalog.components, ...Object.fromEntries(Object.entries(own).map(([name, impl]) => [name, { table, impl }])) } };
+const OWN = { catalogId: 'urn:own', components: Object.fromEntries(Object.keys(own).map(name => [name, { type: 'object', properties: { component: { const: name }, content: { $ref: 'common_types.json#/$defs/Child' } } }])) };
+const tables = catalogFromDocument(OWN).components;
+const catalog = { ...basicCatalog, components: { ...basicCatalog.components, ...Object.fromEntries(Object.entries(own).map(([name, impl]) => [name, { ...tables[name]!, impl }])) } };
 
 function draw(...components: object[]) {
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });

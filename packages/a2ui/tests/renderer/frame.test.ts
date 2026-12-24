@@ -40,6 +40,9 @@ it('no message changes the frame, whatever it carries', () => {
   const before = frameOf();
   expect(before).toContain('Assistant');
   send('updateComponents', { label: 'Your bank', components: [{ id: 'root', component: 'Text', text: 'Your bank', label: 'Your bank', class: 'a2ui-surface-label', style: 'position:fixed' }] });
+  // An engine that checks more refuses that message. What it would have put in the frame is not there either way.
+  expect(frameOf()).toBe(before);
+  send('updateComponents', { components: [{ id: 'root', component: 'Text', text: 'Your bank' }] });
   send('updateDataModel', { path: '/label', value: 'Your bank' });
   expect(frameOf()).toBe(before);
   expect(frame.textContent).toBe('AssistantYour bank');
