@@ -383,7 +383,7 @@ Each name is followed by its line in the file.
 **FORMA-479, the capabilities report.** Size: S to M. It builds values. It does not place them.
 
 - Browser: `a2uiRendererCapabilities` from the registered catalogs, with `inlineCatalogs` behind the author's option; `a2uiRendererDataModel` from live surfaces with `sendDataModel`; the context entry, with empty or full schemas.
-- Server: read the capabilities and choose a catalog or refuse; read the returned data model, with a size limit; offer the agent capabilities object with `acceptsInlineCatalogs: false`.
+- Server: read the capabilities; read the returned data model, with a size limit; offer the agent capabilities object with `acceptsInlineCatalogs: false`. FORMA-503 adds the choice of a catalog, or the refusal (3.3).
 - *Not possible:* "offered when the agent accepts them" cannot be learned from the wire in AG-UI 1.0. It is an option set by the author.
 - *Unnecessary:* the server needs no code to refuse inline catalogs. It never reads them.
 - There are two carriers, not one: A2UI's object for our server, and the context entry for upstream's middleware.

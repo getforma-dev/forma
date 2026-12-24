@@ -52,7 +52,7 @@ Each event passes these stages in order. A stage that fails ends the run, and no
 | 1 | Transport | `transport.ts`, `stop.ts`, `timeout.ts` | `fetch` POST to the same origin. Stop, the two timeouts, and the stop when the page goes away | `http`, `network`, `timeout` |
 | 2 | Framing | `sse.ts`, `limits.ts` | Bytes to `data` payloads by the event-stream rules. The byte and event caps are counted here | `limit`; a cut event settles the run `truncated` |
 | 3 | Middleware | `client.ts` | The application's translators, on the parsed payload | `internal` |
-| 4 | Enforcement | `enforce.ts` | Drops an unknown type, strips an unknown property, fails a malformed known value | `malformed` |
+| 4 | Enforcement | `enforce.ts` | Fails a payload nested too deep, drops an unknown type, strips an unknown property, fails a malformed known value | `limit` for the depth, else `malformed` |
 | 5 | Chunk expansion | `chunks.ts` | Turns each text and tool-call chunk into the start, content and end events it stands for | `protocol` |
 | 6 | Sequence check | `sequence.ts` | The run-level rules, then each family's own `check` | `protocol` |
 | 7 | Reduction | `families/` | Each family that lists the type reduces it into the store | `internal` |
@@ -75,7 +75,7 @@ All paths are under `packages/ag-ui/src/`.
 | `index.ts`, `forma.ts`, `testing.ts` | The three entries | Named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/types.ts` | A type for every definition of the schema | `Event`, `EventType`, `RunAgentInput`, `Message`, `Tool`, `Interrupt`, `ResumeEntry`, `TokenUsage`, `RunFinishedOutcome` | FORMA-465 |
 | `generated/schema.ts`, `generated/capabilities-schema.ts` | The check tables: events and the run request; an agent's capabilities | `AG_UI_SCHEMA` with the places `EVENT` and `RUN_AGENT_INPUT`; `AG_UI_CAPABILITIES_SCHEMA` | FORMA-465 |
-| `enforce.ts` | Runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
+| `enforce.ts` | Measures the depth of the whole payload against `maxJsonDepth`, because `check` does not look inside an open value such as a state snapshot. Then runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
 | `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-469 leaves its place in `client.ts`, and passes chunks on unreduced until then. FORMA-522 adds reasoning chunks |
 | `limits.ts`, `sse.ts` | The caps and their defaults; framing | `Limits`, `LimitError`, `SseDecoder` | FORMA-469 |
 | `transport.ts`, `stop.ts`, `timeout.ts` | Three files: the request and its body; one abort signal for `stop()`, `dispose()` and `pagehide`; the silence and whole-run timers | | FORMA-469 |
@@ -177,9 +177,10 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 | `truncated` | The stream was cut, or a timeout ended it | none, or `timeout` |
 | `aborted` | `stop()`, `dispose()`, or the page went away | none |
 
-- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages go at the end, unless that id is already there. Last, it removes activity messages, which the standard forbids sending (`basic/run-input.mdx`, "`messages`"). So an application may pass `store.conversation()` as it is.
+- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Last, it removes activity messages, which the standard forbids sending (`basic/run-input.mdx`, "`messages`"). So an application may pass `store.conversation()` as it is, with the person's new message after it.
+- **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
-- The conversation belongs to the store, because text, tools, activities and snapshots all write messages into it.
+- The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
 - An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through.
 
 **D4. The run store is plain data with `subscribe`. Signals are one small file on top.** The base entry stays free of any import, so it works without Forma, and `mirror(store, select)` reads any family's selector without importing the family.
@@ -372,6 +373,7 @@ What every module may rely on about a table, and nothing more:
 `ComponentTable` and `FunctionTable` are declared in `generated/tables.ts`, so that tables and engine can both import them. Each is a `Schema` of `packages/shared/check.ts` and a place in it, plus what a `Schema` cannot say: which places hold a component id, a child list, a call or an action, and the allowed parents and children. FORMA-475 fixes how those marks are written. `check.ts` runs the shared `check` and turns its issues into `Problem`s. `references` is the only source of child references, for `topology.ts` and for the renderer alike.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 and FORMA-478 can be built side by side.
+Two upstream `validate` cases expect the step itself to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error: `EXPRESSION_ERROR` and `RECURSION_LIMIT_EXCEEDED` count as `ValidationError`. In every other case that expects an error, the error must come from `processMessages`.
 
 ### 4.7 Dynamic values and functions
 
@@ -468,10 +470,9 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `context.ts` | The `RenderContext` of one instance: `prop`, `has`, the tracked reads of D12 | FORMA-486; FORMA-489 adds `media` |
 | `children.ts` | `child` and `children`: id lists and templates | FORMA-486; FORMA-490 adds the key hint |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
-| `status.ts` | `renderStatuses`: the placeholder and the failure sentence of `BRIDGE.md` 2.6 | FORMA-484 |
 | `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds the editing rule and `checks` |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
-| `fallbacks.ts` | Pending and error fallbacks, and the table of built-in sentences | FORMA-497 |
+| `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of `BRIDGE.md` 2.6 | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurface`, exported from `./adopt` only; `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
 
 ```ts
@@ -564,6 +565,7 @@ All paths are under `packages/a2ui/src/`.
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
 export function createSurfaceBridge(processor: MessageProcessor, options?: BridgeOptions): SurfaceBridge;
+export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
   hooks(store: RunStore): RunHooks;      // pass to client.run: applies the messages of each surface activity as it arrives
   settled(result: RunResult): void;      // call before input(); a finished run also calls processor.complete()
@@ -640,6 +642,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
 | `src/check.rs`, `src/validate.rs` | One component or one call against one catalog, with the verdicts of `engine/check.ts`; `Validator`, `ValidationConfig`, `Problem` | FORMA-482 |
 | `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
+| `src/capabilities.rs` | Reads the page's capabilities and the returned data model (AS-15); declares the agent's own, with `acceptsInlineCatalogs: false` | FORMA-479; FORMA-503 adds the choice of a catalog |
 | `src/agui.rs` | The carriage of `BRIDGE.md`, and the full-paint rule | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
@@ -665,7 +668,7 @@ pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Resu
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
-| none | `generated`, `pointer`, `catalog`, `check`, `validate`, `surface`, `diff`, `action` | serde, serde_json | on |
+| none | `generated`, `pointer`, `catalog`, `check`, `validate`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
