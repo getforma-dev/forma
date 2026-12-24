@@ -1,0 +1,173 @@
+{
+  "$comment": "What the reference dashboard's first implementation left out of upstream's cases, by its own reason. The profile must answer for each one.",
+  "a2uiByName": {
+    "needs-metadata": [
+      "test_v10_create_surface_metadata_extension_key_must_be_identifier",
+      "test_v10_create_surface_metadata_only_holds_extensions",
+      "test_v10_update_components_stores_component_metadata",
+      "test_v10_update_components_replaces_component_metadata",
+      "test_v10_update_components_metadata_extension_key_must_be_identifier",
+      "test_v10_update_components_metadata_extension_key_must_be_identifier_on_update",
+      "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id",
+      "test_v10_update_components_omitted_metadata_clears_component_metadata",
+      "test_v10_update_components_stores_at_prefixed_component_metadata",
+      "test_action_event_with_dispatch_metadata",
+      "test_action_event_dispatch_metadata_invalid_uax31_key_error",
+      "test_action_event_without_dispatch_metadata_has_none"
+    ],
+    "needs-capabilities": [
+      "test_v10_get_renderer_capabilities",
+      "test_v10_get_renderer_capabilities_inline_catalogs",
+      "test_v10_get_renderer_data_model_includes_surface_without_default",
+      "test_v10_get_renderer_data_model_excludes_surface_without_default_from_v09",
+      "test_v10_get_renderer_data_model_filters_by_surface_protocol_version"
+    ],
+    "needs-atomic-batch": [
+      "test_batch_atomic_rollback_on_candidate_topology_cycle"
+    ],
+    "needs-schema-validation": [
+      "test_batch_duplicate_component_ids_in_same_message_error",
+      "test_v10_call_validation_config_relaxes_strict_processor",
+      "test_v10_call_validation_config_tightens_permissive_processor",
+      "test_v10_call_validation_config_leaves_out_rules_as_strict",
+      "test_global_recursion_depth_limit_exceeded_error",
+      "test_v10_create_surface_theme_rejected_strict",
+      "test_v10_component_update_without_catalog_id_uses_surface_default",
+      "test_v10_component_naming_catalog_is_checked_against_that_catalog",
+      "test_index_function_outside_loop_error"
+    ],
+    "needs-legacy-catalog-id": [
+      "test_v10_components_naming_catalogs_on_surface_without_default",
+      "test_v10_component_from_named_catalog_with_closed_schema_accepted",
+      "test_v10_index_function_on_surface_without_default",
+      "test_v10_component_with_non_string_catalog_id_errors",
+      "test_v10_update_components_rejects_null_legacy_catalog_id",
+      "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
+      "multi_catalog_mixed_surface_rendering"
+    ],
+    "needs-message-wrapper": [
+      "test_batch_message_array_and_wrapper"
+    ],
+    "needs-catalog-protocol-version": [
+      "test_v10_update_components_mismatched_catalog_protocol_version_error"
+    ],
+    "needs-functions": [
+      "test_v10_function_call_naming_catalog_without_that_function_errors",
+      "test_v10_function_call_naming_catalog_with_invalid_args_errors",
+      "test_v10_function_call_naming_unknown_catalog_errors",
+      "test_v10_function_call_with_empty_catalog_id_errors",
+      "test_v10_function_call_without_catalog_id_to_unknown_function_errors",
+      "test_v10_function_call_without_catalog_id_on_surface_without_default_errors",
+      "test_v10_nested_call_in_args_resolves_its_own_catalog",
+      "test_v10_nested_call_in_args_on_surface_without_default_errors",
+      "test_v10_call_in_index_args_is_checked",
+      "test_v10_call_in_index_args_on_surface_without_default_errors",
+      "test_v10_call_in_list_without_catalog_id_uses_surface_default",
+      "test_v10_call_in_list_with_invalid_args_errors",
+      "test_v10_undefined_system_function_errors",
+      "test_v10_function_call_with_empty_name_errors",
+      "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode",
+      "test_v10_call_naming_unknown_catalog_errors_without_strict_mode",
+      "test_v10_call_naming_catalog_of_other_protocol_version_errors",
+      "test_v10_call_with_non_string_catalog_id_errors",
+      "test_action_v10_event_with_at_path_and_at_call_context",
+      "test_action_function_call_local_mutation_no_event_dispatched",
+      "test_action_function_call_open_url_with_user_activation_allowed",
+      "test_action_function_call_open_url_without_user_activation_denied",
+      "test_action_function_call_execution_error",
+      "dynamic_repeater_list_insert_delete_reorder_and_index",
+      "action_execution_event_vs_local_function_call",
+      "user_activation_gated_function_gesture_vs_programmatic"
+    ],
+    "needs-two-way-binding": [
+      "two_way_binding_control_write_updates_dependents",
+      "two_way_binding_inputs_checkbox_choice_slider_datetime"
+    ],
+    "needs-component:TextField": [
+      "validation_results_error_disables_warning_allows",
+      "type_change_under_same_id_resets_view_state"
+    ],
+    "needs-accessibility": [
+      "accessibility_attributes_and_implicit_label_override"
+    ],
+    "needs-component:Image": [
+      "media_components_bind_url_and_name"
+    ],
+    "needs-component:Tabs": [
+      "tabs_switch_content"
+    ],
+    "needs-component:Modal": [
+      "modal_open_shows_content"
+    ],
+    "needs-component:Divider": [
+      "divider_and_slider_datetime_render"
+    ],
+    "needs-rpc": [
+      "agent_function_action_failure_reports_expression_error"
+    ]
+  },
+  "a2uiByVersion": {
+    "conformance/core/actions.yaml": [
+      "test_action_event_basic",
+      "test_action_event_with_literal_context",
+      "test_action_event_context_literal_keys_path_and_call",
+      "test_action_event_with_data_binding",
+      "test_action_event_with_relative_scope",
+      "test_action_event_with_user_message",
+      "test_action_direct_name_shorthand"
+    ],
+    "conformance/core/message_processor_v1_0.yaml": [
+      "test_v091_version_string_compatibility"
+    ]
+  },
+  "streams": {
+    "era-shim": [
+      "era-0-0-39-flattens-content",
+      "era-0-0-45-thinking-translated",
+      "era-0-0-47-upgrades-binary-content",
+      "era-0-0-57-subagent-dropped-with-warning",
+      "era-current-peer-keeps-modern-content",
+      "era-pinned-peer-omits-protocol-version"
+    ],
+    "admitted-gap": [
+      "unknown-enum-value-role-fatal"
+    ],
+    "not-implemented:chunks": [
+      "chunk-conflicting-role-fatal",
+      "chunk-conflicting-tool-name-fatal",
+      "chunk-expansion-assembles",
+      "chunk-repeat-identical-accepted",
+      "custom-closes-chunk-stream-fatal",
+      "first-chunk-missing-id-fatal",
+      "first-tool-chunk-missing-name-fatal",
+      "raw-does-not-close-chunk-stream",
+      "subagent-terminal-closes-open-chunk-stream"
+    ],
+    "not-implemented:messages-snapshot": [
+      "messages-snapshot-reconciles-by-id",
+      "unknown-part-in-message-list"
+    ],
+    "not-implemented:metadata-merge": [
+      "metadata-merges-last-write-wins",
+      "open-metadata-preserved"
+    ],
+    "not-implemented:reasoning": [
+      "reasoning-discipline-verified",
+      "reasoning-message-wrong-role-fatal",
+      "reasoning-span-and-message"
+    ],
+    "not-implemented:subagents": [
+      "run-finished-with-active-subagent-fatal",
+      "subagent-attribution-mismatch-fatal",
+      "subagent-finished-unstarted-fatal",
+      "subagent-started-missing-name-fatal",
+      "subagent-unannounced-attribution-accepted"
+    ],
+    "not-implemented:tool-calls": [
+      "tool-call-metadata-lands-on-the-call",
+      "tool-call-triad-assembles",
+      "tool-result-file-source-passes-through",
+      "tool-result-parts-mint-tool-message"
+    ]
+  }
+}
