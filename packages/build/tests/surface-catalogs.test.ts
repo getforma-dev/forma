@@ -219,7 +219,6 @@ describe('catalogs', () => {
       await saved(() => expect(watcher.output()).toMatch(/catalog\.ts:3:\d+ {2}"tone" has no sentence for the model\n {3}The files written last stay in use until this is fixed\./));
       expect(read(`dist/${SERVED}`)).toBe(good);
 
-      // A sentence changes no script: the document and the manifest follow it on their own.
       edit('catalogs/notes/catalog.ts', "[string, '']", "[string, 'Its tone.']");
       await saved(() => {
         expect(read(`dist/${SERVED}`)).toContain('Its tone.');
@@ -229,6 +228,21 @@ describe('catalogs', () => {
       // A handler added to a view is part of the page's file.
       edit('catalogs/notes/Note.ts', 'export const Note', 'export const on = { click() {} };\nexport const Note');
       await saved(() => expect(read('catalogs/notes/generated/page.ts')).toContain('on: noteOn'));
+    }, root);
+  }, 60_000);
+
+  it('watch mode follows a catalog that no page imports, in the output and in the manifest', async () => {
+    const { root, read, edit, here } = application();
+    const { '/': home } = here.routes;
+    await watching({ ...here, entryPoints: [here.entryPoints[0]!], routes: { '/': home! } }, async watcher => {
+      await watcher.ready();
+      const recorded = (): string => watcher.manifest().assets[SERVED].integrity;
+      expect(recorded()).toBe(integrity(read(`dist/${SERVED}`)));
+      edit('catalogs/notes/catalog.ts', 'The words of the note.', 'What the note says.');
+      await vi.waitFor(() => {
+        expect(read(`dist/${SERVED}`)).toContain('What the note says.');
+        expect(recorded()).toBe(integrity(read(`dist/${SERVED}`)));
+      }, { timeout: 10_000, interval: 50 });
     }, root);
   }, 60_000);
 });
