@@ -42,6 +42,7 @@ const Reference = defineComponent({
     name: [bound(string), 'What was read. Bind it: typing writes it, without the blanks around it.'],
     link: [optional(bound(media)), 'Where it is. Bind it: typing writes it.'],
     named: [optional(bound(boolean)), 'Whether there is a name. Bind it: typing writes it.'],
+    copy: [optional(bound(string)), 'The name once more. Bind it: typing writes it.'],
   },
 });
 

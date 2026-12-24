@@ -33,8 +33,8 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
     if (!binding.set(value) || field === undefined) return;
     // What was written may say less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
     // What another event writes, such as Enter to clear, is the component's own doing, and the field shows it at once.
-    // One field may write several settings. Only the one that the view gave it says what the field does without the typing.
-    if (binding.editing(true, typed ? target.value : undefined) && String(untrack(() => props[name]) ?? '') === given(field)) field.value = given(field);
+    // One field may write several settings. The first is the one that it shows: the others say nothing about the field.
+    if (binding.editing(true, typed ? target.value : undefined) && [...typing].find(([, each]) => each === field)?.[0] === name) field.value = given(field);
   };
 
   return element => {

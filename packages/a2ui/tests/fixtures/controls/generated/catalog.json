@@ -117,6 +117,10 @@
         "named": {
           "$ref": "common_types.json#/$defs/DynamicBoolean",
           "description": "Whether there is a name. Bind it: typing writes it."
+        },
+        "copy": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The name once more. Bind it: typing writes it."
         }
       },
       "required": [

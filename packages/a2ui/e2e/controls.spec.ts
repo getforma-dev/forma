@@ -293,6 +293,17 @@ test.describe('a field that a person is typing in', () => {
     expect([await name.inputValue(), await model(page)]).toEqual([' hello world', { name: 'hello world', named: false }]);
   });
 
+  test('keeps what is typed when the other setting is a text and the view had nothing for either', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Reference', name: at('/name'), copy: at('/copy') }], {});
+    const name = page.getByLabel('Name');
+    await name.click();
+    await page.keyboard.insertText('a pasted line ');
+    await page.keyboard.press('Escape');
+    expect([await name.inputValue(), await model(page)]).toEqual(['a pasted line ', { name: 'a pasted line', copy: '' }]);
+    await page.keyboard.type('!');
+    expect([await name.inputValue(), await model(page)]).toEqual(['a pasted line !', { name: 'a pasted line !', copy: 'a pasted line !' }]);
+  });
+
   test('holds only its own cell in a list, so the agent can change the others meanwhile', async ({ page }) => {
     await draw(page, [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'cell' } }, { id: 'cell', component: 'Entry', label: 'Cell', value: at('text') }], { rows: [{ text: 'one', note: 'kept' }, { text: 'two' }] });
     await page.getByLabel('Cell').first().click();

@@ -73,6 +73,8 @@ export type ReferenceComponent = {
   link?: DynamicString;
   /** Whether there is a name. */
   named?: DynamicBoolean;
+  /** The name once more. */
+  copy?: DynamicString;
 };
 
 /** A film and a sound. */
@@ -255,9 +257,11 @@ export interface ReferenceProps {
   link?: string;
   /** Whether there is a name. */
   named: boolean;
+  /** The name once more. */
+  copy?: string;
   domId: string;
 }
-export type ReferenceHandlers = Handlers<ReferenceProps, { name: string; link: string; named: boolean }, never>;
+export type ReferenceHandlers = Handlers<ReferenceProps, { name: string; link: string; named: boolean; copy: string }, never>;
 
 /** A film and a sound. */
 export interface PlayerProps {

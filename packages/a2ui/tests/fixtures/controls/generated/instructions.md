@@ -53,6 +53,7 @@ Reference {
   name: DynamicString  // What was read. Bind it: typing writes it, without the blanks around it.
   link?: DynamicString  // Where it is. Bind it: typing writes it.
   named?: DynamicBoolean  // Whether there is a name. Bind it: typing writes it.
+  copy?: DynamicString  // The name once more. Bind it: typing writes it.
 }
 
 // A film and a sound.

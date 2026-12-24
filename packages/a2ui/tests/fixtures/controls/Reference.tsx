@@ -15,8 +15,11 @@ export const on: ReferenceHandlers = {
     if (key === 'link') return set('link', value);
     set('name', value.trim());
     set('named', value.trim() !== '');
+    set('copy', value.trim());
   },
   keydown({ event, set }) {
-    if ((event as KeyboardEvent).key === 'Escape') set('named', false);
+    if ((event as KeyboardEvent).key !== 'Escape') return;
+    set('named', false);
+    set('copy', '');
   },
 };

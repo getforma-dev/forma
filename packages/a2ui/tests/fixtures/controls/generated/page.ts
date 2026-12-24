@@ -23,7 +23,7 @@ export const parts: CatalogParts = {
     /* 63 EntryComponent */ { p: { id: 1, component: 'Entry', label: 2, value: 2, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, '@checks': 55, secret: 5 }, q: 4, c: 1 },
     /* 64 AmountComponent */ { p: { id: 1, component: 'Amount', label: 2, value: 12, '@catalogId': 0, '@accessibility': 10, '@metadata': 8 }, q: 4, c: 1 },
     /* 65 LevelComponent */ { p: { id: 1, component: 'Level', label: 2, value: 12, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, min: 13, max: 13, steps: 61 }, q: 4, c: 1 },
-    /* 66 ReferenceComponent */ { p: { id: 1, component: 'Reference', name: 2, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, link: 60, named: 14 }, q: 3, c: 1 },
+    /* 66 ReferenceComponent */ { p: { id: 1, component: 'Reference', name: 2, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, link: 60, named: 14, copy: 2 }, q: 3, c: 1 },
     /* 67 PlayerComponent */ { p: { id: 1, component: 'Player', film: 60, sound: 60, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, still: 60, skipped: 5 }, q: 4, c: 1 },
     /* 68 SectionsComponent */ { p: { id: 1, component: 'Sections', sections: 69, '@catalogId': 0, '@accessibility': 10, '@metadata': 8 }, q: 3, c: 1 },
     /* 69 */ { t: 'array', i: 70 },
