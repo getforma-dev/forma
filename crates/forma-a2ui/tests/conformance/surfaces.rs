@@ -9,10 +9,10 @@ use forma_a2ui::{
 use serde_json::{json, Map, Value};
 
 use crate::catalogs::load;
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, upstream, Case, Rules};
 
-type Fields = Map<String, Value>;
+pub(crate) type Fields = Map<String, Value>;
 
 const BASIC: &str = "catalogs/basic/v1/catalog.json";
 /// Upstream does not vendor the Basic Catalog of 0.9, and its case only wants a catalog of another
@@ -139,7 +139,7 @@ fn ids_in(value: &Value, ids: &mut Vec<String>) {
 /// What the case declares. A `createSurface` that names an id nobody declared gets the Basic Catalog
 /// under that id, because upstream writes placeholders there, unless the case is about a catalog that is
 /// not found.
-fn catalogs(case: &Case) -> Result<Vec<Arc<Catalog>>, String> {
+pub(crate) fn catalogs(case: &Case) -> Result<Vec<Arc<Catalog>>, String> {
     let mut catalogs: Vec<Arc<Catalog>> = Vec::new();
     for path in list(&case.fields, "catalogPaths") {
         match path.as_str().ok_or("a catalog path is no text")? {
@@ -240,6 +240,16 @@ impl Errors {
     }
 }
 
+/// A message as it is checked: with the older keys of its components read.
+pub(crate) fn as_read(validator: &Validator, catalogs: &[Arc<Catalog>], message: &Value) -> Value {
+    let mut message = message.clone();
+    let id = message["updateComponents"]["surfaceId"].as_str();
+    let surface = id.and_then(|id| validator.surface(id));
+    let default = surface.and_then(SurfaceState::catalog_id);
+    read_older_keys(&mut message, &Scope::new(catalogs, default));
+    message
+}
+
 /// Sends the messages of one step, and closes the run if none was refused.
 fn send(
     validator: &mut Validator,
@@ -247,15 +257,9 @@ fn send(
     messages: &Value,
     closes: bool,
 ) -> Errors {
-    let one = std::slice::from_ref(messages);
-    let messages = messages.as_array().map_or(one, Vec::as_slice);
     let mut errors = Vec::new();
-    for message in messages {
-        let mut message = message.clone();
-        let id = message["updateComponents"]["surfaceId"].as_str();
-        let surface = id.and_then(|id| validator.surface(id));
-        let default = surface.and_then(SurfaceState::catalog_id);
-        read_older_keys(&mut message, &Scope::new(catalogs, default));
+    for message in each(messages) {
+        let message = as_read(validator, catalogs, message);
         if let Err(problems) = validator.check(&message) {
             errors.push(refusal_of(&problems).expect("a refusal has a reason"));
         }
@@ -460,6 +464,48 @@ fn expect_routes(messages: &Value, expected: &Value, validator: &Validator) -> R
     Ok(())
 }
 
+/// The calls of a case that sends messages, each with its messages and what it expects.
+pub(crate) fn calls(case: &Case) -> Result<Vec<Fields>, String> {
+    let steps = list(&case.fields, "steps").iter();
+    let mut calls: Vec<Fields> = steps
+        .map(|step| object(step, "a step").cloned())
+        .collect::<Result<_, _>>()?;
+    // What stands at the top of a case is a step of its own if there are messages, else the end of the last one.
+    if ["messages", "payload"]
+        .iter()
+        .any(|key| case.fields.contains_key(*key))
+    {
+        calls.push(Fields::new());
+    }
+    let last = calls.last_mut().ok_or("the case sends nothing")?;
+    for key in ["messages", "payload", "expect", "expectError"] {
+        if let Some(value) = case.fields.get(key) {
+            last.insert(key.to_owned(), value.clone());
+        }
+    }
+    Ok(calls)
+}
+
+/// The messages of one call: a list, or one.
+pub(crate) fn each(messages: &Value) -> &[Value] {
+    messages
+        .as_array()
+        .map_or(std::slice::from_ref(messages), Vec::as_slice)
+}
+
+/// The messages of one turn of `renderer_state.yaml`.
+pub(crate) fn turn_messages(turn: &Value) -> Result<Value, String> {
+    match (turn.get("payload"), turn.get("response")) {
+        (Some(payload), None) => Ok(payload.clone()),
+        (None, Some(Value::String(text))) if turn["format"] == "direct_json" => {
+            let inside = text.split_once("<a2ui-json>").ok_or("no tag")?.1;
+            let inside = inside.split_once("</a2ui-json>").ok_or("no end tag")?.0;
+            serde_json::from_str(inside).map_err(|error| error.to_string())
+        }
+        _ => Err("the harness does not know this turn".to_owned()),
+    }
+}
+
 pub(crate) fn messages(case: &Case) -> Verdict {
     let known = [
         "name",
@@ -479,28 +525,11 @@ pub(crate) fn messages(case: &Case) -> Verdict {
         "validationConfig",
     ];
     only_keys(&case.fields, &known)?;
-    let steps = list(&case.fields, "steps").iter();
-    let mut calls: Vec<Fields> = steps
-        .map(|step| object(step, "a step").cloned())
-        .collect::<Result<_, _>>()?;
-    // What stands at the top of a case is a step of its own if there are messages, else the end of the last one.
-    if ["messages", "payload"]
-        .iter()
-        .any(|key| case.fields.contains_key(*key))
-    {
-        calls.push(Fields::new());
-    }
-    let last = calls.last_mut().ok_or("the case sends nothing")?;
-    for key in ["messages", "payload", "expect", "expectError"] {
-        if let Some(value) = case.fields.get(key) {
-            last.insert(key.to_owned(), value.clone());
-        }
-    }
+    let calls = calls(case)?;
 
     let catalogs = catalogs(case)?;
     let Settings { config, closes } = settings(case.rules, case.fields.get("validationConfig"))?;
     let mut validator = Validator::new(catalogs.clone(), config);
-    let mut pass = Pass::Little;
     for (index, call) in calls.iter().enumerate() {
         only_keys(call, &["messages", "payload", "expect", "expectError"])?;
         let messages = call.get("messages").or_else(|| call.get("payload"));
@@ -519,11 +548,8 @@ pub(crate) fn messages(case: &Case) -> Verdict {
             None => Ok(()),
         });
         outcome.map_err(|reason| format!("step {index}: {reason}"))?;
-        if expected.is_some() || call.contains_key("expectError") {
-            pass = Pass::Checked;
-        }
     }
-    Ok(pass)
+    Ok(())
 }
 
 /// Each turn is one run whose messages stand or fall together.
@@ -543,15 +569,7 @@ pub(crate) fn turns(case: &Case) -> Verdict {
             "expect_error",
         ];
         only_keys(object(turn, "a turn")?, &known)?;
-        let messages = match (turn.get("payload"), turn.get("response")) {
-            (Some(payload), None) => payload.clone(),
-            (None, Some(Value::String(text))) if turn["format"] == "direct_json" => {
-                let inside = text.split_once("<a2ui-json>").ok_or("no tag")?.1;
-                let inside = inside.split_once("</a2ui-json>").ok_or("no end tag")?.0;
-                serde_json::from_str(inside).map_err(|error| error.to_string())?
-            }
-            _ => return Err("the harness does not know this turn".to_owned()),
-        };
+        let messages = turn_messages(turn)?;
         let before = validator.clone();
         let errors = send(&mut validator, &catalogs, &messages, true);
         let outcome = match (turn.get("expect_error"), turn.get("expect_surfaces")) {
@@ -567,7 +585,7 @@ pub(crate) fn turns(case: &Case) -> Verdict {
         };
         outcome.map_err(|reason| format!("turn {index}: {reason}"))?;
     }
-    Ok(Pass::Checked)
+    Ok(())
 }
 
 /// Every surface, with every component, and its data where the turn gives it.
