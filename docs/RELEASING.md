@@ -121,6 +121,12 @@ packs, records, audits or publishes them. Until their first release they are
   versions alone. It rewrites only the two npm packages' `@getforma/core` peer
   range, as it does the router's, because `npm ci` refuses a workspace whose peer
   range excludes the core beside it.
+- **Renewing the scheduler profiles.** `release-set.mjs version` now rewrites
+  `packages/ag-ui/package.json` and `packages/a2ui/package.json`. When the reviewed
+  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add both paths to
+  its `versionFiles` in the same change. Without them a pre-release and its final are
+  refused as differing in a non-version input. They cannot be added earlier, because
+  the 3.2 profiles do not contain the files.
 - **Gates.** `npm run check` builds and tests the four with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
   archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
