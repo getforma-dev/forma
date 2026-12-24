@@ -78,6 +78,13 @@ describe('BB-244: a skill copy of another CLI release', () => {
 });
 
 describe('BB-244: any other copy', () => {
+  it('one that is current and whose own note names an older CLI is not that CLI\'s', () => {
+    const { root } = app('claude', (text) => `${text}\nWe moved from @getforma/cli 3.2.3 in December.\n`);
+    for (const check of [true, false]) {
+      expect(agents(root, { client: 'claude', check })).toMatchObject({ exit: 0, data: { ok: true, info: [expect.not.stringContaining('3.2.3')], next: [] } });
+    }
+  });
+
   it('one that somebody edited is an info line, and --check exits 0', () => {
     const { root } = app('claude', edited);
     for (const check of [true, false]) {

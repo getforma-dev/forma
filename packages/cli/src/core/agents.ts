@@ -529,9 +529,9 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
   return listFiles(src).map((rel) => ({ rel: `${destDir}/${rel}`, text: readFileSync(path.join(src, rel), 'utf8') }));
 }
 
-/** The CLI versions a skill's text names: its heading and its install lines. */
+/** The CLI versions a skill's install lines pin. A version that a note only mentions is not one (BB-244). */
 function cliVersionsIn(text: string): string[] {
-  return [...text.matchAll(/@getforma\/cli[@ ](\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
+  return [...text.matchAll(/@getforma\/cli@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
 }
 
 /** A file of a skill copy that --skill did not ask for (BB-244): it refuses nothing, and one that is there and is not read gets an info line. */
