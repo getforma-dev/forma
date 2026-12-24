@@ -22,14 +22,14 @@ const MAX_IN_PLACE: usize = 16;
 const MAX_PATTERNS: usize = 4 * 1024 * 1024;
 
 /// The file the standard's common types are in, by the name catalogs use and by its own `$id`.
-const COMMON_TYPES: [&str; 2] = [
+pub(crate) const COMMON_TYPES: [&str; 2] = [
     "common_types.json#/$defs/",
     "https://a2ui.org/specification/v1_0/common_types.json#/$defs/",
 ];
 
 /// The common types a catalog may refer to: the 14 of `a2ui_protocol.md`, "Restricted `$ref` Targets",
 /// and `ComponentCommon`, which upstream's own catalogs still wrap in.
-const REFERENCES: [&str; 15] = [
+pub(crate) const REFERENCES: [&str; 15] = [
     "ComponentId",
     "Child",
     "ChildList",

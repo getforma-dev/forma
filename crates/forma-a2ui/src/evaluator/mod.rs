@@ -10,6 +10,8 @@ mod format;
 mod pattern;
 
 pub(crate) use compile::{Compiler, Place};
+#[cfg(feature = "agent")]
+pub(crate) use compile::{COMMON_TYPES, REFERENCES};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

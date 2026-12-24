@@ -4,6 +4,7 @@
 //! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
 //! surfaces of a page, and also sees what takes more than one message to see.
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
+//! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -39,6 +40,8 @@
 //! ```
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "agent")]
+pub mod agent;
 mod capabilities;
 mod catalog;
 mod check;

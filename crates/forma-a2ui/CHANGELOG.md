@@ -13,3 +13,4 @@
 - The conformance harness for the validator's side: 369 of upstream's cases pass, and the pending list names the rest.
 - The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
 - `ServedCatalogs`: the catalogs that a page and a server have in common, in the page's order. An older version is served until a moment the application states. Nothing in common is `CATALOG_NOT_FOUND`. Upstream's 13 cases on agreeing about catalogs pass.
+- The `agent` feature, off by default: `ModelKit` makes the system text and one tool from a catalog, and `draw` asks a model, checks the answer and has it corrected at most twice. An answer is drawn whole or not at all. The application implements `Provider`; the crate makes no network call. Its own data goes to the page under `/app`, and the model gets only the shape of it. `Recorded` answers from a list, for tests.
