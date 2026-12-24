@@ -32,6 +32,19 @@ Each surface stands in a frame with your label, which no message can change or c
 What a component throws in a binding after its first run reaches only `onError` of
 `@getforma/core`, and a production build prints nothing about it. Register that handler.
 
+## Components of your own
+
+Declare them in a `catalog.ts`, write a view for each, and let `writeCatalog` write the rest. The page then imports
+`catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
+[How a component and a catalog are declared](../../docs/design/agent-ui/DEFINITION.md) has two examples in full.
+
+Pictures, sound and films load from the page's own origin only. To allow another one, name every origin you want,
+your own too, and allow it in the page's policy as well:
+
+```ts
+renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media.example/shop/'] });
+```
+
 ## Versions of a catalog
 
 Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in
