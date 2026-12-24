@@ -1,7 +1,7 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
 import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
+import { MessageProcessor, mountSurface, renderStatuses, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
@@ -115,12 +115,12 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
 }
 
 /** Takes over what `serve` gave, for the same surface. `done` says that it is over. */
-function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; done(): void; dispose(): void } {
+function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement, options: MountOptions = {}): { instances: Position; done(): void; dispose(): void } {
   return core.createRoot(dispose => {
     let instances: Position = () => [];
     const [adopting, setAdopting] = core.createSignal(true);
     core.hydrateIsland(() => {
-      const drawn = drawRoot(createView(surface, 'adopted', {}, adopting));
+      const drawn = drawRoot(createView(surface, 'adopted', options, adopting));
       instances = drawn.instances;
       return drawn.node;
     }, served);
@@ -141,6 +141,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

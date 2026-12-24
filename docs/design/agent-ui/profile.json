@@ -3373,7 +3373,7 @@
       "ticket": [
         "FORMA-497"
       ],
-      "where": "Component metadata: `@metadata.extensions.dev_getforma_placeholder`",
+      "where": "Component metadata: `@metadata.extensions.dev_getforma_placeholder`, whose `lines` says how high each child will be, by its id",
       "versionField": "`version` inside the entry",
       "peer": "Keeps it and ignores it",
       "discussion": "Missing components while streaming (#2013)",

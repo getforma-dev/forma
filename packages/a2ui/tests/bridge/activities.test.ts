@@ -240,6 +240,21 @@ describe('a status', () => {
     expect(bridge.statuses()[0]).toBe(first);
   });
 
+  it('is a new entry when it failed after something else, and the old one when it only failed again', async () => {
+    const [building, failed, bad] = [status({ status: 'building' }), status({ status: 'failed' }), create('s', { components: [{ id: 'root', component: 'Nope' }] })];
+    const isNew = async (first: unknown[], second: unknown[]): Promise<boolean> => {
+      const { run, bridge } = page();
+      await run(first);
+      const earlier = bridge.statuses();
+      await run(second);
+      expect(bridge.statuses()).toEqual([{ messageId: 'a', status: 'failed' }]);
+      return !earlier.includes(bridge.statuses()[0]!);
+    };
+    expect([await isNew([failed], [building, failed]), await isNew([failed], [building]), await isNew([snapshot([bad])], [snapshot([bad])])]).toEqual([true, true, true]);
+    // The README says so beside the filter that goes by it.
+    expect([await isNew([failed], [failed]), await isNew([snapshot([bad])], [append([bad])])]).toEqual([false, false]);
+  });
+
   it('all that are open when a run ends are closed in one step', async () => {
     const { createEffect, createRoot } = await import('@getforma/core');
     const { run, bridge } = page();
@@ -249,6 +264,79 @@ describe('a status', () => {
     expect(seen).toEqual(['', 'building', 'building,failed', 'building,failed,retrying', 'failed,failed,failed']);
     await run([]);
     expect(seen).toHaveLength(5);
+  });
+
+  it('is failed after a run whose surface the page refused, until there is one', async () => {
+    const { run, bridge, processor } = page();
+    const bad = create('s', { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = [{ messageId: 'a', status: 'failed' }];
+    await run([snapshot([bad]), { type: 'STATE_SNAPSHOT', snapshot: {} }]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], failed]);
+    await run([append([surface('Well')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['s'], []]);
+    // One that is mended in the same run was never lost.
+    const mended = page();
+    const seen: number[] = [];
+    mended.client.store.subscribe(() => seen.push(mended.bridge.statuses().length));
+    await mended.run([snapshot([bad]), append([surface('Well')])]);
+    expect([Math.max(...seen), mended.bridge.statuses()]).toEqual([0, []]);
+    // A surface that is there with a part refused has a frame, and one that was to go has nothing to show.
+    await run([snapshot([surface('One', 'one'), components([{ id: 'root', component: 'Nope' }], 'one')], 'b'), snapshot([create('s', { components: 7 }), remove('s')], 'a')]);
+    expect(bridge.statuses()).toEqual([]);
+  });
+
+  it('is failed no longer when another activity makes the surface that was refused, whatever becomes of it then', async () => {
+    const bad = create('s', { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = (messageId: string): Fields => ({ messageId, status: 'failed' });
+    for (const messages of [[surface('Good')], [surface('Good'), remove()]]) {
+      const { run, bridge } = page();
+      await run([snapshot([bad], 'one'), snapshot([bad], 'two')]);
+      expect(bridge.statuses()).toEqual([failed('one'), failed('two')]);
+      const seen: string[] = [];
+      const { createEffect, createRoot } = await import('@getforma/core');
+      createRoot(() => createEffect(() => { seen.push(bridge.statuses().map(({ messageId, status }) => `${messageId} ${status}`).join()); }));
+      await run([status({ status: 'building' }, 'three'), snapshot(messages, 'three')]);
+      expect(bridge.statuses()).toEqual([]);
+      // Not for a moment did it say again that the old one failed.
+      expect(seen.slice(0, 2)).toEqual(['one failed,two failed', 'one failed,two failed,three building']);
+      expect(seen.slice(1)).not.toContain('one failed,two failed');
+    }
+  });
+
+  it('is not the word for a surface that was there with a part refused, and that another activity took away', async () => {
+    const { run, bridge, processor } = page();
+    const torn = [surface('One'), components([{ id: 'root', component: 'Nope' }])];
+    await run([snapshot(torn, 'one')]);
+    await run([snapshot([create(), remove()], 'two')]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], []]);
+    await run([snapshot(torn, 'one'), snapshot([create(), remove()], 'two')]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], []]);
+  });
+
+  it('is failed while one of several surfaces is missing, and a paint that takes a good one away for a refused one has failed', async () => {
+    const { run, bridge, processor } = page();
+    const bad = (id: string): Fields => create(id, { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = [{ messageId: 'a', status: 'failed' }];
+    await run([snapshot([surface('One', 'one'), bad('two'), bad('three')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one'], failed]);
+    await run([append([surface('Two', 'two')])]);
+    expect(bridge.statuses()).toEqual(failed);
+    await run([append([remove('three')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one', 'two'], []]);
+    await run([append([remove('two'), bad('two')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one'], failed]);
+    await run([snapshot([surface('One', 'one')])]);
+    expect(bridge.statuses()).toEqual([]);
+  });
+
+  it('is not the word for a surface of which a part is missing: that is marked, however the run ends', async () => {
+    for (const end of [{ type: 'RUN_FINISHED' }, CANCELLED, { type: 'RUN_ERROR', message: 'x' }, null]) {
+      const { run, bridge, processor, errors } = page();
+      await run({ events: [snapshot([create('s', { components: [{ id: 'root', component: 'Card', child: 'late' }] })])], end });
+      expect([processor.surface('s')!.isUnresolved('late'), bridge.statuses()]).toEqual([true, []]);
+      // The agent hears of it only when it came to its end.
+      expect(errors()).toEqual(end?.type === 'RUN_FINISHED' && !('outcome' in end) ? [['INTEGRITY_ERROR', 's']] : []);
+    }
   });
 
   it('that nobody knows, or content that is no list, draws nothing and warns the developer', async () => {

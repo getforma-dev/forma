@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D31, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D32, each with its reason.
 
 ## 1. Rules for builders
 
@@ -338,7 +338,8 @@ export interface ExecutionContext { validationConfig?: Partial<ValidationConfig>
 export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
   processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws. One call has a budget of work (4.4)
-  complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
+  complete(surfaceId?: string): void;       // a completeness boundary: the end of a run. Reports what is missing, and settles
+  settle(surfaceId?: string): void;         // the end of a run that broke off: the page says what is missing, and the agent is told nothing (FORMA-497)
   readonly catalogs: readonly Catalog<I>[]; // preferred first
   fresh(): MessageProcessor<I>;             // empty, with the same catalogs and settings: what messages come to can be tried there
   report(report: A2uiReport): void;         // for whatever carries the messages; a surface has its own
@@ -360,6 +361,8 @@ export class SurfaceModel<I = unknown> {
   readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof
   component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
   componentIds(): string[];                 // the components that have arrived; not tracked
+  isUnresolved(id: string): boolean;        // tracked: the last run ended without this component, and it has not come since (FORMA-497)
+  isSettled(id: string): boolean;           // tracked: a run has ended since this component was last sent, so a value it lacks is missing and not late (FORMA-497)
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
   metadata(): Metadata | undefined;     // tracked
   dispatch(action: UserAction): void;
@@ -717,7 +720,9 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
 | `double-click.ts` | Which click is the second one of a double click on the same action, and which actions it may not run twice | FORMA-491 |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
-| `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
+| `fallbacks.ts` | What stands in for a component that is not drawn: the application's `pending` and `error`, or the room that the agent asked for (D32) | FORMA-497 |
+| `status.ts` | What a person is told of a whole surface: `renderStatuses`, the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6; and the sentence below a surface of which a part is missing | FORMA-497 |
+| `messages.ts` | The table of everything that the package itself says to a person, in English, and the application's words in place of it | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurfaces`, exported from `./adopt` only ([SSR.md](SSR.md) 4.2); `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
 
 ```ts
@@ -729,6 +734,7 @@ export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
   prop<T = unknown>(name: string, as?: (value: unknown, count: (characters: number) => void) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
+  awaited(name: string): () => boolean;                // tracked: no value, and it may still come, because no run has ended since the component was last sent (FORMA-497)
   bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
@@ -736,6 +742,7 @@ export interface RenderContext {
   rows<T>(source: () => T): () => T;                   // the same rows, or what they are made from, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event, how?: 'once') => void;   // call it inside the gesture's own handler. `once`: a double click is one press
   metadata(): () => Metadata | undefined;              // (FORMA-480)
+  readonly messages: Messages | undefined;             // the application's words, as given in MountOptions
   openDialog(dialog: HTMLDialogElement | null): void;  // over the rest of the surface, under the label. Never showModal(). In the handler of the person's gesture (FORMA-490)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
@@ -758,18 +765,30 @@ export function renderSurfaces(
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void };
 export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root, to read only
 export interface MountOptions {
-  label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: Assistant
+  label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: messages.label, which is Assistant
   mediaOrigins?: readonly string[];                 // origins, each with an optional path, which counts as in the page's policy; default: the page's own. A list replaces it (AS-11)
-  fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info)
-  messages?: Partial<Record<MessageKey, string>>;   // the built-in sentences, to replace or translate
+  fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info), each an element or nothing
+  messages?: Messages;                              // the built-in words, to replace or translate, all or some
   idPrefix?: string;                                // default: a2ui-<surfaceId>
 }
+
+// renderer/fallbacks.ts
+export interface Fallbacks {
+  pending?(info: PendingInfo): Element | null | undefined;
+  error?(info: ErrorInfo): Element | null | undefined;
+}
+export interface PendingInfo { componentId: string; parentComponentType?: string; lines?: number }   // lines: the agent's hint
+export interface ErrorInfo { componentId: string; parentComponentType?: string; error: { type: 'unknown-type' | 'cyclic' | 'too-deep' | 'failed' | 'unresolved-reference'; componentType?: string } }
+
+// renderer/messages.ts
+export type MessageKey = 'label' | 'building' | 'failed' | 'incomplete' | 'video' | 'audio' | 'close' | 'dialog' | 'email' | 'unchecked';
+export interface Messages extends Partial<Record<MessageKey, string>> { lang?: string; icons?: Record<string, string> }   // lang: of these words, if it is not the page's
 
 // renderer/status.ts — takes the bridge's statuses as a plain getter, so it imports nothing from the bridge
 export function renderStatuses(
   statuses: () => readonly { messageId: string; status: 'building' | 'retrying' | 'failed' }[],
   host: Element,
-  messages?: MountOptions['messages'],
+  messages?: Messages,
 ): () => void;                                      // returns its own disposer
 ```
 
@@ -789,8 +808,8 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. A null row keeps its place. A template that points at another list makes other rows |
 | **Key hint** | Optional, on the component that holds the template: `"@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }` ([PROFILE.md](PROFILE.md), Forma's additions). `path` starts at the row, and `.` is the row itself. Rows are then matched by the text or number there, and a reorder moves nodes and makes none. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal, and so does every list inside it. A row that has left keeps the place it had, and holds on to nothing. A row whose key is missing, longer than 200 characters or the key of another row too is matched by index, and the others are not touched by it. The hint only saves work, so a path that cannot be read counts as no hint and is no error |
 | **An open dialog** | Is moved out of its component to the end of the content box, and leaves a comment where it was. The component still owns it: it ends with the instance, and with the part of the view that drew it. `describeView` finds what is in it by the instance tree |
-| **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt |
-| **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. An instance with a fallback gets a row. The default draws nothing. A fallback never reports: the engine or the kernel already has |
+| **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt. A person reads one sentence about it below the surface (D32) |
+| **Fallbacks** | `pending(info)` and `error(info)`, each returning one element or nothing. An instance with one gets a row, and lives and counts like the component that it stands for. The default draws nothing. A fallback never reports: the engine or the kernel already has. It returns a new element each time. One that throws, or returns something else or an element that it gave before or that stands on the page, is reported with `origin: 'host'`, stands for nothing, and leaves it to the sentence below the surface to tell the person |
 | **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
 | **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
 | **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
@@ -806,6 +825,26 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture. With `'once'` the second click of a double click runs nothing when the first one ran the same action, unless that is a function that needs no gesture ([DEFINITION.md](DEFINITION.md) section 9) |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
 
+**D32. While a surface arrives nothing speaks but the room that is kept, and what stays missing is said once, below the surface.** Upstream asks that a component that cannot be drawn takes no space, and a person must still learn that something is missing. Both hold when the sentence stands in the application's part of the frame, under the box that components are drawn in. One sentence stands for all that is missing: ten holes are no more news than one, and why is in the reports.
+
+| Moment | What is on the page |
+|---|---|
+| A child has not arrived, and the run is open | Nothing, and no space. If the component that names it has the placeholder hint, an empty box as high as the hint says. If the application has `pending`, what that returns |
+| The run is over: `complete()`, or `settle()` for one that broke off | The boxes and what `pending` gave are gone. The state is `unresolved-reference`, which goes to `error`. It stays so until the component arrives, also during the next run, so nothing flickers |
+| A Video or an AudioPlayer has no address yet | Nothing is said until a run has ended since the component was last sent, also when it was sent again as it was: a full paint of a surface that is on the page empties its data and fills it again. Then its own sentence: "This video is not available." It stands until the address is there or the agent sends another component. An address that the page refuses is said at once: it will not get better |
+| Something cannot be drawn, and the application has no `error` | "Part of this could not be shown.", or "This could not be shown." when the root is what is missing. Once for a surface, in a `role="status"`. It goes when nothing is missing any more |
+| The same, with `error` | What that returns, in place. The sentence is then the application's business, also when it returns null |
+| Another surface is being made, or failed | `renderStatuses`: one sentence and one box for all that are being made; after that one sentence if any failed. Failures of an earlier run stay in `statuses()` as long as their activity does, and a page that shows one line for the last question leaves out the entries that were there before it: an entry that did not change is the same object. That is also so for an activity that fails again with nothing in between, so such a page does not show the second failure. A surface that was refused and is there now has no entry ([BRIDGE.md](BRIDGE.md) 2.6) |
+
+- **The placeholder hint** is on the component that names the children, because a component that has not arrived cannot say anything: `"@metadata": { "extensions": { "dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12, "note": 2 } } } }`. `lines` gives for a child's id how many lines of text it will be about as high as, at most 40. A child in a template has the room once for each row. What is no positive number keeps no room, and is no error. The hint counts when the child is first met, so it comes with the component that first names the child. One that is sent later keeps no room for a child that is already awaited.
+- **Measured:** 30 texts that come in a mixed order push what is already there by 346 lines together, by 136 with a hint that is wrong for half of them, and by 0 with a right one. In the order of the page nothing is pushed with or without.
+- **No status says that all is well.** Nobody here can know it: a component may be drawn and wrong.
+- **Nothing moves.** No part has an animation. A stylesheet that adds one puts it behind `prefers-reduced-motion`. The classes for it are `a2ui-placeholder` (in a surface and in a status), `a2ui-status` with `a2ui-status-text`, and `a2ui-surface-notice`. The one style set in code is the height of the box.
+- **Every word that the package says is in `messages.ts`**, and a test finds the next one that is not. An application replaces all or some. A sentence that is still English is marked `lang="en"`, and the application's with `messages.lang` if it gives one. The sentence of the function `email`, and what stands at a field whose rule could not be worked out, are in the table too and have no mark: they stand where the agent's own sentences do. A date outside its limits is told in the browser's words, which are in the person's language already.
+- **A server draws none of this** ([SSR.md](SSR.md) section 2), so no fallback is asked for while the page takes over its HTML.
+
+Cost if wrong: a person is told below the surface and not at the hole. An application that wants it there has `error`.
+
 **D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
 
 ## 6. `basic/`, the bridge, the inspector and testing
@@ -818,6 +857,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
 | `basic/media-values.ts`, `basic/icon-values.ts`, `basic/icons.ts` | Whether a picture, a film or a sound is there; where the drawing of an icon comes from, and when it says its name; the default icon set, loaded with the first icon | FORMA-489 |
+| `basic/words.ts` | How a view of the package gets its words from the table of `renderer/messages.ts` | FORMA-497 |
 | `basic/rich-text.ts`, `basic/markdown.ts` | `richText`, the optional Text that builds DOM nodes; a part of Markdown, read into a tree | FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
 | `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`, `basic/slider-values.ts`; `basic/{TextField,DateTimeInput}.tsx` | The choice set, and the numbers of a slider; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
@@ -838,7 +878,7 @@ export function createSurfaceBridge(processor: MessageProcessor, options?: Bridg
 export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
   hooks(store: RunStore): Pick<RunHooks, 'onRequest' | 'onEvent'>;   // pass to client.run, for each run: applies the messages of each surface activity as it arrives
-  settled(result: RunResult): void;      // call before input(), however the run ended; a finished run also calls processor.complete()
+  settled(result: RunResult): void;      // call before input(), however the run ended; it calls processor.complete() after a finished run, and settle() after any other
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
@@ -1368,7 +1408,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-490: layout set | 3,100 |
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
-| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built | 2,500 |
+| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,693: the page went from 55,250 to 56,943 | 2,500 |
 | FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
 | **Sum** | **11,700** |
 

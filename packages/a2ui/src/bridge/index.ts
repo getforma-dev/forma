@@ -1,14 +1,14 @@
 // A2UI carried by AG-UI, the page's half. docs/design/agent-ui/BRIDGE.md is the contract, and the numbers in the
 // comments are its sections. Nothing here touches the DOM.
 import type { Event as AgUiEvent, RunAgentInput, RunHooks, RunResult, RunStore } from '@getforma/ag-ui';
-import { createSignal } from '@getforma/core';
+import { batch, createSignal } from '@getforma/core';
 import { toWireError } from '../engine/errors.js';
 import { jsonEquals } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
 import { countValues, wellFormed } from '../../../shared/json.js';
 import { activityOf, addedBy, carriesCalls, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
-import { changesTo, createdBy, removal, targetOf, tried } from './repaint.js';
+import { changesTo, createdBy, deletedBy, removal, targetOf, tried } from './repaint.js';
 
 export interface BridgeOptions {
   /** Describes the page's catalogs to the agent too. Only for an agent that is known to take them. The default is false. */
@@ -26,7 +26,7 @@ export interface BridgeRequest {
   shows?: unknown;
 }
 
-/** An activity that has a status in place of a surface. The words for it are the page's. */
+/** An activity that has a status in place of a surface, or of one of its surfaces. The words for it are the page's. */
 export interface SurfaceStatus {
   readonly messageId: string;
   readonly status: Status;
@@ -90,6 +90,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   const [statuses, setStatuses] = createSignal<readonly SurfaceStatus[]>([]);
   /** 2.7: the surfaces that had a full paint and nothing in doubt since, the last one at the end. */
   const sure = new Set<string>();
+  /** 2.6: by activity, the surfaces that it was to leave on the page and that the page refused. */
+  const lost = new Map<string, Set<string>>();
   let doubts = 0;
   let waiting: ErrorMessage[] = [];
   let sent: RunAgentInput | undefined;
@@ -114,6 +116,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     owners.delete(surfaceId);
     sure.delete(surfaceId);
   });
+  // The surface is there after all, whoever made it.
+  const stopCreations = processor.onSurfaceCreated(({ id }) => { for (const activity of lost.keys()) release(activity, id); });
 
   /** For the developer. An error also goes to the agent, and puts the surfaces in doubt. */
   const say = (level: 'error' | 'warning', message: string, surfaceId = ''): void =>
@@ -133,6 +137,14 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     setStatuses([...states.values()]);
   };
 
+  /** A surface of this activity is not lost, or not any more. Without a lost one the activity has not failed. */
+  const release = (activity: string, surfaceId: string): void => {
+    const surfaces = lost.get(activity);
+    if (!surfaces?.delete(surfaceId) || surfaces.size > 0) return;
+    lost.delete(activity);
+    note(activity, undefined);
+  };
+
   /** Whether an activity may send this. A surface is its last activity's, and an older one draws nothing on it. */
   const mayDraw = (activity: string, message: unknown, created: ReadonlySet<string>): boolean => {
     const surfaceId = targetOf(message);
@@ -141,18 +153,25 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     return false;
   };
 
-  /** What was created is the activity's now, and had its full paint. */
-  const own = (activity: string, created: ReadonlySet<string>, isRight: boolean): void => {
+  /** What these messages created is the activity's now, and had its full paint. What they were to create and did not is lost. */
+  const own = (activity: string, messages: readonly unknown[], isRight: boolean): void => {
+    const created = createdBy(messages);
     for (const surfaceId of created) if (processor.surface(surfaceId)) {
       owners.set(surfaceId, activity);
       sure.delete(surfaceId);
       if (isRight) sure.add(surfaceId);
+    }
+    // In their order: one that is deleted after it was refused is not missed, and one that is refused after that is.
+    for (const message of messages) {
+      for (const surfaceId of createdBy([message])) if (!processor.surface(surfaceId)) lost.set(activity, (lost.get(activity) ?? new Set()).add(surfaceId));
+      for (const surfaceId of deletedBy([message])) release(activity, surfaceId);
     }
   };
 
   /** 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it. */
   const paint = (activity: string, messages: readonly unknown[], isWhole = true): void => {
     const created = createdBy(messages);
+    if (isWhole) for (const surfaceId of lost.get(activity) ?? []) release(activity, surfaceId);
     const kept = new Map<string, unknown[]>();
     if ([...created].some(surfaceId => sure.has(surfaceId))) {
       const next = tried(processor, messages);
@@ -173,7 +192,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       kept.clear();
       isRight = attempt();
     }
-    own(activity, created, isRight);
+    own(activity, messages, isRight);
   };
 
   /** 2.4: the messages that came after the others. */
@@ -181,7 +200,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     const created = createdBy(added);
     // It takes a surface over, and the page needs all of it for that.
     if ([...created].some(surfaceId => processor.surface(surfaceId) && owners.get(surfaceId) !== activity)) return paint(activity, all);
-    own(activity, created, apply(added.filter(message => mayDraw(activity, message, created))));
+    own(activity, added, apply(added.filter(message => mayDraw(activity, message, created))));
   };
 
   const draw = (activity: string, content: Content, heirs: Heirs): void => {
@@ -189,12 +208,13 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     const messages = messagesIn(content);
     const status = messages ? undefined : statusIn(content);
     if (!messages && !status) say('warning', 'A surface activity holds neither messages nor a known status.');
-    note(activity, status);
     const created = createdBy(messages ?? []);
     paint(activity, (messages ?? []).filter(message => {
       const surfaceId = targetOf(message) ?? '';
       return !created.has(surfaceId) || (heirs.get(surfaceId) ?? activity) === activity;
     }));
+    // After the paint, which may take back that another activity failed. Else the page would say that for a moment.
+    note(activity, status);
   };
 
   const drop = (activity: string): void => {
@@ -287,13 +307,18 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       sent = undefined;
       // What is still missing now is reported, which is a doubt.
       if (status === 'finished' && !isCancelled) processor.complete();
-      else doubt();
+      else {
+        processor.settle();
+        doubt();
+      }
       // The page then has another state than the one the surface was drawn from, and would name the wrong one.
       if (source?.warnings().some(warning => warning.startsWith('patch-not-applied:STATE'))) doubt();
       // 2.6: a run that is over sends no other state.
-      const open = [...states.values()].filter(({ status }) => status !== 'failed');
-      for (const { messageId } of open) states.set(messageId, { messageId, status: 'failed' });
-      if (open.length > 0) setStatuses([...states.values()]);
+      batch(() => {
+        for (const messageId of states.keys()) note(messageId, 'failed');
+        // A surface that was refused has no frame in which anybody could say that it is missing.
+        for (const messageId of lost.keys()) note(messageId, 'failed');
+      });
     },
 
     async input({ action, paint = false, replay = false, shows } = {}) {
@@ -315,6 +340,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       isDisposed = true;
       stopReports();
       stopDeletions();
+      stopCreations();
     },
   };
 }
