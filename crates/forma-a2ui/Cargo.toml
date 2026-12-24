@@ -21,6 +21,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 # A component id is a Unicode identifier (UAX #31), and std has no table for those. serde's derive already builds it.
 unicode-ident = "1"
+# A catalog's `pattern`, matched in linear time without backtracking. No dependency of its own, and `\d` and `\w` mean ASCII, as in ECMA-262.
+regex-lite = "0.1.9"
+
+[dev-dependencies]
+# Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [lints]
 workspace = true

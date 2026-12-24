@@ -1,7 +1,7 @@
 //! What the generated types keep, refuse and write.
 
-use forma_a2ui::check::{check, Kind, MAX_TEXT};
 use forma_a2ui::schema::{ACTION, CATALOG_DEFINITION, COMPONENT_ID, RENDERER_CAPABILITIES, SCHEMA};
+use forma_a2ui::table::{check, Kind, MAX_TEXT};
 use forma_a2ui::types::*;
 use serde_json::{from_value, json, to_value, Value};
 

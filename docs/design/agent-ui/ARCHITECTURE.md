@@ -751,7 +751,8 @@ The crate is not a second engine. It checks and builds what our own server sends
 |---|---|---|
 | `src/generated/` | Both message directions, the common types, the catalog definition, `ErrorCode`, and the check table with its checker. Not the Basic Catalog: a component is open data, checked against a catalog document | FORMA-475 |
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
-| `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem` | FORMA-482 |
+| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
+| `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`; the older bare keys | FORMA-482 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
 | `src/capabilities.rs` | Reads the page's capabilities and the returned data model (AS-15); declares the agent's own, with `acceptsInlineCatalogs: false` | FORMA-479; FORMA-503 adds the choice of a catalog |
@@ -761,6 +762,25 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
 
 ```rust
+impl Catalog {
+    pub fn from_json(document: &serde_json::Value) -> Result<Catalog, CatalogError>;   // CatalogError { path, message }
+    pub fn id(&self) -> &str;
+    pub fn metadata(&self) -> Option<&Metadata>;
+    pub fn components(&self) -> &BTreeMap<String, ComponentEntry>;   // allowed_parents, allowed_children, metadata
+    pub fn functions(&self) -> &BTreeMap<String, FunctionEntry>;     // return_type, allowed_callers, requires_user_activation
+    pub fn check_component(&self, component: &Value) -> Vec<Problem>;   // by itself: a call into another catalog is not judged
+}
+/// The catalogs of a surface, and the `catalogId` it was created with.
+pub struct Scope<'a> { /* private */ }
+impl<'a> Scope<'a> { pub fn new(catalogs: &'a [Arc<Catalog>], default: Option<&'a str>) -> Self; }
+/// Stateless: every reason the message may not be sent. `createSurface` brings its own default catalog.
+pub fn check_message(message: &Value, scope: &Scope<'_>) -> Vec<Problem>;
+pub fn check_component(component: &Value, scope: &Scope<'_>) -> Vec<Problem>;
+pub fn check_call(call: &Value, scope: &Scope<'_>) -> Vec<Problem>;
+pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference>;   // Reference { path, component_id, template }
+pub fn nested_calls(component: &Value) -> Vec<(String, &Value)>;             // with the JSON Pointer to each
+pub fn read_older_keys(message: &mut Value, scope: &Scope<'_>);              // bare `catalogId`, `metadata`, ... to their `@` keys
+
 pub struct Validator { /* one SurfaceState per surface */ }
 impl Validator {
     pub fn new(catalogs: Vec<Arc<Catalog>>, config: ValidationConfig) -> Self;
@@ -769,18 +789,20 @@ impl Validator {
     /// The end of a run: everything referenced must have arrived.
     pub fn complete(&mut self, surface_id: &str) -> Result<(), Vec<Problem>>;
 }
-pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub path: String, pub message: String }
+pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
 pub fn diff(old: &Surface, new: &Surface) -> Vec<AgentToRendererMessage>;
 pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Result<DecodedAction, ActionError>;
 ```
 
 **D20. `ValidationConfig` has the same fields in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, allows a child that has not arrived while a run is open, and makes `complete` an error. It is the third column of the profile's rule table. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
 
+`Problem.path` is a JSON Pointer from the body of the message, as upstream's error cases write it: `/components/0/text`, `/path`, `/surfaceId`. A missing `version` is `/version`. `forma_a2ui::table` is the generated checker, `forma_a2ui::schema` its table.
+
 **D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one.
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
-| none | `generated`, `pointer`, `catalog`, `check`, `validate`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json | on |
+| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
@@ -788,6 +810,21 @@ pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Resu
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
+
+**D23. The catalog loader has an evaluator of its own.** A catalog document is JSON Schema, so the Rust side needs one. It knows the keywords below and refuses a document with any other keyword or format, so no rule of a catalog is passed over. A `$ref` to a common type runs the generated table, so those types give the browser's issues.
+
+| Measured on 2026-12-23 | Own evaluator | `jsonschema` 0.67 | `boon` 0.6.1 |
+|---|---|---|---|
+| Crates added to serde_json's 11 | 1 (`regex-lite`, which has no dependency) | 61 | 57 |
+| Rust version | 1.85 | 1.85 | Not stated. Last release January 2025 |
+| Licenses in `deny.toml` | Yes | No: `foldhash` is Zlib | Yes |
+| Patterns | Linear time | `fancy-regex`, which backtracks, unless another engine is chosen | `regex`, linear time |
+| Keyword it does not know | Refused at load | Ignored, as JSON Schema asks | Ignored, as JSON Schema asks |
+
+- The catalogs of the validator's cases use 18 keywords that constrain a value: `type`, `const`, `enum`, `properties`, `required`, `additionalProperties`, `unevaluatedProperties`, `items`, `minItems`, `minimum`, `pattern`, `format`, `$ref`, `allOf`, `anyOf`, `oneOf`, `if` and `then`. Other vendored catalogs use `not`. The evaluator also has their plain partners: `else`, `maximum`, both exclusive bounds, `maxItems`, `minLength` and `maxLength`.
+- Four formats are held: `uri`, `date`, `time` and `date-time`. A time may leave out its seconds and offset, as ISO 8601 allows and a date field writes it.
+- A pattern is read as `RegExp` reads it with the `u` flag. The engine's own syntax, such as `(?i)`, `\A` or `[[:alpha:]]`, does not load, because a page could not run it. Look-around, a back-reference, `\p{...}`, `\0` and `\cA` do not load either, because the engine lacks them. What loads means the same as in ECMA-262, except that `\s` and `\S` know only ASCII whitespace.
+- The Basic Catalog compiles to 228 schemas in 0.4 ms. A small message is checked in 12 µs, and 1.6 MB of components in 48 ms (release build, Apple M-series).
 
 ## 9. Byte plan
 
