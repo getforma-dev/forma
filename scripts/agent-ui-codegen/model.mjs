@@ -88,10 +88,10 @@ export function firstSentence(text) {
 /**
  * Read one schema document, or several that refer to each other.
  *
- * Several are given as `[{ file, schema, root, name, sections }]`. A reference
+ * Several are given as `[{ file, schema, root, rename, sections }]`. A reference
  * between them is matched by file name. `root` names the definition the whole
- * document stands for, and `name(name)` renames one of its `$defs`. `sections`
- * are other places that hold definitions:
+ * document stands for, and `rename` gives some of its `$defs` another name.
+ * `sections` are other places that hold definitions:
  * `{ [property]: { suffix, base } }` reads each member as a definition named
  * with the suffix, composed with the base and closed.
  *
@@ -103,7 +103,7 @@ export function firstSentence(text) {
  * | `unread` | `{ [pointer]: reason }`: a constraint the model leaves out on purpose |
  * | `enumerations` | `{ [name]: { values, doc } }`: definitions that no schema holds |
  *
- * Returns `{ definitions, type(name), resolve(type), properties(type), jsonType(type) }`: the
+ * Returns `{ composed, definitions, type(name), resolve(type), properties(type), jsonType(type) }`: the
  * definitions in file order as `{ name, doc, type, file }`.
  */
 export function readModel(source, options = {}) {

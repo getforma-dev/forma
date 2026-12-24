@@ -42,6 +42,11 @@ describe('what a node can ask for beyond the AG-UI tables', () => {
     expect(check(TABLE, at, value)).toEqual([]);
   });
 
+  it('does not see an inherited property', () => {
+    expect(check(TABLE, 0, Object.create({ left: 'x' }))).toEqual([{ path: '', kind: 'variant', expected: ['left', 'right'] }]);
+    expect(check(TABLE, 6, Object.create({ min: 'x' }))).toEqual([{ path: '/min', kind: 'missing', expected: ['min', 'max'] }]);
+  });
+
   it('never takes a prototype key for a choice or a described property', () => {
     for (const key of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
       expect(check(TABLE, 0, JSON.parse(`{"${key}": {}}`))).toEqual([{ path: '', kind: 'variant', expected: ['left', 'right'] }]);
