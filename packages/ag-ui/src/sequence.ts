@@ -31,20 +31,19 @@ export function checkItems(event: AgUiEvent, kind: string, open: readonly string
 
 /** Gives the check of one response's order, to be called with each event. A violation changes nothing. */
 export function createRunSequence(families: readonly EventFamily[], store: RunStore): (event: AgUiEvent) => void {
-  // What closed the last run, 'open' while one is open, or nothing yet.
-  let run: 'open' | 'RUN_FINISHED' | 'RUN_ERROR' | undefined;
+  /** The last event that opened or closed a run. */
+  let last: 'RUN_STARTED' | 'RUN_FINISHED' | 'RUN_ERROR' | undefined;
   return event => {
     const { type } = event;
     if (type === 'RUN_STARTED') {
-      if (run === 'open') throw new ProtocolViolation('nested-run', 'RUN_STARTED: a run is still open');
-    } else if (run === undefined) {
+      if (last === type) throw new ProtocolViolation('nested-run', `${type}: a run is still open`);
+    } else if (!last) {
       // A run can fail before it begins.
-      if (type !== 'RUN_ERROR') throw new ProtocolViolation('first-event', `${type}: a stream begins with RUN_STARTED or RUN_ERROR`);
-    } else if (run !== 'open' && !(run === 'RUN_FINISHED' && type === 'RUN_ERROR')) {
-      throw new ProtocolViolation('event-after-close', `${type}: the run was closed by ${run}`);
+      if (type !== 'RUN_ERROR') throw new ProtocolViolation('first-event', `${type}: no run is open`);
+    } else if (last !== 'RUN_STARTED' && !(last === 'RUN_FINISHED' && type === 'RUN_ERROR')) {
+      throw new ProtocolViolation('event-after-close', `${type}: the run was closed by ${last}`);
     }
     for (const family of families) if (lists(family, type)) family.check?.(event, store.state(family));
-    if (type === 'RUN_STARTED') run = 'open';
-    else if (type === 'RUN_FINISHED' || type === 'RUN_ERROR') run = type;
+    if (type === 'RUN_STARTED' || type === 'RUN_FINISHED' || type === 'RUN_ERROR') last = type;
   };
 }
