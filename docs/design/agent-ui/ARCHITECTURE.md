@@ -76,7 +76,7 @@ All paths are under `packages/ag-ui/src/`.
 | `generated/types.ts` | A type for every definition of the schema | `Event`, `EventType`, `RunAgentInput`, `Message`, `Tool`, `Interrupt`, `ResumeEntry`, `TokenUsage`, `RunFinishedOutcome` | FORMA-465 |
 | `generated/schema.ts`, `generated/capabilities-schema.ts` | The check tables: events and the run request; an agent's capabilities | `AG_UI_SCHEMA` with the places `EVENT` and `RUN_AGENT_INPUT`; `AG_UI_CAPABILITIES_SCHEMA` | FORMA-465 |
 | `enforce.ts` | Measures the depth of the whole payload against `maxJsonDepth`, because `check` does not look inside an open value such as a state snapshot. Then runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
-| `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-469 leaves its place in `client.ts`, and passes chunks on unreduced until then. FORMA-522 adds reasoning chunks |
+| `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-522 adds reasoning chunks, which pass unexpanded until then |
 | `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `nestsDeeper`; `SseDecoder` | FORMA-469 |
 | `transport.ts`, `stop.ts`, `timeout.ts` | Three files: the request and its body; one abort signal for `stop()`, `dispose()` and `pagehide`; the silence and whole-run timers | | FORMA-469 |
 | `sequence.ts` | The run-level rules, and the two checks that every family of open items shares | `ProtocolViolation`, `SequenceRule`, `checkItem`, `checkAllClosed` | FORMA-469 |
@@ -87,8 +87,9 @@ All paths are under `packages/ag-ui/src/`.
 | `families/steps.ts`, `families/activities.ts` | Steps; activity snapshots and deltas | `steps`, `selectSteps`, `activities`, `selectActivities` | FORMA-469 |
 | `json-patch.ts` | RFC 6902, refusing prototype keys, with the three caps on a patch. Enforcement has checked the shape of the operations | `applyPatch` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/state.ts` | State snapshots and deltas | `state`, `selectState` | FORMA-469 lifts it; FORMA-473 completes it |
-| `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls` | FORMA-470 |
+| `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView` | FORMA-470 |
 | `tools.ts` | The tools the page runs | `createToolRegistry`, `ToolRegistry` | FORMA-470; FORMA-518 adds consent |
+| `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
 | `families/interrupts.ts` | Pending interrupts and the resume entries | `interrupts`, `selectInterrupts`, `resume` | FORMA-472 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage` | FORMA-471 |
 | `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
@@ -162,12 +163,19 @@ export type SequenceRule = 'first-event' | 'event-after-close' | 'nested-run'
 // families/state.ts, families/tools.ts, tools.ts
 export function state(): EventFamily;                         // offers the run state as `state`
 export function tools(registry?: ToolRegistry): EventFamily;  // offers definitions() as `tools` and results() as `messages`
-export function createToolRegistry(): ToolRegistry;
+export interface ToolCallView extends ToolCall {             // what the two selectors give
+  readonly open: boolean;                   // its arguments are still arriving
+  readonly args?: unknown;                  // read once, when they are complete
+  readonly problem?: string;                // or why they cannot be used
+  readonly result?: ToolMessage;
+}
+export function createToolRegistry(): ToolRegistry;           // one for each client
 export interface ToolRegistry {
   register(tool: Tool, run: (args: unknown) => unknown): void;
   definitions(): Tool[];
-  run(call: ToolCall): Promise<void>;       // refuses a tool that was not registered
+  run(call: ToolCallView): Promise<void>;   // at most once for a call; settles when the call has its answer, a refusal included
   results(): ToolMessage[];                 // each one waits until the run that carried it has started
+  sent(messages: readonly Message[]): void; // called by tools(): the calls these messages answer are done with
 }
 
 // forma.ts — the only file that imports @getforma/core
@@ -192,6 +200,12 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, enforces it, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Activity messages are left out, because the standard forbids sending them (`basic/run-input.mdx`, "`messages`"). Then the whole is enforced. So an application may pass `store.conversation()` as it is, with the person's new message after it.
 - **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
+- **Which lane a chunk is in.** Its `subagentRunId` says, else whoever opened the item it names. A chunk with neither goes on with the agent's own open item of its kind, else with the only one that is open. More than one is refused as `incomplete-chunk`. Any other event closes the chunk stream of its own lane by the same rule. A repeat of `role`, `name`, `toolCallName` or `parentMessageId` must equal what the opener said, and saying what the opener left out is a conflict too (`role` left out is `assistant`).
+- **A tool call is on the assistant message that `parentMessageId` names.** Without one, or if that message is somebody else's, the call gets an assistant message whose id is the call's. A result may replace only an earlier result of the same call.
+- **Which calls are pending.** Those of the last run that have no result, once the run has finished. The reader always works this out from the stream, because the standard makes `pendingToolCallIds` the same list and lets it be absent. A call that an interrupt names in `toolCallId` is not pending: the resume entry answers it. Calls stay pending until the next run starts, so a request that fails loses none.
+- **The page runs its tools itself, after the run.** `await client.run(...)`, then `await Promise.all(selectPendingToolCalls(store).map(registry.run))`, then `client.run(...)` again. Nothing runs by itself.
+- **Every pending call of a page tool is answered in the next request.** These are answers with `error` set: a tool that is not registered, arguments that are not JSON or do not fit `parameters`, a tool that threw, and a call whose tool has not returned when the next request goes out. For a tool that threw, the page gets the error through `reportError` and the agent only "the tool failed". There is no time limit, because a tool may wait for a person. A result that comes after its call was answered is dropped.
+- **What `parameters` may say.** `type` (one or several), `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `minimum`, `maximum` and `pattern`: what the table of `check.ts` can hold. `register` throws for any other keyword that restricts, so no schema is half checked. `format` and descriptions are notes.
 - The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
 - An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through. A family whose `types` is `'all'` looks at every event and does not count as listing one. The run events, `RAW` and `CUSTOM` belong to no family and never warn.
 - A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
@@ -735,10 +749,10 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 |
 | Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 |
-| `chunks.ts` | new | 600 |
+| `chunks.ts` | new | 600. Built: 870 |
 | `json-patch.ts` | 3,635 | 1,500 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 |
-| `tools()` and the registry | new | 1,000 |
+| `tools()` and the registry | new | 1,000. Built: 2,150, of which 1,200 for `tools()` and its selectors |
 | **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **13,700** |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
@@ -759,7 +773,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **Reserve** | | **500** |
 | **Total** | **38,506 and 13,309** | **48,000** |
 
-- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line.
+- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
