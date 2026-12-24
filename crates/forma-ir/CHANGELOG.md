@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- FORMA-509: components that a caller arranges for a request. `walk_children`
+  walks compiled components into one output under one budget
+  (`ArrangementLimits`: bytes, nodes, child positions, rows; depth as a page).
+  A `Component` names its child positions by slot, and where the walk reaches
+  one it opens a keyed list and asks the caller (`ChildPosition`, `Children`).
+  Each component is one keyed row with `data-forma-key`, held to one balanced
+  root element. The caller adds attributes to that root and to the first
+  element with a mark (`Component::attributes`, `Component::marked`), through
+  the walker's attribute writer. `text_slots` reads where a module writes each slot as text
+  (`TextSlot`), and `escape_text` and `escape_attribute` are the walker's
+  escapers. `IrError` gains `NodeLimitExceeded`, `ChildPositionLimitExceeded`,
+  `InvalidChild` and `InvalidChildPosition`. All of it is added: every page
+  renders byte for byte as before (`tests/request_time_tree.rs`), through the
+  same code, and the compiler does not change.
+
 - FORMA-386: add `tests/generated_props.rs`, which compiles `@getforma/compiler` `pagePropsRust` goldens with the real `PageProps` derive and binds them to their TypeScript schemas. Test only; no library change.
 - FORMA-384: optional `json` feature (off by default). `PropsError` implements
   `serde::Serialize` and gains `to_json()`, one line with stable fields: `code`,

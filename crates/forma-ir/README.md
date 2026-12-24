@@ -60,6 +60,46 @@ returns a `WalkFailure` with the counts reached and the component path, the
 islands open where the walk stopped. It catches a panic inside the walk as
 `IrError::Panicked`, while the application unwinds on panic.
 
+### Components arranged for a request
+
+A page is one module. `walk_children` walks several: components that were
+compiled and loaded before the server listens, in an arrangement that the
+caller decides for each request. Each component is written exactly as a page
+is, into one output and under one budget.
+
+```rust
+use forma_ir::{walk_children, ArrangementLimits, Component, SlotData};
+
+// Before the server listens: the modules `card` and `label`, and which slot
+// of the card is its child position.
+let child_slots = [card.slot_id_by_name("child").ok_or("the card has a child")?];
+
+// For each request: which components stand where, and their values.
+let output = walk_children(ArrangementLimits::default(), |root| {
+    let mut outer = Component::new(&card, SlotData::new_from_defaults(&card.slots), "card:1");
+    outer.child_slots = &child_slots;
+    root.component(outer, &mut |_position, children| {
+        let slots = SlotData::new_from_defaults(&label.slots);
+        children.component(Component::new(&label, slots, "label:a"), &mut |_, _| Ok(()))
+    })
+})?;
+// output.html:
+// <!--f:l0--><div data-forma-key="card:1"><!--f:l0--><span data-forma-key="label:a">…</span><!--/f:l0--></div><!--/f:l0-->
+```
+
+The documentation of `walk_children` has this example whole, with its modules
+and its output.
+
+| | |
+|---|---|
+| A child position | A slot that the component writes as text, named in `Component::child_slots`. There the walk writes no text: it opens a keyed list and asks the caller. What the slot holds is handed to the caller and never written. `text_slots(&module)` finds such slots by the names of the component's source, and the elements around them |
+| A component | One row of that list. It must render exactly one element, which carries `key` as `data-forma-key`, then the caller's `attributes`. `marked` gives attributes to the first element of its markup that has a static attribute of a given name. Two components of one position with one key are refused |
+| Limits | `ArrangementLimits`, for the whole arrangement: bytes, nodes, child positions and rows. It nests as deep as a page may: 64 levels. Any error ends the walk, and no HTML is returned |
+| A page | Renders byte for byte as before, through the code it ran before |
+
+`escape_text` and `escape_attribute` are the walker's own escapers, for a caller
+that writes HTML around what the walker gave it.
+
 ## FMIR v3
 
 The `3.2.0` package set implements FMIR v3. Modules carry a 24-byte signature/version/length/CRC
@@ -118,6 +158,7 @@ If you're using Axum, use [`forma-server`](https://crates.io/crates/forma-server
 - URL-bearing attributes are scheme-checked and `on*` handlers dropped, matching `@getforma/core` so SSR and CSR agree
 - Recursion depth limited to 64; list nesting limited to 4 levels
 - Per-render output cap (default 8 MiB) and LIST iteration budget (default 50,000), both configurable via `WalkLimits` — a small module plus a large request array cannot force a multi-gigabyte allocation
+- An arrangement of components has the same two budgets for all of its components together, and one for nodes and one for child positions (`ArrangementLimits`). No string of a request can stand for a child: a child position is a slot, never a text that is looked for in finished HTML
 - Parser rejects declared table counts the section cannot hold, and structurally validates the opcode stream once at load
 - Island props JSON is escaped so it cannot terminate or re-open its `<script>` element — read it with `JSON.parse`, never by string-matching
 - `#![forbid(unsafe_code)]` on the crate root — zero `unsafe` is compiler-enforced, not asserted

@@ -3,7 +3,8 @@
 //! This crate provides the IR parser and native server-side HTML walker.
 //!
 //! Fragment walking is internal; server consumers render the page with
-//! [`walk_to_html`] or [`walk_to_html_counted`]. Neither historical path is public:
+//! [`walk_to_html`] or [`walk_to_html_counted`], and components that they
+//! arrange for a request with [`walk_children`]. Neither historical path is public:
 //!
 //! ```compile_fail
 //! use forma_ir::walk_island;
