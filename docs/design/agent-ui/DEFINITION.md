@@ -289,7 +289,7 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 ## 10. What happens on a mistake
 
 From one mistake at a time in the prototype. "Generator" means `writeCatalog`, and so the build and the check. Its line and column are those of the call that was wrong, such as `keyIn('selectd')`: each call keeps its own stack. A build that bundles `catalog.ts` before running it leads the place back through its source map: ours prints `catalogs/reports/catalog.ts:9:18  SummaryTable: ...`, a syntax error and an error of the author's own code included.
-A message starts with that place, `catalog.ts:9:18: `, and then with the component's name where the generator knows it, `SummaryTable: `. The table leaves both out. `packages/a2ui/tests/build/refusals.test.ts` has every message in full, and `published.test.ts` beside it those about released documents.
+A message starts with that place, `catalog.ts:9:18: `, and then with the component's name where the generator knows it, `SummaryTable: `. The table leaves both out. `packages/a2ui/tests/build/refusals.test.ts` has every message in full, and `published.test.ts` beside it those about released documents. `forma catalog` prints each with a code that [DIAGNOSTICS.md](../../DIAGNOSTICS.md#catalog-diagnostics) explains.
 
 | Mistake | Found by | Says |
 |---|---|---|
@@ -312,6 +312,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 | No view, or no function for an `inPage` value | Generator | `there is no Other.tsx beside the declaration that exports Other` |
 | The files were not generated again, after an edit or after an update of the package | The check, in CI, and `extendSchema` at start. A Forma build cannot meet it | `generated/types.ts is out of date` |
 | A published document changed under its id | Generator (FORMA-503) | `"https://.../v1/catalog.json" is published, and a published catalog never changes: pages in use were built with it. Since published/v1.json, SummaryTable.title.description was "..." and is "...". Give the changed catalog the id "https://.../v2/catalog.json" and keep published/v1.json, or take the change back` |
+| A released document was edited or deleted | `forma catalog check`, which compares `published/` with the last commit (FORMA-504). Nothing else can tell | `published/v1.json was there in commit 3f2a1c9b04de` |
 | Another catalog was released under the version | Generator | `published/v1.json already holds "https://.../reports/v1/catalog.json", and a released document is never replaced. Give this catalog a version that no file there has: "https://.../figures/v2/catalog.json"` |
 | An id without a version | Generator | `the id "https://example.com/reports.json" has no version of the form v1 or v1_0. ...` |
 | A file in `published/` that is no catalog, or has another version's name | Generator | `published/v2.json holds "https://.../v1/catalog.json". A released document is kept under the version of its id: that is published/v1.json` |

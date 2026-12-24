@@ -1,6 +1,7 @@
 // Process control for the commands that execute (plan §4 exec.ts, §10 A2 and
-// "Processes"). Only `verify` uses it today; `check`, `info` and `explain` never
-// reach this module (tests/exec-guard.test.ts).
+// "Processes"). `verify` runs its steps through it, and `catalog` asks git one
+// question at a time (`ask`); `check`, `info` and `explain` never reach this
+// module (tests/exec-guard.test.ts).
 //
 // - Argv arrays only, never `shell: true` (CVE-2024-27980). npm runs as
 //   `process.execPath <npm-cli.js>`, found through npm_execpath, beside node
@@ -126,6 +127,18 @@ type SyncRunner = (command: string, args: string[], options: Record<string, unkn
 
 const defaultRunner: SyncRunner = (command, args, options) =>
   spawnSync(command, args, { encoding: 'utf8', windowsHide: true, ...options }) as SpawnSyncReturns<string>;
+
+/** How long one question to a program may take. */
+const ASK_TIMEOUT_MS = 20_000;
+
+/**
+ * What a program answers to one short, read-only question: its exit status
+ * (null when it was stopped) and what it printed, or null when there is no such program.
+ */
+export function ask(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }): { status: number | null; stdout: string } | null {
+  const { error, status, stdout } = spawnSync(command, args, { ...options, encoding: 'utf8', windowsHide: true, timeout: ASK_TIMEOUT_MS, maxBuffer: OUTPUT_CAP, stdio: ['ignore', 'pipe', 'ignore'] });
+  return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' ? null : { status: error === undefined ? status : null, stdout: stdout ?? '' };
+}
 
 /** The argv that kills a process tree on Windows. */
 export function taskkillArgs(pid: number): string[] {

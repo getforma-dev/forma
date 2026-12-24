@@ -586,6 +586,10 @@ The files are written by the application's own `@getforma/a2ui`, which this
 package does not depend on. Without one the build stops with `BUILD-809`.
 A build without `catalogs` writes what it always did.
 
+`forma catalog build` writes the same files without a build, and `forma catalog check`
+finds what is out of date or changed after its release. Both call
+`runCatalogs(files, { check })` of `@getforma/build/catalogs`.
+
 With forma-server, one route serves the documents:
 
 ```rust

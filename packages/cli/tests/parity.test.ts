@@ -21,7 +21,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = Object.freeze({
 });
 
 /** Commands that are never MCP tools (extend-only): they write or execute, or are the door itself. */
-const NEVER_TOOLS: readonly string[] = ['mcp', 'verify', 'new', 'upgrade', 'dev', 'agents'];
+const NEVER_TOOLS: readonly string[] = ['mcp', 'verify', 'new', 'upgrade', 'dev', 'agents', 'catalog'];
 
 function cliArguments(name: string): string[] {
   const spec = COMMANDS.find((c) => c.mcpTool === name);
