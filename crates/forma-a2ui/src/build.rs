@@ -258,13 +258,12 @@ impl File {
         self.close();
         self.close();
         let numbers = kinds.contains(&Kind::Number);
-        let lists = kinds.iter().filter(|it| matches!(it, Kind::List(_)));
+        let mut lists = kinds.iter().filter(|it| matches!(it, Kind::List(_)));
         // Lists of several kinds are told apart by the check of the surface.
         let any = Kind::List(Box::new(Kind::Json));
-        let list = if lists.clone().count() > 1 {
-            Some(&any)
-        } else {
-            lists.last()
+        let list = match (lists.next(), lists.next()) {
+            (Some(_), Some(_)) => Some(&any),
+            (list, _) => list,
         };
         for kind in kinds.iter().filter(|it| !matches!(it, Kind::List(_))) {
             let from: &[&str] = match kind {

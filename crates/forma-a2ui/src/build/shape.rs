@@ -220,6 +220,8 @@ impl<'a> Shapes<'a> {
                     }
                 }
             }
+            // A map of serde_json keeps the document's order when another crate asks it to.
+            carries.sort();
             let of_event = name.of(action, &path)?;
             self.claim(of_event.clone(), &path)?;
             let mut entries = self.settings(&filled, &of_event, &path, &["new", "user_message"])?;
@@ -236,6 +238,7 @@ impl<'a> Shapes<'a> {
                 settings: entries,
             });
         }
+        carried.sort_by(|one, two| (&one.action, &one.entry).cmp(&(&two.action, &two.entry)));
         self.types.push(Type {
             name,
             called: wire.to_owned(),

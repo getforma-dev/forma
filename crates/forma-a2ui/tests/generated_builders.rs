@@ -142,14 +142,14 @@ fn a_build_script_writes_only_what_changed() {
 
 #[test]
 fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>> {
-    use basic::{call, Button, Column, List, Slider, Text, TextField, TextVariant};
+    use basic::{call, Button, Column, DateTimeInput, List, Slider, Text, TextField, TextVariant};
 
     let catalogs = [catalog(0)];
     let mut built = Surface::new("s", &catalogs)?;
     built
         .add(
             "root",
-            Column::new().children(vec!["rows", "note", "much", "send"]),
+            Column::new().children(vec!["rows", "note", "when", "much", "send"]),
         )?
         .add("rows", List::new().children(path("/rows").each("row")))?
         .add(
@@ -174,6 +174,16 @@ fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>
                         .hidden(false),
                 ),
         )?
+        .add(
+            "when",
+            DateTimeInput::new()
+                .value(path("/at"))
+                .label("Pick-up")
+                .enable_date(true)
+                .enable_time(true)
+                .min("2026-01-01")
+                .max("2026-12-31"),
+        )?
         .add("much", Slider::new().value(0.5).max(1))?
         .add(
             "send",
@@ -191,7 +201,7 @@ fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>
 
     let mut by_hand = Surface::new("s", &catalogs)?;
     by_hand
-        .component("root", "Column", json!({ "children": ["rows", "note", "much", "send"] }))?
+        .component("root", "Column", json!({ "children": ["rows", "note", "when", "much", "send"] }))?
         .component("rows", "List", json!({ "children": { "componentId": "row", "path": "/rows" } }))?
         .component("row", "Text", json!({
             "text": { "@call": "@index", "args": { "offset": 1 } }, "variant": "caption", "weight": 2
@@ -204,6 +214,10 @@ fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>
                 "message": "Say something"
             }],
             "@accessibility": { "label": "Note", "live": "polite", "hidden": false }
+        }))?
+        .component("when", "DateTimeInput", json!({
+            "value": { "@path": "/at" }, "label": "Pick-up", "enableDate": true, "enableTime": true,
+            "min": "2026-01-01", "max": "2026-12-31"
         }))?
         .component("much", "Slider", json!({ "value": 0.5, "max": 1 }))?
         .component("send", "Button", json!({
