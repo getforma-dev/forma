@@ -55,9 +55,13 @@
 //! What a type cannot say is found by [`Surface::add`](crate::Surface::add), before anything is sent: a range, a
 //! format, a list that may not be empty, or a choice that is not between texts.
 //!
-//! Two forms have no builder and take any JSON: an object whose `oneOf` or `anyOf` adds members to those that it
-//! always has, and a type that holds itself and is not one object. A value there cannot hold a path or a call. Write
-//! a component that needs one with [`Surface::component`](crate::Surface::component).
+//! Two forms have no builder and take any JSON: an object whose members depend on a `oneOf`, an `anyOf` or an `if`,
+//! beside those that it always has or beside another such choice, and a type that holds itself and is not one object.
+//! A value there cannot hold a path or a call. Write a component that needs one with
+//! [`Surface::component`](crate::Surface::component).
+//!
+//! A function whose arguments depend on a choice has a method for each that it always has, and `arg(name, value)` for
+//! the others. A component has methods only for the settings that it always has.
 
 mod names;
 mod shape;
@@ -412,7 +416,7 @@ impl File {
                 );
             }
             Form::Function { open: true, .. } => more(
-                "An argument. The catalog does not describe them.",
+                "An argument by its name, for one that has no method here.",
                 "arg(self, name: &str, value: impl Into<a2ui::Dynamic<a2ui::Json>>)",
                 "with(name, value.into())",
             ),

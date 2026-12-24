@@ -119,8 +119,8 @@ struct Members<'a> {
     settings: BTreeMap<String, (&'a Value, String)>,
     required: BTreeSet<String>,
     checks: bool,
-    /// Those of the alternatives of its `oneOf` and `anyOf`.
-    perhaps: Option<Box<Members<'a>>>,
+    /// The names in each of its `oneOf` and `anyOf`, and in what follows its `if`.
+    perhaps: Vec<BTreeSet<&'a str>>,
     /// The definitions that were read into this. Twice adds nothing, and could take forever.
     read: BTreeSet<&'a str>,
 }
@@ -128,15 +128,19 @@ struct Members<'a> {
 impl Members<'_> {
     /// Whether which members there are depends on a choice. No builder can say that.
     fn vary(&self) -> bool {
-        let mut perhaps = self.perhaps.as_deref();
-        while let Some(members) = perhaps {
-            let known = |name: &String| self.settings.contains_key(name);
-            if !members.settings.keys().all(known) {
-                return true;
-            }
-            perhaps = members.perhaps.as_deref();
+        let known =
+            |name: &&str| self.settings.contains_key(*name) || self.required.contains(*name);
+        self.perhaps.iter().any(|names| !names.iter().all(known))
+    }
+
+    /// Whether no type has all of these members. Without one that is always there, one choice is a type of its
+    /// own. Two are not: a value has a part of each.
+    fn open(&self) -> bool {
+        if self.settings.is_empty() {
+            self.perhaps.iter().filter(|it| !it.is_empty()).count() > 1
+        } else {
+            self.vary()
         }
-        false
     }
 }
 
@@ -144,6 +148,8 @@ pub(super) struct Shapes<'a> {
     definitions: Option<&'a Map<String, Value>>,
     /// The kind of each definition that was read. `None` while it is.
     read: BTreeMap<String, Option<Kind>>,
+    /// The objects whose members are being read, with their names. One can hold itself.
+    within: Vec<(&'a Value, Name)>,
     /// Where each Rust name comes from.
     names: BTreeMap<Name, String>,
     pub(super) types: Vec<Type<'a>>,
@@ -159,6 +165,7 @@ impl<'a> Shapes<'a> {
         let mut shapes = Self {
             definitions: document.get("$defs").and_then(Value::as_object),
             read: BTreeMap::new(),
+            within: Vec::new(),
             names: BTreeMap::new(),
             types: Vec::new(),
             bound: BTreeSet::new(),
@@ -283,18 +290,14 @@ impl<'a> Shapes<'a> {
             module: Module::Call,
             ident: named(wire, &path)?,
         };
-        let open = schema.get("properties").is_none();
         let arguments = schema.pointer("/properties/args");
         let mut members = Members::default();
         if let Some(arguments) = arguments {
             self.gather(arguments, &format!("{path}/properties/args"), &mut members);
         }
-        let settings = self.settings(
-            &members,
-            &name,
-            &format!("{path}/properties/args"),
-            &["new"],
-        )?;
+        let open = schema.get("properties").is_none() || members.vary();
+        let taken: &[&str] = if open { &["new", "arg"] } else { &["new"] };
+        let settings = self.settings(&members, &name, &format!("{path}/properties/args"), taken)?;
         self.types.push(Type {
             name,
             called: wire.to_owned(),
@@ -348,8 +351,12 @@ impl<'a> Shapes<'a> {
         {
             self.gather(part, &format!("{path}/allOf/{at}"), into);
         }
-        for part in alternatives(schema).flat_map(|(_, all)| all) {
-            self.gather(part, path, into.perhaps.get_or_insert_default());
+        for choice in choices_of_members(schema) {
+            let (mut names, mut read) = (BTreeSet::new(), BTreeSet::new());
+            for part in choice {
+                self.names_in(part, &mut names, &mut read);
+            }
+            into.perhaps.push(names);
         }
         // A catalog in which one of these leads back to itself was refused before.
         match schema.get("$ref").and_then(Value::as_str) {
@@ -365,6 +372,34 @@ impl<'a> Shapes<'a> {
                 }
             }
             None => {}
+        }
+    }
+
+    /// Every name that a schema has for a member, wherever in it that stands.
+    fn names_in(
+        &self,
+        schema: &'a Value,
+        names: &mut BTreeSet<&'a str>,
+        read: &mut BTreeSet<&'a str>,
+    ) {
+        let properties = schema.get("properties").and_then(Value::as_object);
+        let properties = properties.into_iter().flatten();
+        let there = properties.filter(|(_, setting)| **setting != Value::Bool(false));
+        names.extend(there.map(|(name, _)| name.as_str()));
+        let required = schema.get("required").and_then(Value::as_array);
+        names.extend(required.into_iter().flatten().filter_map(Value::as_str));
+        let parts = schema.get("allOf").and_then(Value::as_array);
+        for part in choices_of_members(schema)
+            .chain([parts.into_iter().flatten().collect()])
+            .flatten()
+        {
+            self.names_in(part, names, read);
+        }
+        let name = reference(schema).and_then(|it| it.strip_prefix("#/$defs/"));
+        if let Some((name, schema)) = name.and_then(|it| self.definitions?.get_key_value(it)) {
+            if read.insert(name) {
+                self.names_in(schema, names, read);
+            }
         }
     }
 
@@ -417,15 +452,21 @@ impl<'a> Shapes<'a> {
         if let Some(common) = reference(schema).and_then(standard) {
             return Ok(common_type(common));
         }
+        let members = self.members(schema, path);
+        if members.open() {
+            return Ok(Kind::Json);
+        }
         if let Some(definition) = alias(schema) {
             return self.definition(definition);
         }
-        if let Some(object) = self.object(schema, path) {
-            if object.vary() {
-                return Ok(Kind::Json);
+        if !members.settings.is_empty() {
+            if let Some((_, name)) = self.within.iter().find(|(it, _)| std::ptr::eq(*it, schema)) {
+                return Ok(Kind::Own(name.clone()));
             }
             self.claim(name.clone(), path)?;
-            let settings = self.settings(&object, name, path, &["new"])?;
+            self.within.push((schema, name.clone()));
+            let settings = self.settings(&members, name, path, &["new"])?;
+            self.within.pop();
             self.types.push(Type {
                 name: name.clone(),
                 called: path.to_owned(),
@@ -481,11 +522,13 @@ impl<'a> Shapes<'a> {
         })
     }
 
-    /// The members of a schema that is an object with names of its own.
-    fn object(&self, schema: &'a Value, path: &str) -> Option<Members<'a>> {
+    /// The members of a value of this schema. One of a list of choices has none.
+    fn members(&self, schema: &'a Value, path: &str) -> Members<'a> {
         let mut members = Members::default();
-        self.gather(schema, path, &mut members);
-        (!members.settings.is_empty() && choices(schema).is_none()).then_some(members)
+        if choices(schema).is_none() {
+            self.gather(schema, path, &mut members);
+        }
+        members
     }
 
     fn definition(&mut self, wire: &str) -> Read<Kind> {
@@ -504,13 +547,17 @@ impl<'a> Shapes<'a> {
                 if let Some(other) = alias(schema) {
                     return self.definition(other);
                 }
-                let object = self.object(schema, &path).filter(|it| !it.vary());
-                return Ok(object.map_or(Kind::Json, |_| Kind::Own(name)));
+                let members = self.members(schema, &path);
+                let object = !members.settings.is_empty() && !members.open();
+                return Ok(if object { Kind::Own(name) } else { Kind::Json });
             }
             None => {}
         }
         self.read.insert(wire.clone(), None);
+        // Its types are its own, whatever refers to it.
+        let outside = std::mem::take(&mut self.within);
         let kind = self.kind(schema, &name, &path)?;
+        self.within = outside;
         self.read.insert(wire.clone(), Some(kind.clone()));
         Ok(kind)
     }
@@ -681,13 +728,24 @@ fn reference(schema: &Value) -> Option<&str> {
     schema.get("$ref").and_then(Value::as_str)
 }
 
-/// The definition that a schema is, when nothing beside the reference can add a member to it.
+/// The definition that a schema is, when nothing beside the reference has a member that is always there.
+/// [`Members::open`] tells of the others.
 fn alias(schema: &Value) -> Option<&str> {
     let more = ["properties", "required", "allOf"];
     if more.iter().any(|keyword| schema.get(keyword).is_some()) {
         return None;
     }
     reference(schema)?.strip_prefix("#/$defs/")
+}
+
+/// The schemas of which some hold for a value: each list of them, and the two sides of an `if`.
+fn choices_of_members(schema: &Value) -> impl Iterator<Item = Vec<&Value>> {
+    let sides: Vec<&Value> = ["then", "else"]
+        .iter()
+        .filter_map(|it| schema.get(it))
+        .collect();
+    let lists = alternatives(schema).map(|(_, all)| all.iter().collect());
+    lists.chain((!sides.is_empty()).then_some(sides))
 }
 
 fn alternatives(schema: &Value) -> impl Iterator<Item = (&'static str, &Vec<Value>)> {

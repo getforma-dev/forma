@@ -610,9 +610,105 @@ fn an_object_has_every_member_that_its_catalog_gives_it() {
         sent(new().either(FormsEither::new().b("x")), "either"),
         json!({ "b": "x" })
     );
-    // No builder says that a member comes with another, so all of them can be written.
-    let varies = json!({ "kind": "x", "b": "y" });
-    assert_eq!(sent(new().varies(varies.clone()), "varies"), varies);
+    // What only narrows a member that is there leaves the type as it is.
+    let bounded = names::Common::new().weight(2);
+    assert_eq!(
+        sent(new().bounded(bounded), "bounded"),
+        json!({ "weight": 2 })
+    );
+    // A type that holds itself and asks more of the one inside.
+    let inner = names::ChainNext::new().text("b");
+    let inner = names::ChainNext::new().text("a").next(inner);
+    assert_eq!(
+        sent(new().chain(names::Chain::new().next(inner)), "chain"),
+        json!({ "next": { "text": "a", "next": { "text": "b" } } })
+    );
+    // The same as the arguments of a function, whose types stand elsewhere in the file.
+    let inner = names::StepsNext::new().text("b");
+    let inner = names::call::WalkNext::new()
+        .text("a")
+        .side(names::Steps::new().next(inner));
+    let walk = names::call::Walk::new().next(inner);
+    let text = one(2, |it| it.add("root", names::String_::new().text(walk)));
+    assert_eq!(
+        text["text"]["args"],
+        json!({ "next": { "text": "a", "side": { "next": { "text": "b" } } } })
+    );
+}
+
+#[test]
+fn a_setting_whose_members_depend_on_a_choice_takes_every_value_that_its_catalog_allows() {
+    use names::Forms;
+    type Set = fn(Forms, Value) -> Forms;
+    let forms: [(&str, Set, Value, Value); 6] = [
+        // The setting, how it is given, what its type alone could write, and what is allowed.
+        (
+            "varies",
+            |it, value| it.varies(value),
+            json!({ "kind": "x" }),
+            json!({ "kind": "x", "b": "y" }),
+        ),
+        (
+            "referred",
+            |it, value| it.referred(value),
+            json!({ "weight": 1 }),
+            json!({ "weight": 1, "a": "x" }),
+        ),
+        (
+            "either_of_two",
+            |it, value| it.either_of_two(value),
+            json!({ "weight": 1 }),
+            json!({ "weight": 1, "a": "x", "b": "y" }),
+        ),
+        (
+            "two_choices",
+            |it, value| it.two_choices(value),
+            json!({ "left": "x" }),
+            json!({ "left": "x", "b": "y" }),
+        ),
+        (
+            "unnamed",
+            |it, value| it.unnamed(value),
+            json!({ "weight": 1 }),
+            json!({ "weight": 1, "b": 2 }),
+        ),
+        (
+            "branched",
+            |it, value| it.branched(value),
+            json!({ "weight": 1 }),
+            json!({ "weight": 1, "a": "x" }),
+        ),
+    ];
+    let catalogs = every();
+    for (setting, set, short, whole) in forms {
+        let mut surface = Surface::new("s", &catalogs).expect("a surface");
+        let refused = surface.add("root", set(Forms::new(), short)).err();
+        let refused = refused.unwrap_or_else(|| panic!("{setting} needs more"));
+        assert!(
+            refused[0].path.contains(setting),
+            "{setting}: {}",
+            refused[0].path
+        );
+        let sent = one(2, |it| it.add("root", set(Forms::new(), whole.clone())));
+        assert_eq!(sent[setting], whole);
+    }
+}
+
+#[test]
+fn a_function_whose_arguments_depend_on_a_choice_takes_each_of_them() {
+    use names::{call::Pick, String_};
+    let catalogs = every();
+    let mut surface = Surface::new("s", &catalogs).expect("a surface");
+    let short = surface.add("root", String_::new().text(Pick::new().k("x")));
+    let refused = short.expect_err("it needs one more");
+    assert_eq!(refused[0].path, "/components/0/text/args");
+    // Its own argument `arg` keeps a method beside the one for the others.
+    let call = Pick::new().k("x").arg_("y").arg("a", "z");
+    let sent = one(2, |it| it.add("root", String_::new().text(call)));
+    assert_eq!(
+        sent["text"]["args"],
+        json!({ "k": "x", "arg": "y", "a": "z" })
+    );
 }
 
 #[test]

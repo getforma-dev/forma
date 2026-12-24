@@ -98,6 +98,13 @@
         "one": { "type": "object", "oneOf": [{ "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false }, { "type": "object", "properties": { "b": { "type": "string" } }, "required": ["b"], "additionalProperties": false }] },
         "varies": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"], "anyOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] },
         "either": { "type": "object", "properties": { "a": { "type": "string" }, "b": { "type": "string" } }, "anyOf": [{ "required": ["a"] }, { "required": ["b"] }] },
+        "referred": { "$ref": "#/$defs/Common", "oneOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] },
+        "either_of_two": { "$ref": "#/$defs/Common", "anyOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] },
+        "two_choices": { "$ref": "#/$defs/Side", "anyOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] },
+        "unnamed": { "$ref": "#/$defs/Common", "oneOf": [{ "required": ["a"] }, { "required": ["b"] }] },
+        "branched": { "$ref": "#/$defs/Common", "if": { "properties": { "weight": { "const": 1 } } }, "then": { "properties": { "a": { "type": "string" } }, "required": ["a"] } },
+        "bounded": { "$ref": "#/$defs/Common", "anyOf": [{ "properties": { "weight": { "const": 1 } } }, { "properties": { "weight": { "const": 2 } } }] },
+        "chain": { "$ref": "#/$defs/Chain" },
         "ts": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/T" } }, { "type": "string" }] },
         "ns": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/N" } }, { "type": "boolean" }] },
         "called": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "$ref": "common_types.json#/$defs/FunctionCall" }] },
@@ -126,6 +133,18 @@
       "properties": { "@call": { "const": "now" } }, "required": ["@call"]
     },
     "free": { "returnType": "any" },
+    "walk": {
+      "type": "object", "returnType": "string",
+      "properties": { "@call": { "const": "walk" }, "args": { "$ref": "#/$defs/Steps", "required": ["next"] } },
+      "required": ["@call", "args"]
+    },
+    "pick": {
+      "type": "object", "returnType": "string",
+      "properties": { "@call": { "const": "pick" }, "args": { "type": "object", "properties": {
+        "k": { "type": "string" }, "arg": { "type": "string" }
+      }, "required": ["k"], "oneOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] } },
+      "required": ["@call", "args"]
+    },
     "secret": {
       "type": "object", "returnType": "string", "allowedCallers": "agentOnly",
       "properties": { "@call": { "const": "secret" }, "args": { "type": "object" } }, "required": ["@call"]
@@ -137,6 +156,9 @@
     "N": { "type": "string", "enum": ["one", "two"] },
     "Also": { "$ref": "#/$defs/Both" },
     "Both": { "allOf": [{ "$ref": "#/$defs/Common" }, { "type": "object", "properties": { "more": { "type": "array", "items": { "$ref": "#/$defs/Also" } } } }] },
+    "Side": { "type": "object", "oneOf": [{ "properties": { "left": { "type": "string" } }, "required": ["left"] }, { "properties": { "right": { "type": "string" } }, "required": ["right"] }] },
+    "Chain": { "type": "object", "properties": { "text": { "type": "string" }, "next": { "$ref": "#/$defs/Chain", "required": ["text"] } } },
+    "Steps": { "type": "object", "properties": { "text": { "type": "string" }, "next": { "$ref": "#/$defs/Steps", "required": ["text"] }, "side": { "$ref": "#/$defs/Steps" } } },
     "Common": { "type": "object", "properties": { "weight": { "type": "number" } }, "required": ["weight"] },
     "Menu": { "type": "object", "properties": { "text": { "type": "string" }, "more": { "type": "array", "items": { "$ref": "#/$defs/Menu" } } }, "required": ["text"] }
   }

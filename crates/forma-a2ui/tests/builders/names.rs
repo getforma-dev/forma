@@ -42,6 +42,92 @@ mod builders {
         }
     }
 
+    /// What stands at `/$defs/Chain` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct Chain(a2ui::Settings);
+
+    impl Chain {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl Chain {
+        /// The setting `next`.
+        pub fn next(self, value: impl Into<ChainNext>) -> Self {
+            Self(self.0.with("next", value.into()))
+        }
+
+        /// The setting `text`.
+        pub fn text(self, value: impl Into<String>) -> Self {
+            Self(self.0.with("text", value.into()))
+        }
+    }
+
+    impl From<Chain> for a2ui::Value {
+        fn from(value: Chain) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/$defs/Chain/properties/next` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct ChainNext<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl ChainNext<missing::Text> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> ChainNext<R1> {
+        /// The setting `text`.
+        ///
+        /// Required.
+        pub fn text(self, value: impl Into<String>) -> ChainNext<a2ui::Set> {
+            ChainNext(self.0.with("text", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `next`.
+        pub fn next(self, value: impl Into<ChainNext>) -> Self {
+            Self(self.0.with("next", value.into()), self.1)
+        }
+    }
+
+    impl From<ChainNext> for a2ui::Value {
+        fn from(value: ChainNext) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/$defs/Common` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct Common<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl Common<missing::Weight> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> Common<R1> {
+        /// The setting `weight`.
+        ///
+        /// Required.
+        pub fn weight(self, value: impl Into<a2ui::Number>) -> Common<a2ui::Set> {
+            Common(self.0.with("weight", value.into()), a2ui::PhantomData)
+        }
+    }
+
+    impl From<Common> for a2ui::Value {
+        fn from(value: Common) -> Self {
+            value.0.into()
+        }
+    }
+
     /// The component `Debug`.
     #[derive(Debug, Clone)]
     pub struct Debug(a2ui::Settings);
@@ -147,14 +233,34 @@ mod builders {
             Self(self.0.with("both", value.into()))
         }
 
+        /// The setting `bounded`.
+        pub fn bounded(self, value: impl Into<Common>) -> Self {
+            Self(self.0.with("bounded", value.into()))
+        }
+
+        /// The setting `branched`.
+        pub fn branched(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("branched", value.into()))
+        }
+
         /// The setting `called`.
         pub fn called(self, value: impl Into<FormsCalled>) -> Self {
             Self(self.0.with("called", value.into()))
         }
 
+        /// The setting `chain`.
+        pub fn chain(self, value: impl Into<Chain>) -> Self {
+            Self(self.0.with("chain", value.into()))
+        }
+
         /// The setting `either`.
         pub fn either(self, value: impl Into<FormsEither>) -> Self {
             Self(self.0.with("either", value.into()))
+        }
+
+        /// The setting `either_of_two`.
+        pub fn either_of_two(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("either_of_two", value.into()))
         }
 
         /// The setting `extended`.
@@ -179,6 +285,11 @@ mod builders {
             Self(self.0.with("one", value.into()))
         }
 
+        /// The setting `referred`.
+        pub fn referred(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("referred", value.into()))
+        }
+
         /// The setting `told`.
         pub fn told(self, value: impl Into<a2ui::Dynamic<a2ui::Accessibility>>) -> Self {
             Self(self.0.with("told", value.into()))
@@ -187,6 +298,16 @@ mod builders {
         /// The setting `ts`.
         pub fn ts(self, value: impl Into<FormsTs>) -> Self {
             Self(self.0.with("ts", value.into()))
+        }
+
+        /// The setting `two_choices`.
+        pub fn two_choices(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("two_choices", value.into()))
+        }
+
+        /// The setting `unnamed`.
+        pub fn unnamed(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("unnamed", value.into()))
         }
 
         /// The setting `varies`.
@@ -1698,6 +1819,76 @@ mod builders {
         }
     }
 
+    /// What stands at `/$defs/Steps` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct Steps(a2ui::Settings);
+
+    impl Steps {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl Steps {
+        /// The setting `next`.
+        pub fn next(self, value: impl Into<StepsNext>) -> Self {
+            Self(self.0.with("next", value.into()))
+        }
+
+        /// The setting `side`.
+        pub fn side(self, value: impl Into<Steps>) -> Self {
+            Self(self.0.with("side", value.into()))
+        }
+
+        /// The setting `text`.
+        pub fn text(self, value: impl Into<String>) -> Self {
+            Self(self.0.with("text", value.into()))
+        }
+    }
+
+    impl From<Steps> for a2ui::Value {
+        fn from(value: Steps) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/$defs/Steps/properties/next` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct StepsNext<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl StepsNext<missing::Text> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> StepsNext<R1> {
+        /// The setting `text`.
+        ///
+        /// Required.
+        pub fn text(self, value: impl Into<String>) -> StepsNext<a2ui::Set> {
+            StepsNext(self.0.with("text", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `next`.
+        pub fn next(self, value: impl Into<StepsNext>) -> Self {
+            Self(self.0.with("next", value.into()), self.1)
+        }
+
+        /// The setting `side`.
+        pub fn side(self, value: impl Into<Steps>) -> Self {
+            Self(self.0.with("side", value.into()), self.1)
+        }
+    }
+
+    impl From<StepsNext> for a2ui::Value {
+        fn from(value: StepsNext) -> Self {
+            value.0.into()
+        }
+    }
+
     /// The component `string`.
     #[derive(Debug, Clone)]
     pub struct String_(a2ui::Settings);
@@ -1789,7 +1980,7 @@ mod builders {
         }
 
         impl Free {
-            /// An argument. The catalog does not describe them.
+            /// An argument by its name, for one that has no method here.
             pub fn arg(self, name: &str, value: impl Into<a2ui::Dynamic<a2ui::Json>>) -> Self {
                 Self(self.0.with(name, value.into()))
             }
@@ -1851,6 +2042,114 @@ mod builders {
         impl a2ui::Function for Now {
             fn call(self) -> a2ui::Call {
                 a2ui::Call::new(CATALOG_ID, "now", None)
+            }
+        }
+
+        /// A call of the function `pick`.
+        #[derive(Debug, Clone)]
+        pub struct Pick<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+        impl Pick<missing::K> {
+            /// With its required settings still to be given.
+            pub fn new() -> Self {
+                Self(a2ui::Settings::new(), a2ui::PhantomData)
+            }
+        }
+
+        impl<R1> Pick<R1> {
+            /// The setting `k`.
+            ///
+            /// Required.
+            pub fn k(self, value: impl Into<String>) -> Pick<a2ui::Set> {
+                Pick(self.0.with("k", value.into()), a2ui::PhantomData)
+            }
+
+            /// The setting `arg`.
+            pub fn arg_(self, value: impl Into<String>) -> Self {
+                Self(self.0.with("arg", value.into()), self.1)
+            }
+
+            /// An argument by its name, for one that has no method here.
+            pub fn arg(self, name: &str, value: impl Into<a2ui::Dynamic<a2ui::Json>>) -> Self {
+                Self(self.0.with(name, value.into()), self.1)
+            }
+        }
+
+        impl a2ui::Function for Pick {
+            fn call(self) -> a2ui::Call {
+                a2ui::Call::new(CATALOG_ID, "pick", Some(self.0))
+            }
+        }
+
+        /// A call of the function `walk`.
+        #[derive(Debug, Clone)]
+        pub struct Walk<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+        impl Walk<missing::Next> {
+            /// With its required settings still to be given.
+            pub fn new() -> Self {
+                Self(a2ui::Settings::new(), a2ui::PhantomData)
+            }
+        }
+
+        impl<R1> Walk<R1> {
+            /// The setting `next`.
+            ///
+            /// Required.
+            pub fn next(self, value: impl Into<WalkNext>) -> Walk<a2ui::Set> {
+                Walk(self.0.with("next", value.into()), a2ui::PhantomData)
+            }
+
+            /// The setting `side`.
+            pub fn side(self, value: impl Into<super::Steps>) -> Self {
+                Self(self.0.with("side", value.into()), self.1)
+            }
+
+            /// The setting `text`.
+            pub fn text(self, value: impl Into<String>) -> Self {
+                Self(self.0.with("text", value.into()), self.1)
+            }
+        }
+
+        impl a2ui::Function for Walk {
+            fn call(self) -> a2ui::Call {
+                a2ui::Call::new(CATALOG_ID, "walk", Some(self.0))
+            }
+        }
+
+        /// What stands at `/$defs/Steps/properties/next` in the catalog.
+        #[derive(Debug, Clone)]
+        pub struct WalkNext<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+        impl WalkNext<missing::Text> {
+            /// With its required settings still to be given.
+            pub fn new() -> Self {
+                Self(a2ui::Settings::new(), a2ui::PhantomData)
+            }
+        }
+
+        impl<R1> WalkNext<R1> {
+            /// The setting `text`.
+            ///
+            /// Required.
+            pub fn text(self, value: impl Into<String>) -> WalkNext<a2ui::Set> {
+                WalkNext(self.0.with("text", value.into()), a2ui::PhantomData)
+            }
+
+            /// The setting `next`.
+            pub fn next(self, value: impl Into<WalkNext>) -> Self {
+                Self(self.0.with("next", value.into()), self.1)
+            }
+
+            /// The setting `side`.
+            pub fn side(self, value: impl Into<super::Steps>) -> Self {
+                Self(self.0.with("side", value.into()), self.1)
+            }
+        }
+
+        impl From<WalkNext> for a2ui::Value {
+            fn from(value: WalkNext) -> Self {
+                value.0.into()
             }
         }
     }
@@ -1920,6 +2219,10 @@ mod builders {
         /// `m`.
         #[derive(Debug, Clone)]
         pub enum M {}
+
+        /// `next`.
+        #[derive(Debug, Clone)]
+        pub enum Next {}
 
         /// `of`.
         #[derive(Debug, Clone)]
