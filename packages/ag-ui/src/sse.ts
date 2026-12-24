@@ -1,4 +1,4 @@
-import { LimitError, type Limits } from './limits.js';
+import { keepWithin, type Limits } from './limits.js';
 
 const LF = 10;
 const CR = 13;
@@ -48,17 +48,15 @@ export class SseDecoder {
   }
 
   private append(bytes: Uint8Array, more: boolean): void {
-    const { maxLineBytes, maxBufferedBytes } = this.limits;
     this.lineBytes += bytes.length;
-    if (this.lineBytes > maxLineBytes) throw new LimitError('maxLineBytes', maxLineBytes);
+    keepWithin(this.limits, 'maxLineBytes', this.lineBytes);
     // Only what is held: how much comes in one chunk is the browser's choice, not the sender's.
-    if (this.lineBytes + this.dataBytes > maxBufferedBytes) throw new LimitError('maxBufferedBytes', maxBufferedBytes);
+    keepWithin(this.limits, 'maxBufferedBytes', this.lineBytes + this.dataBytes);
     this.line += this.text.decode(bytes, { stream: more });
   }
 
   /** Reads the finished line. Gives the event's data when the line is the blank one that ends an event. */
   private endLine(): string | undefined {
-    const { maxEventBytes } = this.limits;
     let { line, lineBytes } = this;
     this.line = '';
     this.lineBytes = 0;
@@ -77,7 +75,7 @@ export class SseDecoder {
     const field = /^data(?:$|: ?)/.exec(line)?.[0];
     if (field === undefined) return undefined;
     this.dataBytes += lineBytes - field.length + (this.data.length > 0 ? 1 : 0);
-    if (this.dataBytes > maxEventBytes) throw new LimitError('maxEventBytes', maxEventBytes);
+    keepWithin(this.limits, 'maxEventBytes', this.dataBytes);
     this.data.push(line.slice(field.length));
     return undefined;
   }

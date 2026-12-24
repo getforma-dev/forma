@@ -56,6 +56,11 @@ export class LimitError extends ReaderError {
   }
 }
 
+/** Throws once `value` is over the cap of that name. */
+export function keepWithin<Name extends keyof Limits>(limits: Pick<Limits, Name>, name: Name, value: number): void {
+  if (value > limits[name]) throw new LimitError(name, limits[name]);
+}
+
 /** The defaults with the application's numbers. Throws on one that would remove its cap. */
 export function resolveLimits(changes?: Partial<Limits>): Limits {
   const limits = { ...DEFAULTS, ...changes };

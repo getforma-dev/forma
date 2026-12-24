@@ -2,7 +2,7 @@ import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
 import { ReaderError } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
-import { LimitError, resolveLimits, type Limits } from './limits.js';
+import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
@@ -163,12 +163,12 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
 
     for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
       bytes += chunk.length;
-      if (bytes > limits.maxResponseBytes) throw new LimitError('maxResponseBytes', limits.maxResponseBytes);
+      keepWithin(limits, 'maxResponseBytes', bytes);
       safely(() => hooks.onBytes?.(bytes));
       for (const data of decoder.push(chunk)) {
         // Ended with an event left unread, which may have changed how the run ended.
         if (signal.aborted) return { status: 'truncated' };
-        if (++events > limits.maxResponseEvents) throw new LimitError('maxResponseEvents', limits.maxResponseEvents);
+        keepWithin(limits, 'maxResponseEvents', ++events);
         receive(data);
         if (isTurnDue()) await giveTurn();
       }

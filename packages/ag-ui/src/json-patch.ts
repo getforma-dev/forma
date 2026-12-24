@@ -1,5 +1,5 @@
 import type { JsonPatchOperation } from './generated/types.js';
-import { LimitError, nestsDeeper, type Limits } from './limits.js';
+import { LimitError, keepWithin, nestsDeeper, type Limits } from './limits.js';
 
 type Container = Record<string, unknown>;
 type PatchLimits = Pick<Limits, 'maxPatchOperations' | 'maxPatchedValues' | 'maxJsonDepth'>;
@@ -41,23 +41,22 @@ export function equal(a: unknown, b: unknown): boolean {
  * and before the work does, because a `copy` over the last one takes no more room but as much time.
  */
 export function applyPatch(document: unknown, patch: readonly JsonPatchOperation[], limits: PatchLimits, sizes: DocumentSizes = new WeakMap()): PatchResult {
-  const { maxPatchOperations, maxPatchedValues, maxJsonDepth } = limits;
-  if (patch.length > maxPatchOperations) throw new LimitError('maxPatchOperations', maxPatchOperations);
-  let room = maxPatchedValues;
-  let work = maxPatchedValues * WORK;
+  keepWithin(limits, 'maxPatchOperations', patch.length);
+  /** How many values the document holds. */
+  let held = 0;
+  /** How many the patch walked through. */
+  let work = 0;
 
-  /** What a removed value took is given back to the room, never to the work. */
-  const useRoom = (size: number): void => {
-    if ((room -= size) < 0) throw new LimitError('maxPatchedValues', maxPatchedValues);
-  };
+  const grow = (size: number): void => keepWithin(limits, 'maxPatchedValues', held += size);
   const spend = (size: number): number => {
-    if ((work -= size) < 0) throw new LimitError('maxPatchedValues', maxPatchedValues);
+    work += size;
+    keepWithin(limits, 'maxPatchedValues', work / WORK);
     return size;
   };
   /** The size of a value that an operation is about to walk through. */
   const measure = (value: unknown): number => spend(count(value));
 
-  useRoom(sizes.get(document as object) ?? measure(document));
+  grow(sizes.get(document as object) ?? measure(document));
   // The document sits under the empty key, so the empty pointer is a place like any other.
   const root: Container = { '': document };
   /** The containers this patch made, which it may change. What holds one is one itself. */
@@ -99,10 +98,10 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
   const insert = (pointer: string, value: unknown, needsRoom: boolean, replacing = false): void => {
     const [holder, key] = locate(pointer, replacing ? 'change' : 'add');
     const size = measure(value);
-    if (nestsDeeper(value, maxJsonDepth - pointer.split('/').length + 1)) throw new LimitError('maxJsonDepth', maxJsonDepth);
+    if (nestsDeeper(value, limits.maxJsonDepth - pointer.split('/').length + 1)) throw new LimitError('maxJsonDepth', limits.maxJsonDepth);
     const inserts = Array.isArray(holder) && !replacing;
-    if (!inserts && Object.hasOwn(holder, key)) room += count(holder[key]);
-    if (needsRoom) useRoom(size);
+    if (!inserts && Object.hasOwn(holder, key)) held -= count(holder[key]);
+    if (needsRoom) grow(size);
     if (inserts) holder.splice(Number(key), 0, value);
     else holder[key] = value;
   };
@@ -129,7 +128,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
         const value = read(operation.from);
         share(value);
         insert(path, value, true);
-      } else if (op === 'remove') room += count(take(path));
+      } else if (op === 'remove') held -= count(take(path));
       else if (op === 'test') {
         const value = read(path);
         measure(value);
@@ -143,6 +142,6 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     throw error;
   }
   const value = root[''];
-  if (isContainer(value)) sizes.set(value, maxPatchedValues - room);
+  if (isContainer(value)) sizes.set(value, held);
   return { applied: true, value };
 }
