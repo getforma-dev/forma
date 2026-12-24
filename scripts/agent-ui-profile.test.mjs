@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  answerFor, checkProfile, expectedCounts, firstPending, generatedFiles, judgeRun, readProfile, readUpstream, resolveProfile, staleFiles, suitesFor,
+  answerFor, checkProfile, expectedCounts, firstPending, fitProfile, generatedFiles, judgeRun, readProfile, readUpstream, resolveProfile, staleFiles, suitesFor,
 } from './agent-ui-profile.mjs';
 
 const profile = readProfile();
@@ -51,6 +51,24 @@ test('what a gate must print', () => {
     'G2 engine 688/128/267', 'G2 validator 404/123/98',
     'adapter renderer 43/1/20', 'catalogs validator 13/0/15',
   ]);
+});
+
+test('fitting to a newer upstream changes the counts, takes out what is gone, and leaves what a person decides', () => {
+  assert.deepEqual(fitProfile(profile, upstream), { changes: [], profile });
+  const gone = 'test_v10_get_renderer_capabilities';
+  const newer = { ...upstream, suites: new Map(upstream.suites) };
+  newer.suites.set(PROCESSOR, [...upstream.suites.get(PROCESSOR).filter(({ name }) => name !== gone), { name: 'one', action: 'process_messages' }, { name: 'two', action: 'process_messages' }]);
+  newer.suites.delete('conformance/core/add_catalog.yaml');
+  newer.suites.set('conformance/core/planted.yaml', [{ name: 'three' }]);
+  const now = upstream.suites.get(PROCESSOR).length;
+  const { changes, profile: fitted } = fitProfile(profile, newer);
+  assert.deepEqual([...changes].sort(), [
+    `a2ui-catalog-agreement: ${PROCESSOR} has no case '${gone}' any more`,
+    `a2ui-server-scope: ${PROCESSOR} has no case '${gone}' any more`,
+    'conformance/core/add_catalog.yaml: upstream has no such suite any more',
+    `${PROCESSOR}: ${now} cases before, ${now + 1} now`,
+  ]);
+  assert.deepEqual(checkProfile(fitted, newer), ['conformance/core/planted.yaml: an upstream suite with no entry in the profile']);
 });
 
 // ---------------------------------------------------------------- each fault goes red
