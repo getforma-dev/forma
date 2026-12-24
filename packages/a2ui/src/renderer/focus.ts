@@ -37,11 +37,19 @@ interface Scrolled { readonly mark: Mark; top: number; left: number }
 /** What a full paint takes along from the drawing before it. */
 export interface Kept { readonly at: At | undefined; readonly scrolled: ReadonlyMap<Element, Scrolled> }
 
+const hasFocus = (element: Element): boolean => (element.getRootNode() as Document | ShadowRoot).activeElement === element;
+
 /** Gives the focus to something that takes none by itself, for as long as it is there. With a `tabindex` that stayed, each later click in it would do the same. */
 export function rest(element: HTMLElement, options?: FocusOptions): void {
   if (!element.hasAttribute('tabindex')) {
     element.tabIndex = -1;
-    element.addEventListener('blur', () => element.removeAttribute('tabindex'), { once: true });
+    // A list that moves it takes the focus away for a moment, and the kernel gives it back at once.
+    const look = (): void => queueMicrotask(() => {
+      if (hasFocus(element)) return;
+      element.removeAttribute('tabindex');
+      element.removeEventListener('blur', look);
+    });
+    element.addEventListener('blur', look);
   }
   element.focus(options);
 }
@@ -146,7 +154,8 @@ export function keepFocus({ owners }: View, frame: HTMLElement, kept?: Kept): { 
 
   /** A browser forgets how far a box was scrolled that is taken off the page, also when it is put back. */
   const scrollAgain = (isMoved: (element: Element) => boolean): void => {
-    for (const [element, known] of scrolled) {
+    // A copy: what is found again goes back in.
+    for (const [element, known] of [...scrolled]) {
       if (!isMoved(element)) continue;
       const now = element.isConnected ? element : again(known.mark);
       scrolled.delete(element);

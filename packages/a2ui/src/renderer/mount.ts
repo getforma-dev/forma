@@ -3,7 +3,7 @@ import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
-import { calm, createNews, hasNew, type News } from './announce.js';
+import { calm, createVoice, hasNew, type Voice } from './announce.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
@@ -22,21 +22,19 @@ export interface SurfaceView {
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
-  const news = createNews(options.label ?? LABEL);
-  const { leave: _, ...view } = mount(surface, host, options, news);
-  surface.onDisposed(news.stop);
-  return { ...view, dispose() { news.stop(); view.dispose(); } };
+  const { leave: _, ...view } = mount(surface, host, options, createVoice(options.label ?? LABEL));
+  return view;
 }
 
 const LABEL = 'Assistant';
 
 /** `leave` gives what the next drawing of the same surface needs, as `kept`. */
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = LABEL, idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, news: News, kept?: Kept): SurfaceView & { leave(): Kept } {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = LABEL, idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, kept?: Kept): SurfaceView & { leave(): Kept } {
   return createRoot(end => untrack(() => {
     const view = createView(surface, idPrefix, { ...options, label });
     let gone = false;
     const { element, content } = frame(surface.id, label);
-    const regions = calm(view.regions);
+    const regions = calm(view.regions, (words, how) => voice.say(element, words, how));
     const focus = keepFocus(view, element, kept);
     /** What a person does is no news to them. */
     let isTheirs = false;
@@ -47,7 +45,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const changed = new MutationObserver(changes => {
       focus.seen(changes);
       regions.seen(changes);
-      if (!isTheirs && hasNew(changes)) news.in(element);
+      if (!isTheirs && hasNew(changes)) voice.news(element);
     });
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
@@ -85,7 +83,7 @@ export function renderSurfaces(
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
   /** For each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   const places = new Map<string, { readonly place: Comment; readonly kept: Kept | undefined }>();
-  const news = createNews(options?.label ?? LABEL);
+  const voice = createVoice(options?.label ?? LABEL);
 
   const draw = (surface: SurfaceModel<ComponentImplementation>, isNew = true): void => {
     const { id } = surface;
@@ -106,17 +104,16 @@ export function renderSurfaces(
     });
     // Whoever sends the message must not own what it draws.
     const before = places.get(id);
-    view = createUnownedRoot(() => mount(surface, into, options ?? {}, news, before?.kept));
+    view = createUnownedRoot(() => mount(surface, into, options ?? {}, voice, before?.kept));
     views.set(id, { view, forget });
     if (before?.place.parentNode === into) before.place.replaceWith(view.element);
-    if (isNew) news.in(view.element);
+    if (isNew) voice.news(view.element);
   };
 
   for (const id of processor.surfaceIds()) draw(processor.surface(id) as SurfaceModel<ComponentImplementation>, false);
   const stop = processor.onSurfaceCreated(surface => draw(surface));
   const dispose = (): void => {
     stop();
-    news.stop();
     for (const { view, forget } of views.values()) {
       forget();
       view.dispose();

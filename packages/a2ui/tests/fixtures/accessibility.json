@@ -1,0 +1,19 @@
+{
+  "about": "What each setting of @accessibility is on the page, for the page and for a server. `control` is the element that the view marks with data-control, or else the component's own, which is always `element`. Null takes an attribute away. Where both are one element, `element` comes last.",
+  "rows": [
+    {"name": "A label on a field", "tag": "input", "role": null, "alt": null, "settings": {"label": "Name"}, "control": {"aria-label": "Name", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "A description on a field", "tag": "input", "role": null, "alt": null, "settings": {"description": "As on your card."}, "control": {"aria-description": "As on your card.", "aria-describedby": null}, "element": {}},
+    {"name": "A label on a box that has no role", "tag": "div", "role": null, "alt": null, "settings": {"label": "Your trip"}, "control": {"aria-label": "Your trip", "aria-labelledby": null, "aria-hidden": null, "role": "group"}, "element": {}},
+    {"name": "A description on a text", "tag": "span", "role": null, "alt": null, "settings": {"description": "In euros."}, "control": {"aria-description": "In euros.", "aria-describedby": null, "role": "group"}, "element": {}},
+    {"name": "A label on a list of tabs, which has a role", "tag": "div", "role": "tablist", "alt": null, "settings": {"label": "Your plan"}, "control": {"aria-label": "Your plan", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "A label on an icon", "tag": "svg", "role": null, "alt": null, "settings": {"label": "Favourite"}, "control": {"aria-label": "Favourite", "aria-labelledby": null, "aria-hidden": null, "role": "img"}, "element": {}},
+    {"name": "A label on a picture that is decoration", "tag": "img", "role": null, "alt": "", "settings": {"label": "Logo"}, "control": {"aria-label": "Logo", "aria-labelledby": null, "aria-hidden": null, "alt": "Logo", "role": "img"}, "element": {}},
+    {"name": "A label on a picture that has a description", "tag": "img", "role": null, "alt": "A sign", "settings": {"label": "Logo"}, "control": {"aria-label": "Logo", "aria-labelledby": null, "aria-hidden": null, "role": "img"}, "element": {}},
+    {"name": "Live", "tag": "span", "role": null, "alt": null, "settings": {"live": "polite"}, "control": {}, "element": {"aria-live": "polite"}},
+    {"name": "Not live", "tag": "span", "role": null, "alt": null, "settings": {"live": "off"}, "control": {}, "element": {"aria-live": "off"}},
+    {"name": "Hidden", "tag": "button", "role": null, "alt": null, "settings": {"hidden": true}, "control": {}, "element": {"aria-hidden": "true", "inert": ""}},
+    {"name": "Not hidden", "tag": "button", "role": null, "alt": null, "settings": {"hidden": false}, "control": {}, "element": {}},
+    {"name": "All of them on a box", "tag": "div", "role": null, "alt": null, "settings": {"label": "A", "description": "B", "live": "assertive", "hidden": true}, "control": {"aria-label": "A", "aria-labelledby": null, "aria-hidden": null, "aria-description": "B", "aria-describedby": null, "role": "group"}, "element": {"aria-live": "assertive", "aria-hidden": "true", "inert": ""}},
+    {"name": "Nothing", "tag": "div", "role": null, "alt": null, "settings": {}, "control": {}, "element": {}}
+  ]
+}

@@ -44,10 +44,12 @@ export const reading = (page: Page): Promise<string[]> => inSession(page, async 
     const { ignored, role, name, description, states } = told(node);
     const said = STATES.filter(state => states[state] !== undefined && states[state] !== '' && !['false', 'off'].includes(String(states[state])) || (state === 'checked' && states[state] !== undefined)).map(state => `${state}=${String(states[state])}`);
     const isShown = !ignored && (!SILENT.has(role) || name !== '' || description !== '' || said.length > 0) && role !== 'InlineTextBox';
-    // A name that is made of the text inside it is said once.
+    const at = lines.length;
     if (isShown) lines.push(`${'  '.repeat(depth)}${role}${name && ` "${name}"`}${description && ` (${description})`}${said.length > 0 ? ` [${said.join(' ')}]` : ''}`);
     if (PLAYERS.has(role) || role === 'DateTime' || role === 'Date' || role === 'InputTime') return;
     for (const id of node.childIds ?? []) visit(byId.get(id), depth + Number(isShown));
+    // The place of a sentence that is not there now.
+    if (isShown && role === 'paragraph' && lines.length === at + 1) lines.pop();
   };
   const frame = nodes.find(({ role, ignored }) => !ignored && role?.value === 'region') as AXNode | undefined;
   visit(frame, 0);

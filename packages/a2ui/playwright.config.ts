@@ -11,6 +11,8 @@ export default defineConfig<{ mode: Mode }>({
   // Not in this package: the check's scheduler takes a new file here for a changed input.
   outputDir: '../../test-results/a2ui',
   timeout: 30_000,
+  // One file for all systems: what is kept is text.
+  snapshotPathTemplate: '{testDir}/fixtures/{arg}{ext}',
   workers: 2,
   fullyParallel: true,
   use: {

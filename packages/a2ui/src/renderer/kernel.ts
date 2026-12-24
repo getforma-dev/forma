@@ -15,6 +15,7 @@ import { own } from '../engine/json.js';
 import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
+import type { Live } from './announce.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { mediaFrom } from './media.js';
@@ -87,7 +88,7 @@ export interface View {
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
   /** The elements that the agent wants read out when they change. */
-  readonly regions: Set<Element>;
+  readonly regions: Map<Element, Live>;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
@@ -124,7 +125,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), regions: new Set(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
+    surface, idPrefix, label, owners: new WeakMap(), regions: new Map(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
