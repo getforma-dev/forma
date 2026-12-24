@@ -1,6 +1,6 @@
 // `dispatch_action`: what leaves the page when a person uses a component. `select_catalog`: which catalog a name belongs to.
 import assert from 'node:assert/strict';
-import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type Catalog, type FunctionEntry, type UserAction } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type Catalog, type FunctionEntry, type Metadata, type UserAction } from '../../../src/engine.js';
 import { basicCatalog } from '../catalogs.js';
 import { assertError, evaluationOf } from '../expectations.js';
 import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../suites.js';
@@ -16,8 +16,6 @@ const LOCAL: Catalog['functions'] = {
 export function dispatchAction(testCase: Case): void {
   const { surfaceId = 's', sourceComponentId = 'c', scope = '/', dataModel = {}, actionPayload, userActivation = false, expectDispatched, expectError, metadata } = testCase;
   onlyKeys(testCase, [...LABELS, 'surfaceId', 'sourceComponentId', 'scope', 'dataModel', 'actionPayload', 'userActivation', 'expectDispatched', 'expectError', 'expectDataModel', 'metadata'], 'the case');
-  // FORMA-480 gives an action the metadata of its component. Until then there is nowhere to put it.
-  assert.equal(metadata, undefined, 'an action takes no metadata yet');
   const basic = basicCatalog();
   const catalog = { ...basic, functions: { ...basic.functions, ...LOCAL } };
   const processor = new MessageProcessor({ catalogs: [catalog] });
@@ -34,7 +32,7 @@ export function dispatchAction(testCase: Case): void {
       const row = /\/(\d+)$/.exec(String(scope));
       const action = resolveAction(actionPayload, String(sourceComponentId), evaluationOf(surface, {
         scope: { path: String(scope), ...(row && { index: Number(row[1]) }) }, isUserActivated: userActivation === true, inAction: true,
-      }));
+      }), metadata as Metadata | undefined);
       if (action) surface.dispatch(action);
     } catch (error) {
       surface.report(reportOf(error, String(sourceComponentId)));
@@ -69,7 +67,9 @@ export function selectCatalog(testCase: Case): void {
   onlyKeys(rest, [], 'args');
   const { id, defaultCatalogId, supportedCatalogIds, ...more } = described as Fields;
   onlyKeys(more, [], 'args.surface');
-  const processor = new MessageProcessor({ catalogs: (supportedCatalogIds as string[]).map(id => ({ ...basicCatalog(), id })) });
+  // The case is about whose component it is, not about its settings. So every catalog has the type, with any settings.
+  const types = Object.values((components ?? {}) as Record<string, Fields>).map(({ component }) => [String(component), { table: { schema: [{}], at: 0 } }]);
+  const processor = new MessageProcessor({ catalogs: (supportedCatalogIds as string[]).map(id => ({ ...basicCatalog(), id, components: Object.fromEntries(types) })) });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: id, catalogId: defaultCatalogId } });

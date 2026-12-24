@@ -4,6 +4,9 @@ import type { SchemaNode } from '../../../shared/check.js';
 import type { FunctionTable } from './catalog.js';
 import { isObject, own } from './json.js';
 
+/** A number as a template writes it, and as a text field may hold it. It reads any text in time in proportion to its length. */
+export const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
 /** The text of any value: nothing for null, JavaScript's own text for a number, compact JSON for an object or a list. */
 export function toText(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -17,10 +20,16 @@ export function toBoolean(value: unknown): boolean {
   return typeof value === 'string' ? value.length === 4 && value.toLowerCase() === 'true' : value === true || (typeof value === 'number' && value !== 0);
 }
 
+/** A number, or a text that is a decimal number, as a text field leaves it in the data. Anything else is NaN. */
+export function toNumber(value: unknown): number {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && NUMBER.test(value.trim()) ? Number(value) : NaN;
+  return Number.isFinite(number) ? number : NaN;
+}
+
 /**
  * The resolved members of a component or of a call, each in the type its table asks for where that is text or a boolean.
  * `value` may hold only some of them: `coerce(table, { text })` types one property. A text that is null or nothing stays so.
- * `read` hears the length of each text as it is handed on, and may throw to stop.
+ * `read` hears the length of each text as it is handed on, and 0 before one is made. It may throw to stop.
  */
 export function coerce({ schema, at }: FunctionTable, value: Readonly<Record<string, unknown>>, read?: (characters: number) => void): Record<string, unknown> {
   const typed = (at: number | string | undefined, value: unknown): unknown => {
@@ -34,7 +43,10 @@ export function coerce({ schema, at }: FunctionTable, value: Readonly<Record<str
       const literals = (node.u ?? []).map(member => schema[member]?.t).filter(type => type !== 'object');
       if (literals.length !== 1) return value;
       if (literals[0] === 'boolean') return toBoolean(value);
-      return literals[0] === 'string' && value !== null && value !== undefined ? toText(value) : value;
+      if (literals[0] !== 'string' || value === null || value === undefined) return value;
+      // Asked before a large object is made into a text: whoever has had enough already throws here.
+      read?.(0);
+      return toText(value);
     }
     if (Array.isArray(value)) return node?.i === undefined ? value : value.map(item => typed(node.i, item));
     if (isObject(value) && node?.p) return members(node.p, value);

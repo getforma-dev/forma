@@ -3,12 +3,22 @@
 use std::sync::Arc;
 
 use forma_a2ui::types::ErrorCode;
-use forma_a2ui::{check_message, Scope};
+use forma_a2ui::{check_message, Catalog, Scope};
 use serde_json::Value;
 
 use crate::catalogs::load;
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, upstream, Case, Rules};
+
+/// The catalog of the suite's file: the one it names, else the Basic Catalog.
+pub(crate) fn catalog(case: &Case) -> Result<Catalog, String> {
+    let document = match case.suite.get("catalog") {
+        Some(Value::String(file)) => upstream(&format!("specification/v1_0/test/{file}")),
+        Some(other) => return Err(format!("the suite names the catalog {other}")),
+        None => upstream("catalogs/basic/v1/catalog.json"),
+    };
+    load(&document).map_err(|error| error.to_string())
+}
 
 pub(crate) fn judge(case: &Case) -> Verdict {
     only_keys(&case.suite, &["schema", "catalog"])?;
@@ -19,14 +29,7 @@ pub(crate) fn judge(case: &Case) -> Verdict {
             case.rules
         ));
     }
-    let document = match case.suite.get("catalog") {
-        Some(Value::String(file)) => upstream(&format!("specification/v1_0/test/{file}")),
-        Some(other) => return Err(format!("the suite names the catalog {other}")),
-        None => upstream("catalogs/basic/v1/catalog.json"),
-    };
-    let catalogs = [Arc::new(
-        load(&document).map_err(|error| error.to_string())?,
-    )];
+    let catalogs = [Arc::new(catalog(case)?)];
     // Upstream composes the one catalog into its message schema, so it also judges a surface that names none.
     let scope = Scope::new(&catalogs, Some(catalogs[0].id()));
     let problems = check_message(case.fields.get("data").ok_or("no data")?, &scope);
@@ -43,8 +46,8 @@ pub(crate) fn judge(case: &Case) -> Verdict {
         )
     });
     match (valid, problems.is_empty()) {
-        (true, true) => Ok(Pass::Little),
-        (false, false) if about_the_message => Ok(Pass::Checked),
+        (true, true) => Ok(()),
+        (false, false) if about_the_message => Ok(()),
         (false, true) => Err("the message is accepted".to_owned()),
         _ => Err(format!("got {problems:?}")),
     }

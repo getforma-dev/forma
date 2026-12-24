@@ -5,7 +5,7 @@ use forma_a2ui::types::ErrorCode;
 use forma_a2ui::{Catalog, CatalogError, PROTOCOL_VERSION};
 use serde_json::{json, Map, Value};
 
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, upstream, Case};
 
 /// The components and functions of the Basic Catalog, from its implementation guide. The crate has no
@@ -82,8 +82,8 @@ pub(crate) fn definition(case: &Case) -> Verdict {
     only_keys(&case.fields, &["description", "valid", "data"])?;
     let data = case.fields.get("data").ok_or("no data")?;
     match (case.fields.get("valid"), load(data)) {
-        (Some(Value::Bool(true)), Ok(_)) => Ok(Pass::Little),
-        (Some(Value::Bool(false)), Err(_)) => Ok(Pass::Checked),
+        (Some(Value::Bool(true)), Ok(_)) => Ok(()),
+        (Some(Value::Bool(false)), Err(_)) => Ok(()),
         (_, loaded) => Err(format!(
             "the loader said {:?}",
             loaded.map(|catalog| catalog.id().to_owned())
@@ -128,11 +128,9 @@ pub(crate) fn from_json(case: &Case) -> Verdict {
     }
     let catalog = loaded.map_err(|error| error.to_string())?;
     match case.fields.get("expect") {
-        Some(Value::Object(expected)) => {
-            described(expected, &document, &catalog).map(|()| Pass::Checked)
-        }
+        Some(Value::Object(expected)) => described(expected, &document, &catalog),
         Some(_) => Err("expect is no object".to_owned()),
-        None => Ok(Pass::Little),
+        None => Ok(()),
     }
 }
 
@@ -155,7 +153,7 @@ fn refused(expected: &Value, error: &CatalogError) -> Verdict {
             return Err(format!("expected {message}, got: {error}"));
         }
     }
-    Ok(Pass::Checked)
+    Ok(())
 }
 
 fn described(

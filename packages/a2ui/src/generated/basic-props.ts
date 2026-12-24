@@ -109,13 +109,17 @@ export type CardHandlers = Handlers<CardProps, {}, never>;
 
 export interface TabsProps {
   /** An array of objects, where each object defines a tab with a title and a child component. */
-  tabs: { key: string; title?: string; child: string; selected: boolean; state: 'true' | 'false'; tabindex: number }[];
+  tabs: { key: string; title?: string; child: string; selected: boolean; state: 'true' | 'false'; tabindex: number; tab: string; panel: string }[];
   weight?: number;
   /** State of the page. */
   open: string;
   domId: string;
 }
 export type TabsHandlers = Handlers<TabsProps, { open: string }, never>;
+export interface TabsDerive {
+  'tabs.tab': (props: TabsProps, row: TabsProps['tabs'][number]) => string;
+  'tabs.panel': (props: TabsProps, row: TabsProps['tabs'][number]) => string;
+}
 
 export interface ModalProps {
   /** The ID of the component that opens the modal when interacted with (e.g., a button). */

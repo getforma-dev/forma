@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes `@getforma/build` (the size allowance, and the options `isolated` on an entry and `catalogs`), the texts of BUILD-819 and BUILD-827 in `@getforma/compiler`, and `forma check` in `@getforma/cli`, which reads `isolated`. A build that uses none of them writes what it wrote before.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes three packages. `@getforma/build`: the size allowance, the options `isolated` on an entry and `catalogs`, the entry `@getforma/build/catalogs`, and new codes. `@getforma/compiler`: the texts of BUILD-819 and BUILD-827. `@getforma/cli`: the command `forma catalog`, the tool `catalog_diff`, which its MCP server lists for every application, and `forma check`, which reads `isolated` and `catalogs`. A build that uses none of them writes what it wrote before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.
@@ -62,7 +62,7 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
 | `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
-| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, and later server rendering and the model kit | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
+| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit, and later server rendering | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
 
 The Rust side is not a second engine. It validates and builds what our own server sends, and later renders it as HTML. It does not process incoming surfaces.
 

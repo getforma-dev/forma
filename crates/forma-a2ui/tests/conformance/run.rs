@@ -7,18 +7,10 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::suites::Case;
-use crate::{agreement, catalogs, common_types, messages, surfaces};
+use crate::{agreement, answers, capabilities, catalogs, common_types, messages, surfaces};
 
-/// How much a pass says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Pass {
-    /// Something was refused, or compared.
-    Checked,
-    /// The case only expects that valid input is taken. Almost any implementation does that.
-    Little,
-}
-
-pub(crate) type Verdict = Result<Pass, String>;
+/// Passed, or why not. How much a pass says is for `little.rs`.
+pub(crate) type Verdict = Result<(), String>;
 type Driver = fn(&Case) -> Verdict;
 
 /// Long for any case that works: one that is not built yet may never end.
@@ -35,8 +27,12 @@ fn driver(case: &Case) -> Result<Driver, String> {
         (None, Some("validate" | "process_messages")) => Ok(surfaces::messages),
         (None, Some("renderer_state_turns")) => Ok(surfaces::turns),
         (None, Some("resolve_catalogs")) => Ok(agreement::resolve),
+        (None, Some("process_renderer_message")) => Ok(answers::process),
+        (None, Some("read_renderer_capabilities")) => Ok(capabilities::read),
+        (Some("agent_capabilities.json"), None) => Ok(capabilities::declared),
         (Some("catalog_definition.json"), None) => Ok(catalogs::definition),
         (Some("agent_to_renderer.json"), None) => Ok(messages::judge),
+        (Some("renderer_to_agent.json"), None) => Ok(answers::judge),
         _ => Err(format!("no driver for {action:?} and {schema:?}")),
     }
 }
@@ -82,10 +78,7 @@ mod tests {
             suite: Map::new(),
         };
         let second = Duration::from_secs(1);
-        assert_eq!(
-            limited(&case, |_| Ok(Pass::Checked), second),
-            Ok(Pass::Checked)
-        );
+        assert_eq!(limited(&case, |_| Ok(()), second), Ok(()));
         let crashed = limited(&case, |_| panic!("the reason"), second);
         assert_eq!(crashed, Err("panicked: the reason".to_owned()));
         let hung = limited(

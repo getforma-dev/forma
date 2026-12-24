@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runCatalogs } from '../src/catalogs';
 import { buildInChild } from './helpers/child-build';
 import { build } from './helpers/named-build';
 import { watching } from './helpers/watch';
@@ -123,6 +124,24 @@ describe('catalogs', () => {
     expect(Object.keys(manifest.assets).filter(file => file.includes('/'))).toEqual([SERVED, SERVED.replace('v1', 'v2')]);
     expect(read(`dist/${SERVED}`)).toBe(released);
     expect(JSON.parse(read(`dist/${SERVED.replace('v1', 'v2')}`)).catalogId).toBe(ID.replace('v1', 'v2'));
+  });
+
+  it('a tool runs the catalogs without a build: what check would write, each refusal with its place and code, and no catalog held up by another', async () => {
+    const { root, edit, write } = application();
+    const [notes, memos] = ['notes', 'memos'].map(name => join(root, `catalogs/${name}/catalog.ts`)) as [string, string];
+    write('catalogs/memos/catalog.ts', CATALOG.replace('/notes/', '/memos/'));
+    write('catalogs/memos/Note.ts', 'export const Note = (props) => [props.text];\n');
+    const files = ['catalog.json', 'types.ts', 'page.ts', 'server.json', 'instructions.md'].map(file => `generated/${file}`);
+    expect(await runCatalogs([notes, memos], { check: true })).toEqual([notes, memos].map(file => ({ file, changed: files, findings: [] })));
+    expect(existsSync(join(root, 'catalogs/notes/generated'))).toBe(false);
+    expect(await runCatalogs([notes])).toEqual([{ file: notes, changed: files, findings: [] }]);
+    expect(await runCatalogs([notes], { check: true })).toEqual([{ file: notes, changed: [], findings: [] }]);
+
+    cpSync(join(root, 'catalogs/notes/generated/catalog.json'), join(root, 'catalogs/notes/published/v1.json'));
+    edit('catalogs/notes/catalog.ts', 'The words of the note.', 'The text of the note.');
+    const [refused, written] = await runCatalogs([notes, memos]);
+    expect(refused).toEqual({ file: notes, changed: [], findings: [{ file: notes, line: 8, column: 16, code: 'FORMA_E_CATALOG_PUBLISHED', message: expect.stringContaining('is published, and a published catalog never changes') as string }] });
+    expect(written).toEqual({ file: memos, changed: files, findings: [] });
   });
 
   it('a build without catalogs has nothing of them', async () => {

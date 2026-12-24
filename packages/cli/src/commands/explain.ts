@@ -17,7 +17,8 @@
 // The CLI's own codes are explained from the tables that ship with it, not
 // from the tag-sourced bundle (D50): CLI-001 to CLI-019 and CLI-021 from codes.ts (meaning,
 // exit status, next line), CHECK-101 to CHECK-103 from the lint catalogue,
-// VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
+// VERIFY-001 to VERIFY-005 from verify's catalogue, FORMA_E_CATALOG_* from
+// forma catalog's. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
 // (TS2322) stays unknown: TypeScript owns it, and the next line says so.
 
@@ -25,6 +26,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { CODES, EXIT, UsageError, type CliCode } from '../core/codes.js';
+import { CATALOG_CATALOGUE } from '../core/catalog-codes.js';
 import { CLI_CATALOGUE } from '../core/compiler.js';
 import type { CommandSpec } from '../core/commands.js';
 import { type DocPointer, docPointer } from '../core/docs.js';
@@ -169,6 +171,8 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   if (compiler && code.startsWith('CHECK-')) {
     return { family: 'CHECK', title: compiler.title, why: `${compiler.why} forma check lists it as an error (exit 2); a navigation group's client file that is not there is a note (exit 0).`, fix: compiler.fix };
   }
+  const catalog = CATALOG_CATALOGUE[code];
+  if (catalog) return { family: 'FORMA_E', title: catalog.title, why: `${catalog.why} forma catalog reports it as an error (exit 2).`, fix: catalog.fix };
   const verify = VERIFY_CATALOGUE[code];
   if (verify && code.startsWith('VERIFY-')) {
     return { family: 'VERIFY', title: verify.title, why: `${verify.why} forma verify reports it as an error finding (exit 2).`, fix: verify.fix };
@@ -178,7 +182,8 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
 
 /**
  * Every code the CLI defines and explains (D50): the four tables a CLI, CHECK
- * or VERIFY code can live in. tests/bugbash/bb-054.test.ts scans the source,
+ * or VERIFY code can live in. The FORMA_E_CATALOG_* codes are not among them:
+ * they are the framework's, and the bundle of a later version has them. tests/bugbash/bb-054.test.ts scans the source,
  * so a code named anywhere else fails there.
  */
 export function ownCodes(): string[] {
@@ -386,7 +391,7 @@ export function explainCode(bundle: Bundle, wanted: string): ExplainData {
     const shown = toJson(cap(showInvisible(wanted.trim()), 40));
     // BB-054: CHECK-002 is nearest to CHECK-001, which the bundle does not hold, not to BUILD-101.
     const family = OWN_FAMILY.exec(code)?.[0];
-    const known = family === undefined ? codes.map((c) => c.code) : ownCodes().filter((c) => c.startsWith(family));
+    const known = family === undefined ? [...codes.map((c) => c.code), ...Object.keys(CATALOG_CATALOGUE)] : ownCodes().filter((c) => c.startsWith(family));
     throw new UsageError(`unknown code ${shown} in the Forma ${bundle.version} diagnostics`, [`forma explain ${nearestCode(code, known)}`]);
   }
   const pair = pairCandidates(bundle, row.code);
@@ -458,7 +463,7 @@ export const explainCommand: CommandSpec<typeof input, ExplainAnswer> = {
   caps: { writes: false, execs: false },
   run(args, ctx) {
     const code = args.code.trim().toUpperCase();
-    const version = ownCodes().includes(code) ? ctx.cliVersion : knowledgeVersionFor(ctx.cwd, ctx.cliVersion);
+    const version = ownCodeEntry(code) !== null ? ctx.cliVersion : knowledgeVersionFor(ctx.cwd, ctx.cliVersion);
     const bundle = loadBundle(version);
     return { exit: EXIT.ok, data: explainOwnCode(bundle, code) ?? explainCode(bundle, args.code) };
   },

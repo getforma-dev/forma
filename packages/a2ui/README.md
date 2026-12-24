@@ -1,21 +1,96 @@
 # @getforma/a2ui
 
 For a page that draws a screen an agent composed, by the A2UI 1.0 standard, only from
-the component catalogs it was built with. Today the engine works and nothing is drawn yet.
+the component catalogs it was built with. Today it draws six of the standard's components, in a simple form.
 
 **Experimental and unpublished.** This package is being built in the open on its
 own 0.x line. It is not part of the coordinated Forma release.
 
 | Entry | What it is | Today |
 |---|---|---|
-| `@getforma/a2ui` | The engine and the renderer | The engine only |
-| `@getforma/a2ui/engine` | The engine alone, without a DOM | Works. It does not check a component against its catalog yet |
-| `@getforma/a2ui/basic` | The standard's 18 basic components | Types only |
-| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Empty |
+| `@getforma/a2ui` | The engine and the renderer | Works |
+| `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
+| `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
+| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
-| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works. The page it writes needs `createCatalog`, which is still to come |
+| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
 | `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
+
+```ts
+import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+processor.onAction(action => { /* send it to the agent */ });
+processor.onReport(report => { /* what went wrong, for you and for the agent */ });
+processor.processMessages(messages);   // as they arrive
+```
+
+Each surface stands in a frame with your label, which no message can change or cover.
+What a component throws in a binding after its first run reaches only `onError` of
+`@getforma/core`, and a production build prints nothing about it. Register that handler.
+
+## Components of your own
+
+Declare them in a `catalog.ts`, write a view for each, and let `writeCatalog` write the rest. The page then imports
+`catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
+[How a component and a catalog are declared](../../docs/design/agent-ui/DEFINITION.md) has two examples in full.
+
+Pictures, sound and films load from the page's own origin only. To allow another one, name every origin you want,
+your own too, and allow it in the page's policy as well:
+
+```ts
+renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media.example/shop/'] });
+```
+
+## Carry it on AG-UI
+
+`createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a
+run brings, and it writes what the next request says for A2UI. The server's half is the feature `agui` of
+[`forma-a2ui`](../../crates/forma-a2ui/README.md), and any agent behind upstream's A2UI middleware works too.
+
+```ts
+import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
+import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const threadId = crypto.randomUUID();
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
+const bridge = createSurfaceBridge(processor);
+
+let isBusy = false;
+async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
+  if (isBusy) return; // a press during a run is not sent, so show that the page is busy
+  isBusy = true;
+  try {
+    const request = { threadId, runId: crypto.randomUUID(), messages: client.store.conversation(), ...await bridge.input(asks), ...more };
+    const result = await client.run(request, bridge.hooks(client.store));
+    bridge.settled(result);
+    return result;
+  } finally {
+    isBusy = false;
+  }
+}
+
+processor.onAction(action => void run({ action }));
+await run(); // the first paint
+```
+
+| | |
+|---|---|
+| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. That costs what a person had typed, unless the surface returns its data |
+| `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
+| Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
+| A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
+| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
+| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. The words are yours |
+| One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
+| `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
 
 ## Versions of a catalog
 

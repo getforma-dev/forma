@@ -130,6 +130,9 @@ export const MAX_ISSUES = 10_000;
 /** How many characters the paths of all issues hold together. A path holds names the sender chose, so a count of issues is no bound. */
 export const MAX_PATHS = 1_000_000;
 
+/** Sees a value that is read, its node, and the way to it from the whole value. The list of the way changes afterwards: copy it to keep it. */
+export type Look = (node: SchemaNode, value: unknown, way: readonly (string | number)[]) => void;
+
 /**
  * Every way `value` differs from the node at `at`. An empty list means it conforms.
  *
@@ -137,9 +140,11 @@ export const MAX_PATHS = 1_000_000;
  * the kind `limit` ends the list, so a caller that passes over some kinds never
  * takes a list that was cut for a whole one.
  *
+ * `look` is shown every value that is read, the outer one first, with each node that reads it.
+ *
  * Throws a RangeError when the table has no node at a place: a fault of the table, not of the value.
  */
-export function check<T extends string>(schema: Schema<T>, at: Place<NoInfer<T>>, value: unknown, most = MAX_ISSUES): Issue[] {
+export function check<T extends string>(schema: Schema<T>, at: Place<NoInfer<T>>, value: unknown, most = MAX_ISSUES, look?: Look): Issue[] {
   const issues: Issue[] = [];
   const path: (string | number)[] = [];
   let room = MAX_PATHS;
@@ -160,6 +165,7 @@ export function check<T extends string>(schema: Schema<T>, at: Place<NoInfer<T>>
   const visit = (at: number, value: unknown): void => {
     const node = schema[at];
     if (node === undefined) throw new RangeError('no node ' + at);
+    look?.(node, value, path);
     const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
     const is = (wanted: JsonType | undefined): boolean => wanted === type || (wanted === 'integer' && Number.isInteger(value));
 

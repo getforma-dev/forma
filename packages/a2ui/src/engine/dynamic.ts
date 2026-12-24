@@ -1,5 +1,6 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
 import type { FunctionCall } from '../generated/types.js';
+import { isBinding } from './check.js';
 import { A2uiError } from './errors.js';
 import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
@@ -49,6 +50,11 @@ export interface Evaluation {
    * arguments are one binding, with a budget of its own but for `input`. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
+  /**
+   * With `failed`: hears the length of each text that a call has made, before the next binding is resolved. What it
+   * throws ends the whole value. A list may hold thousands of calls, and each may write up to its own budget.
+   */
+  readonly made?: (characters: number) => void;
 }
 
 /** A full budget, or one for a part of an evaluation that shares its `input` with the others. */
@@ -64,9 +70,6 @@ export function withOwnBudget<T>(evaluation: Evaluation, run: (part: Evaluation)
     evaluation.budget.input = budget.input;
   }
 }
-
-/** Whether an object stands for something else, whatever else is in it. */
-export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
@@ -86,12 +89,16 @@ export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown 
 function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation): unknown {
   const { failed } = evaluation;
   if (failed !== undefined) {
+    let result: unknown;
     try {
-      return withOwnBudget(evaluation, part => resolveBinding(value, part));
+      result = withOwnBudget(evaluation, part => resolveBinding(value, part));
     } catch (error) {
       failed(error);
       return null;
     }
+    // A text at a path is the data's own, and takes no room again.
+    if (typeof result === 'string' && !Object.hasOwn(value, '@path')) evaluation.made?.(result.length);
+    return result;
   }
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];

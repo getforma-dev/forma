@@ -5,7 +5,7 @@ use forma_a2ui::schema::{place, SCHEMA};
 use forma_a2ui::table::check;
 use serde_json::{json, Value};
 
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, Case};
 
 pub(crate) fn validate(case: &Case) -> Verdict {
@@ -30,7 +30,6 @@ pub(crate) fn validate(case: &Case) -> Verdict {
         .get("steps")
         .and_then(Value::as_array)
         .ok_or("no steps")?;
-    let mut pass = Pass::Little;
     for step in steps {
         let step = step.as_object().ok_or("a step is no object")?;
         only_keys(step, &["value", "expectError"])?;
@@ -43,8 +42,8 @@ pub(crate) fn validate(case: &Case) -> Verdict {
                 return Err(format!("the harness does not know the error {expected}"));
             }
             Some(_) if issues.is_empty() => return Err(format!("{value} is accepted")),
-            Some(_) => pass = Pass::Checked,
+            Some(_) => {}
         }
     }
-    Ok(pass)
+    Ok(())
 }

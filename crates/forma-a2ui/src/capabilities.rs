@@ -7,8 +7,14 @@ use std::time::SystemTime;
 use serde_json::Value;
 
 use crate::catalog::Catalog;
-use crate::types::ErrorCode;
+use crate::types::{
+    AgentCapabilities, AgentCapabilitiesV1_0, ErrorCode, RendererCapabilities,
+    RendererCapabilitiesV1_0,
+};
 use crate::PROTOCOL_VERSION;
+
+/// The page's capabilities in the metadata of a transport.
+pub(crate) const RENDERER_CAPABILITIES: &str = "a2uiRendererCapabilities";
 
 /// The catalogs a server draws with, in its own order of preference.
 ///
@@ -95,6 +101,25 @@ impl ServedCatalogs {
         Ok(agreed)
     }
 
+    /// What this server says about itself as an agent: the catalogs it draws with, and that it takes none
+    /// that a page describes. AG-UI has no message for it. An application may publish it, as under `custom` in
+    /// its AG-UI capabilities.
+    #[must_use]
+    pub fn agent_capabilities(&self, now: SystemTime) -> AgentCapabilities {
+        let older = self.older.iter().filter(|(_, until)| now < *until);
+        let served = self.current.iter().chain(older.map(|(catalog, _)| catalog));
+        AgentCapabilities {
+            v1_0: AgentCapabilitiesV1_0 {
+                supported_catalog_ids: Some(
+                    served.map(|catalog| catalog.id().to_owned()).collect(),
+                ),
+                accepts_inline_catalogs: Some(false),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
     /// Names only ids that the server knows: what else the page wrote stays out of the logs.
     fn nothing_in_common(&self, named: &[&str]) -> CapabilitiesError {
         let ended = self.older.iter().map(|(catalog, _)| catalog.id());
@@ -120,6 +145,44 @@ impl ServedCatalogs {
 fn quoted(ids: &[&str]) -> String {
     let ids: Vec<String> = ids.iter().map(|id| format!("{id:?}")).collect();
     ids.join(", ")
+}
+
+/// What a page declares in the metadata of a transport, or `None` when it declares nothing.
+///
+/// It is strict, as upstream's reader is: a property that this version does not know is an error. To choose a
+/// catalog, [`ServedCatalogs::agree`] is enough, and it also serves a page that is newer than this server.
+/// `inline_catalogs` is always `None`: a catalog that a page describes itself is never read.
+///
+/// # Errors
+///
+/// `CATALOG_ERROR` when the capabilities have another form than the standard's, and `VALIDATION_FAILED` when they
+/// have no entry for this protocol version.
+pub fn read_renderer_capabilities(
+    metadata: &Value,
+) -> Result<Option<RendererCapabilities>, CapabilitiesError> {
+    let declared = metadata.get(RENDERER_CAPABILITIES);
+    let Some(capabilities) = declared.filter(|declared| !declared.is_null()) else {
+        return Ok(None);
+    };
+    let ids = supported(capabilities)?;
+    let known = |name: &String| ["supportedCatalogIds", "inlineCatalogs"].contains(&name.as_str());
+    let own = capabilities
+        .get(PROTOCOL_VERSION)
+        .and_then(Value::as_object);
+    if !own.is_some_and(|own| own.keys().all(known)) {
+        return Err(CapabilitiesError {
+            code: ErrorCode::CatalogError,
+            path: format!("/{PROTOCOL_VERSION}"),
+            message: "has a property that the standard does not describe".to_owned(),
+        });
+    }
+    Ok(Some(RendererCapabilities {
+        v1_0: RendererCapabilitiesV1_0 {
+            supported_catalog_ids: ids.into_iter().map(str::to_owned).collect(),
+            inline_catalogs: None,
+        },
+        ..Default::default()
+    }))
 }
 
 /// The ids in `supportedCatalogIds`.

@@ -1,0 +1,501 @@
+//! A2UI inside AG-UI, the server's half. `docs/design/agent-ui/BRIDGE.md` is the contract, and the numbers in
+//! the comments are its sections.
+//!
+//! [`PageRequest`] is what a request says about the page's surfaces. [`PageSurfaces`] is what a server keeps of
+//! them with the thread, and makes the [`SurfaceUpdate`] that takes the page to the next one.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use forma_ag_ui::sse::frame;
+use forma_ag_ui::types::{
+    ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
+};
+use forma_ag_ui::{DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
+use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
+use crate::catalog::Catalog;
+use crate::check::{refusal_of, Problem};
+use crate::diff::compare;
+use crate::returned_data::read_each;
+use crate::surface::{message, Surface, MAX_EVENT};
+use crate::types::{ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage};
+use crate::validate::{ValidationConfig, Validator, MAX_SURFACES};
+use crate::PROTOCOL_VERSION;
+
+/// The type of an activity that carries a surface, and how its message id begins (2.1, 2.5).
+const ACTIVITY: &str = "a2ui-surface";
+/// The key of the messages in its content (2.1).
+const OPERATIONS: &str = "a2ui_operations";
+/// Forma's additions in `forwardedProps` (4), each with a version of its own.
+const FORMA: &str = "forma";
+const VERSION: u64 = 1;
+/// What a person did, as upstream's middleware reads it (3.2).
+const ACTION: &str = "a2uiAction";
+/// The page's catalog, as upstream's middleware reads it (3.3).
+const CATALOG_CONTEXT: &str = "A2UI Component Schema — available components for generating UI surfaces. Use these component names and properties when creating A2UI operations.";
+/// A page keeps no more error reports than this for a request (3.1).
+const MAX_MESSAGES: usize = 32;
+/// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
+/// it holds at most half of them, and the other half is for the changes of one run (2.4).
+const MAX_CHANGED_VALUES: usize = 50_000;
+
+/// Lets a policy take what a page says about its surfaces: two keys of `forwardedProps` and one context entry.
+///
+/// Without it all of that is dropped. Every request then asks for a full paint with the server's first catalog,
+/// and no press arrives.
+///
+/// ```
+/// use forma_a2ui::agui::allow_surfaces;
+/// use forma_ag_ui::DefaultTrustPolicy;
+///
+/// let policy = allow_surfaces(DefaultTrustPolicy::new());
+/// ```
+#[must_use]
+pub fn allow_surfaces(policy: DefaultTrustPolicy) -> DefaultTrustPolicy {
+    policy
+        .allow_forwarded_prop(ACTION)
+        .allow_forwarded_prop(FORMA)
+        .allow_context(CATALOG_CONTEXT)
+}
+
+/// What a request says about the surfaces on its page.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PageRequest {
+    /// The catalogs that the page and the server both have, the page's preferred one first. Draw with these.
+    pub catalogs: Vec<Arc<Catalog>>,
+    /// What the request is for.
+    pub asks: Asks,
+    /// The data of the surfaces that return it. **It is user input.** What the page returns for a surface that
+    /// this thread does not have, or did not create to return its data, is not in it.
+    pub data: Option<RendererDataModel>,
+    /// What went wrong on the page since its last request, such as a message it refused. The words are the page's.
+    pub errors: Vec<RendererError>,
+    /// What was not taken of the request, each with the reason. For the log: none of it fails the request.
+    pub ignored: Vec<String>,
+    /// The surface the page wants changes for, and the state it was drawn from.
+    shows: Option<(String, Value)>,
+    /// Whether it names a surface at all. Only a page whose last run came to its end does (2.7).
+    is_whole: bool,
+}
+
+/// What a request is for, in the order in which a server looks (4.2).
+///
+/// Answers to interrupts and results of page tools can come with any of them. Settle those first.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Asks {
+    /// A person used a surface. Whether this person may do it is for the application to decide.
+    Action(DecodedAction),
+    /// A person used something that this server does not offer now, such as a button on a surface that was
+    /// replaced. Do nothing of it, and draw the surface as it is: the page may show an old one. When this thread
+    /// has the surface, [`PageRequest::shown`] is `None` for it, so the page gets all of it.
+    Refused(ActionError),
+    /// The person said something: [`TrustedInput::question`].
+    Question,
+    /// The surface for the state in the request, and nothing else. Undo asks for it, and so does a page that
+    /// was just opened.
+    Paint,
+}
+
+impl PageRequest {
+    /// Reads what the page says, before the run starts:
+    ///
+    /// ```ignore
+    /// let page = PageRequest::read(request.input(), &served, &surfaces, SystemTime::now())?;
+    /// ```
+    ///
+    /// `surfaces` are those of this thread. What has another version than this server reads, or another form than
+    /// the standard's, is passed over and named in `ignored`. The page then gets a full paint.
+    ///
+    /// # Errors
+    ///
+    /// When the page and the server have no catalog in common. As a [`Rejection`] it is an HTTP 422 with the code
+    /// `A2UI_CATALOG_MISMATCH`, which `?` makes of it in a handler.
+    pub fn read(
+        input: &TrustedInput,
+        served: &ServedCatalogs,
+        surfaces: &PageSurfaces,
+        now: SystemTime,
+    ) -> Result<Self, CapabilitiesError> {
+        let mut ignored = Vec::new();
+        let props = input.forwarded_props();
+        let forma = props.get(FORMA).and_then(Value::as_object);
+        let mut addition = |name: &str| {
+            let member = forma?.get(name)?;
+            let known = member.get("version").and_then(Value::as_u64) == Some(VERSION);
+            if !known {
+                ignored.push(format!(
+                    "{FORMA}.{name}: not of a version this server reads"
+                ));
+            }
+            member.as_object().filter(|_| known)
+        };
+        let (shows, paint, a2ui) = (addition("surface"), addition("paint"), addition("a2ui"));
+
+        // In this order (3.3): the action is judged against what the person saw.
+        let declared = a2ui.and_then(|a2ui| a2ui.get(RENDERER_CAPABILITIES));
+        let catalogs = match declared {
+            Some(declared) => served.agree(Some(declared), now)?,
+            None => served.agree(described(input).as_ref(), now)?,
+        };
+        let data = a2ui.and_then(|a2ui| a2ui.get("a2uiRendererDataModel"));
+        let data = data.and_then(|data| {
+            let mut ignore = |problems: &[Problem]| {
+                ignored.push(format!("the data model: {}", first(problems)));
+            };
+            match read_each(data, &surfaces.issued) {
+                Ok((model, refused)) => {
+                    // A page has no more surfaces than this, so what is over it is no page's.
+                    refused.chunks(1).take(MAX_SURFACES).for_each(ignore);
+                    Some(model)
+                }
+                Err(problems) => {
+                    ignore(&problems);
+                    None
+                }
+            }
+        });
+        let messages = a2ui.and_then(|a2ui| a2ui.get("messages"));
+        let errors = messages.map_or_else(Vec::new, |messages| errors_in(messages, &mut ignored));
+
+        let action = props.get(ACTION).and_then(|it| it.get("userAction"));
+        let asks = match action.filter(|action| !action.is_null()) {
+            Some(action) => match decode_action(action, &surfaces.issued, &catalogs) {
+                Ok(action) => Asks::Action(action),
+                Err(error) => Asks::Refused(error),
+            },
+            None if paint.is_some() || input.question().is_none() => Asks::Paint,
+            None => Asks::Question,
+        };
+        let shows = shows.and_then(|shows| {
+            let state = shows.get("shows").unwrap_or(input.state());
+            let id = shows.get("surfaceId").and_then(Value::as_str);
+            if id.is_none() {
+                ignored.push(format!("{FORMA}.surface: it names no surface"));
+            }
+            Some((id?.to_owned(), state.clone()))
+        });
+        let is_whole = shows.is_some();
+        // The page has the surface, and a button on it that this server does not offer there. So it was drawn by
+        // another release, and the difference between two surfaces of this one would not show it (6).
+        let refused = action.filter(|_| matches!(asks, Asks::Refused(_)));
+        let refused = refused.and_then(|action| action.get("surfaceId")?.as_str());
+        let shows = shows.filter(|(id, _)| {
+            refused != Some(id.as_str()) || surfaces.issued.sends_data_model(id).is_none()
+        });
+        Ok(Self {
+            catalogs,
+            asks,
+            data,
+            errors,
+            ignored,
+            shows,
+            is_whole,
+        })
+    }
+
+    /// The state that the page's copy of a surface was drawn from, when the page has it whole and asks for
+    /// changes only. Build the old surface from it, for [`PageSurfaces::show`].
+    ///
+    /// **The page says so, and it can say anything.** Read it as you read the state. If it does not read, paint in
+    /// full. A wrong one spoils that page's own picture and nothing else.
+    #[must_use]
+    pub fn shown(&self, surface_id: &str) -> Option<&Value> {
+        let (id, state) = self.shows.as_ref()?;
+        (id == surface_id).then_some(state)
+    }
+}
+
+/// The capabilities of a page that has only the context entry: the one catalog it describes.
+fn described(input: &TrustedInput) -> Option<Value> {
+    let mut entries = input.context().iter();
+    let entry = entries.find(|entry| entry.description == CATALOG_CONTEXT)?;
+    let entry: Value = serde_json::from_str(&entry.value).ok()?;
+    let id = entry.get("catalogId")?.as_str()?;
+    Some(json!({ PROTOCOL_VERSION: { "supportedCatalogIds": [id] } }))
+}
+
+/// The error reports in a list of the page's messages (4.3).
+fn errors_in(messages: &Value, ignored: &mut Vec<String>) -> Vec<RendererError> {
+    let mut errors = Vec::new();
+    let mut ignore = |index: usize, why: &str| ignored.push(format!("message {index}: {why}"));
+    let Some(messages) = messages.as_array() else {
+        ignore(0, "the messages are no list");
+        return errors;
+    };
+    for (index, message) in messages.iter().take(MAX_MESSAGES).enumerate() {
+        match read_message(message) {
+            Ok(RendererToAgentMessage::Error(message)) => errors.push(message.error),
+            Ok(RendererToAgentMessage::Action(_)) => ignore(index, "an action has its own place"),
+            Ok(_) => ignore(index, "function calls are not supported"),
+            Err(problems) => ignore(index, &first(&problems)),
+        }
+    }
+    if messages.len() > MAX_MESSAGES {
+        ignore(MAX_MESSAGES, "this one and those after it are too many");
+    }
+    errors
+}
+
+fn first(problems: &[Problem]) -> String {
+    refusal_of(problems).map_or_else(String::new, |problem| problem.to_string())
+}
+
+impl From<CapabilitiesError> for Rejection {
+    fn from(_: CapabilitiesError) -> Self {
+        Self::ByApplication {
+            status: 422,
+            code: "A2UI_CATALOG_MISMATCH",
+            message: "This page is of another version than the server. Load it again.",
+        }
+    }
+}
+
+/// What a server knows of the surfaces on a thread's page. Keep one with each thread. A new thread has the default.
+///
+/// It is plain data with serde. As JSON it holds what the surfaces offer. In memory it also holds the page as it was
+/// painted, once there was a full paint, and how much was added since. Then no change is sent that such a page
+/// would refuse.
+///
+/// **Save it before you send the update.** A page that lost the connection still shows the old surface. What the
+/// new one does not offer any more can then not be pressed a second time there.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSurfaces {
+    issued: IssuedActions,
+    /// The surfaces that were taken away since a page last said that it has everything (2.7). The last one is at
+    /// the end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    removed: Vec<String>,
+    #[serde(skip)]
+    page: Option<Validator>,
+    /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
+    #[serde(skip)]
+    added: BTreeMap<String, usize>,
+}
+
+impl PageSurfaces {
+    /// What the surfaces offer: for [`IssuedActions::take_once`], and for a surface that something else sends.
+    pub fn issued(&mut self) -> &mut IssuedActions {
+        &mut self.issued
+    }
+
+    /// Takes the page to `new`, and records what it offers.
+    ///
+    /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
+    /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
+    /// when a change would not do.
+    ///
+    /// # Errors
+    ///
+    /// Why `new` cannot be painted: it is not whole, or with all of its data it does not fit into one event of
+    /// 1,048,576 bytes, the largest that a page reads. That holds for a small change too: a page that lost the
+    /// connection needs all of it. Nothing is recorded then.
+    pub fn show(
+        &mut self,
+        old: Option<&Surface>,
+        new: &Surface,
+    ) -> Result<SurfaceUpdate, Vec<Problem>> {
+        let (creation, changes) = match old {
+            Some(old) => compare(old, new)?,
+            None => (new.paint()?, None),
+        };
+        let creation = json!(creation);
+        let whole = paint(new.id(), vec![creation.clone()]);
+        if !fits(&whole) {
+            return Err(vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: new.id().to_owned(),
+                component_id: None,
+                path: String::new(),
+                message: format!("Must fit into one event of {MAX_EVENT} bytes with all of its data, because a page reads no larger one"),
+            }]);
+        }
+        let changes = changes.map(|messages| {
+            let messages: Vec<Value> = messages.iter().map(|message| json!(message)).collect();
+            (change(new.id(), &messages), messages)
+        });
+        let before = self.added.get(new.id()).copied().unwrap_or_default();
+        let (event, added) = match changes {
+            Some((None, messages)) if self.page_takes(new.id(), &messages) => (None, before),
+            Some((Some(event), messages))
+                if before + values(&messages) <= MAX_CHANGED_VALUES
+                    && fits(&event)
+                    && self.page_takes(new.id(), &messages) =>
+            {
+                (Some(event), before + values(&messages))
+            }
+            _ => {
+                self.repaint(new, &creation)?;
+                // The content and its list are two more.
+                let painted = 2 + values([&creation]);
+                (Some(whole), painted.saturating_sub(MAX_CHANGED_VALUES))
+            }
+        };
+        self.added.insert(new.id().to_owned(), added);
+        self.issued.issue(new);
+        Ok(SurfaceUpdate(event))
+    }
+
+    /// Takes a surface off the page. Nothing on it can be used any more.
+    ///
+    /// The page may lose the run that says so. [`remove_again`](Self::remove_again) says it once more.
+    pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate {
+        self.issued.withdraw(surface_id);
+        self.added.remove(surface_id);
+        if let Some(page) = &mut self.page {
+            // To delete what is not there does nothing.
+            let _ = page.check(&deletion(surface_id));
+        }
+        self.removed.retain(|id| id != surface_id);
+        if self.removed.len() >= MAX_SURFACES {
+            // A page has no more surfaces than this.
+            self.removed.remove(0);
+        }
+        self.removed.push(surface_id.to_owned());
+        SurfaceUpdate(Some(removal(surface_id)))
+    }
+
+    /// Takes away again what [`remove`](Self::remove) took, as long as the page may have lost it. Send these at
+    /// the start of each run. There are none once the page says that it has all of its last run.
+    ///
+    /// A full paint does not do this: it is of the surfaces that are there. A client that is not Forma's never
+    /// says what it has, so it gets the last 32 removals with every run. They change nothing on a page that has
+    /// had them. One that already holds 32 other surfaces has no room for what a removal makes and deletes, so it
+    /// reports each once. The full paints of the same run settle the doubt that this leaves.
+    #[must_use = "the page has nothing of it until it is sent"]
+    pub fn remove_again(&mut self, page: &PageRequest) -> Vec<SurfaceUpdate> {
+        if page.is_whole {
+            self.removed.clear();
+        }
+        // One that was drawn again since is there.
+        let issued = &self.issued;
+        self.removed
+            .retain(|id| issued.sends_data_model(id).is_none());
+        let again = self.removed.iter().map(|id| removal(id));
+        again.map(|event| SurfaceUpdate(Some(event))).collect()
+    }
+
+    /// Whether the page takes these messages, as far as this server knows it. The differ does not know what
+    /// earlier surfaces left there.
+    fn page_takes(&mut self, surface_id: &str, messages: &[Value]) -> bool {
+        self.page.as_mut().is_none_or(|page| {
+            let mut messages = messages.iter();
+            messages.all(|message| page.check(message).is_ok()) && page.complete(surface_id).is_ok()
+        })
+    }
+
+    /// The page drops the surface it has and makes the new one.
+    fn repaint(&mut self, new: &Surface, creation: &Value) -> Result<(), Vec<Problem>> {
+        let gone = deletion(new.id());
+        let known = self.page.as_mut().is_some_and(|page| {
+            let _ = page.check(&gone);
+            page.check(creation).is_ok()
+        });
+        if !known {
+            // The first paint. Or a page with other catalogs, or with no room left: it was loaded again.
+            let mut page = Validator::new(new.catalogs().to_vec(), ValidationConfig::outgoing());
+            page.check(creation)?;
+            self.page = Some(page);
+        }
+        Ok(())
+    }
+}
+
+/// What takes the page to a surface.
+#[derive(Debug, Clone, PartialEq)]
+#[must_use = "the page has nothing of it until it is sent"]
+pub struct SurfaceUpdate(Option<Event>);
+
+impl SurfaceUpdate {
+    /// The event, or `None` when the page shows the surface already.
+    #[must_use]
+    pub fn event(&self) -> Option<&Event> {
+        self.0.as_ref()
+    }
+
+    /// Sends it, if there is anything to send.
+    ///
+    /// # Errors
+    ///
+    /// When the run does not take the event.
+    pub async fn send<S: Sink>(self, run: &mut Run<S>) -> Result<(), RunError<S::Error>> {
+        let Some(event) = self.0 else {
+            return Ok(());
+        };
+        if let Event::ActivityDelta(change) = &event {
+            // The page has the activity from an earlier run, which this one cannot know. To add to the end of a
+            // list, the run needs no more of its content than the list.
+            let content = BTreeMap::from([(OPERATIONS.to_owned(), json!([]))]);
+            run.continue_activity(&change.message_id, content);
+        }
+        run.emit(event).await
+    }
+}
+
+fn activity_id(surface_id: &str) -> String {
+    format!("{ACTIVITY}-{surface_id}")
+}
+
+fn deletion(surface_id: &str) -> Value {
+    message("deleteSurface", json!({ "surfaceId": surface_id }))
+}
+
+/// A snapshot draws its surface in a page that never had it, so this one makes it first (5).
+/// A page that is full refuses that part and reports it (2.7).
+fn removal(surface_id: &str) -> Event {
+    let creation = message("createSurface", json!({ "surfaceId": surface_id }));
+    paint(surface_id, vec![creation, deletion(surface_id)])
+}
+
+/// A full paint (2.3).
+fn paint(surface_id: &str, messages: Vec<Value>) -> Event {
+    Event::ActivitySnapshot(ActivitySnapshotEvent {
+        message_id: activity_id(surface_id),
+        activity_type: ACTIVITY.to_owned(),
+        content: BTreeMap::from([(OPERATIONS.to_owned(), Value::Array(messages))]),
+        replace: Some(true),
+        ..Default::default()
+    })
+}
+
+/// Whether a page reads an event of this size.
+fn fits(event: &Event) -> bool {
+    // One that nests too deep has no frame. The run says so when it is sent.
+    frame(event).map_or(true, |frame| frame.len() <= MAX_EVENT)
+}
+
+/// How many JSON values these are made of, each itself included, as a page counts them.
+fn values<'a>(all: impl IntoIterator<Item = &'a Value>) -> usize {
+    let count = |value: &Value| match value {
+        Value::Object(members) => 1 + values(members.values()),
+        Value::Array(items) => 1 + values(items),
+        _ => 1,
+    };
+    all.into_iter().map(count).sum()
+}
+
+/// Only what changed (2.4).
+fn change(surface_id: &str, messages: &[Value]) -> Option<Event> {
+    let add = |message: &Value| {
+        JsonPatchOperation::Add(AddOperation {
+            path: format!("/{OPERATIONS}/-"),
+            value: message.clone(),
+            ..Default::default()
+        })
+    };
+    (!messages.is_empty()).then(|| {
+        Event::ActivityDelta(ActivityDeltaEvent {
+            message_id: activity_id(surface_id),
+            activity_type: ACTIVITY.to_owned(),
+            patch: messages.iter().map(add).collect(),
+            ..Default::default()
+        })
+    })
+}

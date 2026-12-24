@@ -51,13 +51,21 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "check:pack": "publint && attw --pack . --profile esm-only"
   },
   "peerDependencies": {
+    "@getforma/ag-ui": "^0.1.0",
     "@getforma/core": "^3.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@getforma/ag-ui": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@getforma/compiler": "^3.2.0",
     "happy-dom": "^21.0.4",
     "publint": "^0.3.23",
     "tsup": "^8.5.1",

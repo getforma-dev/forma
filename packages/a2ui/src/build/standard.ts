@@ -28,15 +28,24 @@ export const BASIC_COMPONENTS: readonly string[] = Object.keys(basicCatalog.comp
 /** Every catalog is read under this name. Its components stay open, because the envelope adds properties of its own and closes the result. */
 export const CATALOG_FILE = 'catalog.json';
 export const COMPONENTS_SECTION = { suffix: 'Component', base: 'ComponentCommon' };
+/** A catalog that types a setting as an id means another component, and the engine has to follow it. */
+export const STANDS: Readonly<Record<string, string>> = { ComponentId: 'Child' };
 
 /** Keywords that only describe. */
 export const ANNOTATIONS: readonly string[] = [
-  // A 2020-12 validator does not check a format unless it is asked to.
+  // A 2020-12 validator does not check a format unless it is asked to. `FORMATS` names the one that is checked.
   'format',
   'discriminator', 'returnType', 'requiresUserActivation', 'allowedParents', 'allowedChildren', 'metadata', 'x-a2ui-url-context',
   // What a catalog says about itself.
   'protocolVersion', 'catalogId', 'instructions',
 ];
+
+/**
+ * The format that is checked, as a pattern. Upstream's own cases expect an `openUrl` whose address is no URI to be
+ * refused. A scheme, and nothing that upstream refuses after it: an address with a letter such as "ä" is a link. Which
+ * ones may open is the address policy's to say.
+ */
+export const FORMATS: Readonly<Record<string, string>> = { uri: '^[A-Za-z][A-Za-z0-9+.\\-]*:\\S*$' };
 
 /** Inline schemas that become a definition, so that there is a name for them. */
 export const NAMES: Readonly<Record<string, string>> = {

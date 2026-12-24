@@ -1,0 +1,126 @@
+{
+  "catalogs": {
+    "settings": {"catalogId":"urn:forma:corpus:settings","protocolVersion":"1.0","components":{"Chart":{"type":"object","properties":{"component":{"const":"Chart"},"options":{"type":"object"},"sized":{"type":"object","properties":{"size":{"type":"integer"}}},"closed":{"type":"object","properties":{"size":{"type":"integer"}},"additionalProperties":false},"map":{"type":"object","additionalProperties":{"type":"string"}},"series":{"type":"array","items":{"type":"object","properties":{"style":{"type":"object"}}}},"forms":{"oneOf":[{"type":"object","properties":{"a":{"type":"string"},"x":{"type":"object"}},"required":["a"]},{"type":"object","properties":{"b":{"type":"string"},"x":{}},"required":["b"]}]},"either":{"oneOf":[{"type":"string"},{"type":"object","properties":{"size":{"type":"integer"}},"required":["size"]}]},"local":{"$ref":"#/$defs/Style"},"both":{"allOf":[{"$ref":"#/$defs/Style"}]},"anything":{},"list":{"type":"array"},"value":{"$ref":"common_types.json#/$defs/DynamicValue"},"text":{"$ref":"common_types.json#/$defs/DynamicString"},"bound":{"type":"object","properties":{"@path":{"type":"string"},"size":{"type":"integer"}}},"onPress":{"$ref":"common_types.json#/$defs/Action"}}}},"functions":{"pick":{"type":"object","returnType":"any","properties":{"@call":{"const":"pick"},"args":{"type":"object","properties":{"from":{"type":"object"},"value":{}}}},"required":["@call"]}},"$defs":{"Style":{"type":"object","properties":{"color":{"type":"string"}}}}}
+  },
+  "cases": [
+    {
+      "name": "a binding for an open object of settings",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@call":"pick"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","sized":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","sized":{"size":1,"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","local":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","both":{"@call":"pick"}}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/local/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/both/@call"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/local/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/both/@call"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/sized"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/local/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/both/@call"}]
+    },
+    {
+      "name": "a binding for a closed object of settings",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","closed":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","closed":{"@call":"pick"}}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@call"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@call"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/closed/@call"}]
+    },
+    {
+      "name": "a binding for an object whose names are free",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","map":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","map":{"@call":"pick"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","map":{"@path":1}}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@call"},{"code":"VALIDATION_FAILED","path":"/components/0/map/@path"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@call"},{"code":"VALIDATION_FAILED","path":"/components/0/map/@path"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/map/@call"},{"code":"VALIDATION_FAILED","path":"/components/0/map/@path"}]
+    },
+    {
+      "name": "a binding for an item of a list, and inside one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","series":[{"@path":"/a"}]}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","series":[{},{"style":{"@call":"pick"}}]}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","series":[{"style":{"@path":"/a"}},{"style":{"@path":"/a"}}]}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/0/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/1/style/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/0/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/1/style/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/0/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series/1/style/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/series"}]
+    },
+    {
+      "name": "a binding where one of several forms may stand",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","either":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","either":{"size":1,"@call":"pick"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","forms":{"a":"a","x":{"@path":"/a"}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","forms":{"b":"b","x":{"@path":"/a"}}}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/forms/x/@path"},null],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/forms/x/@path"},null],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/either"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/forms/x/@path"},null]
+    },
+    {
+      "name": "a binding for the context of an event",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","onPress":{"event":{"name":"go","context":{"@path":"/a"}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","onPress":{"event":{"name":"go","context":{"@call":"pick"}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","onPress":{"event":{"name":"go","context":{"all":{"@path":"/a"}}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","onPress":{"event":{"context":{"@path":"/a"}}}}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@call"},null,{"code":"VALIDATION_FAILED","path":"/components/0/onPress/event"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@call"},null,{"code":"VALIDATION_FAILED","path":"/components/0/onPress/event"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/onPress/event/context/@call"},null,{"code":"VALIDATION_FAILED","path":"/components/0/onPress/event"}]
+    },
+    {
+      "name": "a binding for an argument that is an object, and for all arguments",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"from":{"@path":"/a"}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"from":{"@call":"pick"}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"@path":"/a"}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"@call":"pick"}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"value":{"@path":"/a"}}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","anything":[{"deep":{"@call":"pick","args":{"from":{"@path":"/a"}}}}]}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@call"},null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/anything/0/deep/args/from/@path"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@call"},null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/anything/0/deep/args/from/@path"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/from/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/value/args/@call"},null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/anything/0/deep/args/from/@path"}]
+    },
+    {
+      "name": "a binding where the catalog has one, or says nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@path":"/a"},"text":{"@path":"/a"},"anything":{"@path":"/a"},"list":[{"@path":"/a"},{"@call":"pick"}],"bound":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick"},"text":{"@call":"pick"},"anything":{"@call":"pick"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"any":{"@path":"/a"}},"sized":{"other":{"@call":"pick"}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@@path":"/a"}}]}}
+      ],
+      "forma": [null,null,null,null,null],
+      "permissive": [null,null,null,null,null],
+      "strict": [null,null,null,null,null]
+    },
+    {
+      "name": "a hidden binding with something else that is wrong",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a","@if":1}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a/~2"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a","@call":"pick"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@call":"nope"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a"},"sized":{"@path":"/a"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","options":{"@path":"/a"},"nope":1}]}}
+      ],
+      "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}],
+      "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}],
+      "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}]
+    }
+  ]
+}

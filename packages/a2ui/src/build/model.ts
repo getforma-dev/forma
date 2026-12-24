@@ -65,9 +65,11 @@ export interface RawSchema {
 export interface SchemaDocument {
   readonly file: string; readonly schema: RawSchema; readonly root?: string; readonly rename?: Readonly<Record<string, string>>;
   readonly sections?: Readonly<Record<string, { readonly suffix: string; readonly base: string }>>;
+  readonly stands?: Readonly<Record<string, string>>;
 }
 export interface ModelOptions {
   readonly composed?: boolean; readonly annotations?: readonly string[]; readonly names?: Readonly<Record<string, string>>;
+  readonly formats?: Readonly<Record<string, string>>;
   readonly unread?: Readonly<Record<string, { readonly was: unknown; readonly reason: string }>>;
   readonly enumerations?: Readonly<Record<string, { readonly values: readonly Literal[]; readonly doc: string }>>;
 }
@@ -145,17 +147,19 @@ export function firstSentence(text: unknown): string | undefined {
 /**
  * Read one schema document, or several that refer to each other.
  *
- * Several are given as `[{ file, schema, root, rename, sections }]`. A reference
+ * Several are given as `[{ file, schema, root, rename, sections, stands }]`. A reference
  * between them is matched by file name. `root` names the definition the whole
  * document stands for, and `rename` gives some of its `$defs` another name.
  * `sections` are other places that hold definitions:
  * `{ [property]: { suffix, base } }` reads each member as a definition named
- * with the suffix, composed with the base and closed.
+ * with the suffix, composed with the base and closed. With `stands`,
+ * `{ [name]: other }`, a reference in this document to one definition means the other.
  *
  * | Option | Meaning |
  * |---|---|
  * | `composed` | the source composes and closes its schemas in the ways only A2UI's do. Without it they stop the run |
  * | `annotations` | more keywords that only describe |
+ * | `formats` | the pattern that a string with this `format` must match. Any other format only describes |
  * | `names` | `{ [pointer]: name }`: an inline schema that becomes a definition |
  * | `unread` | `{ [pointer]: { was, reason } }`: a constraint the model leaves out on purpose, and what it said then |
  * | `enumerations` | `{ [name]: { values, doc } }`: definitions that no schema holds |
@@ -246,7 +250,8 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
     if (!files.has(file) || (!composed && !/^\/\$defs\/[^/~]+$/.test(fragment))) fail(`${pointer}/$ref`, `only "#/$defs/<name>" is read, not ${JSON.stringify($ref)}`);
     const found = places.get(`${file}#${fragment}`);
     if (found === undefined) return fail(`${pointer}/$ref`, `$ref names ${JSON.stringify(unescape(fragment.slice(fragment.lastIndexOf('/') + 1)))}, which $defs does not hold`);
-    return found.name;
+    const { stands = {} } = files.get(pointer.slice(0, pointer.indexOf('#'))) ?? {};
+    return (Object.hasOwn(stands, found.name) ? stands[found.name] : undefined) ?? found.name;
   }
 
   // A type that needs other definitions to be decided waits until one asks for it, or until all are read.
@@ -500,7 +505,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
 
     if (kind === 'string') {
       if (refused !== undefined) only('not', 'type');
-      const pattern = refused ?? schema.pattern;
+      const pattern = refused ?? schema.pattern ?? options.formats?.[String(schema.format)];
       if (pattern === undefined) return { kind, ...urlContext };
       try {
         new RegExp(pattern, 'u');

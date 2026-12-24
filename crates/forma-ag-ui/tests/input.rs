@@ -113,6 +113,11 @@ fn every_refusal_has_a_status_and_a_code_of_its_own() {
         BudgetSpent,
         ThreadChanged,
         StoreFailed,
+        ByApplication {
+            status: 422,
+            code: "OF_THE_APPLICATION",
+            message: "This page is too old.",
+        },
     ];
     let codes: std::collections::BTreeSet<_> =
         all.iter().map(|rejection| rejection.code()).collect();

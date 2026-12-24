@@ -48,6 +48,8 @@ export interface BuildConfig {
   navigationGroups: NavigationGroup[];
   /** The client files that the navigation groups give as literal strings, each with its place in build.ts (BB-169). */
   navigationClients?: Array<{ client: string; line: number; column: number }>;
+  /** The A2UI catalogs build.ts names (FORMA-504), as written there, and where it gives them; 'unread' when it may name some that were not read. */
+  catalogs?: { files: string[]; line: number; column: number } | 'unread';
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
@@ -508,6 +510,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   for (const given of scope?.calls ?? []) config.givenAt = Math.min(config.givenAt ?? Infinity, startOf(given)?.line ?? Infinity);
   if (!isObject(value)) {
     config.unread.push('build call');
+    config.catalogs = 'unread';
     config.outputUnknown = true;
     return config;
   }
@@ -516,6 +519,10 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   // any key. Without the pages for certain, the call itself is unread; with
   // them, each other key it may have changed is named.
   const pagesKnown = known(value, 'entryPoints');
+  const { catalogs } = value;
+  if (Array.isArray(catalogs) && known(value, 'catalogs') && catalogs.every((file) => typeof file === 'string')) {
+    config.catalogs = { files: catalogs, ...valueAt(value, 'catalogs') };
+  } else if ((catalogs !== undefined && catalogs !== null) || !known(value, 'catalogs')) config.catalogs = 'unread';
   if (!pagesKnown) config.unread.push('build call');
   const dropped = (key: string) => pagesKnown && !known(value, key);
   const unreadOnce = (key: string) => {
@@ -594,6 +601,8 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
     }
   } else if (routes !== undefined) config.unread.push('routes');
   if (dropped('routes')) unreadOnce('routes');
+  // Given, and not read: a member that was dropped is named above, by the keys that every build has.
+  if (config.catalogs === 'unread' && catalogs !== undefined) config.unread.push('catalogs');
 
   return config;
 }

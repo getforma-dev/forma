@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAgUiClient, createRunStore, selectMessages, steps, text, type EventFamily, type RunStore } from '../../src/index.js';
+import { createAgUiClient, createRunStore, selectMessages, state, steps, text, type EventFamily, type RunStore } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
@@ -127,6 +127,15 @@ describe('the run store', () => {
     expect(warnings).toHaveLength(100);
     expect(warnings.filter(warning => warning === 'dropped-event:X0')).toHaveLength(1);
     expect(Math.max(...warnings.map(warning => warning.length))).toBe(200);
+  });
+
+  it('a state change that did not apply is told also when the warnings are full, once', async () => {
+    const lost = (path: string) => ({ type: 'STATE_DELTA', delta: [{ op: 'replace', path, value: 1 }] });
+    const unknown = Array.from({ length: 100 }, (_, index) => ({ type: `X${index}` }));
+    const { client } = await respond([frame(STARTED, ...unknown, lost('/a'), lost('/b'), { type: 'X100' }, FINISHED)], { families: [state()] });
+    expect(client.store.warnings().slice(99)).toEqual(['dropped-event:X99', 'patch-not-applied:STATE_DELTA: /a does not resolve']);
+    const few = await respond([frame(STARTED, lost('/a'), lost('/b'), ...unknown, FINISHED)], { families: [state()], limits: { maxDiagnostics: 1 } });
+    expect(few.client.store.warnings()).toEqual(['patch-not-applied:STATE_DELTA: /a does not resolve']);
   });
 
   it('a new request clears the outcome, the failure and the warnings, and keeps the conversation', async () => {
