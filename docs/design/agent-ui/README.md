@@ -13,7 +13,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | `PROFILE.md`, `profile.json` | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
-| `acceptance-matrix.md` (to come) | Each rule of the standards we adopt, traced to a test or a ticket (FORMA-456) |
+| [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
 Sources. The two standards are vendored, pinned by commit and checksummed, under `spec/vendor/a2ui/` and `spec/vendor/ag-ui/` (FORMA-454); a claim about a standard cites a file there.
 A claim about the proof comes from its write-up on the reference dashboard. That write-up is not public yet (FORMA-452), so a reader cannot check those numbers today. The proof is a subset: section 2 says what it did not show.
