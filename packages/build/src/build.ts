@@ -868,7 +868,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         clientEntryPoint: entry.entry,
         ...(groupedOwners.has(basename(entry.outfile, '.js')) ? { navigationOwner: true } : {}),
         browserEntryPoints: entries.find(candidate=>candidate.ssr!==false&&realpathSync(candidate.entry)===realpathSync(entry.entry))===entry
-          ? entries.flatMap(candidate=>browserAliases.get(candidate.outfile)??[]).filter(alias=>realpathSync(alias.entryPoint)===realpathSync(entry.entry)) : [],
+          ? [...browserAliases.values()].filter(alias=>realpathSync(alias.entryPoint)===realpathSync(entry.entry)) : [],
         ...options,
       })) : [];
     // One split graph (`codeSplitting`), or one bundle per entry; both passes

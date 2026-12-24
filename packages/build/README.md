@@ -173,7 +173,9 @@ state. Give an isolated entry its own route.
 
 **The limit.** Isolation works between navigation groups, not inside one. All the
 routes of a group are bundled into one script, so an isolated owner is refused
-with `BUILD-827`. Put the page outside the group to keep its code apart.
+with `BUILD-827`. Put the page outside the group to keep its code apart. A build
+with navigation groups cannot use `codeSplitting`, so a page outside a group is
+already its own bundle and needs no `isolated`.
 
 ### Verified on-demand asset caching
 

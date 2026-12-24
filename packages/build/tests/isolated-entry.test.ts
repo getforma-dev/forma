@@ -18,6 +18,11 @@ afterEach(() => temporary.splice(0).forEach(path => rmSync(path, { recursive: tr
 
 const LICENCE = '/*! shared-notices 1.0 | MIT | (c) Fixture Authors */';
 
+/** A page with one island: a native root activates the island, a browser root mounts the page. */
+const NATIVE_PAGE = `import {h,mount,activateIslands} from '@getforma/core'; import {singleton} from './shared';
+  export function Island(){return h('button',null,'NATIVE_ISLAND');} function Page(){return h('main',null,Island());}
+  activateIslands({Island}); mount(Page,'#app'); export {singleton};`;
+
 /**
  * `home` and `board` share `shared.ts`; `helper.ts` is `board`'s alone until
  * `agent` uses it too. `agent` and `board` each load a module on demand.
@@ -167,9 +172,7 @@ describe('An isolated entry', () => {
 
   it('is server-rendered with its islands, and its source may also be a browser entry of the shared graph', async () => {
     const { dist, file, base } = fixture();
-    const entry = file('native.ts', `import {h,mount,activateIslands} from '@getforma/core'; import {singleton} from './shared';
-      export function Island(){return h('button',null,'NATIVE_ISLAND');} function Page(){return h('main',null,Island());}
-      activateIslands({Island}); mount(Page,'#app'); export {singleton};`);
+    const entry = file('native.ts', NATIVE_PAGE);
     const { manifest } = await build({
       ...base, ssr: true,
       entryPoints: [
@@ -190,6 +193,30 @@ describe('An isolated entry', () => {
     expect(text('/client-alone')).toContain('#app');
     expect(text('/native')).toContain('NATIVE_ISLAND');
     expect(text('/native')).not.toContain('#app');
+  });
+
+  it('is a browser entry of its own when its source is also a native entry of the shared graph', async () => {
+    const { dist, file, base } = fixture();
+    const entry = file('native.ts', NATIVE_PAGE);
+    const { manifest } = await build({
+      ...base, ssr: true,
+      entryPoints: [
+        ...base.entryPoints.map(item => ({ ...item, ssr: false })),
+        { entry, outfile: 'native.js' },
+        { entry, outfile: 'client-alone.js', ssr: false, isolated: true },
+      ],
+      routes: { ...base.routes, '/native': { js: ['native'], css: [] }, '/client-alone': { js: ['client-alone'], css: [] } },
+    });
+    const text = (route: string) => readFileSync(join(dist, manifest.routes[route]!.js[0]!), 'utf8');
+    expect(manifest.routes['/native']).toMatchObject({ mode: 'ssr', ir: expect.stringMatching(/^native\..*\.ir$/) });
+    expect(manifest.routes['/native']!.modulepreload).toHaveLength(1);
+    expect(text('/native')).toContain('NATIVE_ISLAND');
+    expect(text('/native')).not.toContain('#app');
+    expect(manifest.routes['/client-alone']).toMatchObject({ mode: 'browser' });
+    expect(manifest.routes['/client-alone']!.ir ?? null).toBeNull();
+    expect(reach(dist, manifest, '/client-alone')).toEqual(manifest.routes['/client-alone']!.js);
+    expect(text('/client-alone')).toContain('#app');
+    expect(text('/client-alone')).toContain('SHARED_CODE');
   });
 
   it('changes nothing without codeSplitting, where every entry is already its own bundle', async () => {
