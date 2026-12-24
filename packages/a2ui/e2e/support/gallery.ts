@@ -121,9 +121,11 @@ export function contrasts(): { what: string; ratio: number }[] {
       const style = getComputedStyle(element);
       if ([...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && (node.nodeValue ?? '').trim() !== '')) found.push({ what: name(element), ratio: ratio(element, style.color) });
       if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+        // A box, a circle and a slider show no text, and the colour that a browser gives them for it is its own affair.
+        if (['checkbox', 'radio', 'range'].includes(element.type)) continue;
         found.push({ what: `${name(element)} value`, ratio: ratio(element, style.color) });
         // The edge of a field against what the field stands on.
-        if (element.type !== 'checkbox' && element.type !== 'radio' && element.type !== 'range') found.push({ what: `${name(element)} edge`, ratio: ratio(element.parentElement!, style.borderTopColor) });
+        found.push({ what: `${name(element)} edge`, ratio: ratio(element.parentElement!, style.borderTopColor) });
         if (element.placeholder) found.push({ what: `${name(element)} placeholder`, ratio: ratio(element, getComputedStyle(element, '::placeholder').color) });
       }
       if (element.tagName === 'svg') found.push({ what: `${name(element)} icon`, ratio: ratio(element, style.color) });

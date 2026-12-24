@@ -109,9 +109,10 @@ test('a date outside the limits has the browser\'s sentence whoever set it, and 
 test('a value with seconds, and a time in a range over midnight, are told the limit and nothing about steps', async ({ page }) => {
   await draw(page, { when: '2025-06-15T08:00:15' }, when({ ...BOTH, max: '2025-06-01T00:00:00' }));
   expect(await lines(page)).toEqual(['true', expect.stringContaining('06/01/2025'), '', '']);
+  // The sentence is the browser's own. Some builds write the space before PM as one that does not break.
   await data(page, '12:00:15');
   await send(page, when({ enableDate: false, enableTime: true, min: '22:00', max: '06:00' }));
-  expect(await lines(page)).toEqual(['true', expect.stringMatching(/10:00 PM.*6:00 AM|6:00 AM.*10:00 PM/), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(/10:00\sPM.*6:00\sAM|6:00\sAM.*10:00\sPM/), '', '']);
   await data(page, '23:00:15');
   expect(await lines(page)).toEqual([null, '', '', '']);
 });
