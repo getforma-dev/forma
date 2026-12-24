@@ -110,7 +110,7 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
 
 /** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else. */
 export async function openStream(
-  url: string, body: string, send: typeof fetch, limits: Limits, signal: AbortSignal, heard: () => void,
+  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch,
 ): Promise<ReadableStream<Uint8Array> | null> {
   if (!isSameOrigin(url)) throw new ReaderError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
   let response: Response;

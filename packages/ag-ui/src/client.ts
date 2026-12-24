@@ -75,7 +75,7 @@ function rejected(error: unknown): Settled {
 }
 
 export function createAgUiClient(options: ClientOptions): AgUiClient {
-  const { url, families, middleware = [], store = createRunStore(), fetch: send = (input, init) => globalThis.fetch(input, init) } = options;
+  const { url, families, middleware = [], store = createRunStore() } = options;
   const limits = resolveLimits(options.limits);
   const writer = writeTo(store, families, limits);
   // The state and the conversation belong to a thread, so the first request settles which.
@@ -97,7 +97,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     sentIds.add(runId);
     const body = JSON.stringify(input);
     safely(() => hooks.onRequest?.(input));
-    const stream = await openStream(url, body, send, limits, signal, timeouts.heard);
+    const stream = await openStream(url, body, limits, signal, timeouts.heard, options.fetch);
     if (!stream) return { status: 'truncated' };
 
     const expand = createChunkExpander();
@@ -105,8 +105,9 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const decoder = new SseDecoder(limits);
     // How the last run ended. A response may replay earlier runs before the one that was asked for.
     let ended: Settled | undefined;
+    // The request as it was sent, until a run has started.
+    let sent: RunAgentInput | undefined = JSON.parse(body);
     let isReplay = false;
-    let sent: string | undefined = body;
     let bytes = 0;
     let events = 0;
     let lastTurn = performance.now();
@@ -117,9 +118,8 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         const newer = versionWarning(event.protocolVersion);
         if (newer) writer.warn(newer);
         // The request has begun to count, so what the page sent is now part of the conversation.
-        const first = sent === undefined ? undefined : JSON.parse(sent) as RunAgentInput;
-        if (first) writer.replaceConversation(placeMissing(store.conversation(), first.messages));
-        writer.startRun(first);
+        if (sent) writer.replaceConversation(placeMissing(store.conversation(), sent.messages));
+        writer.startRun(sent);
         sent = ended = undefined;
         isReplay = event.runId !== runId;
       } else if (event.type === 'RUN_FINISHED') {
@@ -200,7 +200,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       // Free before the subscribers hear of it, so that one of them may start the next run.
       active = undefined;
       const { outcome, ...result } = settled;
-      writer.settle(outcome ? { status: result.status, outcome } : { ...result });
+      writer.settle(settled);
       return result;
     },
     stop: () => active?.end(),
