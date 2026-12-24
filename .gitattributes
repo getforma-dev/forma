@@ -315,7 +315,7 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 
 # The tests of agent UI read committed files line by line or compare them byte for
 # byte: the snippets of a README, the examples of a design document, generated
-# catalogs, declarations that a test edits. A model also gets some of them as
+# catalogs, declarations that a test edits, the trace of the benchmark. A model also gets some of them as
 # they are (crates/forma-a2ui/src/agent/rules.md).
 /packages/ag-ui/** text eol=lf
 /packages/a2ui/** text eol=lf
@@ -323,6 +323,7 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 /crates/forma-a2ui/** text eol=lf
 /docs/design/agent-ui/** text eol=lf
 /spec/agent-ui/** text eol=lf
+/bench/agent-ui/** text eol=lf
 # The pictures that the gallery's tests compare are no text: a rule that rewrote a line ending in one would break it.
 /packages/a2ui/e2e/pixels/** binary
 
