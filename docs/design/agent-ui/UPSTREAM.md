@@ -4,7 +4,7 @@ A2UI and AG-UI go on changing. This page is what to do when they did (FORMA-538)
 
 ## 1. Read the report
 
-Each Monday a [workflow](../../../.github/workflows/agent-ui-upstream.yml) compares both standards with our pins and updates one issue, "Agent UI standards: upstream report". When something is newer, it also rehearses the update in a copy of this repository, and the top of the report says what it would do to us. To see the same at any time (about a minute):
+Each Monday a [workflow](../../../.github/workflows/agent-ui-upstream.yml) compares both standards with our pins and updates one issue, "Agent UI standards: upstream report". When something is newer, it also rehearses the update in a copy of this repository, and the top of the report says what it would do to us. The rehearsal has no browser: it runs the generators, the type check and the gates G1 and G2. The report names each new, changed or removed case that only the other checks of section 5 run. To see the same at any time (about a minute):
 
 ```sh
 npm ci --ignore-scripts && npm run build -w packages/core && cargo fetch --locked
@@ -45,6 +45,7 @@ A command that stops names the place. `index.mjs` stops at a schema it cannot re
 | Each citation that `agent-ui-citations.mjs` asks to read again | The line it stood on was edited |
 | `git diff docs/design/agent-ui/profile.json` | A new case gets the answer of its suite. Name it in an entry of its own when another ticket or another answer fits better |
 | Each case that the report says the profile leaves out by name | No gate runs it. [PROFILE.md](PROFILE.md) says what reopens its entry |
+| Each case that the report says a rehearsal cannot run | Only section 5 shows whether it passes: the browser tests for the renderer, the whole crate for the validator |
 | Each case that fails | Follow upstream, or leave the case out in the profile with a reason and what reopens it. Never through a pending list |
 | "passes and checks little" | Read the case, then add its name to `weak.json` beside the harness |
 | [SECURITY.md](SECURITY.md), section 6 | A cap we chose may have become upstream's |

@@ -105,12 +105,16 @@ const stoppedHalves = ({ sides }) => sides.filter(({ stopped }) => stopped !== u
 const refusals = ({ refused }) => refused.map(({ script, reason: why }) => `\`${script}\`: ${reason(why)}`);
 const typeNames = ({ generated: { types } }) => ['added', 'removed', 'changed'].flatMap(key => types[key].map(name => `${key} ${code(name)}`));
 
+/** What upstream did to a case that the gates say nothing about. */
+const happened = ({ added, removed, parts }) => (added ? 'New' : removed ? 'Upstream removed it' : `Changed: ${parts.map(code).join(', ') || 'the case'}`);
+
+/** A case that we run, but not in a rehearsal. */
+const untried = ({ notTried }) => notTried.map(({ suite, name, sides, ...what }) => `${code(name)} in ${code(suite)}. ${happened(what)}. For the ${sides.join(' and the ')}`);
+
 const ANSWERS = { later: 'waits for', decline: 'is declined by' };
 /** A case that the profile leaves out by name, and what upstream did to it. The gates cannot say it: they do not run the case. */
-const leftOut = ({ notRun }) => notRun.map(({ suite, name, removed, parts, features }) => {
-  const what = removed ? 'Upstream removed it' : `Changed: ${parts.map(code).join(', ') || 'the case'}`;
-  return `${code(name)} in ${code(suite)}. ${what}. It ${features.map(({ id, status, sides }) => `${ANSWERS[status]} ${code(id)}${sides ? ` for the ${sides.join(' and the ')}` : ''}`).join(' and ')}`;
-});
+const leftOut = ({ notRun }) => notRun.map(({ suite, name, features, ...what }) => (
+  `${code(name)} in ${code(suite)}. ${happened(what)}. It ${features.map(({ id, status, sides }) => `${ANSWERS[status]} ${code(id)}${sides ? ` for the ${sides.join(' and the ')}` : ''}`).join(' and ')}`));
 
 /** Each thing a person has to do before the pin can move: what it is, and the items. */
 const work = rehearsal => [
@@ -120,6 +124,7 @@ const work = rehearsal => [
   [count => `${plural(count, 'question')} for the profile`, rehearsal.undecided.map(reason)],
   [count => `${plural(count, 'other thing')} the gate stops at`, otherProblems(rehearsal)],
   [count => `${plural(count, 'case')} that the profile leaves out by name changed or went away upstream. Read what reopens ${count === 1 ? 'its' : 'each'} entry`, leftOut(rehearsal)],
+  [count => `${plural(count, 'case')} that a rehearsal cannot run ${count === 1 ? 'is' : 'are'} new, changed or gone. Run the checks in section 5 of \`docs/design/agent-ui/UPSTREAM.md\``, untried(rehearsal)],
   [count => `${plural(count, 'type error')} in our sources`, rehearsal.typeErrors.map(reason)],
 ].filter(([, items]) => items.length > 0).map(([title, items]) => [title(items.length), items]);
 
@@ -141,7 +146,7 @@ function impact(run, limit) {
   if (isKnown(rehearsal)) {
     const found = work(rehearsal);
     lines.push(...found.map(nested));
-    if (found.length === 0) lines.push('- Both generators take it, and every case we run passes.');
+    if (found.length === 0) lines.push(`- The generators take it, and every case passes that the gates of the ${rehearsal.sides.map(({ side }) => side).join(' and the ')} run.`);
     const names = typeNames(rehearsal);
     if (names.length > 0) lines.push(`- Generated types: ${shorten(names, Math.min(limit, AT_THE_TOP), 'in the details below').join(', ')}.`);
     if (rehearsal.newCases.length > 0) lines.push(`- New cases: ${rehearsal.newCases.length}. The details say what each side does with them.`);

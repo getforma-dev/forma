@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 import { changedSections, classify, compareTrees, countLines, diffCases, diffSchema, diffSchemaFile, kindOf } from './agent-ui-sync-diff.mjs';
 import { code, hasNews, renderReport } from './agent-ui-sync-report.mjs';
 import { addRehearsals, checkPackages, checkWatched, compareWeekly, compareWithUpstream, newerVersions } from './agent-ui-sync.mjs';
-import { diffGenerated, environmentOf, readGate, reasonIn, rehearse } from './agent-ui-rehearse.mjs';
+import { diffGenerated, environmentOf, notTried, readGate, reasonIn, rehearse, REPOSITORY, STANDARDS } from './agent-ui-rehearse.mjs';
 import { readManifest, readProvenance, SOURCES, VENDOR_ROOT, writeSource } from './agent-ui-vendor.mjs';
 
 const tree = files => new Map(Object.entries(files).map(([path, value]) => [path, Buffer.from(typeof value === 'string' ? value : JSON.stringify(value))]));
@@ -18,6 +18,7 @@ const compare = (standard, before, after, more = {}) => {
   const result = { ...compareTrees(standard, tree(before), tree(after)), ...extras, ...more };
   return { ...result, level: classify(result, standard) };
 };
+const CONFORMANCE = JSON.parse(readFileSync(new URL('../docs/design/agent-ui/conformance.json', import.meta.url), 'utf8'));
 const WATCHED = JSON.parse(readFileSync(new URL('./agent-ui-watch.json', import.meta.url), 'utf8'));
 const temporary = t => {
   const folder = mkdtempSync(join(tmpdir(), 'agent-ui-sync-test-'));
@@ -300,6 +301,8 @@ test('npm versions: a newer one, a failure and an unusable answer', async () => 
 // --- The rehearsal ----------------------------------------------------------
 
 const PROCESSOR = 'conformance/core/message_processor_v1_0.yaml';
+const RENDERED = 'conformance/core/adapter_conformance.yaml';
+const AGREEMENT = 'conformance/agent/catalog_resolution.yaml';
 const DELETION = 'conformance/core/data_deletion.yaml';
 const ACTIONS = 'conformance/core/actions.yaml';
 /** A name that would be a line of the gate's own. */
@@ -331,6 +334,9 @@ test('the report names the cases that are new, those that now fail and the types
     // Two of the three cases that the profile declines by name, and one that it runs. The case taken out above is declined for one side and run by the other.
     suite(ACTIONS, cases => cases.filter(({ name }) => name !== 'test_action_event_with_data_binding').map(each => (
       ['test_action_direct_name_shorthand', 'test_action_event_with_dispatch_metadata'].includes(each.name) ? { ...each, description: 'planted' } : each)));
+    // Only a browser runs these.
+    suite(RENDERED, cases => [...cases.filter(({ name }) => name !== 'delete_surface_unmounts_view').map(each => (each.name === 'tree_hierarchy_declared_order' ? { ...each, action: 'planted' } : each)),
+      { ...cases[0], name: 'planted_drawn' }]);
     write('conformance/core/planted.yaml', [{ name: 'planted_nowhere', action: 'validate' }]);
     // Nothing that was fetched may run.
     for (const path of ['conformance/core/planted.test.ts', 'conformance/vitest.config.js', 'conformance/conftest.py', 'specification/v1_0/build.js']) write(path, script);
@@ -339,13 +345,18 @@ test('the report names the cases that are new, those that now fail and the types
   const [first, second, twin] = await addRehearsals([changed, refused, { ...changed, reference: { kind: 'newest tag', name: 'v2' } }], { sides: ['engine'] });
 
   assert.deepEqual(first.rehearsal.sides.map(({ side, failed, others }) => [side, failed.map(({ name }) => name), others]), [['engine', [`${DELETION} > planted_fails`, `${DELETION} > a: failed STOPS THE GATE b.yaml > c: failed`], []]]);
-  assert.deepEqual(first.rehearsal.newCases.map(({ name, places }) => [name, places[0]?.outcome]), [['planted_passes', 'passes'], ['planted_fails', 'fails'], [FORGED, 'fails'], ['planted_nowhere', undefined]]);
+  assert.deepEqual(first.rehearsal.newCases.map(({ name, places }) => [name, places[0]?.outcome]), [['planted_drawn', 'not run here'], ['planted_passes', 'passes'], ['planted_fails', 'fails'], [FORGED, 'fails'], ['planted_nowhere', undefined]]);
   assert.deepEqual(first.rehearsal.refused, []);
   assert.deepEqual(first.rehearsal.generated.types, { added: [], removed: [], changed: ['AccessibilityAttributes'] });
   assert.ok(first.rehearsal.generated.files.some(({ path }) => path === 'crates/forma-a2ui/src/generated/types.rs'), 'both languages are regenerated');
   assert.deepEqual(first.rehearsal.undecided, ['conformance/core/planted.yaml: an upstream suite with no entry in the profile']);
   const declined = { suite: ACTIONS, features: [{ id: 'a2ui-old-versions', status: 'decline', sides: ['engine'] }] };
   assert.deepEqual(first.rehearsal.notRun, [{ ...declined, name: 'test_action_direct_name_shorthand', parts: ['description'] }, { ...declined, name: 'test_action_event_with_data_binding', removed: true }]);
+  assert.deepEqual(first.rehearsal.notTried.filter(({ suite }) => suite === RENDERED), [
+    { suite: RENDERED, name: 'planted_drawn', added: true, sides: ['renderer'] },
+    { suite: RENDERED, name: 'tree_hierarchy_declared_order', parts: ['action'], sides: ['renderer'] },
+    { suite: RENDERED, name: 'delete_surface_unmounts_view', removed: true, sides: ['renderer'] },
+  ]);
   assert.equal(existsSync(marker), false, 'a fetched script did not run');
   const report = renderReport({ runs: [first, second, twin], packages: [] });
   assert.match(report, /- 2 cases fail now:\n {2}- `planted_fails` in `conformance\/core\/data_deletion\.yaml`\. The engine: `[^`]+`\n/);
@@ -364,20 +375,47 @@ test('the report names the cases that are new, those that now fail and the types
   assert.equal(JSON.parse(readFileSync(new URL('../spec/vendor/a2ui/PROVENANCE.json', import.meta.url), 'utf8')).commit, readProvenance('a2ui').commit);
 });
 
+const ALL_CLEAR = /[Nn]o decision needed|every case passes/;
 /** A rehearsal in which everything went well. */
-const CLEAN = { refused: [], generated: { files: [], types: { added: [], removed: [], changed: [] } }, undecided: [], notRun: [], typeErrors: [], sides: [{ side: 'engine', counts: '1 passed, 0 failed', failed: [], others: [] }], alreadyFailing: [], newCases: [] };
+const CLEAN = { refused: [], generated: { files: [], types: { added: [], removed: [], changed: [] } }, undecided: [], notRun: [], notTried: [], typeErrors: [], sides: [{ side: 'engine', counts: '1 passed, 0 failed', failed: [], others: [] }], alreadyFailing: [], newCases: [] };
 
 test('a changed or removed case that the profile leaves out by name is work, and no all-clear', () => {
   const run = newer(({ write }) => write('blueprints/README.md', 'x'));
   const written = notRun => renderReport({ runs: [{ ...run, rehearsal: { ...CLEAN, notRun } }], packages: [] });
-  assert.match(written([]), /every case we run passes\.\n[\s\S]+\*\*No decision needed\.\*\* .+\n$/);
+  assert.match(written([]), /every case passes that the gates of the engine run\.\n[\s\S]+\*\*No decision needed\.\*\* .+\n$/);
   const report = written([
     { suite: 'a.yaml', name: 'one', parts: ['args', 'expect'], features: [{ id: 'x', status: 'decline', sides: ['engine'] }, { id: 'y', status: 'later', sides: ['validator'] }] },
     { suite: 'a.yaml', name: 'two', removed: true, features: [{ id: 'x', status: 'decline' }] },
   ]);
   assert.match(report, /\n- 2 cases that the profile leaves out by name changed or went away upstream\. Read what reopens each entry:\n {2}- `one` in `a\.yaml`\. Changed: `args`, `expect`\. It is declined by `x` for the engine and waits for `y` for the validator\n {2}- `two` in `a\.yaml`\. Upstream removed it\. It is declined by `x`\n/);
   assert.match(report, /\*\*Work needed: A2UI\.\*\* .+\n$/);
-  assert.doesNotMatch(report, /[Nn]o decision needed|every case we run passes/);
+  assert.doesNotMatch(report, ALL_CLEAR);
+});
+
+test('a suite that no gate of a rehearsal runs is known: the renderer has no browser there, and the validator has a gate beside G2', () => {
+  const sidesOf = (suite, standard = 'a2ui') => {
+    const { groups } = Object.values(CONFORMANCE.sides).find(suites => suites[suite])[suite];
+    return notTried(REPOSITORY, STANDARDS[standard], [{ suite, name: groups.find(({ answer }) => answer === 'run').cases[0] }]).flatMap(({ sides }) => sides);
+  };
+  assert.deepEqual(sidesOf(RENDERED), ['renderer']);
+  assert.deepEqual(sidesOf('conformance/core/index_function.yaml'), ['renderer'], 'the engine runs it too, and that says nothing of the drawing');
+  assert.deepEqual(sidesOf(AGREEMENT), ['validator']);
+  assert.deepEqual(sidesOf(DELETION), []);
+  assert.deepEqual(sidesOf('spec/1.0/fixtures', 'ag-ui'), []);
+  const declined = CONFORMANCE.sides.renderer['conformance/adapter/adapter_conformance_v0_9.yaml'].groups[0].cases[0];
+  assert.deepEqual(notTried(REPOSITORY, STANDARDS.a2ui, [{ suite: 'conformance/adapter/adapter_conformance_v0_9.yaml', name: declined }]), [], 'nobody runs it');
+});
+
+test('a case that only the browser tests run is work when upstream touched it, and no all-clear', () => {
+  const run = newer(({ write }) => write('blueprints/README.md', 'x'));
+  const report = renderReport({ runs: [{ ...run, rehearsal: { ...CLEAN, notTried: [
+    { suite: 'a.yaml', name: 'one', parts: ['action', 'steps'], sides: ['renderer'] },
+    { suite: 'a.yaml', name: 'two', added: true, sides: ['validator', 'renderer'] },
+    { suite: 'a.yaml', name: 'three', removed: true, sides: ['renderer'] },
+  ] } }], packages: [] });
+  assert.match(report, /\n- 3 cases that a rehearsal cannot run are new, changed or gone\. Run the checks in section 5 of `docs\/design\/agent-ui\/UPSTREAM\.md`:\n {2}- `one` in `a\.yaml`\. Changed: `action`, `steps`\. For the renderer\n {2}- `two` in `a\.yaml`\. New\. For the validator and the renderer\n {2}- `three` in `a\.yaml`\. Upstream removed it\. For the renderer\n/);
+  assert.match(report, /\*\*Work needed: A2UI\.\*\* .+\n$/);
+  assert.doesNotMatch(report, ALL_CLEAR);
 });
 
 test('a rehearsal that cannot be made is a failure of the report, and not an all-clear', async () => {
@@ -388,7 +426,7 @@ test('a rehearsal that cannot be made is a failure of the report, and not an all
   const report = renderReport({ runs: [{ ...run, rehearsal }], packages: [] });
   assert.match(report, /^<!-- agent-ui-sync: incomplete -->\n/);
   assert.match(report, /\*\*Decision not known: A2UI\.\*\* .+\n$/);
-  assert.doesNotMatch(report, /[Nn]o decision needed|every case we run passes/);
+  assert.doesNotMatch(report, ALL_CLEAR);
 });
 
 test('what runs in a rehearsal knows nothing of the job', () => {
@@ -411,6 +449,11 @@ test('what a gate printed is read: counts, failures with their reason, and what 
   const broken = readGate({ passed: false, output: '   Compiling x\nerror[E0063]: missing field `planted`\n --> src/a.rs\n' });
   assert.deepEqual([broken.counts, broken.stopped], [undefined, 'error[E0063]: missing field `planted`']);
   assert.equal(reasonIn({ output: 'file:///x.mjs:3\n\nSchemaError: a#/b: unknown\n    at x', ended: undefined }), 'SchemaError: a#/b: unknown');
+  // Cargo ends with an error of its own, which says only that a test failed.
+  const stopped = place => `\nrunning 1 test\nx --- FAILED\n\nfailures:\n\n---- x stdout ----\n\nthread 'x' ${place}:\na.yaml: the file yields no cases\nnote: run with \`RUST_BACKTRACE=1\`\n\nerror: test failed, to rerun pass \`-p a --test b\`\n`;
+  for (const place of ['panicked at crates/a/tests/b.rs:71:9', '(4711) panicked at crates/a/tests/b.rs:71:9']) {
+    assert.equal(readGate({ passed: false, output: stopped(place) }).stopped, 'a.yaml: the file yields no cases');
+  }
   assert.equal(reasonIn({ output: '', ended: 'no end after 300 seconds' }), 'no end after 300 seconds');
 });
 

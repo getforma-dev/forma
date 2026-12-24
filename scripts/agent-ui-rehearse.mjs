@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { countLines } from './agent-ui-sync-diff.mjs';
 import { movePin, writeFiles } from './agent-ui-vendor.mjs';
 
-const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** What the generators and the gates read. */
 const COPIED = ['Cargo.toml', 'Cargo.lock', 'package.json', 'crates', 'packages', 'scripts', 'spec', 'docs/design/agent-ui'];
 /** Where generated files stand. */
@@ -34,15 +34,17 @@ const gate = folder => node(folder, '../../node_modules/vitest/vitest.mjs', 'run
 const cargo = (...args) => ({ folder: '.', command: 'cargo', args: ['test', '--offline', '--locked', '--quiet', ...args] });
 const types = folder => node(folder, '../../node_modules/typescript/bin/tsc', '--noEmit', '--pretty', 'false', '-p', '.');
 
-/** For each standard: the generators in their order, the halves of its gate by side, and the package whose types are checked. */
-const STANDARDS = {
+/** For each standard: the generators in their order, its gate as conformance.json names it, the halves of that gate by side, and the package whose types are checked. */
+export const STANDARDS = {
   a2ui: {
     generators: ['agent-ui-codegen/index.mjs', 'agent-ui-codegen/basic.mjs', 'agent-ui-codegen/a2ui-corpus.mjs'],
+    gate: 'G2',
     gates: { engine: gate('packages/a2ui'), validator: cargo('-p', 'forma-a2ui', '--test', 'conformance', 'g2_leaves_nothing') },
     types: types('packages/a2ui'),
   },
   'ag-ui': {
     generators: ['agent-ui-codegen/index.mjs'],
+    gate: 'G1',
     gates: { reader: gate('packages/ag-ui'), producer: cargo('-p', 'forma-ag-ui', '--test', 'gate', 'g1_0_failed') },
     types: types('packages/ag-ui'),
   },
@@ -78,7 +80,9 @@ function run({ folder, command, args }, root) {
 export function reasonIn({ output, ended }) {
   if (ended !== undefined) return ended;
   const lines = output.split('\n').map(line => line.trim()).filter(Boolean);
-  const said = lines.find(line => /^(::error::|\w*Error: |error(\[E\d+\])?: )/.test(line)) ?? lines.at(-1) ?? 'it stopped without a message';
+  // Cargo closes with an error of its own. What a Rust test stopped at stands on the line after the place.
+  const panic = lines.findIndex(line => /^thread '.+' .*panicked at .+:\d+:\d+:$/.test(line));
+  const said = (panic === -1 ? undefined : lines[panic + 1]) ?? lines.find(line => /^(::error::|\w*Error: |error(\[E\d+\])?: )/.test(line)) ?? lines.at(-1) ?? 'it stopped without a message';
   return said.replace(/^(::error::|Error: |error: )/, '');
 }
 
@@ -158,8 +162,9 @@ function placesOf(root, suite, name) {
   const { suites, features } = JSON.parse(readFileSync(join(root, 'docs/design/agent-ui/profile.json'), 'utf8'));
   if (!suites.some(({ path }) => path === suite)) return [];
   const places = Object.entries(sides).filter(([, entries]) => entries[suite]).map(([side, entries]) => {
-    const { answer, feature } = entries[suite].groups.find(({ cases }) => cases.includes(name)) ?? {};
-    return { side, answer, feature };
+    const { gate, groups } = entries[suite];
+    const { answer, feature } = groups.find(({ cases }) => cases.includes(name)) ?? {};
+    return { side, gate, answer, feature };
   });
   if (places.length > 0) return places;
   const { id: feature, status } = features.find(({ covers }) => covers.some(cover => cover.suite === suite)) ?? {};
@@ -177,6 +182,15 @@ function leftOutByName(root, cases) {
     suite, ...each,
     features: skipping.flatMap(({ id, status, covers }) => covers.filter(cover => cover.suite === suite && cover.cases?.includes(each.name)).map(({ sides }) => ({ id, status, sides }))),
   }))).filter(({ suite, name, features: found }) => found.length > 0 && !placesOf(root, suite, name).some(({ answer }) => answer === 'run'));
+}
+
+/** Whether a rehearsal runs the cases of a suite on a side. It has no browser for the renderer's, and a side may have a suite in another gate. */
+const isTried = ({ gate, gates }, place) => Object.hasOwn(gates, place.side) && place.gate === gate;
+
+/** Those of the cases that we run on a side where the rehearsal does not, each with these sides. */
+export function notTried(root, plan, cases) {
+  return cases.map(each => ({ ...each, sides: placesOf(root, each.suite, each.name).filter(place => place.answer === 'run' && !isTried(plan, place)).map(({ side }) => side) }))
+    .filter(({ sides }) => sides.length > 0);
 }
 
 /** The working copy of the repository, without what was built or installed in it. */
@@ -236,6 +250,8 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
 
   const generatedBefore = readGenerated(root);
   const notRun = leftOutByName(root, cases);
+  // The profile knows a case that is gone only until it is fitted, and a new one only after.
+  const goneUntried = notTried(root, plan, cases.flatMap(({ suite, removed }) => removed.map(name => ({ suite, name, removed: true }))));
   writeFiles(standard, tree, join(root, 'spec/vendor'));
   movePin(standard, { commit, committed }, join(root, 'spec/vendor'));
   const refused = [];
@@ -249,9 +265,9 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
 
   const after = await runGates(plan, root);
   const known = new Set(before.sides.flatMap(({ side, failed, others }) => [...failed.keys(), ...others].map(name => `${side} ${name}`)));
-  const outcomeOf = (side, suite, name) => {
-    const half = after.sides.find(other => other.side === side);
-    if (half === undefined || half.stopped !== undefined) return 'not run here';
+  const outcomeOf = (place, suite, name) => {
+    const half = after.sides.find(({ side }) => side === place.side);
+    if (!isTried(plan, place) || half.stopped !== undefined) return 'not run here';
     if (half.failed.has(oneLine(`${suite} > ${name}`))) return 'fails';
     // A name that cannot be found again must not read as a pass.
     return half.counts.includes(` ${half.failed.size} failed,`) ? 'passes' : 'not known, because not every failure could be read';
@@ -261,6 +277,7 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
     generated: diffGenerated(generatedBefore, readGenerated(root)),
     undecided,
     notRun,
+    notTried: [...notTried(root, plan, cases.flatMap(({ suite, added, changed }) => [...added.map(name => ({ suite, name, added: true })), ...changed.map(each => ({ suite, ...each }))])), ...goneUntried],
     typeErrors: after.typeErrors.filter(line => !before.typeErrors.includes(line)),
     sides: after.sides.map(({ side, counts, stopped, failed, others }) => ({
       side, counts, stopped,
@@ -270,7 +287,7 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
     })),
     alreadyFailing: before.sides.flatMap(({ side, failed, others }) => [...failed.keys(), ...others].map(name => ({ side, name }))),
     newCases: cases.flatMap(({ suite, added }) => added.map(name => ({
-      suite, name, places: placesOf(root, suite, name).map(place => ({ ...place, outcome: place.answer === 'run' ? outcomeOf(place.side, suite, name) : place.answer })),
+      suite, name, places: placesOf(root, suite, name).map(place => ({ ...place, outcome: place.answer === 'run' ? outcomeOf(place, suite, name) : place.answer })),
     }))),
   };
 }
