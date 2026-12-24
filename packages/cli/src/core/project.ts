@@ -48,8 +48,11 @@ export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
   return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? 'ci' : 'install';
 }
 
-/** The lines of an .npmrc that leave dev dependencies out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
-const NPMRC_OMITS_DEV = /^[ \t]*(?:omit(?:\[\])?[ \t]*=[ \t]*"?dev"?|production(?:[ \t]*=[ \t]*"?true"?)?)[ \t]*(?:[;#].*)?\r?$/m;
+/** The lines of an .npmrc that leave a kind of dependency out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
+const NPMRC_OMITS = {
+  dev: /^[ \t]*(?:omit(?:\[\])?[ \t]*=[ \t]*"?dev"?|production(?:[ \t]*=[ \t]*"?true"?)?)[ \t]*(?:[;#].*)?\r?$/m,
+  optional: /^[ \t]*(?:omit(?:\[\])?[ \t]*=[ \t]*"?optional"?|optional[ \t]*=[ \t]*"?false"?)[ \t]*(?:[;#].*)?\r?$/m,
+};
 
 /** The text of a file of npm's below the app's npm folder; null when it is not there or was not read. */
 function npmFile(npmDir: string, name: string, cap: number): string | null {
@@ -75,33 +78,38 @@ function locksDev(npmDir: string, name: string): boolean | null {
   }
 }
 
-/** Whether npm leaves dev dependencies out where forma runs: see includeDev. */
-function omitsDev(npmDir: string, env: NodeJS.ProcessEnv): boolean {
+/** Whether npm leaves a kind of dependency out where forma runs: see includeDev. */
+function omits(kind: keyof typeof NPMRC_OMITS, npmDir: string, env: NodeJS.ProcessEnv): boolean {
   // npm reads its own variables in any letter case, and a list with a blank line between its items.
   const own = new Map(Object.entries(env).map(([name, value = '']) => [name.toLowerCase(), value.toLowerCase()]));
-  const names = (key: string) => (own.get(key) ?? '').split(/\s+/).includes('dev');
+  const names = (key: string) => (own.get(key) ?? '').split(/\s+/).includes(kind);
   if (names('npm_config_include')) return false; // It wins over every other sign.
+  if (names('npm_config_omit') || NPMRC_OMITS[kind].test(npmFile(npmDir, '.npmrc', CONFIG_FILE_CAP) ?? '')) return true;
+  if (kind === 'optional') return own.get('npm_config_optional') === 'false';
   const production = own.get('npm_config_production');
-  if (names('npm_config_omit') || production === 'true') return true;
-  if (env.NODE_ENV === 'production' && production !== 'false') return true;
-  if (NPMRC_OMITS_DEV.test(npmFile(npmDir, '.npmrc', CONFIG_FILE_CAP) ?? '')) return true;
+  if (production === 'true' || (env.NODE_ENV === 'production' && production !== 'false')) return true;
   return locksDev(npmDir, 'node_modules/.package-lock.json') === false && (locksDev(npmDir, 'npm-shrinkwrap.json') ?? locksDev(npmDir, 'package-lock.json')) === true;
 }
 
 /**
  * What the end of every npm install line that forma prints for the app needs
- * (BB-240): ` --include=dev` where npm leaves dev dependencies out, since
- * Forma's build, compiler and CLI are such, and nothing elsewhere. Any one sign
- * is enough: NODE_ENV=production or npm's own settings in the environment, the
- * .npmrc beside the app's package.json, or the last install, when npm's record
- * of it in node_modules has no dev dependency and the app's lockfile has some.
+ * (BB-240, BB-250): ` --include=dev` where npm leaves dev dependencies out,
+ * since Forma's build, compiler and CLI are such, ` --include=optional` where
+ * it leaves out optional ones, since esbuild's program is one, and nothing
+ * elsewhere. Any one sign is enough: npm's own settings in the environment or
+ * in the .npmrc beside the app's package.json. For dev also NODE_ENV=production,
+ * or the last install, when npm's record of it in node_modules has no dev
+ * dependency and the app's lockfile has some.
  */
-export function includeDev(npmDir: string, env: NodeJS.ProcessEnv = process.env): '' | ' --include=dev' {
-  return omitsDev(npmDir, env) ? ' --include=dev' : '';
+export function includeDev(npmDir: string, env: NodeJS.ProcessEnv = process.env): string {
+  return (['dev', 'optional'] as const).map((kind) => (omits(kind, npmDir, env) ? ` --include=${kind}` : '')).join('');
 }
 
-/** Why a line ends so, as CLI-003 says it at the end of its message. */
-export const DEV_LEFT_OUT = " (npm can leave out dev dependencies)";
+/** Why a line ends with the flags that includeDev gave, as CLI-003 says it at the end of its message; empty for none. */
+export function leftOut(flags: string): string {
+  const kinds = flags.split(' --include=').slice(1);
+  return kinds.length === 0 ? '' : ` (npm can leave out ${kinds.join(' and ')} dependencies)`;
+}
 
 /** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
 export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {

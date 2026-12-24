@@ -58,11 +58,11 @@ describe('BB-240: when npm leaves dev dependencies out', () => {
   it.each<[string, (admin: string) => unknown]>([
     ['NODE_ENV=production', env('NODE_ENV', 'production')],
     ['npm_config_omit=dev', env('npm_config_omit', 'dev')],
-    ['NPM_CONFIG_OMIT with another kind too', env('NPM_CONFIG_OMIT', 'optional\n\ndev')],
+    ['NPM_CONFIG_OMIT with another kind too', env('NPM_CONFIG_OMIT', 'peer\n\ndev')],
     ['npm_config_production=true', env('npm_config_production', 'true')],
     ['NPM_CONFIG_PRODUCTION=true', env('NPM_CONFIG_PRODUCTION', 'true')],
     ['omit=dev in .npmrc', npmrc('ignore-scripts=true\nomit=dev\n')],
-    ['omit[]=dev in .npmrc', npmrc('omit[]=optional\r\nomit[] = dev ; the server\r\n')],
+    ['omit[]=dev in .npmrc', npmrc('omit[]=peer\r\nomit[] = dev ; the server\r\n')],
     ['production=true in .npmrc', npmrc('production=true')],
     ['an install that left them out', installed(CORE_ONLY)],
   ])('%s: CLI-003 says --include=dev and why, in its message and its next line', async (_name, sign) => {
@@ -76,11 +76,11 @@ describe('BB-240: when npm leaves dev dependencies out', () => {
 
   it.each<[string, (admin: string) => unknown]>([
     ['another NODE_ENV', env('NODE_ENV', 'development')],
-    ['another kind left out', env('npm_config_omit', 'optional')],
+    ['another kind left out', env('npm_config_omit', 'peer')],
     ['npm_config_production=false', env('npm_config_production', 'false')],
     ['npm_config_include=dev, which wins', () => (env('NODE_ENV', 'production')(), env('npm_config_omit', 'dev')(), env('npm_config_include', 'dev')())],
     ['npm_config_production=false, which wins over NODE_ENV', () => (env('NODE_ENV', 'production')(), env('npm_config_production', 'false')())],
-    ['an .npmrc that says it of another kind, or in a comment', npmrc('omit=optional\nproduction=false\n; omit=dev\n# production=true\nomitted=dev\n')],
+    ['an .npmrc that says it of another kind, or in a comment', npmrc('omit=peer\nproduction=false\n; omit=dev\n# production=true\nomitted=dev\n')],
     ['an .npmrc that is no file', (admin) => mkdirSync(path.join(admin, '.npmrc'))],
     ['an .npmrc that leads out of the app', (admin) => {
       const outside = path.join(tempDir(), 'npmrc');

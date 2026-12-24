@@ -316,7 +316,9 @@ resolve workspace packages. For example, a stack app with an admin lockfile
 prints `cd admin && npm ci` at the app root. Forma's build packages and the
 CLI are dev dependencies. Where npm leaves those out, for example with
 `NODE_ENV=production` or with `omit=dev` in `.npmrc`, each npm install command
-that the CLI suggests ends with `--include=dev`.
+that the CLI suggests ends with `--include=dev`. The program of esbuild is an
+optional dependency. Where npm's settings leave those out, for example with
+`omit=optional`, the command ends with `--include=optional`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |

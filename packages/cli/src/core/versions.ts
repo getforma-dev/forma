@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, DEV_LEFT_OUT, fromNpmDir, includeDev, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -529,7 +529,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     const dev = includeDev(project.npmDir);
-    const why = dev && DEV_LEFT_OUT;
+    const why = leftOut(dev);
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
     // `npm ci` would change nothing. --no-workspaces installs the folder by
     // itself; --install-strategy=nested keeps the places the lock names.
@@ -564,7 +564,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${dev && DEV_LEFT_OUT}`,
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${leftOut(dev)}`,
       [fromNpmDir(project, cwd, install)],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );
