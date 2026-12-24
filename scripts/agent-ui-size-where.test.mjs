@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measureEntries } from './agent-ui-size.mjs';
-import { ROWS, leftOut, pageParts, rowOf } from './agent-ui-size-where.mjs';
+import { ROWS, groupOf, leftOut, pageParts, report, rowOf } from './agent-ui-size-where.mjs';
 
 test('every module of the page is in a row of the byte plan, and the rows hold the whole page', async () => {
   const parts = await pageParts(), { total } = await measureEntries();
@@ -20,10 +20,36 @@ test('every module of the page is in a row of the byte plan, and the rows hold t
 });
 
 test('a row names its modules one by one, and a module that no row names has none', () => {
-  assert.equal(rowOf('a2ui:src/renderer/compiled.ts'), 'a2ui renderer: compiled.ts, values.ts, gestures.ts, parts.ts');
-  assert.equal(rowOf('a2ui:src/renderer/kernel.ts'), 'a2ui renderer: kernel, context, child lists, mount');
+  assert.equal(rowOf('a2ui:src/renderer/values.ts'), rowOf('a2ui:src/renderer/compiled.ts'));
+  assert.equal(rowOf('a2ui:src/renderer/kernel.ts'), 'a2ui renderer: kernel, context with binding and checks, media, child lists, mount');
   assert.equal(rowOf('ag-ui:../shared/check.ts'), 'ag-ui: enforcement, its table and the checker');
   assert.equal(rowOf('a2ui:src/basic/Tabs.tsx'), 'a2ui basic: layout set');
   for (const module of ['a2ui:src/gallery/page.ts', 'a2ui:src/renderer/new.ts', 'a2ui:src/bridge/new.ts', 'ag-ui:src/generated/capabilities-schema.ts']) assert.equal(rowOf(module), undefined, module);
   assert.equal(new Set(ROWS.map(([row]) => row)).size, ROWS.length);
+});
+
+test('the report has a line for each group, measured as a whole, with its rows below it', async () => {
+  const parts = await pageParts(), lines = report(parts);
+  const groups = leftOut(parts, module => groupOf(rowOf(module)));
+  assert.deepEqual(groups.map(group => group.key).sort(), [...new Set(ROWS.map(([row]) => groupOf(row)))].sort());
+  let checked = 0;
+  for (const { key, raw, gzip } of groups) {
+    const at = lines.findIndex(line => line.trim() === `${gzip} B gzip ${String(raw).padStart(7)} B minified  ${key}`);
+    assert(at > 0, `no line for the group ${key}`);
+    const rows = leftOut(parts, rowOf).filter(row => row.key !== key && groupOf(row.key) === key);
+    assert.deepEqual(lines.slice(at + 1, at + 1 + rows.length).map(line => line.split(' B minified  ')[1]).sort(), rows.map(row => row.key).sort());
+    if (rows.length < 2) continue;
+    checked += 1;
+    assert.equal(rows.reduce((sum, row) => sum + row.raw, 0), raw);
+    // What the rows share goes only when the whole group does, so they do not add up to it.
+    assert(rows.every(row => row.gzip <= gzip) && rows.reduce((sum, row) => sum + row.gzip, 0) !== gzip, `${key} is not measured as a whole`);
+  }
+  assert(checked >= 4, 'four groups have several rows');
+});
+
+test('a page that loads a part later does not count it, and a module without a row is shown', async () => {
+  const parts = await pageParts();
+  assert(!parts.some(part => part.text.includes('https://json-schema.org/')), 'the document of a catalog is loaded only when a page asks for it');
+  const lines = report([...parts, { module: 'a2ui:src/renderer/new.ts', text: 'export const later="a module that nobody gave a row";' }]);
+  assert(lines.some(line => line.includes('NO ROW: a2ui:src/renderer/new.ts')));
 });
