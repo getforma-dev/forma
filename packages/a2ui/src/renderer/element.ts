@@ -5,18 +5,23 @@ import { isObject } from '../engine/json.js';
 export const ID = 'data-a2ui-id';
 
 /**
- * Adds attributes, and listeners under names such as `onClick`, to what a component returned. Throws when that is not
- * one element.
+ * Adds attributes to what a component returned, and calls `ready` with the element once it is there. Throws when that is
+ * not one element.
  */
-export function dress(node: unknown, props: Readonly<Record<string, string | ((event: Event) => void)>>): Node {
+export function dress(node: unknown, attributes: Readonly<Record<string, string>>, ready?: (element: Element) => void): Node {
   if (node instanceof Element) {
-    for (const [name, value] of Object.entries(props)) {
-      if (typeof value === 'string') node.setAttribute(name, value);
-      else node.addEventListener(name.slice(2).toLowerCase(), value);
-    }
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    ready?.(node);
     return node;
   }
   // While core takes over a server's HTML, h() gives a description of the element. Core has no public way to add to one.
-  if (isObject(node) && node.type === 'element') return { ...node, props: { ...(node.props as object | null), ...props } } as unknown as Node;
+  if (isObject(node) && node.type === 'element') {
+    const props = node.props as Readonly<Record<string, unknown>> | null;
+    const ref = ready && ((element: Element): void => {
+      if (typeof props?.ref === 'function') props.ref(element);
+      ready(element);
+    });
+    return { ...node, props: { ...props, ...attributes, ...(ref && { ref }) } } as unknown as Node;
+  }
   throw new TypeError('A component must return one element.');
 }

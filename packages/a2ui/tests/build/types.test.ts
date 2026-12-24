@@ -5,14 +5,14 @@ import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { edited, REPORTS, type Edit } from './support.ts';
+import { CONTROLS, edited, REPORTS, type Edit } from './support.ts';
 
 const PACKAGE = resolve(__dirname, '../..');
 const options: ts.CompilerOptions = {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
   strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true, types: ['node'],
   jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'Fragment', typeRoots: [resolve(PACKAGE, '../../node_modules/@types')],
-  paths: { '@getforma/a2ui': [join(PACKAGE, 'tests/fixtures/renderer-contract.ts')], '@getforma/a2ui/define': [join(PACKAGE, 'src/define.ts')] },
+  paths: { '@getforma/a2ui': [join(PACKAGE, 'src/index.ts')], '@getforma/a2ui/define': [join(PACKAGE, 'src/define.ts')] },
 };
 const ROOTS = ['catalog.ts', 'generated/page.ts', 'SummaryTable.tsx', 'PeriodPicker.tsx'].map(file => join(REPORTS, file));
 
@@ -38,6 +38,11 @@ const VIEW = 'SummaryTable.tsx', PICKER = 'PeriodPicker.tsx', CATALOG = 'catalog
 
 it('the example catalog, its views and its generated page pass the compiler', () => {
   expect(said()).toEqual([]);
+}, 60_000);
+
+it('so do the controls, with children in rows, addresses and values of every type', () => {
+  const views = ['Entry', 'Amount', 'Sections', 'Panels', 'Popup', 'Photo', 'Sheet'].map(name => `${name}.tsx`);
+  expect(said([], ['catalog.ts', 'generated/page.ts', ...views].map(file => join(CONTROLS, file)))).toEqual([]);
 }, 60_000);
 
 it('each of these mistakes is found in the editor, before anything runs', () => {

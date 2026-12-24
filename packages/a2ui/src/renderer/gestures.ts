@@ -1,0 +1,81 @@
+// What a person does to a compiled component: which part of it was touched, and what its handler may do about it.
+import { runWithOwner, untrack } from '@getforma/core';
+import type { Self } from './compiled.js';
+import { ID } from './element.js';
+import type { Gesture, Handlers } from './parts.js';
+
+type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => void;
+
+/** Listens on the element of an instance to the events that its handlers name. */
+export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
+  /** The settings that a person is typing in. */
+  const typing = new Set<string>();
+
+  const write = (event: Event, name: string, value: unknown): void => {
+    // A setting that no view has read yet has its binding from here on.
+    untrack(() => props[name]);
+    const binding = bindings.get(name);
+    if (binding === undefined) return;
+    const field = event.target as HTMLInputElement;
+    const typed = event.type === 'input' && hasFocus(field);
+    if (typed && !typing.has(name)) {
+      typing.add(name);
+      binding.editing(true);
+      whenLeft(field, () => {
+        typing.delete(name);
+        binding.editing(false);
+      });
+    }
+    // A number says less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
+    if (binding.set(value) && typed && (typeof value !== 'number' || String(value) === field.value)) binding.editing(true);
+  };
+
+  return element => {
+    for (const [type, handle] of Object.entries(on) as [string, Handler][]) {
+      element.addEventListener(type, event => {
+        const { own, key } = touched(event.target as Element | null, element);
+        // It is heard on the way down, because it does not bubble. So whoever is around the dialog hears it too.
+        if (type === 'close' && !own) return;
+        // What a handler opens must outlive it, and what it reads is no reason to run anything again.
+        untrack(() => runWithOwner(null, () => handle({
+          event, props, key,
+          set: (name, value) => write(event, name, value),
+          raise: name => context.action(name)(event),
+        })));
+      }, type === 'close');
+    }
+  };
+}
+
+/** Whether an event came from the component's own markup, and the nearest `data-key` there. A mark in a component inside it is that one's. */
+function touched(target: Element | null, element: Element): { own: boolean; key: string | undefined } {
+  let own = true;
+  let key: string | undefined;
+  for (let at = target; at !== null; at = at.parentElement) {
+    key ??= at.getAttribute('data-key') ?? undefined;
+    if (at === element) break;
+    if (at.hasAttribute(ID)) {
+      own = false;
+      key = undefined;
+    }
+  }
+  return { own, key };
+}
+
+const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
+
+/**
+ * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and
+ * the renderer puts the focus back: that is over in the microtask. A field that is taken off the page may not say that
+ * it lost the focus, so the next one that gets it tells.
+ */
+function whenLeft(field: Element, then: () => void): void {
+  const root = field.getRootNode();
+  const over = new AbortController();
+  const look = (): void => queueMicrotask(() => {
+    if (over.signal.aborted || hasFocus(field)) return;
+    over.abort();
+    then();
+  });
+  for (const type of ['focusout', 'focusin']) root.addEventListener(type, look, { signal: over.signal });
+}

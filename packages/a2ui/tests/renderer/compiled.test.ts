@@ -1,8 +1,7 @@
 import { createList, h } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
-import { coerce, MessageProcessor, renderSurfaces, type A2uiReport, type Catalog, type ComponentImplementation } from '../../src/index.js';
+import { coerce, createCatalog, MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
 import { functions } from '../../src/basic/functions.js';
-import { compiled } from '../../src/renderer/compiled.js';
 import { catalogFromDocument } from '../../src/testing.js';
 import { optionsFor } from './options.js';
 
@@ -20,7 +19,8 @@ const draw = (props: Omit<Cells, 'id'> & { rows: Cells[] }): unknown =>
 const { formatString } = functions;
 let written = 0;
 const counted: typeof formatString = { ...formatString!, execute: (...args) => { written += 1; return formatString!.execute!(...args); } };
-const catalog: Catalog<ComponentImplementation> = { id, protocolVersion: '1.0', functions: { formatString: counted }, components: { Table: { ...Table!, impl: compiled({ draw, keys: { rows: 'id' } }, Table!.table) } } };
+const { schema, at } = Table!.table;
+const catalog = createCatalog({ id, schema, functions: { formatString: counted }, document: async () => ({}), components: { Table: { at, draw, keys: { rows: 'id' } } } });
 
 function page(properties: object, dataModel: object) {
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });

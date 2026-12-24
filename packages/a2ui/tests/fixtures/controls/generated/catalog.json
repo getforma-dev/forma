@@ -1,0 +1,463 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/catalogs/controls/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/controls/v1/catalog.json",
+  "title": "Controls",
+  "description": "A form, and what it shows.",
+  "components": {
+    "Entry": {
+      "type": "object",
+      "description": "A line of text that a person can change.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/Checkable"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Entry"
+            },
+            "label": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "What to enter."
+            },
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "What was entered. Bind it: typing writes it."
+            },
+            "secret": {
+              "type": "boolean",
+              "description": "Hides what is typed."
+            }
+          },
+          "required": [
+            "component",
+            "label",
+            "value"
+          ]
+        }
+      ]
+    },
+    "Amount": {
+      "type": "object",
+      "description": "A number that a person can change.",
+      "properties": {
+        "component": {
+          "const": "Amount"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What to enter."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "What was entered. Bind it: typing writes it."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "Sections": {
+      "type": "object",
+      "description": "Parts of a form, one shown at a time.",
+      "properties": {
+        "component": {
+          "const": "Sections"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "$ref": "common_types.json#/$defs/DynamicString",
+                "description": "What the part is called."
+              },
+              "child": {
+                "$ref": "common_types.json#/$defs/Child",
+                "description": "What is in it."
+              }
+            },
+            "required": [
+              "title",
+              "child"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The parts, in order."
+        }
+      },
+      "required": [
+        "component",
+        "sections"
+      ]
+    },
+    "Panels": {
+      "type": "object",
+      "description": "Parts of a form, one below the other.",
+      "properties": {
+        "component": {
+          "const": "Panels"
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "A short, stable name for the part. No two rows share it."
+              },
+              "title": {
+                "$ref": "common_types.json#/$defs/DynamicString",
+                "description": "What the part is called."
+              },
+              "body": {
+                "$ref": "common_types.json#/$defs/Child",
+                "description": "What is in it."
+              },
+              "notes": {
+                "$ref": "common_types.json#/$defs/ChildList",
+                "description": "What stands under it."
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The parts, in order."
+        },
+        "footer": {
+          "type": "array",
+          "items": {
+            "$ref": "common_types.json#/$defs/Child"
+          },
+          "description": "What stands under all of them."
+        }
+      },
+      "required": [
+        "component",
+        "panels"
+      ]
+    },
+    "Popup": {
+      "type": "object",
+      "description": "A part of a form that opens over the others.",
+      "properties": {
+        "component": {
+          "const": "Popup"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What the button that opens it says."
+        },
+        "content": {
+          "$ref": "common_types.json#/$defs/Child",
+          "description": "What is in it."
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "content"
+      ]
+    },
+    "Photo": {
+      "type": "object",
+      "description": "A picture, and smaller ones to choose from.",
+      "properties": {
+        "component": {
+          "const": "Photo"
+        },
+        "source": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "x-a2ui-url-context": "media",
+          "description": "Where the picture is."
+        },
+        "words": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What it shows."
+        },
+        "others": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "A name. No two rows share it."
+                  },
+                  "source": {
+                    "type": "string",
+                    "x-a2ui-url-context": "media",
+                    "description": "Where the picture is."
+                  }
+                },
+                "required": [
+                  "id",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "The smaller ones."
+        }
+      },
+      "required": [
+        "component",
+        "source"
+      ]
+    },
+    "Sheet": {
+      "type": "object",
+      "description": "Everything about one order.",
+      "properties": {
+        "component": {
+          "const": "Sheet"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What was ordered."
+        },
+        "count": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "How many."
+        },
+        "price": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "What it costs."
+        },
+        "size": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "small",
+                "large"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "How big it is."
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "good",
+            "bad",
+            "plain"
+          ],
+          "default": "plain",
+          "description": "How to colour it."
+        },
+        "paid": {
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
+          "description": "Whether it is paid."
+        },
+        "open": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the lines are shown."
+        },
+        "tags": {
+          "$ref": "common_types.json#/$defs/DynamicStringList",
+          "description": "Words to find it by."
+        },
+        "buyer": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Who."
+                },
+                "age": {
+                  "type": "integer",
+                  "description": "How old."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "Who bought it."
+        },
+        "lines": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "A name. No two rows share it."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "What it is."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "How many."
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "good",
+                      "bad",
+                      "plain"
+                    ],
+                    "default": "plain",
+                    "description": "How to colour it."
+                  },
+                  "sent": {
+                    "type": "boolean",
+                    "description": "Whether it is on its way."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Who."
+                      },
+                      "tone": {
+                        "type": "string",
+                        "enum": [
+                          "good",
+                          "bad"
+                        ],
+                        "default": "good",
+                        "description": "How to colour it."
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Who packed it."
+                  },
+                  "marks": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "What was measured."
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "description": "What was done."
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "What was done."
+                  }
+                },
+                "required": [
+                  "id",
+                  "amount"
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "What is in it."
+        }
+      },
+      "required": [
+        "component",
+        "title"
+      ]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Entry"
+        },
+        {
+          "$ref": "#/components/Amount"
+        },
+        {
+          "$ref": "#/components/Sections"
+        },
+        {
+          "$ref": "#/components/Panels"
+        },
+        {
+          "$ref": "#/components/Popup"
+        },
+        {
+          "$ref": "#/components/Photo"
+        },
+        {
+          "$ref": "#/components/Sheet"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

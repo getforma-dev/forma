@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '../../src/generated/basic-schema.js';
 import { basicCatalog } from '../../src/basic.js';
 
-const FOLDER = resolve(import.meta.dirname, '../../src/basic/simple');
+const FOLDER = resolve(import.meta.dirname, '../../src/basic');
 /** One component in each file, under the file's name. */
 const VIEWS = readdirSync(FOLDER).filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4)).sort();
 const scratch = mkdtempSync(join(tmpdir(), 'forma-a2ui-fmir-'));

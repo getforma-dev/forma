@@ -1,9 +1,9 @@
 // The 14 functions of the Basic Catalog. Each gets its arguments resolved, checked and typed: see engine/functions.ts.
 import { checkAddress } from '../engine/address.js';
 import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
-import { toBoolean, toText } from '../engine/coerce.js';
+import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { A2uiError } from '../engine/errors.js';
-import { NUMBER, parseTemplate } from '../engine/expression.js';
+import { parseTemplate } from '../engine/expression.js';
 import { MAX_EXPRESSION_PARTS } from '../engine/limits.js';
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
@@ -28,12 +28,6 @@ function countCharacters(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
   return count;
-}
-
-/** A number, or a text that is a decimal number, as a text field leaves it in the data. Anything else is NaN. */
-function toNumber(value: unknown): number {
-  const number = typeof value === 'number' ? value : typeof value === 'string' && NUMBER.test(value.trim()) ? Number(value) : NaN;
-  return Number.isFinite(number) ? number : NaN;
 }
 
 /** Whether a number is inside the bounds that are given. NaN is not. */

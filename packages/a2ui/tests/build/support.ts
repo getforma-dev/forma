@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 
+/** The two example catalogs: what an application writes, and with `generated/` what it commits. */
 export const REPORTS = resolve(__dirname, '../fixtures/reports');
+export const CONTROLS = resolve(__dirname, '../fixtures/controls');
 export const UPSTREAM = resolve(__dirname, '../../../../spec/vendor/a2ui/upstream');
 export const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
 

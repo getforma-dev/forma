@@ -13,6 +13,8 @@ export interface Catalog<I = unknown> {
   readonly components: Readonly<Record<string, ComponentEntry<I>>>;
   readonly functions: Readonly<Record<string, FunctionEntry>>;
   readonly metadata?: Metadata;
+  /** The catalog's document, loaded only when the page sends its catalog in band. */
+  readonly document?: () => Promise<unknown>;
 }
 
 export interface ComponentEntry<I = unknown> {

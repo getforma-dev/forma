@@ -42,7 +42,6 @@ export default fromDocument(document, {
 }, {
   // The views that are still to be written, each with its ticket.
   pending: {
-    Text: 'FORMA-488', Row: 'FORMA-488', Column: 'FORMA-488', List: 'FORMA-488', Card: 'FORMA-488', Button: 'FORMA-488',
     Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
     Tabs: 'FORMA-490', Modal: 'FORMA-490',
     CheckBox: 'FORMA-491', ChoicePicker: 'FORMA-491', Slider: 'FORMA-491',

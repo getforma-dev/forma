@@ -4,6 +4,9 @@ import type { SchemaNode } from '../../../shared/check.js';
 import type { FunctionTable } from './catalog.js';
 import { isObject, own } from './json.js';
 
+/** A number as a template writes it, and as a text field may hold it. It reads any text in time in proportion to its length. */
+export const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
 /** The text of any value: nothing for null, JavaScript's own text for a number, compact JSON for an object or a list. */
 export function toText(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -15,6 +18,12 @@ export function toBoolean(value: unknown): boolean {
   if (isObject(value)) return value.valid === true;
   // The length first: a text may be very long, and a list may hold it many times.
   return typeof value === 'string' ? value.length === 4 && value.toLowerCase() === 'true' : value === true || (typeof value === 'number' && value !== 0);
+}
+
+/** A number, or a text that is a decimal number, as a text field leaves it in the data. Anything else is NaN. */
+export function toNumber(value: unknown): number {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && NUMBER.test(value.trim()) ? Number(value) : NaN;
+  return Number.isFinite(number) ? number : NaN;
 }
 
 /**

@@ -461,7 +461,7 @@ test('every value is brought to its declared type', async ({ page }) => {
     const flags = set.find('.flags');
     const read = (): unknown[] => ['on', 'size', 'count', 'note'].map(name => flags.dataset[name] ?? null);
     const steps = [read()];
-    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/size', 'huge'], ['/size', 'large'], ['/size', { small: true }], ['/count', '3'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
+    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/size', 'huge'], ['/size', 'large'], ['/size', { small: true }], ['/count', '3'], ['/count', '3 pieces'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
       set.send(messages.data(path, value));
       steps.push([path, JSON.stringify(value), ...read()]);
     }
@@ -471,7 +471,7 @@ test('every value is brought to its declared type', async ({ page }) => {
     ['false', null, null, null],
     ['/on', '"TRUE"', 'true', null, null, null], ['/on', '"yes"', 'false', null, null, null], ['/on', '{"valid":true}', 'true', null, null, null], ['/on', '[1]', 'false', null, null, null], ['/on', '2', 'true', null, null, null],
     ['/size', '"huge"', 'true', null, null, null], ['/size', '"large"', 'true', 'large', null, null], ['/size', '{"small":true}', 'true', null, null, null],
-    ['/count', '"3"', 'true', null, null, null], ['/count', '0', 'true', null, '0', null], ['/count', 'null', 'true', null, null, null],
+    ['/count', '"3"', 'true', null, '3', null], ['/count', '"3 pieces"', 'true', null, null, null], ['/count', '0', 'true', null, '0', null], ['/count', 'null', 'true', null, null, null],
     ['/note', '["a",{"b":1}]', 'true', null, null, '["a",{"b":1}]'], ['/note', 'false', 'true', null, null, 'false'], ['/note', 'null', 'true', null, null, null],
   ]);
 });
