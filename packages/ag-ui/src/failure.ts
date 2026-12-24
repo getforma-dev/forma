@@ -6,3 +6,6 @@ export class ReaderError extends Error {
     super(failure.message);
   }
 }
+
+/** What an error from outside the reader says. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'what was thrown is not an Error');

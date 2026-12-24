@@ -1,6 +1,6 @@
 import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
-import { ReaderError } from './failure.js';
+import { ReaderError, messageOf } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { present } from './json.js';
 import { keepWithin, resolveLimits, type Limits } from './limits.js';
@@ -71,7 +71,7 @@ function rejected(error: unknown): Settled {
   if (error instanceof ReaderError) return { status: 'rejected', failure: error.failure };
   // Only a defect in the page needs its stack.
   globalThis.reportError?.(error);
-  return { status: 'rejected', failure: { kind: 'internal', message: error instanceof Error ? error.message : 'a stage of the reader failed' } };
+  return { status: 'rejected', failure: { kind: 'internal', message: messageOf(error) } };
 }
 
 export function createAgUiClient(options: ClientOptions): AgUiClient {

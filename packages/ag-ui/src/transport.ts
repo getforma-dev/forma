@@ -1,4 +1,4 @@
-import { ReaderError } from './failure.js';
+import { ReaderError, messageOf } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
 import type { Limits } from './limits.js';
 import { placeMissing } from './messages.js';
@@ -105,7 +105,7 @@ export async function openStream(
       signal,
     }), signal);
   } catch (error) {
-    throw new ReaderError({ kind: 'network', message: error instanceof Error ? error.message : 'the request failed' });
+    throw new ReaderError({ kind: 'network', message: messageOf(error) });
   }
   const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();
   if (!response.ok || type !== 'text/event-stream') throw new ReaderError(await refusal(response, limits, signal, heard));
