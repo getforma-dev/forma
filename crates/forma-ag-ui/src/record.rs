@@ -1,0 +1,417 @@
+//! The sink of a run on a stored thread: what goes to the page also goes into
+//! the thread.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::runtime::Handle;
+use tokio::time::timeout;
+
+use crate::channel::{ChannelError, ChannelSink};
+use crate::limits::Lease;
+use crate::run::Sink;
+use crate::store::{StoreError, Thread, ThreadStore};
+use crate::types::{
+    AssistantMessage, DeveloperMessage, Event, FunctionCall, Message, RunErrorEvent,
+    RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall, ToolCallResultEventContent,
+    ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
+};
+
+/// How long a run that was stopped waits for the store before it lets go of the thread.
+const SAVE_TIME: Duration = Duration::from_secs(10);
+
+/// The [`Sink`] behind [`RunRequest::respond`](crate::RunRequest::respond). It
+/// sends each event to the page and writes the messages down.
+///
+/// The thread is saved and free for its next run before the page sees the end of
+/// this one, because a page that ran a tool answers at once. A run that was
+/// stopped or dropped is saved as far as it came: its text is kept, and a call
+/// whose arguments were not whole is left out. If the thread cannot be saved, the
+/// run ends with `RUN_ERROR` and the code `THREAD_NOT_SAVED`.
+///
+/// One request is one run: after its end, the sink takes nothing more.
+#[derive(Debug)]
+pub struct ThreadSink {
+    /// `None` once `end` gave it away.
+    page: Option<ChannelSink>,
+    /// `None` once the thread is saved.
+    open: Option<Open>,
+    not_saved: bool,
+}
+
+/// Why a [`ThreadSink`] took no event.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ThreadSinkError {
+    /// The page cannot be reached.
+    Page(ChannelError),
+    /// The thread already holds a message or a call with this id. An id is never
+    /// used twice on a thread. End the run.
+    IdUsed {
+        /// The id.
+        id: String,
+    },
+    /// The thread could not be saved, or it was deleted while the run was open.
+    NotSaved(StoreError),
+    /// The run is over.
+    Over,
+}
+
+impl fmt::Display for ThreadSinkError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Page(error) => error.fmt(f),
+            Self::IdUsed { id } => write!(f, "the thread already holds the id `{id}`"),
+            Self::NotSaved(error) => write!(f, "the thread was not saved: {error}"),
+            Self::Over => f.write_str("the run is over, and one request is one run"),
+        }
+    }
+}
+
+impl std::error::Error for ThreadSinkError {}
+
+/// A thread with an open run.
+#[derive(Debug)]
+pub(crate) struct Open {
+    pub(crate) record: Record,
+    pub(crate) place: Place,
+    /// Dropped when the thread is saved.
+    pub(crate) lease: Lease,
+}
+
+/// Where the thread is saved.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub(crate) store: Arc<dyn ThreadStore>,
+    pub(crate) owner: String,
+    pub(crate) thread_id: String,
+    pub(crate) revision: u64,
+}
+
+impl fmt::Debug for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("thread_id", &self.thread_id)
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Place {
+    async fn save(&self, thread: &Thread) -> Result<(), StoreError> {
+        self.store
+            .save(&self.owner, &self.thread_id, Some(self.revision), thread)
+            .await
+            .map(drop)
+    }
+}
+
+impl ThreadSink {
+    pub(crate) fn new(page: ChannelSink, open: Open) -> Self {
+        Self {
+            page: Some(page),
+            open: Some(open),
+            not_saved: false,
+        }
+    }
+}
+
+impl Sink for ThreadSink {
+    type Error = ThreadSinkError;
+
+    async fn send(&mut self, event: &Event) -> Result<(), ThreadSinkError> {
+        if let Some(open) = &self.open {
+            if let Some(id) = open.record.used_before(event) {
+                return Err(ThreadSinkError::IdUsed { id });
+            }
+            if ends(event) {
+                // Nothing is changed until it is saved: this may be dropped here.
+                let thread = open.record.finished(event);
+                if let Err(error) = open.place.save(&thread).await {
+                    self.not_saved = true;
+                    return Err(ThreadSinkError::NotSaved(error));
+                }
+                self.open = None;
+            }
+        } else if !ends(event) {
+            return Err(ThreadSinkError::Over);
+        }
+        let page = self.page.as_mut().ok_or(ThreadSinkError::Over)?;
+        page.send(event).await.map_err(ThreadSinkError::Page)?;
+        if let Some(open) = &mut self.open {
+            open.record.take(event);
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, mut last: Vec<Event>) {
+        let Some(mut page) = self.page.take() else {
+            return;
+        };
+        let Some(Open {
+            mut record,
+            place,
+            lease,
+        }) = self.open.take()
+        else {
+            // The end of the run that is saved, if the page does not have it.
+            last.retain(ends);
+            last.truncate(1);
+            return page.end(last);
+        };
+        if self.not_saved {
+            drop(lease);
+            return page.end(vec![not_saved()]);
+        }
+        if last.iter().any(|event| record.used_before(event).is_some()) {
+            // The refused event, and what would have closed it.
+            last = vec![crate::run::abandoned(None)];
+        }
+        for event in &last {
+            record.take(event);
+        }
+        let Some(end) = last.last().cloned() else {
+            return;
+        };
+        let thread = record.finished(&end);
+        let Ok(runtime) = Handle::try_current() else {
+            return page.end(last);
+        };
+        // A drop cannot wait, so a task saves. The page hears of the end after it.
+        runtime.spawn(async move {
+            let saved = timeout(SAVE_TIME, place.save(&thread)).await;
+            drop(lease);
+            if !matches!(saved, Ok(Ok(()))) && matches!(end, Event::RunFinished(_)) {
+                last.pop();
+                last.push(not_saved());
+            }
+            page.end(last);
+        });
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.page.as_ref().is_some_and(Sink::is_cancelled)
+    }
+}
+
+fn ends(event: &Event) -> bool {
+    matches!(event, Event::RunFinished(_) | Event::RunError(_))
+}
+
+fn not_saved() -> Event {
+    Event::RunError(RunErrorEvent {
+        message: "The conversation could not be saved.".to_owned(),
+        code: Some("THREAD_NOT_SAVED".to_owned()),
+        ..Default::default()
+    })
+}
+
+/// The messages of a run, put together from its events the way the page does it.
+#[derive(Debug)]
+pub(crate) struct Record {
+    thread: Thread,
+    /// The ids the thread held before this run.
+    before: BTreeSet<String>,
+    page_tools: BTreeSet<String>,
+    /// The page tools called in this run: the call and the tool.
+    called: Vec<(String, String)>,
+    /// What each agent is sending in chunks: a call or a message, and its id.
+    chunks: BTreeMap<Option<String>, (bool, String)>,
+}
+
+impl Record {
+    pub(crate) fn new(thread: Thread, page_tools: &[String]) -> Self {
+        Self {
+            before: thread.ids().map(str::to_owned).collect(),
+            thread,
+            page_tools: page_tools.iter().cloned().collect(),
+            called: Vec::new(),
+            chunks: BTreeMap::new(),
+        }
+    }
+
+    /// The id this event would use a second time.
+    fn used_before(&self, event: &Event) -> Option<String> {
+        let id = match event {
+            Event::TextMessageStart(event) => Some(&event.message_id),
+            Event::TextMessageChunk(event) => event.message_id.as_ref(),
+            Event::ToolCallStart(event) => Some(&event.tool_call_id),
+            Event::ToolCallChunk(event) => event.tool_call_id.as_ref(),
+            Event::ToolCallResult(event) => Some(&event.message_id),
+            _ => None,
+        };
+        id.filter(|id| self.before.contains(*id)).cloned()
+    }
+
+    fn take(&mut self, event: &Event) {
+        match event {
+            Event::TextMessageStart(event) => self.open_text(
+                &event.message_id,
+                event.role.as_ref(),
+                event.name.as_ref(),
+                event.subagent_run_id.as_ref(),
+            ),
+            Event::TextMessageContent(event) => self.add_text(&event.message_id, &event.delta),
+            Event::TextMessageChunk(event) => {
+                let agent = &event.subagent_run_id;
+                if let Some(id) = &event.message_id {
+                    self.chunks.insert(agent.clone(), (false, id.clone()));
+                    let (role, name) = (event.role.as_ref(), event.name.as_ref());
+                    self.open_text(id, role, name, agent.as_ref());
+                }
+                if let (Some((false, id)), Some(delta)) = (self.chunks.get(agent), &event.delta) {
+                    self.add_text(&id.clone(), delta);
+                }
+            }
+            Event::ToolCallStart(event) => self.open_call(
+                &event.tool_call_id,
+                &event.tool_call_name,
+                event.parent_message_id.as_ref(),
+                event.subagent_run_id.as_ref(),
+            ),
+            Event::ToolCallArgs(event) => self.add_arguments(&event.tool_call_id, &event.delta),
+            Event::ToolCallChunk(event) => {
+                let agent = &event.subagent_run_id;
+                if let Some(id) = &event.tool_call_id {
+                    self.chunks.insert(agent.clone(), (true, id.clone()));
+                    let name = event.tool_call_name.as_deref().unwrap_or_default();
+                    let parent = event.parent_message_id.as_ref();
+                    self.open_call(id, name, parent, agent.as_ref());
+                }
+                if let (Some((true, id)), Some(delta)) = (self.chunks.get(agent), &event.delta) {
+                    self.add_arguments(&id.clone(), delta);
+                }
+            }
+            Event::ToolCallResult(event) => {
+                self.thread.say(Message::Tool(ToolMessage {
+                    id: event.message_id.clone(),
+                    content: match event.content.clone() {
+                        ToolCallResultEventContent::String(text) => {
+                            ToolMessageContent::String(text)
+                        }
+                        ToolCallResultEventContent::Array(parts) => {
+                            ToolMessageContent::Array(parts)
+                        }
+                    },
+                    tool_call_id: event.tool_call_id.clone(),
+                    error: None,
+                    encrypted_value: None,
+                    metadata: None,
+                    subagent_run_id: event.subagent_run_id.clone(),
+                }));
+            }
+            Event::MessagesSnapshot(event) => self.thread.replace(&event.messages),
+            _ => {}
+        }
+    }
+
+    fn open_text(
+        &mut self,
+        id: &str,
+        role: Option<&TextMessageRole>,
+        name: Option<&String>,
+        agent: Option<&String>,
+    ) {
+        if self.thread.message(id).is_some() {
+            return; // opened again: its text goes on
+        }
+        let (id, name, subagent_run_id) = (id.to_owned(), name.cloned(), agent.cloned());
+        self.thread.say(match role {
+            Some(TextMessageRole::Developer) => Message::Developer(DeveloperMessage {
+                id,
+                name,
+                subagent_run_id,
+                ..Default::default()
+            }),
+            Some(TextMessageRole::System) => Message::System(SystemMessage {
+                id,
+                name,
+                subagent_run_id,
+                ..Default::default()
+            }),
+            Some(TextMessageRole::User) => Message::User(UserMessage {
+                id,
+                name,
+                subagent_run_id,
+                content: UserMessageContent::String(String::new()),
+                encrypted_value: None,
+                metadata: None,
+            }),
+            _ => Message::Assistant(AssistantMessage {
+                id,
+                name,
+                subagent_run_id,
+                ..Default::default()
+            }),
+        });
+    }
+
+    fn add_text(&mut self, id: &str, delta: &str) {
+        match self.thread.message_mut(id) {
+            Some(Message::Developer(message)) => message.content.push_str(delta),
+            Some(Message::System(message)) => message.content.push_str(delta),
+            Some(Message::User(UserMessage {
+                content: UserMessageContent::String(text),
+                ..
+            })) => text.push_str(delta),
+            Some(Message::Assistant(message)) => message
+                .content
+                .get_or_insert_with(String::new)
+                .push_str(delta),
+            _ => {}
+        }
+    }
+
+    /// A call goes on the message it names. Without one, or if that is no message
+    /// of the assistant's, it gets a message of its own, with the id of the call.
+    fn open_call(&mut self, id: &str, name: &str, parent: Option<&String>, agent: Option<&String>) {
+        if self.thread.call_mut(id).is_some() {
+            return; // opened again: its arguments go on
+        }
+        let mut holder = parent.map_or(id, String::as_str);
+        if matches!(self.thread.message(holder), Some(message) if !matches!(message, Message::Assistant(_)))
+        {
+            holder = id;
+        }
+        if self.thread.message(holder).is_none() {
+            self.thread.say(Message::Assistant(AssistantMessage {
+                id: holder.to_owned(),
+                subagent_run_id: agent.cloned(),
+                ..Default::default()
+            }));
+        }
+        if let Some(Message::Assistant(message)) = self.thread.message_mut(holder) {
+            message
+                .tool_calls
+                .get_or_insert_with(Vec::new)
+                .push(ToolCall {
+                    id: id.to_owned(),
+                    function: FunctionCall {
+                        name: name.to_owned(),
+                        arguments: String::new(),
+                    },
+                    ..Default::default()
+                });
+        }
+        if self.page_tools.contains(name) {
+            self.called.push((id.to_owned(), name.to_owned()));
+        }
+    }
+
+    fn add_arguments(&mut self, id: &str, delta: &str) {
+        if let Some(call) = self.thread.call_mut(id) {
+            call.function.arguments.push_str(delta);
+        }
+    }
+
+    /// The thread as it is saved after a run with this last event.
+    fn finished(&self, end: &Event) -> Thread {
+        let in_order = matches!(end, Event::RunFinished(end)
+            if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
+        let mut thread = self.thread.clone();
+        thread.finish(in_order, self.called.clone());
+        thread
+    }
+}
