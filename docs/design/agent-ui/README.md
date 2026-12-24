@@ -13,10 +13,10 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | `PROFILE.md`, `profile.json` | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
-| `acceptance-matrix.md` | Each rule of the standards we adopt, traced to a test or a ticket (FORMA-456) |
+| `acceptance-matrix.md` (to come) | Each rule of the standards we adopt, traced to a test or a ticket (FORMA-456) |
 
 Sources. The two standards are vendored, pinned by commit and checksummed, under `spec/vendor/a2ui/` and `spec/vendor/ag-ui/` (FORMA-454); a claim about a standard cites a file there.
-A claim about the proof cites its write-up on the reference dashboard, which lands under FORMA-452. The proof is a subset: section 2 says what it did not show.
+A claim about the proof comes from its write-up on the reference dashboard. That write-up is not public yet (FORMA-452), so a reader cannot check those numbers today. The proof is a subset: section 2 says what it did not show.
 
 ## 1. Charter
 
@@ -49,7 +49,7 @@ The proof ran the reference dashboard end to end on both standards with Forma's 
 | Its stream as AG-UI 1.0 events from Axum, accepted by the official client | Message validation, functions, approvals, tool calls, chunks |
 | A change to one panel sent and applied without redrawing the others | Size and speed at equal features |
 | No change to the Content Security Policy or to Trusted Types | Server rendering of a surface |
-| 125 A2UI conformance cases and 36 AG-UI streams pass, and none fails | A model in the loop: the proof used rules only |
+| 125 of 205 A2UI conformance cases and 36 of 68 AG-UI streams pass. The rest are skipped, and none fails | A model in the loop: the proof used rules only |
 
 So the proof is a starting shape, not a result. Gate G3 measures again, like for like (AU-13, AU-17).
 
@@ -58,7 +58,7 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./inspector`, `./testing` | `@getforma/core` as a peer |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
 | `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, and later server rendering and the model kit | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
 
@@ -145,7 +145,7 @@ Each decision has its reason and what it costs if it is wrong. A change to one i
 ### AU-4. Protocol 1.x only, for both standards
 
 - **Decision.** No A2UI before 1.0, and no shims for AG-UI peers older than 1.0.
-- **Why.** A2UI has had four wire versions: upstream's own engine names 0.8, 0.9, 0.9.1 and 1.0 (`a2ui_core.blueprint.md`, `ProtocolVersion`). AG-UI 1.0 retires its older shapes and lets an implementation remove their translation once they expire (`basic/versioning.mdx`, "Retired shapes").
+- **Why.** A2UI has had four wire versions: upstream's own engine names 0.8, 0.9, 0.9.1 and 1.0 (`a2ui_core.blueprint.md`, `ProtocolVersion`). AG-UI 1.0 retires its older shapes and lets an implementation remove their translation once they expire (`basic/versioning.mdx`, "Retired shapes"). Until then it recommends the translation. We decline it: see the profile.
 - **Cost if wrong.** A peer that speaks only an older version cannot connect. A named integration with one reopens this.
 
 ### AU-5. A page draws only from catalogs it was built with
@@ -225,3 +225,4 @@ Each decision has its reason and what it costs if it is wrong. A change to one i
 - **Decision.** A number is published only from the G3 measurement, with its method. We say nothing about being first.
 - **Why.** A claim that does not survive scrutiny costs more than it earns.
 - **Cost if wrong.** Nothing to announce before G3.
+- **Not covered.** The proof's own counts in section 2 and the byte plan in [ARCHITECTURE.md](ARCHITECTURE.md) are working figures. They compare Forma with nothing.

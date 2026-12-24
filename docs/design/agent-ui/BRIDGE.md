@@ -72,9 +72,9 @@ Both paths must end in the state a fresh renderer would reach. Upstream's commen
 - Our server sends one entry per new message: `{"op": "add", "path": "/a2ui_operations/-", "value": <message>}`.
 - A patch made only of such entries is applied by handing the new messages to the engine. Any other patch that applies is legal too: the bridge treats the patched content as a new snapshot.
 - A delta goes only to a page that sent `forwardedProps.forma.surface` in this request (4.1). Every other client gets a full snapshot on every run.
-- A delta for an unknown activity, or a patch that does not apply, is skipped with a warning (S, `agui/docs/spec/1.0/events/activity.mdx:62-64`) and puts the surface in doubt (F).
+- A delta for an unknown activity, or a patch that does not apply, is skipped with a warning (S, `agui/docs/spec/1.0/events/activity.mdx:62-64` and `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:60-68`) and puts the surface in doubt (F).
 - The content is a log and grows with each delta. Once it holds more than 200 messages, the page leaves out `forma.surface`, and the full paint that follows starts a new log (F).
-- The messages of one event are applied as one batch (F). A half-applied event is never visible.
+- The messages of one event are applied in order, and no state between two of them is ever drawn (F). If one is refused, the others stand and the surface is in doubt (2.7).
 
 ### 2.5 Message ids and surfaces
 
@@ -355,7 +355,7 @@ Examples 5, 6 and 8 leave out the context entry, and 6 and 8 the capabilities, t
  "forwardedProps": {"forma": {"a2ui": {"version": 1, "messages": [{"version": "1.0", "rendererFunctionResponse": {"functionCallId": "f1", "value": true}}]}}}}
 ```
 
-**Result.** All eight validate: the events and requests against AG-UI's `schema.json`; the A2UI messages, capabilities and data model against A2UI's schemas; the components of example 1 against the Basic Catalog; and `forma` against a strict schema of section 4. Ten broken copies are refused. The captured stream `adk-express-1.0-live.json` validates the same way: 21 events holding 9 A2UI messages.
+FORMA-484 runs these eight as its first tests, on both sides of the bridge.
 
 ## 8. Where each name comes from
 
@@ -390,10 +390,10 @@ Each name is followed by its line in the file.
 
 **FORMA-484, the bridge.** Size: M, at the upper end. Most of the risk is in the first two browser parts.
 
-- Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder.
+- Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
 - Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request.
 - *Unnecessary:* reading A2UI out of tool results, reading double-encoded text, sending status states, and taking message ids apart.
 - *Left to FORMA-523:* both function pairs. The place is fixed here and the queue is shared.
 - Of the two fixtures the ticket names, only `adk-express-1.0-live.json` is a stream. `a2ui-1.0-basic-catalog.json` is the catalog that goes in the context entry. The other captured streams are A2UI 0.9 or carry no A2UI, and are out of scope.
 - The second run of that stream creates a live surface again under a new message id. A bridge without the ownership rule of 2.5 fails there, so the replay test covers it.
-- Dropping activities on `MESSAGES_SNAPSHOT` needs the reader work of FORMA-471.
+- FORMA-484 needs the reader work of FORMA-471 for dropping activities on `MESSAGES_SNAPSHOT`, and the values of FORMA-479 for the request builder.
