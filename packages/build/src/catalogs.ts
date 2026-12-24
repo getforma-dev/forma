@@ -1,5 +1,6 @@
 /**
- * @getforma/build: the A2UI catalogs an application declares (`BuildConfig.catalogs`, FORMA-500).
+ * @getforma/build: the A2UI catalogs an application declares (`BuildConfig.catalogs`, FORMA-500). The entry
+ * `@getforma/build/catalogs` is this module without the build around it, for `forma catalog` (FORMA-504).
  *
  * Each `catalog.ts` is bundled, run, and handed to `writeCatalog` of the application's own `@getforma/a2ui`, which
  * writes `generated/` beside it. That happens before anything else is bundled, because a page imports those files, and
@@ -16,7 +17,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { watchSourceRecovery } from './watch-source-recovery.js';
 
-type WriteCatalog = (declared: unknown, folder: string) => string[];
+type WriteCatalog = (declared: unknown, folder: string, options: { readonly check: boolean }) => string[];
 
 /** One `catalog.ts`. */
 interface Source {
@@ -25,6 +26,25 @@ interface Source {
   readonly file: string;
   readonly folder: string;
   readonly write: WriteCatalog;
+}
+
+/** What is wrong with one catalog, and where in the author's files. */
+export interface CatalogFinding {
+  readonly message: string;
+  readonly file?: string;
+  readonly line?: number;
+  readonly column?: number;
+  /** The error's own, when it has one: `@getforma/a2ui`'s documented code, or the system's, such as `EACCES`. */
+  readonly code?: string;
+}
+
+/** What `runCatalogs` did, or would do, with one `catalog.ts`. */
+export interface CatalogRun {
+  readonly file: string;
+  /** The files that were out of date, by their path from the catalog's folder. */
+  readonly changed: readonly string[];
+  /** Why it was refused. Then no file changed. */
+  readonly findings: readonly CatalogFinding[];
 }
 
 export interface Catalogs {
@@ -55,12 +75,26 @@ export async function writeCatalogs(names: readonly string[], watch: boolean): P
   const catalogs: Catalogs = { documents: () => documentsOf(sources) };
   for (const source of sources) {
     if (watch) await watchSource(source, catalogs);
-    else await declare(source, await esbuild.build(bundleOf(source)).catch((error: esbuild.BuildFailure) => {
-      if (Array.isArray(error.errors)) return error;
-      throw error;
-    }));
+    else report(source, await declare(source, await bundled(source)));
   }
   return catalogs;
+}
+
+/**
+ * For a tool that wants the results and not a build (`forma catalog`): writes each catalog, or with `check` says what
+ * writing it would change. One that is refused keeps no other from its turn.
+ */
+export async function runCatalogs(names: readonly string[], { check = false }: { readonly check?: boolean } = {}): Promise<CatalogRun[]> {
+  const runs: CatalogRun[] = [];
+  for (const source of await Promise.all(names.map(load))) {
+    try {
+      runs.push({ file: source.file, changed: await declare(source, await bundled(source), check), findings: [] });
+    } catch (error) {
+      if (!(error instanceof CatalogRefusal)) throw error;
+      runs.push({ file: source.file, changed: [], findings: error.findings });
+    }
+  }
+  return runs;
 }
 
 /** Finds the generator that the application installed. */
@@ -106,11 +140,26 @@ function bundleOf({ file, folder }: Source, onRead?: (text: string) => void): es
   };
 }
 
+/** The bundle, or the errors in place of one. */
+async function bundled(source: Source): Promise<Bundled> {
+  try {
+    return await esbuild.build(bundleOf(source));
+  } catch (error) {
+    if (Array.isArray((error as esbuild.BuildFailure).errors)) return error as esbuild.BuildFailure;
+    throw error;
+  }
+}
+interface Bundled { readonly errors: readonly esbuild.Message[]; readonly outputFiles?: readonly esbuild.OutputFile[] | undefined }
+
+const report = ({ name }: Source, written: readonly string[]): void => {
+  if (written.length > 0) console.log(`   Catalog ${name}: wrote ${written.join(', ')}`);
+};
+
 const filesIn = (folder: string, name: RegExp): string[] => (existsSync(folder) ? readdirSync(folder).filter(each => name.test(each)).sort().map(each => join(folder, each)) : []);
 
-/** Runs a finished bundle and writes its catalog. Throws one message, with the place in the author's file. */
-async function declare(source: Source, { errors, outputFiles = [] }: { readonly errors: readonly esbuild.Message[]; readonly outputFiles?: readonly esbuild.OutputFile[] | undefined }): Promise<void> {
-  if (errors.length > 0) throw refusal(source, errors.map(({ text, location }) => [text, location ? { file: resolve(location.file), line: location.line, column: location.column + 1 } : undefined]));
+/** Runs a finished bundle, writes its catalog and returns the files that changed. A refusal has the place in the author's file. */
+async function declare(source: Source, { errors, outputFiles = [] }: Bundled, check = false): Promise<string[]> {
+  if (errors.length > 0) throw new CatalogRefusal(source, errors.map(({ text, location }) => ({ message: text, ...(location && { file: resolve(location.file), line: location.line, column: location.column + 1 }) })));
   const [map, code] = [/\.map$/, /\.mjs$/].map(name => outputFiles.find(({ path }) => name.test(path))?.text ?? '');
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'forma-catalog-')));
   try {
@@ -120,11 +169,11 @@ async function declare(source: Source, { errors, outputFiles = [] }: { readonly 
     if (typeof declared?.document !== 'object') throw new Error('has no catalog as its default export. End it with "export default defineCatalog({ ... })"');
     const id = declared.document?.catalogId;
     if (typeof id === 'string' && pathOf(id) === undefined) throw Object.assign(new Error(noAddress(id)), { stack: declared.at?.catalog?.stack });
-    const written = source.write(declared, source.folder);
-    if (written.length > 0) console.log(`   Catalog ${source.name}: wrote ${written.join(', ')}`);
+    return source.write(declared, source.folder, { check });
   } catch (error) {
     const message = String((error as Error)?.message ?? error).replace(/^catalog\.mjs:\d+:\d+: /, '');
-    throw refusal(source, [[message, placeOf(error, basename(scratch), map!, source.folder)]]);
+    const { code } = (error ?? {}) as { code?: unknown };
+    throw new CatalogRefusal(source, [{ message, ...placeOf(error, basename(scratch), map!, source.folder), ...(typeof code === 'string' && { code }) }]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -143,10 +192,12 @@ function placeOf(error: unknown, scratch: string, map: string, folder: string): 
   return 'originalSource' in entry ? { file: resolve(folder, entry.originalSource), line: entry.originalLine + 1, column: entry.originalColumn + 1 } : undefined;
 }
 
-/** `file:line:column  message`, as the build prints its diagnostics. */
-function refusal({ name, file }: Source, findings: readonly (readonly [message: string, place: Place | undefined])[]): Error {
-  const lines = findings.map(([message, place]) => `${place ? `${place.file === file ? name : relative(process.cwd(), place.file)}:${place.line}:${place.column}` : name}  ${message}`);
-  return new Error(`@getforma/build: the catalog was not written:\n${lines.join('\n')}`);
+/** `file:line:column  message` for each finding, as the build prints its diagnostics. */
+class CatalogRefusal extends Error {
+  constructor({ name, file }: Source, readonly findings: readonly CatalogFinding[]) {
+    const lines = findings.map(({ message, file: at, line, column }) => `${at === undefined ? name : `${at === file ? name : relative(process.cwd(), at)}:${line}:${column}`}  ${message}`);
+    super(`@getforma/build: the catalog was not written:\n${lines.join('\n')}`);
+  }
 }
 
 async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
@@ -166,7 +217,7 @@ async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
             // in between for the text of this bundle, and would never build it.
             // Verified by: packages/build/tests/watch-catalog-source.test.ts > "a save between the two reads of catalog.ts is written too"
             if (existsSync(source.file) && readFileSync(source.file, 'utf8') !== read) recovery.changed();
-            await declare(source, result);
+            report(source, await declare(source, result));
             catalogs.onWritten?.();
           } catch (error) {
             console.error(`${(error as Error).message}\n   The files written last stay in use until this is fixed.`);

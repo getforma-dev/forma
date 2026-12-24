@@ -32,6 +32,8 @@ describe('a case', () => {
     const surfaces = (testCase: Case) => (testCase.expect as { surfaces: Record<string, Record<string, unknown>> }).surfaces;
     const changes: [string, (testCase: Case) => void][] = [
       ['the data', testCase => { surfaces(testCase).s1!.dataModel = {}; }],
+      ['whether the data model is sent', testCase => { surfaces(testCase).s1!.sendDataModel = true; }],
+      ['the metadata', testCase => { surfaces(testCase).s1!.metadata = { extensions: { other: 1 } }; }],
       ['a surface', testCase => { surfaces(testCase).other = { exists: true }; }],
       ['a component that is not there', testCase => { surfaces(testCase).s1!.components = [{ id: 'root', component: 'Text' }]; }],
       ['an error', testCase => { testCase.expectError = { category: 'DataError' }; }],
@@ -68,6 +70,18 @@ describe('an expected error', () => {
       path: [report({ path: '/components/0' })], surface: [report({ surfaceId: 't' })], host: [report({ origin: 'host' })],
     };
     for (const [name, reports] of Object.entries(wrong)) expect(() => assertError(expected, reports, 'x'), name).toThrow();
+  });
+
+  it('is wrong if any one thing it names is', () => {
+    const { category, surfaceId, path, rendererError: { error } } = expected;
+    const named = { category, code: error.code, surfaceId, path };
+    const wrong = { category: 'DataError', code: 'DATA_ERROR', surfaceId: 't', path: '/components/0' };
+    const sent = (more: object): object => ({ ...named, rendererError: { version: '1.0', error: { ...error, ...more } } });
+    expect(() => assertError(sent({}), [report()], 'x')).not.toThrow();
+    for (const [key, value] of Object.entries(wrong)) {
+      expect(() => assertError({ ...named, [key]: value }, [report()], 'x'), key).toThrow();
+      if (key !== 'category') expect(() => assertError(sent({ [key]: value }), [report()], 'x'), `${key}, as sent`).toThrow();
+    }
   });
 
   it('is matched by its wording only where nothing else names the cause', () => {
@@ -144,7 +158,9 @@ it('tells a pass that checks little from one that checks something', () => {
     testCase(component({ text: 'computed' })), testCase({ expectError: { category: 'DataError' } }), testCase({ expect: { surfaces: { s: { dataModel: {} } } } }),
     testCase({ expect: { surfaces: { s: { exists: false } } } }), { name: 'x', action: 'schema', valid: false }, { name: 'x', action: 'data_model' },
     testCase({ expect: { surfaces: { s: { isValid: { root: true } } } } }),
-  ].map(checksLittle)).toEqual(Array(7).fill(false));
+    // Gone, even where a step has no `payload` or a message sends a null of its own.
+    testCase(component({ '@metadata': null })), testCase({ ...component({ '@metadata': null }), steps: [{ messages: [...sent, { version: '1.0', updateDataModel: { surfaceId: 's', value: null } }] }] }),
+  ].map(checksLittle)).toEqual(Array(9).fill(false));
 });
 
 it('a case about functions, templates, checks or rows fails when what it expects is wrong', async () => {
@@ -159,6 +175,8 @@ it('a case about functions, templates, checks or rows fails when what it expects
     [EXPRESSIONS, 'test_expression_parser_data_type_coercion_matrix', testCase => { (testCase.expect as { surfaces: { main: { components: { root: { text: string } } } } }).surfaces.main.components.root.text += '.'; }],
     [CHECKS, 'test_validation_result_boolean_fallback', testCase => { (testCase.expect as { surfaces: { form_surface: { isValid: object } } }).surfaces.form_surface.isValid = { root: true }; }],
     [CHECKS, 'test_validation_result_multiple_rules_preserve_order', testCase => { (testCase.expect as { surfaces: { form_surface: { validationResults: { root: unknown[] } } } }).surfaces.form_surface.validationResults.root.reverse(); }],
+    [CHECKS, 'test_validation_result_multiple_rules_preserve_order', testCase => { (testCase.expect as { surfaces: { form_surface: { validationResults: { root: unknown[] } } } }).surfaces.form_surface.validationResults.root.pop(); }],
+    [CHECKS, 'test_validation_result_multiple_rules_preserve_order', testCase => { (testCase.expect as { surfaces: { form_surface: { validationErrors: { root: unknown[] } } } }).surfaces.form_surface.validationErrors.root.reverse(); }],
     ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_1: { text: '1' } }; }],
     ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_2: { text: '3' } }; }],
   ];

@@ -5,7 +5,7 @@
  *
  * Verified by: scripts/agent-ui-codegen-a2ui.test.mjs
  */
-import { ANNOTATIONS, CATALOG_FILE, COMPONENTS_SECTION, MARKS, NAMES, ROOTS } from '../../packages/a2ui/src/build/standard.ts';
+import { ANNOTATIONS, CATALOG_FILE, COMPONENTS_SECTION, FORMATS, MARKS, NAMES, ROOTS, STANDS } from '../../packages/a2ui/src/build/standard.ts';
 
 const JSON_FOLDER = 'upstream/specification/v1_0/json';
 const UP = 'renderer_to_agent.json#';
@@ -51,6 +51,7 @@ export const A2UI = {
       path: 'upstream/catalogs/basic/v1/catalog.json',
       rename: { anyComponent: 'BasicComponent', anyFunction: 'BasicFunctionCall' },
       sections: { components: COMPONENTS_SECTION, functions: { suffix: 'Call', base: 'FunctionCommon' } },
+      stands: STANDS,
     },
   ].map(entry => ({ path: `${JSON_FOLDER}/${entry.file}`, ...entry })),
   enumerations: {
@@ -59,6 +60,7 @@ export const A2UI = {
   model: {
     composed: true,
     annotations: ANNOTATIONS,
+    formats: FORMATS,
     names: {
       ...NAMES,
       [`${UP}/properties/version`]: 'ProtocolVersion',

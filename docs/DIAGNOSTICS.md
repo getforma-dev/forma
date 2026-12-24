@@ -855,6 +855,109 @@ activateIslands({ Clock });
 [forma] FORMA_E_ISLAND_REGISTRATION: missing own compiled registration
 ```
 
+## Catalog diagnostics
+
+An A2UI catalog is declared in `catalog.ts`, and its files are written beside it: see [DEFINITION.md](design/agent-ui/DEFINITION.md). `forma catalog check` changes nothing and finds what is wrong with an application's catalogs. `forma catalog build` writes the files, and refuses with the first two codes. Each finding is an error, and the command exits 2.
+
+### FORMA_E_CATALOG_DECLARATION The declaration of a catalog is refused
+
+catalog.ts cannot be bundled or run, or declares something that no page, server or model could use. No file was written. The message says what is wrong, at the line of the call that is. Correct the declaration at that place, then run forma catalog build.
+
+#### Example
+
+**Input.** A rule names a setting that is not there.
+
+```ts
+// src/catalogs/reports/catalog.ts
+derive: { 'rows.current': keyIn('selectd') },
+```
+
+**Message.**
+
+```text
+admin/src/catalogs/reports/catalog.ts:25:29 FORMA_E_CATALOG_DECLARATION The declaration of a catalog is refused
+  message: "SummaryTable: derive[\"rows.current\"] names \"selectd\", which is not a setting. There is title, rows, asOf, selected, select"
+```
+
+### FORMA_E_CATALOG_PUBLISHED A published catalog changed without a new id
+
+published/ beside catalog.ts holds a document that was released under this id or this version, and the declaration now says something else. Pages in use were built with the released one and are cached, so under the same id they would refuse, or misread, what a newer server sends. A better sentence is a change too. No file was written. Give the changed catalog the id that the message names, and keep the file in published/. Or take the change back.
+
+#### Example
+
+**Input.** The catalog was released as v1, and a sentence was improved.
+
+```ts
+// src/catalogs/notes/catalog.ts, still with the id https://example.com/catalogs/notes/v1/catalog.json
+props: { text: [bound(string), 'The text of the note.'] },
+```
+
+**Message.**
+
+```text
+admin/src/catalogs/notes/catalog.ts:11:16 FORMA_E_CATALOG_PUBLISHED A published catalog changed without a new id
+  message: "\"https://example.com/catalogs/notes/v1/catalog.json\" is published, and a published catalog never changes: pages in use were built with it. Since published/v1.json, Note.text.description was \"The words of the note.\" and is \"The text of the note.\". Give the changed catalog the id \"https://example.com/catalogs/notes/v2/catalog.json\" and keep published/v1.json, or take the change back"
+```
+
+### FORMA_E_CATALOG_OUTDATED The generated files of a catalog are out of date
+
+The files in generated/ are not what catalog.ts and the installed @getforma/a2ui give now, so the page, the server and the model may each work from another catalog. The declaration or a view was edited, or the package was updated, and the files were not written again. Run forma catalog build, look at the difference, and commit the files.
+
+#### Example
+
+**Input.** A setting was added to `catalog.ts`, and nothing was run after it.
+
+```sh
+forma catalog check
+```
+
+**Message.**
+
+```text
+admin/src/catalogs/notes/catalog.ts FORMA_E_CATALOG_OUTDATED The generated files of a catalog are out of date
+  message: "generated/catalog.json, generated/types.ts, generated/page.ts, generated/instructions.md are out of date"
+```
+
+### FORMA_E_CATALOG_RELEASE_EDITED A released catalog document was edited
+
+A file in published/ does not say what it said in the commit it was compared with. Pages in use still have the released document, and nothing else can tell that this copy of it changed. How the file is laid out does not count. Check out the file from that commit again, and release the change as a new version.
+
+#### Example
+
+**Input.** The released document was changed together with the declaration, so the two agree.
+
+```sh
+git diff --stat   # published/v1.json | 2 +-
+forma catalog check
+```
+
+**Message.**
+
+```text
+admin/src/catalogs/notes/published/v1.json FORMA_E_CATALOG_RELEASE_EDITED A released catalog document was edited
+  message: "published/v1.json does not hold what it held in commit 3f2a1c9b04de"
+```
+
+### FORMA_E_CATALOG_RELEASE_GONE A released catalog document is gone
+
+A file in published/ that the compared commit has is no longer there. The server stops serving that version, its address stops leading to a document, and nothing stops another catalog from taking the id. Check out the file from that commit again while a page may still name the version. When its time is over, commit the deletion: the next check compares with that commit.
+
+#### Example
+
+**Input.** The folder was tidied up.
+
+```sh
+git rm src/catalogs/notes/published/v1.json
+forma catalog check
+```
+
+**Message.**
+
+```text
+admin/src/catalogs/notes/published/v1.json FORMA_E_CATALOG_RELEASE_GONE A released catalog document is gone
+  message: "published/v1.json was there in commit 3f2a1c9b04de"
+```
+
 ## Network diagnostics
 
 ### FORMA_E_FETCH_REQUEST A data-fetch failed before a response

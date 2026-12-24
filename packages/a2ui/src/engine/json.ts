@@ -17,6 +17,13 @@ export function isPrototypeKey(name: string): boolean {
   return name === '__proto__' || name === 'constructor' || name === 'prototype';
 }
 
+/**
+ * The same text, as the one copy that JavaScript keeps of a key. Two of these are compared by which copy they are, and two
+ * other texts letter by letter. A name from a message that is looked up again and again, as for each row of a list, must
+ * be one: it may be as long as the message.
+ */
+export const asKey = (name: string): string => Object.keys({ [name]: true })[0] as string;
+
 /** A deep copy. A key named `__proto__` stays an ordinary key, and a member that is undefined is left out. */
 export function copyJson(value: unknown): Json {
   if (Array.isArray(value)) return value.map(copyJson);

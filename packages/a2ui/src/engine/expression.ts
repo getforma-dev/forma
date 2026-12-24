@@ -1,12 +1,10 @@
 // The template language of `formatString`: "Hello, ${/user/name}". It reads a template into parts and runs nothing.
+import { NUMBER } from './coerce.js';
 import { A2uiError } from './errors.js';
 import { MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_PARTS } from './limits.js';
 
 /** One part of a template: a literal, or a binding or a call in the form a message has them. */
 export type Part = string | number | boolean | null | { readonly '@path': string } | { readonly '@call': string; readonly args: Readonly<Record<string, Part>> };
-
-/** A number as a template writes it, and as a text field may hold it. It reads any text in time in proportion to its length. */
-export const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 const MARKER = /\\?\$\{/g;
 const SPACE = /\s*/y;

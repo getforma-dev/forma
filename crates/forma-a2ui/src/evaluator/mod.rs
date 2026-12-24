@@ -10,6 +10,8 @@ mod format;
 mod pattern;
 
 pub(crate) use compile::{Compiler, Place};
+#[cfg(feature = "agent")]
+pub(crate) use compile::{COMMON_TYPES, REFERENCES};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -17,8 +19,9 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::generated::check::{self as table, JsonType, Kind};
-use crate::generated::schema::{CHILD, CHILD_LIST, SCHEMA};
+use crate::generated::schema::{ACTION, CHILD, CHILD_LIST, SCHEMA};
 use crate::pointer;
+pub(crate) use format::is_date_time;
 use format::Format;
 use pattern::Pattern;
 
@@ -103,6 +106,26 @@ impl Kinds {
     }
 }
 
+/// What a schema says of an object that is a binding: it has a `@path` or a `@call`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Asks {
+    /// Nothing, so a binding may stand here.
+    #[default]
+    Nothing,
+    /// It asks for an object of settings. What is bound would take the place of what it checks.
+    Settings,
+    /// It has a place for one.
+    Binding,
+}
+
+/// The keys of a binding, and the first of them that an object has.
+const BINDING_KEYS: [&str; 2] = ["@path", "@call"];
+fn binding_key(object: &Map<String, Value>) -> Option<&'static str> {
+    BINDING_KEYS
+        .into_iter()
+        .find(|key| object.contains_key(*key))
+}
+
 /// What a `$ref` leads to.
 #[derive(Debug, Clone, Copy)]
 enum Target {
@@ -178,6 +201,8 @@ struct Node {
     kinds: Kinds,
     /// The types a value can have and still pass, counting what the schema refers to and combines.
     admits: Kinds,
+    /// What it asks for where a binding stands, counted the same way.
+    asks: Asks,
     allowed: Option<Allowed>,
     minimum: Option<f64>,
     maximum: Option<f64>,
@@ -208,6 +233,7 @@ impl Default for Node {
             never: false,
             kinds: Kinds::ANY,
             admits: Kinds::ANY,
+            asks: Asks::Nothing,
             allowed: None,
             minimum: None,
             maximum: None,
@@ -325,6 +351,8 @@ pub(crate) struct Finding {
 pub(crate) struct Outcome {
     pub(crate) issues: Vec<Finding>,
     pub(crate) references: Vec<Reference>,
+    /// The JSON Pointer to each action.
+    pub(crate) actions: Vec<String>,
 }
 
 /// The work left for a check, `None` when it asked for more. A schema can ask for far more of it
@@ -367,6 +395,8 @@ impl Schemas {
             path: Vec::new(),
             open: 0,
             references: Vec::new(),
+            actions: Vec::new(),
+            hidden: Vec::new(),
         };
         let mut issues = Issues::default();
         let described = run.visit(at, value, &mut issues);
@@ -380,9 +410,15 @@ impl Schemas {
             says: issue.says,
             names: issue.names,
         });
+        let hidden = run.hidden.into_iter().map(|path| Finding {
+            path,
+            says: "is a binding where its schema has none".to_owned(),
+            names: true,
+        });
         Outcome {
-            issues: written.collect(),
+            issues: written.chain(hidden).collect(),
             references: run.references,
+            actions: run.actions,
         }
     }
 }
@@ -394,6 +430,9 @@ struct Run<'a, 's> {
     path: Vec<Segment<'a>>,
     open: usize,
     references: Vec<Reference>,
+    actions: Vec<String>,
+    /// The JSON Pointer to the key of each binding that stands where the schema asks for settings.
+    hidden: Vec<String>,
 }
 
 impl<'a> Run<'a, '_> {
@@ -422,7 +461,58 @@ impl<'a> Run<'a, '_> {
     ) {
         self.path.push(segment);
         self.visit(at, value, issues);
+        let asks = self.nodes.get(at).map_or(Asks::Nothing, |node| node.asks);
+        self.hide(asks, value, "");
         self.path.pop();
+    }
+
+    /// Notes a binding where settings are asked for. An open object lets its key through as one more name.
+    fn hide(&mut self, asks: Asks, value: &Value, below: &str) {
+        let key = value.as_object().and_then(binding_key);
+        if let (Asks::Settings, Some(key)) = (asks, key) {
+            if self.hidden.len() < MAX_PROBLEMS {
+                self.hidden
+                    .push(format!("{}{below}/{key}", written(&self.path)));
+            }
+        }
+    }
+
+    /// The same, inside a value that a common type describes.
+    fn hide_in(&mut self, at: usize, value: &Value, below: &mut String) {
+        let Some(node) = SCHEMA.get(at) else { return };
+        if let Some(member) = member_for(node, value) {
+            return self.hide_in(member, value, below);
+        }
+        self.hide(standard_asks(at), value, below);
+        let length = below.len();
+        let mut inside = |name: &str, at: usize, child: &Value| {
+            pointer::push(below, name);
+            self.hide_in(at, child, below);
+            below.truncate(length);
+        };
+        match value {
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    if let Some(at) = node.items {
+                        inside(&index.to_string(), at, item);
+                    }
+                }
+            }
+            Value::Object(object) => {
+                for (name, child) in object {
+                    let known = node.properties.iter().find(|(known, _)| known == name);
+                    let at = match known {
+                        Some((_, table::Property::At(at))) => Some(*at),
+                        Some(_) => None,
+                        None => node.rest,
+                    };
+                    if let Some(at) = at {
+                        inside(name, at, child);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn visit(&mut self, at: usize, value: &'a Value, issues: &mut Issues<'a>) -> Described<'a> {
@@ -494,7 +584,11 @@ impl<'a> Run<'a, '_> {
             );
         }
         if let Some(condition) = node.condition {
-            let next = match self.passes(condition.test, value) {
+            // What decides is no place for a setting.
+            let hidden = self.hidden.len();
+            let test = self.passes(condition.test, value);
+            self.hidden.truncate(hidden);
+            let next = match test {
                 Some(found) => {
                     described.join(found);
                     condition.then
@@ -630,13 +724,24 @@ impl<'a> Run<'a, '_> {
         }
     }
 
+    /// How much was found so far, for [`Run::let_go`] when a schema that was tried does not fit.
+    fn held(&self) -> (usize, usize, usize) {
+        (self.references.len(), self.actions.len(), self.hidden.len())
+    }
+
+    fn let_go(&mut self, (references, actions, hidden): (usize, usize, usize)) {
+        self.references.truncate(references);
+        self.actions.truncate(actions);
+        self.hidden.truncate(hidden);
+    }
+
     /// What the schema describes of a value that passes it.
     fn passes(&mut self, at: usize, value: &'a Value) -> Option<Described<'a>> {
-        let held = self.references.len();
+        let held = self.held();
         let mut issues = Issues::default();
         let described = self.visit(at, value, &mut issues);
         if issues.found {
-            self.references.truncate(held);
+            self.let_go(held);
             return None;
         }
         Some(described)
@@ -656,7 +761,7 @@ impl<'a> Run<'a, '_> {
         let mut nearest = Issues::default();
         let (mut passed, mut admitted, mut fitting) = (0, 0, 0);
         for member in members {
-            let held = self.references.len();
+            let held = self.held();
             let mut own = Issues::default();
             let found = self.visit(*member, value, &mut own);
             if !own.found {
@@ -664,7 +769,7 @@ impl<'a> Run<'a, '_> {
                 described.join(found);
                 continue;
             }
-            self.references.truncate(held);
+            self.let_go(held);
             if passed > 0 || !self.admits(*member).admit(value) {
                 continue;
             }
@@ -740,6 +845,7 @@ impl<'a> Run<'a, '_> {
         if found.is_empty() && !own_id {
             self.refer(at, value);
         }
+        self.hide_in(at, value, &mut String::new());
         issues.found |= !found.is_empty();
         let room = MAX_PROBLEMS.saturating_sub(issues.kept.len());
         issues
@@ -762,6 +868,12 @@ impl<'a> Run<'a, '_> {
     fn refer(&mut self, at: usize, value: &Value) {
         let path = || written(&self.path);
         match value {
+            _ if at == ACTION => {
+                let path = path();
+                if self.steps.spend(path.len() / BYTES_A_STEP) {
+                    self.actions.push(path);
+                }
+            }
             _ if at == CHILD => self.add(path(), value, None),
             Value::Array(ids) if at == CHILD_LIST => {
                 let list = path();
@@ -826,6 +938,44 @@ fn standard_fits(at: usize, object: &Map<String, Value>) -> bool {
                 .any(|(name, _)| object.contains_key(*name));
         chosen && required.clone().all(|(name, _)| object.contains_key(*name))
     })
+}
+
+/// The member of a union of the table that a value is held to, if the node is one and has one for it.
+fn member_for(node: &table::Node, value: &Value) -> Option<usize> {
+    let mut by_type = node.by_type.iter().copied();
+    if let Some(member) = by_type.find(|member| standard_kinds(*member).admit(value)) {
+        return Some(member);
+    }
+    let (Value::Object(object), false) = (value, node.members.is_empty()) else {
+        return None;
+    };
+    let chosen = |name: &str| match node.tag {
+        Some(tag) => object.get(tag).is_some_and(|chosen| chosen == name),
+        None => object.contains_key(name),
+    };
+    let member = node.members.iter().find(|(name, _)| chosen(name));
+    member.map(|(_, member)| *member).or(node.otherwise)
+}
+
+/// What a common type asks for where a binding stands.
+fn standard_asks(at: usize) -> Asks {
+    let Some(node) = SCHEMA.get(at) else {
+        return Asks::Nothing;
+    };
+    let properties = node.properties.iter().map(|(name, _)| name);
+    let members = node.members.iter().map(|(name, _)| name);
+    let mut names = properties.chain(members).chain(&node.tag);
+    if names.any(|name| BINDING_KEYS.contains(name)) {
+        return Asks::Binding;
+    }
+    let is_object = standard_kinds(at) == Kinds::OBJECT;
+    let own = if is_object {
+        Asks::Settings
+    } else {
+        Asks::Nothing
+    };
+    let by_type = node.by_type.iter().map(|member| standard_asks(*member));
+    by_type.fold(own, Asks::max)
 }
 
 /// The JSON types a common type admits.

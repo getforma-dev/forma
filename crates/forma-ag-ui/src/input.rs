@@ -76,6 +76,16 @@ pub enum Rejection {
     ThreadChanged,
     /// The thread store failed.
     StoreFailed,
+    /// Your handler refuses it, for a reason of its own. The two texts are fixed
+    /// here too, so nothing of the request gets into the answer.
+    ByApplication {
+        /// The HTTP status, 400 or above.
+        status: u16,
+        /// A code the page may act on.
+        code: &'static str,
+        /// A sentence for a person.
+        message: &'static str,
+    },
 }
 
 impl Rejection {
@@ -127,6 +137,7 @@ impl Rejection {
             Self::BudgetSpent => (429, "BUDGET_SPENT", "No more runs can be started for now."),
             Self::ThreadChanged => (409, "THREAD_CHANGED", "The conversation changed in the meantime. Try again."),
             Self::StoreFailed => (503, "STORE_FAILED", "The conversation could not be read or saved."),
+            Self::ByApplication { status, code, message } => (status, code, message),
         }
     }
 }

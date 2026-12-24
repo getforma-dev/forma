@@ -76,6 +76,9 @@ pub struct ComponentEntry {
     pub(crate) schema: usize,
     /// The older bare keys that are properties of its own.
     pub(crate) own_keys: Vec<&'static str>,
+    /// For each setting that holds an action, the schema of each part of its context in a list, where the
+    /// catalog says it: `docs/design/agent-ui/DEFINITION.md`, section 8.
+    pub(crate) actions: BTreeMap<String, BTreeMap<String, usize>>,
 }
 
 /// A function of a catalog.
@@ -288,6 +291,7 @@ fn component(
         allowed_parents: typed(schema, "allowedParents", path)?,
         allowed_children: typed(schema, "allowedChildren", path)?,
         metadata: typed(schema, "metadata", path)?,
+        actions: declared_actions(schema, path, compiler)?,
         schema: compiler.add(schema, path, Place::Component)?,
         own_keys: ENVELOPE_KEYS
             .into_iter()
@@ -295,6 +299,41 @@ fn component(
             .map(|(bare, _)| bare)
             .collect(),
     })
+}
+
+/// What `metadata.extensions.dev_getforma_actions` says the context of each action carries: the value of a
+/// setting, or a value with a schema of its own. Another version of it is ignored, as an extension is.
+fn declared_actions(
+    schema: &Value,
+    path: &str,
+    compiler: &mut Compiler,
+) -> Result<BTreeMap<String, BTreeMap<String, usize>>, CatalogError> {
+    let path = format!("{path}/metadata/extensions/dev_getforma_actions");
+    let declared = schema.pointer("/metadata/extensions/dev_getforma_actions");
+    let declared = declared.filter(|declared| declared["version"] == 1);
+    let mut actions = BTreeMap::new();
+    for (setting, action) in declared.into_iter().flat_map(|it| entries(it, "actions")) {
+        let path = join(&format!("{path}/actions"), setting) + "/context";
+        let mut context = BTreeMap::new();
+        for (part, carried) in entries(action, "context") {
+            let path = join(&path, part);
+            let schema = match carried.get("setting").and_then(Value::as_str) {
+                Some(name) => {
+                    let mut own =
+                        parts(schema).filter_map(|part| part.get("properties")?.get(name));
+                    own.next().ok_or_else(|| {
+                        CatalogError::new(&path, "names a setting that the component does not have")
+                    })?
+                }
+                None => carried,
+            };
+            // As an item of a list, it is held to its schema as any value inside a component is.
+            let items = json!({ "type": "array", "items": schema });
+            context.insert(part.clone(), compiler.add(&items, &path, Place::Inner)?);
+        }
+        actions.insert(setting.clone(), context);
+    }
+    Ok(actions)
 }
 
 /// Whether these properties hold a component's own `catalogId`, `metadata`, `accessibility` or `checks`.

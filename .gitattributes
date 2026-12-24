@@ -313,11 +313,16 @@ docs/release/forma-ir-derive-0.0.0.inventory.json text eol=lf
 spec/vendor/*/upstream/** -text linguist-vendored
 spec/vendor/*/MANIFEST.sha256 text eol=lf
 
-# The tests of these three compare their own committed files byte for byte: the
-# snippets of a README, generated catalogs, declarations that a test edits.
+# The tests of agent UI read committed files line by line or compare them byte for
+# byte: the snippets of a README, the examples of a design document, generated
+# catalogs, declarations that a test edits. A model also gets some of them as
+# they are (crates/forma-a2ui/src/agent/rules.md).
 /packages/ag-ui/** text eol=lf
 /packages/a2ui/** text eol=lf
 /crates/forma-ag-ui/** text eol=lf
+/crates/forma-a2ui/** text eol=lf
+/docs/design/agent-ui/** text eol=lf
+/spec/agent-ui/** text eol=lf
 
 # The AG-UI frames are compared with the encoder's output byte for byte
 # (crates/forma-ag-ui/tests/sse.rs), and an event stream ends its lines in LF.

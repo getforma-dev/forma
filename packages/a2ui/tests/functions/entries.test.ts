@@ -15,7 +15,8 @@ it('a page with its own catalog loads none of the standard functions, nor their 
   for (const entry of ['engine', 'index']) {
     const modules = await loaded(`export * from './${entry}.js';`);
     expect(modules).toEqual(expect.arrayContaining(['engine/functions.ts', 'engine/coerce.ts', 'engine/dynamic.ts']));
-    expect(modules.filter(path => standard.test(path)), entry).toEqual([]);
+    // The address of a picture is held to the same rule as that of a link.
+    expect(modules.filter(path => standard.test(path)), entry).toEqual(entry === 'index' ? ['engine/address.ts'] : []);
   }
   expect((await loaded("export { functions } from './basic/functions.js';")).filter(path => standard.test(path)).sort())
     .toEqual(['basic/date.ts', 'basic/functions.ts', 'basic/regex.ts', 'engine/address.ts', 'engine/expression.ts', 'generated/basic-schema.ts']);

@@ -40,7 +40,7 @@ export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf
     if (row === undefined) return refuse(`${said}: keyIn is for the rows of a list. Name the list too, as in "options.${target}"`, rule.at);
     const source = props.get(rule.keyIn) ?? refuse(`${said} names "${rule.keyIn}", which is not a setting. There is ${names(props.keys())}`, rule.at);
     const held = source.type.kind === 'list' ? source.type.item : source.type;
-    if (held.kind !== 'string' || held.role !== undefined) return refuse(`${said}: "${rule.keyIn}" holds no key and no list of keys`, rule.at);
+    if (held.kind !== 'string' || held.role !== undefined) return refuse(`${said}: "${rule.keyIn}" holds no key and no list of keys. It must be a text or a list of texts. For anything else use inPage`, rule.at);
     const [key, setting] = [member('row', row.key), member('props', rule.keyIn)];
     if (source.type.kind === 'list') return { type: { kind: 'boolean' }, absent: false, expression: `${setting}.some(each => each === ${key})` };
     if (source.first === undefined) return { type: { kind: 'boolean' }, absent: false, expression: `${key} === ${setting}` };

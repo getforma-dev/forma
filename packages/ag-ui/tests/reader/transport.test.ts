@@ -36,6 +36,22 @@ describe('the request', () => {
     expect((await send({ protocolVersion: '9.9' })).body).toEqual({ ...REQUEST, protocolVersion: '1.0' });
   });
 
+  it('text with half a surrogate pair goes out as text that every server reads, and other text as it is', async () => {
+    const source = server();
+    source.send(frame(STARTED, FINISHED));
+    source.end();
+    const good = 'a \u{1F600} \\ud83d \\\\ud83d " \n \u001f \ufffd';
+    const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+    await client.run({ ...REQUEST, messages: [{ ...USER, content: `half \ud83d` }], state: { ['\udc00']: [good, 'x\ud800y', '\ud800\ud83d\ude00'] } } as RunRequest);
+    const body = String(source.requests[0]?.init.body);
+    expect(body).not.toMatch(/(?<!\\)(\\\\)*\\ud/);
+    const { messages, state: sent } = JSON.parse(body) as RunAgentInput;
+    expect(messages).toEqual([{ ...USER, content: 'half \ufffd' }]);
+    expect(sent).toEqual({ '\ufffd': [good, 'x\ufffdy', '\ufffd\u{1F600}'] });
+    // What the conversation keeps is what was sent.
+    expect(client.store.conversation()).toEqual(messages);
+  });
+
   it('each run sends a run id of its own', async () => {
     const replay = replayFetch([STARTED, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });

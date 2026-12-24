@@ -46,6 +46,50 @@ G1 counts the event streams and the schema documents together. The [AG-UI table]
 
 Each half runs every case itself, reads the folders of upstream as well as the profile, and compares its counts with the table above. A failed case, one that did not run, one that upstream has and the profile does not, and any entry in a pending list each stop it, and a test plants one of each. The reader's half prints apart the passes that check little. It also reads all 68 streams as a newer producer would send them, with unknown events, unknown members and the members that the draft of 1.1 adds, and each must end as it does without them.
 
+G2 counts the suites of the engine and of the validator, each as its own half:
+
+| Half | Command | What it prints |
+|---|---|---|
+| engine | `(cd packages/a2ui && npx vitest run tests/conformance/gate.test.ts)` | The engine's row, by suite and in sum |
+| validator | `cargo test -p forma-a2ui --test conformance` | The validator's row, by suite and in sum |
+
+What stops either half:
+
+| What | Note |
+|---|---|
+| A case that failed or did not run | |
+| A case in an upstream file that the profile does not answer, or a case of the profile that no file holds | Also two cases with one name |
+| A suite file in upstream's folders that the profile does not list, or a listed one that is not there | Also a suite that only another side runs |
+| An entry of the pending list for a suite of G2 | The key of FORMA-503 is for its own gate and does not count here |
+| A count that differs from the table above | |
+| A pass that checks little and is not in `weak.json`, or an entry there that is no such pass | |
+
+A test of each half plants each of these and expects the gate to stop.
+
+**Passes that check little.** A pass checks little when the case refuses nothing, and all it expects is that what was sent is there. `checksLittle` in the engine's harness and `checks_little` in the validator's read that from the case. An expected `null` stands for a key that is gone, so it is a real check. `weak.json` beside each harness names these passes, so no case joins or leaves them unnoticed. The validator does not compare a surface's `sendDataModel` and `metadata`, so there they are no check.
+
+**The harness has to look.** Each half runs every other pass a second time with its expectation changed: every value under a member `expect...`, and `valid`, and the components that must be valid change places with those that must not. An expected category becomes another known one, so the case fails on the comparison and not on a word the harness cannot read. Each such case has to fail, so a case that nothing checks is found. A single check that stops looking may not be: everything the case expects is changed at once, and another check can still fail it. The tests of the harness give the checks of errors, surfaces and catalogs one wrong value at a time: `harness.test.ts` for the engine, and `surfaces.rs` for the validator. The three timing cases expect a ratio and no value, so they are not changed.
+
+**A newer peer.** Each half sends the messages of its passing cases twice, plain and decorated. The places are written in the test, not read from our tables.
+
+| Added to a message | [`PROFILE.md`](PROFILE.md) says | With Forma's default | With upstream's permissive settings | Strict, and our own server |
+|---|---|---|---|---|
+| An unknown extension in `metadata`, and a later version of one of ours | Kept and ignored | Same result | Same result | Same result |
+| An unknown property on the message or its body | Ignored with a warning | Same result | Same result | Refused |
+| A message of an unknown kind beside it | Ignored with a warning | Same result | Refused | Refused |
+| A key beside `extensions` in `metadata` | Refused | Refused | Refused | Refused |
+| A setting the catalog does not give a component | Refused | Refused | Refused, for a component the catalog has | Refused |
+| `"version": "1.1"` | Refused: any version but `1.0` ([`BRIDGE.md`](BRIDGE.md), section 6) | Refused | Refused | Refused |
+
+A newer 1.x peer therefore still works when it adds kinds and properties and goes on to say `1.0`. The validator has no permissive settings. Its half also reads what a page sends:
+
+| From a page | Result |
+|---|---|
+| An unknown extension in an action's `metadata` | Read, and kept |
+| An unknown property on the message or on an action, an unknown kind, another version, a key beside `extensions` | Refused, as the published schema asks |
+| Capabilities with an entry for a later version, or an unknown key beside the version entries | The same capabilities |
+| An unknown property in the entry for `1.0` | `read_renderer_capabilities` refuses it, as upstream's reader does. `ServedCatalogs::agree` still agrees on the same catalogs |
+
 ## The answer for a case
 
 A harness asks one question: what should happen with this case on this side?
@@ -145,15 +189,30 @@ A list only shrinks. A ticket is done when its key is gone. A case that needs tw
 
 How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules leave open:
 
-- A pass checks little when all the case expects is that valid input is taken as it was sent. `checksLittle` decides that from the case, not from a list, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
+- A pass checks little by the rule above. `checksLittle` decides that from the case, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
 - A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
 - Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
 - A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
+- Two cases of `multi_catalog.yaml` name a catalog `basic` that they do not declare. It is the Basic Catalog.
+- `initial_state_validation.json` refuses a component with the older bare `metadata`, and `message_processor_v1_0.yaml` reads one. Both hold: the harness asks the table about the message as it was sent, and the processor takes it.
+- `null` for a member of a component that is expected means that it is not there.
+- Each message of a `validate` case goes through `checkMessage` before the processor gets it, and the processor must refuse it with the same code, place and sentence.
+- A `from_json` case judges a component by one catalog alone. A call into another catalog is for that one to judge, so the harness puts a catalog in its place that takes any arguments.
+- A `select_catalog` case is about whose component it is, and its components leave settings out. So the harness gives every catalog of the case that type, with any settings.
 - A case of `functions.yaml` without a surface is about the function alone, and gives values that a message cannot hold as literals, such as a text where a number belongs. They arrive by a binding, as they do in a page. One case leaves out the bound that the schema of `numeric` asks for, and gets one.
 - `openUrl` runs in a gesture there, and the harness records what is opened and how.
 - `item_index_2` is row 2 of the repeated component `item_index`. The engine draws nothing, so the harness finds the row by the list whose template holds the component.
 - `validationResult` is the first entry of `validationResults`, compared by the members the case names.
 - `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
+
+How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test:browser -w packages/a2ui`) reads what the rules leave open:
+
+- It draws with the published files, on a page with a strict Content Security Policy and Trusted Types. Each case is a test of its own on a page of its own.
+- The view tree is what `describeView` gives, which fails when the elements on the page are not the ones the renderer holds.
+- `occupiesLayout: false` holds when the parent has an element for each child that is drawn and no other.
+- The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
+- A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
+- A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
 
 How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
 
@@ -163,7 +222,7 @@ How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
 - A surface's `sendDataModel` and `metadata` are not compared: they judge no message, so the validator does not hold them.
 - Where only upstream's wording names the cause, a table in the harness gives this crate's sentence for the same cause.
 
-A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
+A gate test judges only the suites of its own gate, with `{}` as the pending list, and any entry of its list for one of those suites stops it. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 
 <!-- generated: tickets -->

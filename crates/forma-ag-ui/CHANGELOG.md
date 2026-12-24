@@ -11,3 +11,5 @@
 - `ThreadStore` and `MemoryThreadStore` keep the conversations, and `ThreadSink` writes a run into its thread (FORMA-467).
 - What a run stops to ask is kept with its `Thread`, and `RunRequest` judges the answers before the budget is asked (FORMA-474). `TrustedInput::answers` gives each one once, and `repeated_answers` those of a page that did not hear of the run that took them. Other answers are refused, and a page that does not know the question is asked again. An interrupt id is used once on a thread.
 - `ThreadSinkError::CallIdTooLong`: a call to a page tool whose result could not come back, because its id is longer than 249 bytes, is refused in the run that makes it.
+- `Run::continue_activity` says that the page still has an activity from an earlier run, so that this run may change it (FORMA-484).
+- `Rejection::ByApplication`: a handler refuses a request for a reason of its own, in the form of every other refusal (FORMA-484).

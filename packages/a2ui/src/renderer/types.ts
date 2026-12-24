@@ -1,0 +1,122 @@
+// What a catalog gives the renderer for a component, and what a component is given to draw with.
+import type { Scope } from '../engine/dynamic.js';
+import type { A2uiReport } from '../engine/errors.js';
+import type { ValidationResult } from '../generated/types.js';
+
+/** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
+export interface ComponentImplementation {
+  /**
+   * Describes one instance and returns its one element, as `h()` or a compiled component gives it. It runs once for an
+   * instance, and nothing it reads by itself is tracked: what changes later reaches the element through the getters of
+   * the context, read inside the functions the element is given.
+   *
+   * Use only what a server can draw too: elements, `createShow`, `createList`, and functions that return text or an
+   * attribute's value.
+   */
+  render(context: RenderContext): unknown;
+}
+
+/** Hears the length of each text that will be drawn. It throws when the surface draws too much text already. */
+export type Count = (characters: number) => void;
+
+/** A setting that a person may change, where the agent bound it to the data. */
+export interface WritableBinding<T> {
+  /** Tracked, like what `prop` gives. */
+  value(): T | undefined;
+  /**
+   * Writes to the data path that the setting is bound to, and says whether it did. A setting that holds a value or a
+   * call is not written, and neither is a component that has left. Call it for what a person did, never for a value that
+   * came in: that would send it back. Null, undefined and NaN empty the path.
+   */
+  set(value: T): boolean;
+  /**
+   * From `true` on, `value` stays what it is at that moment, whatever arrives. With `false` it follows the data again.
+   * For a field that a person is typing in. Called with `true` again after a `set`, it holds what was written, unless
+   * that would read other than `text`, which is what the field says: then `value` stays as it was.
+   *
+   * Without `text` it says whether something was written that `value` had not shown until now. Then write the field too,
+   * because `value` may end where it was and wake no reader.
+   */
+  editing(on: boolean, text?: string): boolean;
+}
+
+/** What one instance draws with. It is good for as long as the instance is on the page. */
+export interface RenderContext {
+  readonly surfaceId: string;
+  readonly componentId: string;
+  /** Where the instance's relative paths start, and its row in a template. */
+  readonly scope: Scope;
+  /**
+   * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
+   * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
+   *
+   * Call it once for each property and keep the getter, never in a function that runs again. Each call makes another
+   * getter, and its text counts and its data subscriptions stay for as long as the instance does.
+   *
+   * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
+   * one of the same large object, and only the surface as a whole can tell that it is too much.
+   */
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
+  /** A tracked getter: whether the agent sent the property at all. */
+  has(name: string): () => boolean;
+  /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
+  bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
+  /**
+   * A tracked getter for every rule of `@checks` that failed, in order. One of severity `error` makes a control invalid,
+   * and the others are advice. A rule that cannot be resolved has failed.
+   */
+  checks(): () => readonly ValidationResult[];
+  /**
+   * Keeps the one component that a property names drawn. Place it as a child of an element. For a part that comes and
+   * goes, call this and `children` in the branch of a `createShow`, never in a function child: what a later run of one
+   * makes has no owner, and its data subscriptions outlive the view (FORMA-558).
+   *
+   * A child in a list of objects has its way there for a name, such as `tabs/0/child`. When rows move, give each a name
+   * of its own that stays, and in `now` a tracked getter for what the row holds.
+   */
+  child(name: string, now?: () => unknown): Node;
+  /** Keeps a child list drawn: ids in order, or a template with one instance for each row of a list in the data. */
+  children(name: string, now?: () => unknown): Node;
+  /**
+   * The same rows, or what they are made from, for a `createList` of the component's own. Give it a tracked getter that
+   * answers with the same thing while the rows are the same. A row that comes later then lives as long as the list. Without this it would belong to
+   * whichever effect sent the message, and stop when that effect runs again (FORMA-336). An effect that writes a signal
+   * reads the getter you gave, not this one, or the new rows belong to that effect.
+   */
+  rows<T>(source: () => T): () => T;
+  /**
+   * A handler that runs the action a property holds: at once, and never throwing. Give it to an element, or call it in
+   * the handler of the person's gesture, with the event. It does nothing when the agent left the property out.
+   */
+  action(name: string): (event?: Event) => void;
+  /**
+   * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
+   * goes into an attribute only through here.
+   */
+  media(address: unknown): string | undefined;
+  /** An id for an element of this instance. No other instance on the page gets the same one. */
+  domId(part?: string): string;
+  /**
+   * Tracked: true while the page takes over HTML from the server, which holds nothing that only a browser can know. Draw
+   * what the server drew until it turns false.
+   */
+  adopting(): boolean;
+  /** Tells the application what is wrong with what the component was given. `path` names the property, and `detail` is what was thrown. */
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;
+}
+
+export interface MountOptions {
+  /**
+   * What the application calls the place where an agent draws. It stands above the surface, where no message and no
+   * component can change or cover it. The default is "Assistant".
+   */
+  label?: string;
+  /**
+   * Where the media of a surface may come from: origins, such as `https://media.example`. With a path that ends in "/",
+   * only what is below it. The default is the page's own origin. A list replaces the default. The page's own policy
+   * (`img-src`, `media-src`) still applies.
+   */
+  mediaOrigins?: readonly string[];
+  /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */
+  idPrefix?: string;
+}

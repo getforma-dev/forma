@@ -40,8 +40,10 @@ forma_check_stage() {
       cargo test --locked --workspace
       ;;
     s08)
-      step "cargo test --locked -p forma-server --all-features"
+      step "cargo test --locked -p forma-server --all-features, and the agent UI crates"
       cargo test --locked -p forma-server --all-features
+      # The bridge, the model kit and both example servers are behind features.
+      cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features
       ;;
     s09)
       step "actual renderer 3.1 accepts older writers and refuses 3.2 before bind"
@@ -181,11 +183,12 @@ forma_check_stage() {
       npx playwright test --config e2e/ssr/indexed-products.config.ts --project=chromium --workers=1 --grep 'indexed products: complete public set' --output test-results/indexed-chromium
       ;;
     s32)
-      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
+      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
       npm run typecheck -w packages/ag-ui -w packages/a2ui
       npm run check:pack -w packages/ag-ui -w packages/a2ui
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
+      npm run test:browser -w packages/a2ui
       ;;
     s33)
       step "agent UI: the official AG-UI schema and client against our producer and reader"

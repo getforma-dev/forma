@@ -186,7 +186,8 @@ pub enum SequenceError {
     },
     /// A state change needs the state of the request, or a snapshot sent before.
     NoState,
-    /// An activity change needs a snapshot of that activity, sent before.
+    /// An activity change needs a snapshot of that activity, sent before. For one of
+    /// an earlier run see [`Sequencer::continue_activity`].
     NoActivity {
         /// The message id of the activity.
         id: String,
@@ -286,6 +287,19 @@ impl Sequencer {
             state,
             ..Self::default()
         })
+    }
+
+    /// Says that the page still has an activity from an earlier run of the thread, so
+    /// a change of it is legal now. The changes are applied to this content. An
+    /// activity that this run has sent stays as the run sent it.
+    pub fn continue_activity(&mut self, message_id: &str, content: BTreeMap<String, Value>) {
+        let content = Value::Object(content.into_iter().collect());
+        self.activities
+            .entry(message_id.to_owned())
+            .or_insert(Activity {
+                owner: None,
+                content,
+            });
     }
 
     /// Takes the next event of the stream, or refuses it and stays as it was.

@@ -1,8 +1,8 @@
 //! The tree of one surface: what names what, how deep it is and how much it draws.
 //!
-//! Its verdicts are in the corpus of `spec/agent-ui/corpus/validation/`, which the browser's tree checks
-//! will be held to as well (FORMA-554). A message is laid over the tree, judged, and taken out again if it
-//! is refused. It costs what it changes and what is above that, not the size of the surface.
+//! It gives the verdicts of `packages/a2ui/src/engine/topology.ts`, which the shared corpus holds. A
+//! message is laid over the tree, judged, and taken out again if it is refused. It costs what it changes
+//! and what is above that, not the size of the surface.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -195,6 +195,16 @@ impl Tree {
 
     pub(crate) fn component_ids(&self) -> impl Iterator<Item = &str> {
         self.placed.keys().map(String::as_str)
+    }
+
+    /// The components that the root reaches, by id: what a page draws. One that a later message left behind is not
+    /// among them.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
+        let reached = self.reach(vec![ROOT.to_owned()], true).into_iter();
+        reached.filter_map(|id| {
+            let placed = self.placed.get(&id)?;
+            Some((id, &placed.component, &placed.catalog))
+        })
     }
 
     /// Takes the components of one message in, or says why not and is as it was. No id comes twice.

@@ -6,11 +6,14 @@ import { expect } from 'vitest';
 
 /** A path as the compiler and a module's address have it, on Windows too. */
 export const slashed = (path: string): string => path.replaceAll('\\', '/');
+
+/** The two example catalogs: what an application writes, and with `generated/` what it commits. */
 export const REPORTS = resolve(__dirname, '../fixtures/reports');
+export const CONTROLS = resolve(__dirname, '../fixtures/controls');
 export const UPSTREAM = resolve(__dirname, '../../../../spec/vendor/a2ui/upstream');
 export const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
 
-/** What to change in the example catalog: a file, a text in it, and the text in its place. No text takes the file away. */
+/** What to change in the example catalog: a file, a text in it, and the text in its place. No text takes the file away, and "" to replace makes a new one. */
 export type Edit = readonly [file: string, from: string, to?: string];
 export interface Declared {
   readonly files?: Readonly<Record<string, string>>;
@@ -34,6 +37,7 @@ export function declare(cases: readonly (readonly Edit[])[], look: (folders: rea
       cpSync(REPORTS, folder, { recursive: true });
       for (const [file, from, to] of edits) {
         if (to === undefined) rmSync(join(folder, file));
+        else if (from === '') writeFileSync(join(folder, file), to, { flag: 'wx' });
         else writeFileSync(join(folder, file), edited(readFileSync(join(folder, file), 'utf8'), from, to));
       }
       return folder;

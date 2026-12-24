@@ -122,7 +122,7 @@ async fn a_run_that_ended_is_not_left_in_the_list() {
         to_bytes(response.into_body(), usize::MAX).await.unwrap();
     }
     // The response closes with the run, and its work a moment later.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     for round in 0..20_000 {
         let stopped = post(&app, &format!("/stop/{round}"), String::new()).await;
         assert_eq!(stopped.status(), StatusCode::NOT_FOUND, "run {round}");

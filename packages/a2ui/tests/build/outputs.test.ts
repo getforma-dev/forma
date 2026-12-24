@@ -9,18 +9,20 @@ import {
 } from '../../src/define.ts';
 import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../../src/generated/schema.js';
 import { extendSchema, type CatalogParts, type Parts } from '../../src/index.js';
+import controls from '../fixtures/controls/catalog.ts';
 import reports from '../fixtures/reports/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
-import { declare, REPORTS, type Edit } from './support.ts';
+import { CONTROLS, declare, REPORTS, type Edit } from './support.ts';
 
 const FILES = ['catalog.json', 'types.ts', 'page.ts', 'server.json', 'instructions.md'];
 
 it('the committed example is what the generator writes, twice the same bytes, and a refused catalog leaves it alone', () => {
-  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports
+  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports tests/fixtures/controls
   const files = emitCatalog(reports, REPORTS);
   expect([...files.keys()]).toEqual(FILES.map(file => `generated/${file}`));
   for (const [path, text] of files) expect(readFileSync(join(REPORTS, path), 'utf8'), path).toBe(text);
   expect([...emitCatalog(reports, REPORTS)]).toEqual([...files]);
+  for (const [path, text] of emitCatalog(controls, CONTROLS)) expect(readFileSync(join(CONTROLS, path), 'utf8'), path).toBe(text);
 });
 
 it('one change to the declaration changes exactly the files it should', () => {
@@ -103,6 +105,8 @@ it('a page that draws the catalog has none of its sentences, types and event nam
   expect(page).toContain('SummaryTable');
   for (const absent of ['The heading above', 'No two rows', 'select_row', 'dev_getforma', 'DynamicString', 'has no sentence', 'at most one SummaryTable', 'date-time']) expect(page, absent).not.toContain(absent);
   expect(page).toMatch(/import\("\.\/catalog\.json"/);
+  // What the adapter says to a developer is for development.
+  for (const said of ['got something else', 'is not bound to a path']) expect([bundlePage("export * from '@getforma/a2ui';").includes(said), page.includes(said)], said).toEqual([true, false]);
 
   // Outside this package, whose manifest says that none of its files has a side effect: an application's may not.
   const application = mkdtempSync(join(tmpdir(), 'forma-a2ui-page-'));

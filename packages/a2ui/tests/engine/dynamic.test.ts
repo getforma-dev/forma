@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveDynamic, type Evaluation } from '../../src/engine.js';
-import { evaluationOf, startSurface } from './support.js';
+import { functions } from '../../src/basic/functions.js';
+import { CATALOG, evaluationOf, startSurface } from './support.js';
 
 const { surface } = startSurface({ dataModel: { title: 'T', rows: [{ id: 'r0' }, { id: 'r1' }, { id: 'r2', tags: ['x'] }] } });
 const resolve = (value: unknown, more: Partial<Evaluation> = { scope: { path: '/rows/2', index: 2 } }): unknown => resolveDynamic(value, evaluationOf(surface, more));
@@ -59,6 +60,19 @@ describe('a dynamic value', () => {
     it('is thrown where the evaluation takes none', () => {
       expect(() => resolve(options)).toThrow(expect.objectContaining({ code: 'DATA_ERROR' }));
     });
+  });
+
+  it('tells the length of each text that a call has made, at once, and stops when that is refused', () => {
+    const { surface: own } = startSurface({ dataModel: { t: 'four' } }, { catalogs: [{ ...CATALOG, functions }] });
+    const call = (value: string): object => ({ '@call': 'formatString', args: { value } });
+    const heard: number[] = [];
+    const more = { failed: () => {}, made: (characters: number) => { heard.push(characters); if (characters === 9) throw new Error('enough'); } };
+    // A text of the message or of the data is not a new one, and neither is a call inside a call.
+    const value = [{ a: 'literal', b: { '@path': '/t' }, c: call('${/t}!') }, { '@call': 'length', args: { value: 'x', min: 1 } }, call("${formatString(value: 'ab')}")];
+    expect(resolveDynamic(value, evaluationOf(own, more))).toEqual([{ a: 'literal', b: 'four', c: 'four!' }, { valid: true }, 'ab']);
+    expect(heard).toEqual([5, 2]);
+    expect(() => resolveDynamic([call('${/t}${/t}!'), call('never')], evaluationOf(own, more))).toThrow('enough');
+    expect(heard).toEqual([5, 2, 9]);
   });
 
   it('keeps a key named __proto__ an ordinary key', () => {

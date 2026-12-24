@@ -229,6 +229,9 @@ Before adding the repairs page, try this prompt.
 | Read the project's bundled island recipe | `docs` | `{"target":"recipes/add-island"}` |
 | Preview an island once the page exists | `scaffold` | `{"kind":"island","name":"ArrivalCount","page":"repairs"}` |
 
+In an app with an A2UI catalog, `catalog_diff` says what changed since its last
+release.
+
 The client starts a local process and communicates over standard input and
 output. From the app root the command is
 `node admin/node_modules/@getforma/cli/bin/forma.js mcp`. Clients can also
@@ -240,7 +243,7 @@ its own editor or shell permissions.
 
 For reference work, append `--docs-only` after `mcp` in the client arguments
 and start a fresh session. `docs` and `explain` work without loading the
-compiler or app code. The other three tools stay listed and return `CLI-005`.
+compiler or app code. The other tools stay listed and return `CLI-005`.
 
 ## Verify the change
 
@@ -274,6 +277,9 @@ forma add page <name> --route <path>    # preview a server-rendered page
 forma add island <Name> --page <page>   # preview an interactive island
 forma agents [--client <client>]        # write rules and configure a client
 forma new <name> --template minimal|native-router|dashboard [--agents <client>]
+forma catalog build                     # write the files of the app's A2UI catalogs
+forma catalog check                     # find what is out of date, or changed after its release
+forma catalog diff [<old> [<new>]]      # what changed for a page and for a model
 forma mcp                               # start the read-only server over stdio
 ```
 
@@ -285,7 +291,47 @@ Use `--help` for a command's flags, `--json` for structured output and
 - `forma verify full --timeout <seconds>` changes the 540-second default.
 - `forma docs --search <words>` searches the bundled guides. `forma docs recipes`
   lists the eight recipes.
+- `forma catalog` is for an app that declares [A2UI catalogs](#a2ui-catalogs).
 - `info`, `check` and `docs` accept `--cursor <n>` to continue a long response.
+
+### A2UI catalogs
+
+An A2UI catalog lists the components an agent may draw with. The app declares it
+in a `catalog.ts`, and names that file in the `catalogs` list of `build.ts`. It
+needs `@getforma/a2ui`, which is experimental. An app without a catalog gets one
+sentence that says so.
+
+| Command | What it does |
+| --- | --- |
+| `forma catalog build` | Writes `generated/` beside each `catalog.ts`, as the frontend build does. |
+| `forma catalog check` | Writes nothing. It finds a declaration that is refused, files that are out of date, a published catalog that changed without a new id, and a released document that was edited or deleted. |
+| `forma catalog diff` | Compares two documents, and says whether a page built with the older one can draw what a newer server may send. |
+
+`build` and `check` run the app's `catalog.ts`. `FORMA_CLI_NO_EXEC=1` turns both
+off. `forma check` reads the list and runs nothing. They run that file in their own
+process, so it must only declare. One that calls `process.exit(0)` ends the command
+with status 0 and no answer, a timer that it leaves open keeps the command running,
+and what it writes with `process.stdout.write` stands before the answer.
+
+A released document is kept in `published/v1.json` beside `catalog.ts`. If someone
+edits or deletes that file, only git can tell. So `forma catalog check` compares the
+folder with the last commit, and says so when there is none. In CI the files are the
+last commit, so name the branch that the change goes to, and fetch it first:
+
+```sh
+git fetch --depth=1 origin main
+npx --offline --no-install @getforma/cli catalog check --since FETCH_HEAD
+```
+
+The files must hold that branch too, as the merge commit of a GitHub pull request does.
+Otherwise a version released there in the meantime reads as gone.
+
+`forma catalog diff` compares the newest released version with
+`generated/catalog.json`. Name one or two documents to compare others, each by its
+version (`v1`), its id or its path. An agent has the same as the MCP tool
+`catalog_diff`. It reads only the two documents. So it knows the key of a list by the
+sentence that `rows` adds to it, "No two rows share it.", and knows nothing of `keys`,
+`state` and `derive`, which are not in a document.
 
 ## Exit statuses
 
@@ -336,6 +382,18 @@ prints `cd admin && npm ci` at the app root.
 | `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the permissions on that path, or pick another path |
 | `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB (1 MiB for `forma add`), then re-run |
 
+`forma catalog` reports what is wrong with a catalog as an error, and exits 2.
+`forma explain` and [DIAGNOSTICS.md](https://github.com/getforma-dev/forma/blob/main/docs/DIAGNOSTICS.md#catalog-diagnostics)
+explain each code.
+
+| Code | Meaning |
+| --- | --- |
+| `FORMA_E_CATALOG_DECLARATION` | The declaration of a catalog is refused |
+| `FORMA_E_CATALOG_PUBLISHED` | A published catalog changed without a new id |
+| `FORMA_E_CATALOG_OUTDATED` | The generated files of a catalog are out of date |
+| `FORMA_E_CATALOG_RELEASE_EDITED` | A released catalog document was edited |
+| `FORMA_E_CATALOG_RELEASE_GONE` | A released catalog document is gone |
+
 When a build, server or route check fails without a more specific Forma
 code, `forma verify` reports a `VERIFY` finding and exits 2.
 
@@ -378,6 +436,7 @@ npm test -- mcp parity mcp-budget        # MCP results and CLI parity
 npm test -- mcp-flags mcp-nonet          # binding, docs-only mode and network checks
 npm test -- verify lifecycle exec-guard  # parsers and process lifecycle
 npm test -- agents new                   # agent configuration and new apps
+npm test -- catalog                      # A2UI catalogs, with the generator bundled from its source
 npm test -- scaffold-                    # page and island diffs by template
 node scripts/e2e.mjs                     # packed CLI and MCP tools in fresh 3.2.0 apps
 node scripts/agent-e2e.mjs               # scripted terminal and MCP sessions
@@ -396,8 +455,8 @@ node scripts/check-skill.mjs
 
 #### Project MCP server
 
-The `forma-stack` server exposes `info`, `check`, `explain`, `docs` and
-`scaffold`. The path of the installed CLI selects the app, independently
+The `forma-stack` server exposes `info`, `check`, `explain`, `docs`,
+`scaffold` and `catalog_diff`. The path of the installed CLI selects the app, independently
 of the client's working directory. A client launched at the app root can
 use `node admin/node_modules/@getforma/cli/bin/forma.js mcp`. Other clients
 can supply the absolute path to the same file. There is no `--root` option.
@@ -417,8 +476,8 @@ call abandons a bundle at its deadline or meets a service that died (at once
 when no other call holds the service, otherwise when the last one lets go);
 the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
-`check`, `info` and `scaffold` stay listed and answer `CLI-005`. The first two
-give shell instructions. For `scaffold`, the command opens help. Follow the
+`check`, `info`, `scaffold` and `catalog_diff` stay listed and answer `CLI-005`. The
+first two give shell instructions. For the others, the command opens help. Follow the
 working directory in the message. For a check with
 a server log, run the local CLI from the app root so the relative log path
 still points to the same file. If the message asks for the original path,
@@ -597,6 +656,24 @@ in one info line.
 and warnings (`CHECK-102`, `CHECK-103`, `CHECK-001` of a navigation group's
 client, a non-strict compiler note, a TypeScript warning) are listed, but the
 check exits 0 with `ok: true` (`done` stays false).
+
+#### A2UI catalogs
+
+`forma catalog` is built in `src/commands/catalog.ts`. `build` and `check` call
+`runCatalogs` of the app's own `@getforma/build/catalogs`, which bundles and runs each
+`catalog.ts` and calls `writeCatalog` of the app's own `@getforma/a2ui`, so the CLI
+holds no copy of either. This is the app's own code, in this process. `check` then asks
+git for the released documents of a commit (`src/core/catalog-history.ts`): `rev-parse`,
+`ls-tree` and `cat-file` only, which run no hook and no filter. For both reasons the
+command is in `EXEC_ALLOWED`, and has no MCP tool.
+
+`diff` (`src/core/catalog-diff.ts`) reads two documents inside the app root and runs
+nothing, so the MCP tool `catalog_diff` is the same code. It says that an older page draws
+a change only where everything the newer document allows was allowed before. Its test
+holds that against the check that a page runs on a message.
+
+The five codes and their words are in `src/core/catalog-codes.ts`. A test holds them equal
+to `docs/DIAGNOSTICS.md`.
 
 #### Project inspection
 

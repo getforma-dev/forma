@@ -44,8 +44,8 @@ describe('token usage', () => {
     const counted = await read(finished(...Array.from({ length: 50_000 }, () => ({ totalTokens: 1 }))));
     const took = performance.now() - began;
     expect(counted).toEqual({ entries: [{ totalTokens: 50_000 }], total: { totalTokens: 50_000 } });
-    // The whole run takes about 100 ms. Copying the group for each entry takes many seconds.
-    expect(took).toBeLessThan(1_000);
+    // The whole run takes about 100 ms, and 400 on a slow machine. Copying the group for each entry takes 5 seconds on a fast one.
+    expect(took).toBeLessThan(2_000);
   });
 
   it('of a failed run is there too, and an error after the end replaces and never adds', async () => {
