@@ -64,7 +64,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     const id = index === undefined ? undefined : (components as Component[])[Number(index)]?.id;
     // A component is read by the protocol's table and by its own, and both may say the same.
     const key = `${path} ${rule}`;
-    if (found.has(key)) return;
+    if (found.has(key) || refused > ENOUGH) return;
     if (rule === undefined) refused += 1;
     found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
   };
@@ -118,6 +118,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   };
   /** Calls, bindings and reserved keys, wherever they are in a component's settings. At the top are the settings themselves. */
   const checkDynamic = (value: unknown, path: string, top = false): void => {
+    if (refused > ENOUGH) return;
     if (Array.isArray(value)) return value.forEach((item, index) => checkDynamic(item, `${path}/${index}`));
     if (!isObject(value)) return;
     if (!top && Object.hasOwn(value, '@call')) checkCall(value, path);
@@ -135,7 +136,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   // Without its default catalog nothing more can be said of the components.
   if (operation === 'createSurface' && body.catalogId !== undefined && !catalogOf(body.catalogId, `surface "${surfaceId}"`, '/catalogId')) return [...found.values()];
   if (Array.isArray(components)) components.forEach((component: unknown, index) => {
-    if (!isObject(component) || refused > ENOUGH) return;
+    if (!isObject(component)) return;
     const path = `/components/${index}`;
     const { id, component: type, '@catalogId': named, '@metadata': _, ...settings } = component;
     if (typeof id === 'string' && isPrototypeKey(id)) add(`${path}/id`, `components/${index}/id is not valid.`);
