@@ -41,11 +41,11 @@ function counter(host: Node): (() => Counts) & { stop(): void } {
   return Object.assign(count, { stop: () => { observer.disconnect(); known.clear(); } });
 }
 
-const message = (operation: string, body: Body): Body => ({ version: '1.0', [operation]: body });
+const message = (operation: string, body: object): Body => ({ version: '1.0', [operation]: body });
 /** The messages of one surface. `s` unless another id is given. */
 const messages = {
-  create: (body: Body = {}, surfaceId = 's'): Body => message('createSurface', { surfaceId, catalogId: OWN_CATALOG_ID, ...body }),
-  components: (components: Body[], surfaceId = 's'): Body => message('updateComponents', { surfaceId, components }),
+  create: (body: object = {}, surfaceId = 's'): Body => message('createSurface', { surfaceId, catalogId: OWN_CATALOG_ID, ...body }),
+  components: (components: object[], surfaceId = 's'): Body => message('updateComponents', { surfaceId, components }),
   data: (path: string, value: unknown, surfaceId = 's'): Body => message('updateDataModel', { surfaceId, path, value }),
   remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
 };
@@ -75,7 +75,7 @@ function stage() {
 }
 
 /** A stage with the surface `s` drawn on it, counted from there. */
-function draw(body: Body, options?: MountOptions) {
+function draw(body: object, options?: MountOptions) {
   const set = stage();
   set.send(messages.create(body));
   const surface = set.processor.surface('s');
@@ -86,7 +86,7 @@ function draw(body: Body, options?: MountOptions) {
 }
 
 /** The surface `s` drawn on a stage, with nothing counted: for a surface of many thousand nodes. */
-function show(body: Body, options?: MountOptions) {
+function show(body: object, options?: MountOptions) {
   const set = stage();
   set.count.stop();
   set.send(messages.create(body));

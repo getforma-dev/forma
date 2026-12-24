@@ -56,7 +56,7 @@
   ],
   "scripts": {
     "build": "tsup",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:browser": "playwright test",
     "test:pixels": "playwright test --config playwright.pixels.config.ts",

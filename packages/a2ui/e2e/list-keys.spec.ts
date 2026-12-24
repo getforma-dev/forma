@@ -1,4 +1,5 @@
 // The key hint in a real browser: how much a reorder costs, and what a person was doing in a row that moves.
+import type { Json } from '../src/index.js';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
@@ -105,7 +106,7 @@ test('rows with keys are cut like the others when a surface holds ten thousand c
     type Instances = ReturnType<ReturnType<typeof rig.draw>['view']['instances']>;
     const held = (instances: Instances): number => instances.reduce((sum, { positions }) => [...positions.values()].reduce((sum, position) => sum + held(position()), sum + 1), 0);
     // Each row has a list of its own, whose rows go where that row goes. Its component is never sent.
-    const rows = (count: number, inside: number, from = 0): object[] => Array.from({ length: count }, (_, n) => ({ id: from + n, tags: Array.from({ length: inside }, (_, tag) => ({ id: tag })) }));
+    const rows = (count: number, inside: number, from = 0): Json => Array.from({ length: count }, (_, n) => ({ id: from + n, tags: Array.from({ length: inside }, (_, tag) => ({ id: tag })) }));
     const set = rig.draw({ dataModel: { rows: rows(99, 99) }, components: [root, { ...root, id: 'row', children: { path: 'tags', componentId: 'cell' } }] });
     set.count.stop();
     const steps: unknown[] = [];

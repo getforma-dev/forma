@@ -1,4 +1,5 @@
 // The renderer's core on a real page. Every test counts what the DOM was asked to do.
+import type { Json } from '../src/index.js';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
@@ -148,7 +149,7 @@ test.describe('what cannot be drawn', () => {
     const seen = await page.evaluate(async () => {
       const cards = Array.from({ length: 15 }, (_, level) => ({ id: `c${level}`, component: 'Card', child: level === 14 ? 'kids' : `c${level + 1}` }));
       const set = rig.draw({ dataModel: {}, components: [{ id: 'root', component: 'Card', child: 'c0' }, ...cards, { id: 'kids', component: 'List', children: { path: 'kids', componentId: 'root' } }] });
-      const kids = (levels: number): object => (levels === 0 ? {} : { kids: [kids(levels - 1)] });
+      const kids = (levels: number): Json => (levels === 0 ? {} : { kids: [kids(levels - 1)] });
       set.surface.dataModel.set('/kids', [kids(1)]);
       await null;
       const levels = (): number => Math.max(...set.findAll('[data-a2ui-id]').map(element => { let count = 0; for (let at = element.parentElement?.closest('[data-a2ui-id]'); at; at = at.parentElement?.closest('[data-a2ui-id]')) count += 1; return count; }));

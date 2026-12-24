@@ -1,6 +1,7 @@
 // What a row of a template multiplies, each with the dearest message that we could write against it: SECURITY.md section 6.
 // A bound counts things or work and never time, so every test here reads counts. Each ends with one report, and the
 // page answers: without its bound, most of these end the tab, or hold it for a minute.
+import type { Json } from '../src/index.js';
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
@@ -208,7 +209,7 @@ test.describe('what every row of a template asks for again has a bound on the su
       for (let part = 0; part < 6; part += 1) set.send(messages.data(`/big/p${part}`, 'x'.repeat(850_000)));
       let made = 0;
       const { stringify } = JSON;
-      JSON.stringify = (...given: Parameters<typeof stringify>): string => {
+      JSON.stringify = (...given: [unknown]): string => {
         const text = stringify(...given);
         // Not the text itself, which the rich one compares with the text before.
         if (typeof given[0] === 'object' && text.length > 1_000_000) made += 1;
@@ -517,7 +518,7 @@ test('rows that found no place are drawn when others leave, though nothing chang
     const list = (id: string, path: string): object => ({ id, component: 'List', children: { path, componentId: 'row' } });
     const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { a: [], b: [] }, components: [
       { id: 'root', component: 'Column', children: ['a', 'b'] }, list('a', '/a'), list('b', '/b'), { id: 'row', component: 'Text', text: { '@path': 't' } }] });
-    const rows = (count: number, text: string): object[] => Array.from({ length: count }, () => ({ t: text }));
+    const rows = (count: number, text: string): Json => Array.from({ length: count }, () => ({ t: text }));
     const texts = (): Record<string, number> => Object.fromEntries(Object.entries(Object.groupBy(set.findAll('.a2ui-text'), text => text.textContent!)).map(([text, all]) => [text, all!.length]));
     // The page writes these itself. A message that brings as many is refused before it is stored.
     set.surface.dataModel.set('/a', rows(9997, 'a'));
@@ -601,7 +602,7 @@ test.describe('a list that was cut is whole as soon as there is room, in the sam
         const hint = byKey ? { '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } } : {};
         const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: [] }, components: [
           { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' }, ...hint }, { id: 'row', component: 'List', children: { path: 'cells', componentId: 'cell' } }, { id: 'cell', component: 'Text', text: 'c' }] });
-        const made = (count: number, inside: number): object[] => Array.from({ length: count }, (_, id) => ({ id, cells: Array.from({ length: inside }, () => 0) }));
+        const made = (count: number, inside: number): Json => Array.from({ length: count }, (_, id) => ({ id, cells: Array.from({ length: inside }, () => 0) }));
         const look = async (): Promise<unknown[]> => {
           await new Promise(resolve => setTimeout(resolve));
           return [set.findAll('.a2ui-list').length, set.findAll('.a2ui-text').length, set.view.element.querySelector('.a2ui-surface-notice')?.textContent ?? null, set.codes()];

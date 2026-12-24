@@ -214,7 +214,7 @@ function assertMembers(expected: unknown, actual: readonly object[], where: stri
 }
 
 /** The first thing that upstream's schema has against a message to the agent. */
-const issueIn = (rawSchemas({ whole: true }) as (definition: string) => (value: unknown) => unknown)('RendererToAgentMessage');
+const issueIn = rawSchemas({ whole: true })('RendererToAgentMessage');
 
 /** The whole of what the agent is sent, in order. Each message is also one that the schema has, so a value that the case leaves open is a right one. */
 function assertOutbound(expected: unknown, sent: readonly unknown[], at: string): void {
