@@ -1,0 +1,56 @@
+{
+  "note": "One surface, and what the renderer must survive on it. Each case applies its messages, says what the page then shows and what the DOM was asked to do, and is followed by `alive`, which shows that the surface still listens.",
+  "surface": {
+    "dataModel": {
+      "title": "Releases",
+      "releases": [{"name": "forma 3.2.0", "date": "Dec 15"}, {"name": "forma-ir 3.2.0", "date": "Dec 15"}, {"name": "create-app 3.2.0", "date": "Dec 16"}],
+      "summary": {
+        "title": "Downloads",
+        "rows": [
+          {"id": "core", "label": "@getforma/core", "value": "12,480", "delta": "+4%"},
+          {"id": "compiler", "label": "@getforma/compiler", "value": "9,112", "delta": "+2%"},
+          {"id": "router", "label": "@getforma/router", "value": "3,006", "delta": "-1%"}
+        ]
+      }
+    },
+    "components": [
+      {"id": "root", "component": "Card", "child": "main"},
+      {"id": "main", "component": "Column", "children": ["heading", "releases", "summary"]},
+      {"id": "heading", "component": "Text", "text": {"@path": "/title"}},
+      {"id": "releases", "component": "List", "children": {"path": "/releases", "componentId": "release"}},
+      {"id": "release", "component": "Row", "children": ["release_name", "release_date"]},
+      {"id": "release_name", "component": "Text", "text": {"@path": "name"}},
+      {"id": "release_date", "component": "Text", "text": {"@path": "date"}},
+      {"id": "summary", "component": "SummaryTable", "title": {"@path": "/summary/title"}, "rows": {"@path": "/summary/rows"}}
+    ]
+  },
+  "alive": {"path": "/title", "value": "still alive"},
+  "cases": [
+    {"name": "rows become null", "data": [["/summary/rows", null]], "shows": {"rows": []}, "dom": {"removed": 21}},
+    {"name": "the object that holds the rows becomes null", "data": [["/summary", null]], "shows": {"rows": [], "caption": ""}, "dom": {"removed": 21, "texts": 1}},
+    {"name": "rows become a string", "data": [["/summary/rows", "none"]], "shows": {"rows": []}, "dom": {"removed": 21}},
+    {"name": "a row is null", "data": [["/summary/rows/1", null]], "shows": {"rows": ["@getforma/core|12,480|+4%", "@getforma/router|3,006|-1%"]}, "dom": {"removed": 7}},
+    {"name": "a row has no key, and one is a number", "data": [["/summary/rows/0", {"label": "nameless"}], ["/summary/rows/1", 7]], "shows": {"rows": ["@getforma/router|3,006|-1%"]}, "dom": {"removed": 14}},
+    {"name": "two rows with one id", "data": [["/summary/rows/1", {"id": "core", "label": "again", "value": "1", "delta": "2"}]], "shows": {"rows": ["@getforma/core|12,480|+4%", "@getforma/router|3,006|-1%"]}, "dom": {"removed": 7}},
+    {"name": "one table cell by path", "data": [["/summary/rows/0/value", "99,999"]], "shows": {"rows": ["@getforma/core|99,999|+4%", "@getforma/compiler|9,112|+2%", "@getforma/router|3,006|-1%"]}, "dom": {"texts": 1}},
+    {"name": "one table row replaced, same id", "data": [["/summary/rows/0", {"id": "core", "label": "core", "value": "1", "delta": "+4%"}]], "shows": {"rows": ["core|1|+4%", "@getforma/compiler|9,112|+2%", "@getforma/router|3,006|-1%"]}, "dom": {"texts": 2}},
+    {"name": "a cell of another type", "data": [["/summary/rows/0/value", {"b": [1, null]}], ["/summary/rows/1/value", false], ["/summary/rows/2/value", null]], "shows": {"rows": ["@getforma/core|{\"b\":[1,null]}|+4%", "@getforma/compiler|false|+2%", "@getforma/router||-1%"]}, "dom": {"texts": 3}},
+    {"name": "a row made in the browser, then one of its cells", "data": [["/summary/rows/3", {"id": "build", "label": "@getforma/build", "value": "8", "delta": "0"}], ["/summary/rows/3/value", "9"]], "shows": {"rows": ["@getforma/core|12,480|+4%", "@getforma/compiler|9,112|+2%", "@getforma/router|3,006|-1%", "@getforma/build|9|0"]}, "dom": {"created": 7, "texts": 1}},
+    {"name": "rows reordered, then one cell by path", "data": [["/summary/rows", [{"id": "router", "label": "@getforma/router", "value": "3,006", "delta": "-1%"}, {"id": "core", "label": "@getforma/core", "value": "12,480", "delta": "+4%"}, {"id": "compiler", "label": "@getforma/compiler", "value": "9,112", "delta": "+2%"}]], ["/summary/rows/0/value", "7"]], "shows": {"rows": ["@getforma/router|7|-1%", "@getforma/core|12,480|+4%", "@getforma/compiler|9,112|+2%"]}, "dom": {"moved": 7, "texts": 1}},
+    {"name": "a bound text becomes true", "data": [["/summary/title", true]], "shows": {"caption": "true"}, "dom": {"texts": 1}},
+    {"name": "a bound text becomes a number", "data": [["/summary/title", 1e21]], "shows": {"caption": "1e+21"}, "dom": {"texts": 1}},
+    {"name": "a bound text becomes an object", "data": [["/summary/title", {"a": 1}]], "shows": {"caption": "{\"a\":1}"}, "dom": {"texts": 1}},
+    {"name": "a bound text becomes null, and text again", "data": [["/summary/title", null], ["/summary/title", "back"]], "shows": {"caption": "back"}, "dom": {"texts": 2}},
+    {"name": "a list grows by one", "data": [["/releases/3", {"name": "router 3.2.1", "date": "Dec 20"}]], "shows": {"releases": ["forma 3.2.0Dec 15", "forma-ir 3.2.0Dec 15", "create-app 3.2.0Dec 16", "router 3.2.1Dec 20"]}, "dom": {"created": 7}},
+    {"name": "a null row of a list keeps its place", "data": [["/releases/1", null]], "shows": {"releases": ["forma 3.2.0Dec 15", "", "create-app 3.2.0Dec 16"]}, "dom": {"texts": 2}},
+    {"name": "one value in a row of a list", "data": [["/releases/1/date", "Dec 17"]], "shows": {"releases": ["forma 3.2.0Dec 15", "forma-ir 3.2.0Dec 17", "create-app 3.2.0Dec 16"]}, "dom": {"texts": 1}},
+    {"name": "a list becomes an object", "data": [["/releases", {"0": {"name": "no list"}}]], "shows": {"releases": []}, "dom": {"removed": 21}},
+    {"name": "a list becomes an object, and a list again", "data": [["/releases", {"0": {"name": "no list"}}], ["/releases", [{"name": "back", "date": ""}]]], "shows": {"releases": ["back"]}, "dom": {"removed": 21, "created": 7}},
+    {"name": "a template points at another array", "data": [["/other", [{"name": "elsewhere", "date": ""}]]], "components": [{"id": "releases", "component": "List", "children": {"path": "/other", "componentId": "release"}}], "shows": {"releases": ["elsewhere"]}, "dom": {"removed": 21, "created": 7}},
+    {"name": "a list becomes a Column of something else", "components": [{"id": "releases", "component": "Column", "children": ["other"]}, {"id": "other", "component": "Text", "text": "other"}], "shows": {"releases": [], "order": ["heading", "releases", "other", "summary"]}, "dom": {"removed": 24, "created": 5}},
+    {"name": "a table becomes a Text", "components": [{"id": "summary", "component": "Text", "text": "was a table"}], "shows": {"rows": [], "order": ["heading", "releases", "summary"]}, "dom": {"removed": 27, "created": 2}},
+    {"name": "one id twice in a child list", "components": [{"id": "main", "component": "Column", "children": ["heading", "summary", "summary"]}], "shows": {"order": ["heading", "summary", "summary"]}, "dom": {"removed": 24, "created": 27}},
+    {"name": "a child list in another order", "components": [{"id": "main", "component": "Column", "children": ["releases", "heading", "summary"]}], "shows": {"order": ["releases", "heading", "summary"]}, "dom": {"moved": 24}},
+    {"name": "the same component is sent again", "components": [{"id": "main", "component": "Column", "children": ["heading", "releases", "summary"]}], "shows": {"order": ["heading", "releases", "summary"]}, "dom": {}}
+  ]
+}

@@ -1,0 +1,50 @@
+// What a catalog gives the renderer for a component, and what a component is given to draw with.
+import type { Scope } from '../engine/dynamic.js';
+
+/** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
+export interface ComponentImplementation {
+  /**
+   * Describes one instance and returns its one element, as `h()` or a compiled component gives it. It runs once for an
+   * instance, and nothing it reads by itself is tracked: what changes later reaches the element through the getters of
+   * the context, read inside the functions the element is given.
+   *
+   * Use only what a server can draw too: elements, `createList`, and functions that return text or an attribute's value.
+   */
+  render(context: RenderContext): unknown;
+}
+
+/** What one instance draws with. It is good for as long as the instance is on the page. */
+export interface RenderContext {
+  readonly surfaceId: string;
+  readonly componentId: string;
+  /** Where the instance's relative paths start, and its row in a template. */
+  readonly scope: Scope;
+  /**
+   * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
+   * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
+   */
+  prop<T = unknown>(name: string, as?: (value: unknown) => T): () => T | undefined;
+  /** A tracked getter: whether the agent sent the property at all. */
+  has(name: string): () => boolean;
+  /** Keeps the one component that a property names drawn. Place it as a child of an element. */
+  child(name: string): Node;
+  /** Keeps a child list drawn: ids in order, or a template with one instance for each row of a list in the data. */
+  children(name: string): Node;
+  /**
+   * A handler that runs the action a property holds. Call it in the handler of the person's gesture, with the event. An
+   * element with the attribute `data-a2ui-action="<property>"` needs no handler: the surface listens for it.
+   */
+  action(name: string): (event?: Event) => void;
+  /** An id for an element of this instance. No other instance on the page gets the same one. */
+  domId(part?: string): string;
+}
+
+export interface MountOptions {
+  /**
+   * What the application calls the place where an agent draws. It stands above the surface, where no message and no
+   * component can change or cover it. The default is "Assistant".
+   */
+  label?: string;
+  /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */
+  idPrefix?: string;
+}

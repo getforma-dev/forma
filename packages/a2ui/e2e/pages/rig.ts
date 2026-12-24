@@ -1,0 +1,129 @@
+// The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
+import * as core from '@getforma/core';
+import { basicCatalog } from '../../src/basic.js';
+import { MessageProcessor, mountSurface, renderSurfaces, type A2uiReport, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
+import { createView, drawPosition, type Instance, type Position } from '../../src/renderer/kernel.js';
+import type { ComponentImplementation } from '../../src/renderer/types.js';
+import { describeView, type ViewNode } from '../../src/testing.js';
+import { OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
+
+/** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
+export interface Counts { created: number; removed: number; moved: number; texts: number; attributes: number }
+
+type Body = Record<string, unknown>;
+
+function everyNode(node: Node): Node[] {
+  return [node, ...[...node.childNodes].flatMap(everyNode)];
+}
+
+function counter(host: Node): (() => Counts) & { stop(): void } {
+  const known = new Set(everyNode(host));
+  const observer = new MutationObserver(() => {});
+  observer.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+  const count = (): Counts => {
+    const counts: Counts = { created: 0, removed: 0, moved: 0, texts: 0, attributes: 0 };
+    const taken = new Set<Node>();
+    for (const record of observer.takeRecords()) {
+      if (record.type === 'characterData') counts.texts += 1;
+      else if (record.type === 'attributes') counts.attributes += 1;
+      else for (const node of record.removedNodes) for (const each of everyNode(node)) if (known.has(each)) taken.add(each);
+    }
+    const now = new Set(everyNode(host));
+    for (const node of now) if (!known.has(node)) { known.add(node); counts.created += 1; }
+    for (const node of [...known]) if (!now.has(node)) { known.delete(node); counts.removed += 1; }
+    for (const node of taken) if (now.has(node)) counts.moved += 1;
+    return counts;
+  };
+  // A counter remembers every node it has seen.
+  return Object.assign(count, { stop: () => { observer.disconnect(); known.clear(); } });
+}
+
+const message = (operation: string, body: Body): Body => ({ version: '1.0', [operation]: body });
+/** The messages of one surface. `s` unless another id is given. */
+const messages = {
+  create: (body: Body = {}, surfaceId = 's'): Body => message('createSurface', { surfaceId, catalogId: OWN_CATALOG_ID, ...body }),
+  components: (components: Body[], surfaceId = 's'): Body => message('updateComponents', { surfaceId, components }),
+  data: (path: string, value: unknown, surfaceId = 's'): Body => message('updateDataModel', { surfaceId, path, value }),
+  remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
+};
+
+/** A processor and an empty place on the page. */
+function stage() {
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog] });
+  const host = document.createElement('main');
+  document.body.append(host);
+  const reports: A2uiReport[] = [];
+  const actions: UserAction[] = [];
+  processor.onReport(report => reports.push(report));
+  processor.onAction(action => actions.push(action));
+  const send = (...sent: Body[]): void => processor.processMessages(sent);
+  return { processor, host, reports, actions, send, count: counter(host), codes: () => reports.map(({ code, componentId }) => `${code} ${componentId ?? ''}`) };
+}
+
+/** A stage with the surface `s` drawn on it, counted from there. */
+function draw(body: Body) {
+  const set = stage();
+  set.send(messages.create(body));
+  const surface = set.processor.surface('s');
+  if (surface === undefined) throw new Error(JSON.stringify(set.reports));
+  const view = mountSurface(surface, set.host);
+  const first = set.count();
+  return { ...set, surface, view, first, find: (selector: string) => set.host.querySelector<HTMLElement>(selector)!, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
+}
+
+/**
+ * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list and each
+ * bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made.
+ */
+function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): HTMLElement {
+  const drawn = [...view.element.querySelectorAll('[data-a2ui-id]')];
+  const keys = new Map<Element, string>();
+  const visit = (instances: readonly Instance[]): void => {
+    for (const { state, key, positions } of instances) {
+      if (state !== 'resolved') continue;
+      keys.set(drawn[keys.size]!, key);
+      for (const position of positions.values()) visit(position());
+    }
+  };
+  visit(view.instances());
+  const copy = (node: Node): Node[] => {
+    if (node instanceof Comment) return [document.createComment(node.data === 'forma-list-start' ? 'f:l0' : '/f:l0')];
+    if (node instanceof Text) return [document.createComment('f:t0'), document.createTextNode(node.data || '\u200b'), document.createComment('/f:t0')];
+    const element = node.cloneNode() as Element;
+    const key = keys.get(node as Element) ?? keyOf(node as Element);
+    if (key !== undefined) element.setAttribute('data-forma-key', key);
+    element.append(...[...node.childNodes].flatMap(copy));
+    return [element];
+  };
+  return copy(view.element.lastElementChild!)[0] as HTMLElement;
+}
+
+/** Takes over what `serve` gave, for the same surface. */
+function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; dispose(): void } {
+  return core.createRoot(dispose => {
+    let instances: Position = () => [];
+    core.hydrateIsland(() => {
+      const drawn = drawPosition(createView(surface, 'adopted'), undefined, () => [{ id: 'root', scope: { path: '/' }, suffix: '' }]);
+      instances = drawn.instances;
+      return drawn.node;
+    }, served);
+    return { instances, dispose };
+  });
+}
+
+/** A view as plain data. */
+function outline(node: ViewNode | undefined): unknown {
+  if (node === undefined) return null;
+  const { element: _, children, ...rest } = node;
+  return { ...rest, ...(children && { children: children.map(outline) }) };
+}
+
+/** What core's page-wide handler heard. The package never registers one. */
+const errors: string[] = [];
+core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instanceof Error ? error.message : String(error)}`));
+const violations: string[] = [];
+document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
+
+export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, basicCatalog, ownCatalog, OWN_CATALOG_ID };
+export type Rig = typeof rig;
+Object.assign(globalThis, { rig });
