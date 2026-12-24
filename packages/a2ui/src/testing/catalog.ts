@@ -18,6 +18,9 @@ const COMMON: Readonly<Record<string, number>> = {
   FunctionCall: FUNCTION_CALL, IndexSystemFunction: INDEX_SYSTEM_FUNCTION,
 };
 
+/** The one `format` that is a rule, as in the generated tables. */
+const URI = /^[A-Za-z][A-Za-z0-9+.\-]*:([!#$&-;=?-Z\[\]_a-z~]|%[0-9A-Fa-f]{2})+$/u;
+
 type JsonSchema = Record<string, unknown>;
 
 /** What the parts of an object schema say together. */
@@ -168,6 +171,7 @@ class Tables {
       t: type,
       ...(typeof schema.minimum === 'number' && { l: schema.minimum }),
       ...(typeof schema.maximum === 'number' && { h: schema.maximum }),
+      ...(schema.format === 'uri' && { x: URI }),
       ...(typeof schema.pattern === 'string' && { x: new RegExp(schema.pattern, 'u') }),
     };
   }

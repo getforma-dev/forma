@@ -95,13 +95,14 @@ A2UI composes its schemas in more ways. They are read only for a source that say
 | `propertyNames`, `patternProperties` | A pattern for the names of an object that describes none |
 | `not` on a string or a name | The pattern of everything else |
 
-`a2ui.mjs` also holds three lists. A pointer in one of them that no longer leads anywhere stops the run.
+`a2ui.mjs` also holds four lists. A pointer in one of them that no longer leads anywhere stops the run.
 So does an `unread` constraint that no longer says what it said when it was left out.
 
 | List | What for |
 |---|---|
 | `names` | Inline schemas that become a definition, so both languages have a name for them |
 | `annotations` | Keywords that only describe. `format` is one, as in JSON Schema 2020-12 itself |
+| `formats` | The exception: a `format` that becomes a pattern. `uri` is the only one, because an upstream case refuses an `openUrl` whose address is no URI |
 | `unread` | Constraints left out on purpose, each with what it said and the reason. Six belong to a catalog loader. Two say a `DateTimeInput` bound is a date or a time, which the component reads |
 
 A catalog leaves its component schemas open, because the message envelope adds `id` and the `@` properties and closes the result.

@@ -56,12 +56,14 @@ export const A2UI = {
   model: {
     composed: true,
     annotations: [
-      // A 2020-12 validator does not check a format unless it is asked to.
+      // A 2020-12 validator does not check a format unless it is asked to. `formats` below names the one that is checked.
       'format',
       'discriminator', 'returnType', 'requiresUserActivation', 'allowedParents', 'x-a2ui-url-context',
       // What a catalog says about itself.
       'protocolVersion', 'catalogId', 'instructions',
     ],
+    // Upstream's own cases expect an `openUrl` whose address is no URI to be refused. RFC 3986: a scheme, then only the characters it allows.
+    formats: { uri: '^[A-Za-z][A-Za-z0-9+.\\-]*:([!#$&-;=?-Z\\[\\]_a-z~]|%[0-9A-Fa-f]{2})+$' },
     names: {
       ...Object.fromEntries([
         ...['CreateSurface', 'UpdateComponents', 'UpdateDataModel', 'DeleteSurface', 'CallRendererFunction', 'AgentFunctionResponse'].map(name => `${DOWN}/${name}Message`),

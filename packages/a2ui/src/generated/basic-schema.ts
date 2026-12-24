@@ -11,7 +11,7 @@ export const A2UI_BASIC_SCHEMA: Schema<'A2UI_SCHEMA' | 'A2UI_BASIC_SCHEMA'> = /*
   /* 61 */ { v: ['start', 'center', 'end', 'stretch'] },
   /* 62 */ { t: 'integer', l: 0 },
   /* 63 */ { p: { value: 2 }, q: 1, c: 1 },
-  /* 64 */ { p: { values: 128 }, q: 1, c: 1 },
+  /* 64 */ { p: { values: 130 }, q: 1, c: 1 },
   /* 65 BasicComponent */ { d: 'component', m: { Text: 66, Image: 68, Icon: 71, Video: 76, AudioPlayer: 77, Row: 78, Column: 80, List: 83, Card: 85, Tabs: 86, Modal: 89, Divider: 90, Button: 92, TextField: 94, CheckBox: 96, ChoicePicker: 97, Slider: 102, DateTimeInput: 104 } },
   /* 66 TextComponent */ { p: { id: 1, component: 'Text', text: 2, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, variant: 67, weight: 13 }, q: 3, c: 1 },
   /* 67 */ { v: ['caption', 'body'] },
@@ -52,7 +52,7 @@ export const A2UI_BASIC_SCHEMA: Schema<'A2UI_SCHEMA' | 'A2UI_BASIC_SCHEMA'> = /*
   /* 102 SliderComponent */ { p: { id: 1, component: 'Slider', max: 13, value: 12, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, '@checks': 55, label: 2, min: 13, steps: 103, weight: 13 }, q: 4, c: 1 },
   /* 103 */ { t: 'integer', l: 1 },
   /* 104 DateTimeInputComponent */ { p: { id: 1, component: 'DateTimeInput', value: 2, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, '@checks': 55, enableDate: 5, enableTime: 5, min: 2, max: 2, label: 2, weight: 13 }, q: 3, c: 1 },
-  /* 105 BasicFunctionCall */ { d: '@call', m: { required: 106, regex: 108, length: 110, numeric: 113, email: 115, formatString: 116, formatNumber: 117, formatCurrency: 119, formatDate: 121, pluralize: 123, openUrl: 125, and: 127, or: 129, not: 130 } },
+  /* 105 BasicFunctionCall */ { d: '@call', m: { required: 106, regex: 108, length: 110, numeric: 113, email: 115, formatString: 116, formatNumber: 117, formatCurrency: 119, formatDate: 121, pluralize: 123, openUrl: 125, and: 129, or: 131, not: 132 } },
   /* 106 RequiredCall */ { p: { '@call': 'required', args: 107, catalogId: 0 }, q: 2, c: 1 },
   /* 107 */ { p: { value: 15 }, q: 1, c: 1 },
   /* 108 RegexCall */ { p: { '@call': 'regex', args: 109, catalogId: 0 }, q: 2, c: 1 },
@@ -73,12 +73,14 @@ export const A2UI_BASIC_SCHEMA: Schema<'A2UI_SCHEMA' | 'A2UI_BASIC_SCHEMA'> = /*
   /* 123 PluralizeCall */ { p: { '@call': 'pluralize', args: 124, catalogId: 0 }, q: 2, c: 1 },
   /* 124 */ { p: { value: 12, other: 2, zero: 2, one: 2, two: 2, few: 2, many: 2 }, q: 2, c: 1 },
   /* 125 OpenUrlCall */ { p: { '@call': 'openUrl', args: 126, catalogId: 0 }, q: 2, c: 1 },
-  /* 126 */ { p: { url: 2 }, q: 1, c: 1 },
-  /* 127 AndCall */ { p: { '@call': 'and', args: 64, catalogId: 0 }, q: 2, c: 1 },
-  /* 128 */ { t: 'array', i: 14, j: 2 },
-  /* 129 OrCall */ { p: { '@call': 'or', args: 64, catalogId: 0 }, q: 2, c: 1 },
-  /* 130 NotCall */ { p: { '@call': 'not', args: 131, catalogId: 0 }, q: 2, c: 1 },
-  /* 131 */ { p: { value: 14 }, q: 1, c: 1 },
+  /* 126 */ { p: { url: 127 }, q: 1, c: 1 },
+  /* 127 */ { u: [128, 3], r: 'value' },
+  /* 128 */ { t: 'string', x: /^[A-Za-z][A-Za-z0-9+.\-]*:([!#$&-;=?-Z\[\]_a-z~]|%[0-9A-Fa-f]{2})+$/u },
+  /* 129 AndCall */ { p: { '@call': 'and', args: 64, catalogId: 0 }, q: 2, c: 1 },
+  /* 130 */ { t: 'array', i: 14, j: 2 },
+  /* 131 OrCall */ { p: { '@call': 'or', args: 64, catalogId: 0 }, q: 2, c: 1 },
+  /* 132 NotCall */ { p: { '@call': 'not', args: 133, catalogId: 0 }, q: 2, c: 1 },
+  /* 133 */ { p: { value: 14 }, q: 1, c: 1 },
 ]);
 
 // The place of each definition in A2UI_BASIC_SCHEMA, under its name in capitals.
@@ -116,9 +118,9 @@ export const FORMAT_CURRENCY_CALL: Place<'A2UI_BASIC_SCHEMA'> = 119;
 export const FORMAT_DATE_CALL: Place<'A2UI_BASIC_SCHEMA'> = 121;
 export const PLURALIZE_CALL: Place<'A2UI_BASIC_SCHEMA'> = 123;
 export const OPEN_URL_CALL: Place<'A2UI_BASIC_SCHEMA'> = 125;
-export const AND_CALL: Place<'A2UI_BASIC_SCHEMA'> = 127;
-export const OR_CALL: Place<'A2UI_BASIC_SCHEMA'> = 129;
-export const NOT_CALL: Place<'A2UI_BASIC_SCHEMA'> = 130;
+export const AND_CALL: Place<'A2UI_BASIC_SCHEMA'> = 129;
+export const OR_CALL: Place<'A2UI_BASIC_SCHEMA'> = 131;
+export const NOT_CALL: Place<'A2UI_BASIC_SCHEMA'> = 132;
 
 /**
  * Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture.
