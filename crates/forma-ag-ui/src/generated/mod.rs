@@ -10,6 +10,7 @@ mod pattern;
 pub mod schema;
 /// The schema's definitions as serde types: a tolerant reader and a strict writer.
 ///
+/// An object is read from a JSON object only, and an enumeration from a string only.
 /// An unknown property is ignored, and an unknown union member or enumeration value is kept in an
 /// `Unknown` variant. A known property with a wrong value is an error, and so is null for an optional one.
 /// An absent optional is left out when written. What a type cannot carry (a closed object, a range, a
