@@ -30,3 +30,18 @@ it('is for one surface or for all, and reports nothing; a run that is complete d
   processor.complete();
   expect([missing(), errors().map(([code, , surfaceId]) => [code, surfaceId])]).toEqual([[true, true], [['INTEGRITY_ERROR', 'a'], ['INTEGRITY_ERROR', 'b']]]);
 });
+
+it('knows whether a run has ended since a component became what it is', () => {
+  const { processor, send } = page();
+  send(create([box('root', 'late')]));
+  const surface = processor.surface('s')!;
+  const seen: boolean[] = [];
+  createRoot(() => createEffect(() => { seen.push(surface.isSettled('root')); }));
+  processor.settle();
+  // The same once more is no news. Another one may be bound to what is yet to come.
+  send(update(box('root', 'late')), update(text('late')));
+  expect([surface.isSettled('late'), surface.isSettled('unheard of'), seen]).toEqual([false, false, [false, true]]);
+  send(update(box('root', 'late', 'next')));
+  processor.complete();
+  expect([surface.isSettled('late'), seen]).toEqual([true, [false, true, false, true]]);
+});

@@ -36,3 +36,25 @@ test('the same tree adopts server HTML without making or writing a node, and the
   expect(seen.steps.slice(2)).toMatchObject([dom({ texts: 2 }), { created: 5, removed: 0, texts: 0 }, dom({ texts: 1 }), dom({ texts: 1 }), dom({ created: 2 }), { created: 0, texts: 0 }]);
   expect(seen).toMatchObject({ text: 'NewlateTx12y92', actions: ['go'], errors: [], subscriptions: 0 });
 });
+
+test('no fallback is asked for while the page takes over what the server drew, which has none', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { adopt, counter, messages, serve } = rig;
+    const column = (...children: string[]): Record<string, unknown> => messages.components([{ id: 'root', component: 'Column', children }]);
+    const set = rig.draw({ components: [{ id: 'root', component: 'Column', children: ['a', 'late', 'odd'] }, { id: 'a', component: 'Text', text: 'A' }, { id: 'odd', component: 'NotOfThisCatalog' }] });
+    const served = serve(set.view, () => undefined);
+    set.view.dispose();
+    set.host.append(served);
+    const count = counter(set.host);
+    const asked: string[] = [];
+    const stand = ({ componentId }: { componentId: string }): Element => { asked.push(componentId); return document.createElement('i'); };
+    const adopted = adopt(set.surface, served, { fallbacks: { pending: stand, error: stand } });
+    const before = [[...asked], count(), served.textContent];
+    adopted.done();
+    set.send(column('late', 'a', 'odd'));
+    const after = [[...asked], served.querySelectorAll('i').length, served.textContent];
+    adopted.dispose();
+    return { before, after, errors: rig.errors };
+  });
+  expect(seen).toEqual({ before: [[], dom(), 'A'], after: [['late', 'odd'], 2, 'A'], errors: [] });
+});

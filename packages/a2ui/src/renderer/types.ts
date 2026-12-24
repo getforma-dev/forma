@@ -61,6 +61,11 @@ export interface RenderContext {
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
+  /**
+   * A tracked getter: whether the property has no value and one may still be on its way, because no run has ended since
+   * the component came. A component that says of something that it is missing waits until this is false.
+   */
+  awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
   bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
   /**

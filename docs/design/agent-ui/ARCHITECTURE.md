@@ -362,6 +362,7 @@ export class SurfaceModel<I = unknown> {
   component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
   componentIds(): string[];                 // the components that have arrived; not tracked
   isUnresolved(id: string): boolean;        // tracked: the last run ended without this component, and it has not come since (FORMA-497)
+  isSettled(id: string): boolean;           // tracked: a run has ended since this component became what it is, so a value it lacks is missing and not late (FORMA-497)
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
   metadata(): Metadata | undefined;     // tracked
   dispatch(action: UserAction): void;
@@ -733,6 +734,7 @@ export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
   prop<T = unknown>(name: string, as?: (value: unknown, count: (characters: number) => void) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
+  awaited(name: string): () => boolean;                // tracked: no value, and it may still come, because no run has ended since the component came (FORMA-497)
   bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
@@ -807,7 +809,7 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Key hint** | Optional, on the component that holds the template: `"@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }` ([PROFILE.md](PROFILE.md), Forma's additions). `path` starts at the row, and `.` is the row itself. Rows are then matched by the text or number there, and a reorder moves nodes and makes none. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal, and so does every list inside it. A row whose key is missing, longer than 200 characters or the key of another row too is matched by index, and the others are not touched by it. The hint only saves work, so a path that cannot be read counts as no hint and is no error |
 | **An open dialog** | Is moved out of its component to the end of the content box, and leaves a comment where it was. The component still owns it: it ends with the instance, and with the part of the view that drew it. `describeView` finds what is in it by the instance tree |
 | **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt. A person reads one sentence about it below the surface (D31) |
-| **Fallbacks** | `pending(info)` and `error(info)`, each returning one element or nothing. An instance with one gets a row, and lives and counts like the component that it stands for. The default draws nothing. A fallback never reports: the engine or the kernel already has. One that throws, or returns something else, is reported with `origin: 'host'`, stands for nothing, and leaves it to the sentence below the surface to tell the person |
+| **Fallbacks** | `pending(info)` and `error(info)`, each returning one element or nothing. An instance with one gets a row, and lives and counts like the component that it stands for. The default draws nothing. A fallback never reports: the engine or the kernel already has. It returns a new element each time. One that throws, or returns something else or an element that it gave before or that stands on the page, is reported with `origin: 'host'`, stands for nothing, and leaves it to the sentence below the surface to tell the person |
 | **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
 | **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
 | **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
@@ -828,11 +830,12 @@ The tree is made only of what core can describe while it takes over a server's H
 |---|---|
 | A child has not arrived, and the run is open | Nothing, and no space. If the component that names it has the placeholder hint, an empty box as high as the hint says. If the application has `pending`, what that returns |
 | The run is over: `complete()`, or `settle()` for one that broke off | The boxes and what `pending` gave are gone. The state is `unresolved-reference`, which goes to `error`. It stays so until the component arrives, also during the next run, so nothing flickers |
+| A Video or an AudioPlayer has no address yet | Nothing is said until a run has ended since the component came or changed. Then its own sentence: "This video is not available." An address that the page refuses is said at once: it will not get better |
 | Something cannot be drawn, and the application has no `error` | "Part of this could not be shown.", or "This could not be shown." when the root is what is missing. Once for a surface, in a `role="status"`. It goes when nothing is missing any more |
 | The same, with `error` | What that returns, in place. The sentence is then the application's business, also when it returns null |
-| Another surface is being made, or failed | `renderStatuses`: one sentence and one box for all that are being made; after that one sentence if any failed. Failures of an earlier run stay in `statuses()` as long as their activity does, and a page that shows one line for the last question filters them by `messageId` |
+| Another surface is being made, or failed | `renderStatuses`: one sentence and one box for all that are being made; after that one sentence if any failed. Failures of an earlier run stay in `statuses()` as long as their activity does, and a page that shows one line for the last question leaves out the entries that were there before it: an entry that did not change is the same object. A surface that was refused and is there now has no entry ([BRIDGE.md](BRIDGE.md) 2.6) |
 
-- **The placeholder hint** is on the component that names the children, because a component that has not arrived cannot say anything: `"@metadata": { "extensions": { "dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12, "note": 2 } } } }`. `lines` gives for a child's id how many lines of text it will be about as high as, at most 40. A child in a template has the room once for each row. What is no positive number keeps no room, and is no error.
+- **The placeholder hint** is on the component that names the children, because a component that has not arrived cannot say anything: `"@metadata": { "extensions": { "dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12, "note": 2 } } } }`. `lines` gives for a child's id how many lines of text it will be about as high as, at most 40. A child in a template has the room once for each row. What is no positive number keeps no room, and is no error. The hint counts when the child is first met, so it comes with the component that first names the child. One that is sent later keeps no room for a child that is already awaited.
 - **Measured:** 30 texts that come in a mixed order push what is already there by 346 lines together, by 136 with a hint that is wrong for half of them, and by 0 with a right one. In the order of the page nothing is pushed with or without.
 - **No status says that all is well.** Nobody here can know it: a component may be drawn and wrong.
 - **Nothing moves.** No part has an animation. A stylesheet that adds one puts it behind `prefers-reduced-motion`. The classes for it are `a2ui-placeholder` (in a surface and in a status), `a2ui-status` with `a2ui-status-text`, and `a2ui-surface-notice`. The one style set in code is the height of the box.
@@ -1359,7 +1362,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-490: layout set | 3,100 |
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
-| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,503: the page went from 55,250 to 56,753 | 2,500 |
+| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,692: the page went from 55,250 to 56,942 | 2,500 |
 | FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
 | **Sum** | **11,700** |
 

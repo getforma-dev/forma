@@ -100,6 +100,44 @@ test('a fallback that throws, or gives something that is no element, takes nothi
   expect(seen).toEqual(Array(2).fill(['AssistantyPart of this could not be shown.', reported]));
 });
 
+test('an element that a fallback gives twice stands in once, and what comes later is drawn', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { basicCatalog, draw, messages } = rig;
+    const shared = Object.assign(document.createElement('i'), { textContent: '(soon)' });
+    const set = draw({ catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['a', 'b', 'c'] }, { id: 'c', component: 'Text', text: 'C' }] }, { fallbacks: { pending: () => shared } });
+    const other = draw({ catalogId: basicCatalog.id }, { fallbacks: { pending: () => shared } });
+    const steps = [set.view.element.textContent];
+    for (const id of ['b', 'a']) { set.send(messages.components([{ id, component: 'Text', text: id.toUpperCase() }])); steps.push(set.view.element.textContent); }
+    await null;
+    const reports = [set, other].map(({ reports }) => reports.map(({ origin, message, detail }) => [origin, message, String(detail)]));
+    return { steps, reports, errors: rig.errors };
+  });
+  const twice = (id: string): string[] => ['host', `A fallback of the application threw, for component "${id}".`, 'TypeError: A fallback must return one new element, or null.'];
+  // The first of them has it, and another surface cannot take it away.
+  expect(seen).toEqual({ steps: ['Assistant(soon)C', 'Assistant(soon)BC', 'AssistantABC'], reports: [[twice('b')], [twice('root')]], errors: [] });
+});
+
+test('what stands in counts towards the cap on what is drawn, and is asked once whatever it reads', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { basicCatalog, core, draw, messages } = rig;
+    const [word, setWord] = core.createSignal('one');
+    let asked = 0;
+    const pending = (): Element => { asked += 1; word(); return document.createElement('i'); };
+    const list = (id: string): Record<string, unknown> => ({ id, component: 'List', children: { path: '/rows', componentId: 'late' } });
+    const set = draw({ catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['one', 'two'] }, list('one'), list('two')] }, { fallbacks: { pending } });
+    // A page writes here what an agent could not send: the engine would refuse it.
+    set.surface.dataModel.set('/rows', Array(6_000).fill(0));
+    const counts = [asked, set.findAll('i').length];
+    setWord('two');
+    counts.push(asked);
+    // Those that leave make room for others.
+    set.send(messages.components([list('three'), { id: 'root', component: 'Column', children: ['two', 'three'] }]));
+    return { counts, left: set.findAll('i').length };
+  });
+  // The Column and the two Lists count too.
+  expect(seen).toEqual({ counts: [9_997, 9_997, 9_997], left: 9_997 });
+});
+
 test('every word that the package says can be the application\'s, and none of the English ones is left', async ({ page }) => {
   const seen = await page.evaluate(async () => {
     const { basicCatalog, draw, renderStatuses } = rig;

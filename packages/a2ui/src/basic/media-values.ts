@@ -1,16 +1,20 @@
 // What a person is told of a picture, a film or a sound: whether it is there.
 import { createEffect } from '@getforma/core';
+import { contextOf } from '../renderer/compiled.js';
 
 /**
  * Keeps `data-state` on the element of a component: `absent` without an address that the page allows, then `loading`,
- * and `ready` or `failed` when the browser knows. A sentence under a player stands there while there is nothing to play.
+ * and `ready` or `failed` when the browser knows. A sentence under a player stands there while there is nothing to play,
+ * but not for an address that may still be on its way (D31).
  */
-export const watched = (address: () => string | undefined) => (element: Element): void => {
+export const watched = (props: { readonly url?: string }) => (element: Element): void => {
+  const address = (): string | undefined => props.url;
   const media = (element.querySelector('audio, video') ?? element) as HTMLImageElement | HTMLMediaElement;
   const sentence = element.querySelector<HTMLElement>('.a2ui-notice > span');
+  const isAwaited = sentence === null ? undefined : contextOf(props).awaited('url');
   const say = (state: string): void => {
     element.setAttribute('data-state', state);
-    if (sentence !== null) sentence.hidden = state !== 'absent' && state !== 'failed';
+    if (sentence !== null) sentence.hidden = state === 'absent' ? isAwaited?.() === true : state !== 'failed';
   };
   for (const [type, state] of [['load', 'ready'], ['loadedmetadata', 'ready'], ['error', 'failed']] as const) {
     media.addEventListener(type, () => { if (address() !== undefined) say(state); });

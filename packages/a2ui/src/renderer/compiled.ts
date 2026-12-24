@@ -42,7 +42,10 @@ export interface Self {
 const SELF = Symbol('self');
 
 /** The application's words, for a view that the package brings. Read it when the view is on the page, not while it is described. */
-export const messagesOf = (props: object): Messages | undefined => (props as { readonly [SELF]: Self })[SELF].context.messages;
+export const messagesOf = (props: object): Messages | undefined => contextOf(props).messages;
+
+/** What an instance draws with, for a view that the package brings. */
+export const contextOf = (props: object): RenderContext => (props as { readonly [SELF]: Self })[SELF].context;
 
 function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;

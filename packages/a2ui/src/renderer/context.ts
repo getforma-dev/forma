@@ -109,6 +109,11 @@ export class Context implements RenderContext {
     return tracked(this.view, this.instance, () => this.model.has(name)) as () => boolean;
   }
 
+  awaited(name: string): () => boolean {
+    const isThere = this.prop(name, value => value !== undefined && value !== null);
+    return () => isThere() !== true && !this.view.surface.isSettled(this.componentId);
+  }
+
   child(name: string, now = propertyAt(this.model, name)): Node {
     return this.place(this.view, this.instance, name, childOf(this.instance, now));
   }

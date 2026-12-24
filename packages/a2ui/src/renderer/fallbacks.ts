@@ -24,8 +24,9 @@ export interface ErrorInfo extends Omit<PendingInfo, 'lines'> {
 }
 
 /**
- * What an application shows in place of a component that is not drawn: one element, or null for nothing. It leaves when
- * the component arrives. A function that throws is reported and shows nothing.
+ * What an application shows in place of a component that is not drawn: one element, made anew each time, or null for
+ * nothing. It leaves when the component arrives. A function that throws, or gives an element that stands or stood
+ * somewhere already, is reported and shows nothing.
  */
 export interface Fallbacks {
   /** For a component that may still arrive. When the run ends without it, `error` is asked. */

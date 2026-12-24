@@ -270,6 +270,50 @@ describe('a status', () => {
     expect(bridge.statuses()).toEqual([]);
   });
 
+  it('is failed no longer when another activity makes the surface that was refused, whatever becomes of it then', async () => {
+    const bad = create('s', { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = (messageId: string): Fields => ({ messageId, status: 'failed' });
+    for (const messages of [[surface('Good')], [surface('Good'), remove()]]) {
+      const { run, bridge } = page();
+      await run([snapshot([bad], 'one'), snapshot([bad], 'two')]);
+      expect(bridge.statuses()).toEqual([failed('one'), failed('two')]);
+      const seen: string[] = [];
+      const { createEffect, createRoot } = await import('@getforma/core');
+      createRoot(() => createEffect(() => { seen.push(bridge.statuses().map(({ messageId, status }) => `${messageId} ${status}`).join()); }));
+      await run([status({ status: 'building' }, 'three'), snapshot(messages, 'three')]);
+      expect(bridge.statuses()).toEqual([]);
+      // Not for a moment did it say again that the old one failed.
+      expect(seen.slice(0, 2)).toEqual(['one failed,two failed', 'one failed,two failed,three building']);
+      expect(seen.slice(1)).not.toContain('one failed,two failed');
+    }
+  });
+
+  it('is not the word for a surface that was there with a part refused, and that another activity took away', async () => {
+    const { run, bridge, processor } = page();
+    const torn = [surface('One'), components([{ id: 'root', component: 'Nope' }])];
+    await run([snapshot(torn, 'one')]);
+    await run([snapshot([create(), remove()], 'two')]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], []]);
+    await run([snapshot(torn, 'one'), snapshot([create(), remove()], 'two')]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], []]);
+  });
+
+  it('is failed while one of several surfaces is missing, and a paint that takes a good one away for a refused one has failed', async () => {
+    const { run, bridge, processor } = page();
+    const bad = (id: string): Fields => create(id, { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = [{ messageId: 'a', status: 'failed' }];
+    await run([snapshot([surface('One', 'one'), bad('two'), bad('three')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one'], failed]);
+    await run([append([surface('Two', 'two')])]);
+    expect(bridge.statuses()).toEqual(failed);
+    await run([append([remove('three')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one', 'two'], []]);
+    await run([append([remove('two'), bad('two')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['one'], failed]);
+    await run([snapshot([surface('One', 'one')])]);
+    expect(bridge.statuses()).toEqual([]);
+  });
+
   it('is not the word for a surface of which a part is missing: that is marked, however the run ends', async () => {
     for (const end of [{ type: 'RUN_FINISHED' }, CANCELLED, { type: 'RUN_ERROR', message: 'x' }, null]) {
       const { run, bridge, processor, errors } = page();

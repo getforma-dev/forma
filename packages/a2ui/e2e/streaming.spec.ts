@@ -42,7 +42,9 @@ function report(sections: number): (Body | [string, unknown])[] {
       () => [{ id: s, component: 'Column', children: ['field', 'when', 'box', 'pick', 'slide', 'send'].map(inside) }, { id: inside('field'), component: 'TextField', label: 'Name', value: at(`/${s}/typed`) }, { id: inside('when'), component: 'DateTimeInput', label: 'Day', enableDate: true, value: at(`/${s}/day`) }, { id: inside('box'), component: 'CheckBox', label: 'Yes', value: at(`/${s}/yes`) },
         { id: inside('pick'), component: 'ChoicePicker', label: 'Which', options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], value: at(`/${s}/which`) }, { id: inside('slide'), component: 'Slider', label: 'Much', min: 0, max: 10, value: at(`/${s}/much`) }, { id: inside('send'), component: 'Button', child: inside('word'), action: { event: { name: 'send' } } }, text(inside('word')),
         [`/${s}/typed`, 'typed'], [`/${s}/day`, '2026-01-31'], [`/${s}/yes`, true], [`/${s}/which`, ['b']], [`/${s}/much`, 4]],
-      () => [{ id: s, component: 'Column', children: ['film', 'sound', 'picture', 'more'].map(inside) }, { id: inside('film'), component: 'Video', url: 'https://elsewhere.example/a.mp4' }, { id: inside('sound'), component: 'AudioPlayer', url: 'https://elsewhere.example/a.mp3', description: 'Sound' }, { id: inside('picture'), component: 'Image', url: 'https://elsewhere.example/a.png', description: 'Picture' }, { id: inside('more'), component: 'Modal', trigger: inside('open'), content: inside('body') }, text(inside('open')), text(inside('body'))],
+      () => [{ id: s, component: 'Column', children: ['film', 'sound', 'picture', 'more'].map(inside) }, { id: inside('film'), component: 'Video', url: at(`/${s}/film`) }, { id: inside('sound'), component: 'AudioPlayer', url: at(`/${s}/sound`), description: 'Sound' }, { id: inside('picture'), component: 'Image', url: 'https://elsewhere.example/a.png', description: 'Picture' }, { id: inside('more'), component: 'Modal', trigger: inside('open'), content: inside('body') }, text(inside('open')), text(inside('body')),
+        // The page refuses both, so a player has something to say, and only when its address is there.
+        [`/${s}/film`, 'https://elsewhere.example/a.mp4'], [`/${s}/sound`, 'https://elsewhere.example/a.mp3']],
     ];
     parts.push(...kinds[index % kinds.length]!());
   }
@@ -70,12 +72,16 @@ for (const slices of [20, 200]) test(`a surface in ${slices} slices never throws
     for (const slices of orders) {
       const set = stage();
       const { element } = drawn(set);
-      let [rebuilt, moved, removed] = [0, 0, 0];
+      let [rebuilt, moved, removed, early] = [0, 0, 0, 0];
+      const addresses = new Set<string>();
+      const said = (): string[] => [...element.querySelectorAll('.a2ui-notice > span:not([hidden])')].map(each => `/${each.closest('[data-a2ui-id]')!.getAttribute('data-a2ui-id')!.replace('_', '/')}`);
       set.count();
       let before: Element[] = [];
       for (const slice of slices) {
         send(set, slice);
         await null;
+        for (const part of slice) if (Array.isArray(part)) addresses.add(part[0]);
+        early += said().filter(path => !addresses.has(path)).length;
         // Whatever is on the page stays the element that it is, where it is.
         rebuilt += before.filter(each => !element.contains(each)).length;
         before = [...element.querySelectorAll('[data-a2ui-id]')];
@@ -85,13 +91,13 @@ for (const slices of [20, 200]) test(`a surface in ${slices} slices never throws
       }
       // The icons are a file of their own.
       for (let tries = 0; tries < 100 && element.outerHTML !== wanted.outerHTML; tries += 1) await new Promise(resolve => setTimeout(resolve, 20));
-      results.push({ rebuilt, moved, isWhole: element.outerHTML === wanted.outerHTML, drawn: before.length, reports: set.codes(), removed });
+      results.push({ rebuilt, moved, isWhole: element.outerHTML === wanted.outerHTML, early, said: said().length, drawn: before.length, reports: set.codes(), removed });
     }
     return { results, errors };
   }, orders);
   expect(seen.errors).toEqual([]);
   // All that ever leaves is the empty place for a sentence that nobody had to say.
-  for (const result of seen.results) expect(result).toMatchObject({ rebuilt: 0, moved: 0, isWhole: true, reports: [], removed: 1 });
+  for (const result of seen.results) expect(result).toMatchObject({ rebuilt: 0, moved: 0, isWhole: true, early: 0, said: 16, reports: [], removed: 1 });
   expect((seen.results as { drawn: number }[])[0]!.drawn).toBeGreaterThan(200);
 });
 
@@ -151,6 +157,31 @@ test('the room that is kept leaves with the run, and a hint that makes no sense 
   expect(heights).toEqual({ odd: Array(6).fill([]), kept: ['3lh', '40lh'], after: 0 });
 });
 
+test('a player says nothing of an address that may still come, and says that there is none when the run is over', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { basicCatalog, draw, messages } = rig;
+    const at = (path: string): Body => ({ '@path': path });
+    return ['Video', 'AudioPlayer'].map(component => ['complete', 'settle'].map(end => {
+      const set = draw({ catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['p', 'refused'] }, { id: 'p', component, url: at('/a') }, { id: 'refused', component, url: 'javascript:alert(1)' }] });
+      const says = (id = 'p'): boolean => set.find(`[data-a2ui-id=${id}] .a2ui-notice > span`).checkVisibility();
+      const steps = [says(), says('refused')];
+      set.send(messages.data('/a', null)); steps.push(says());
+      set.processor[end as 'complete' | 'settle'](); steps.push(says());
+      // It stays so until the address is there, also while another run is open.
+      set.send(messages.data('/b', 1)); steps.push(says());
+      set.send(messages.data('/a', 'here')); steps.push(says());
+      // The agent binds it to something else, which it has yet to send.
+      set.send(messages.components([{ id: 'p', component, url: at('/c') }])); steps.push(says());
+      set.processor.settle(); steps.push(says());
+      // Whoever draws the surface after the run hears of it too.
+      const late = rig.mountSurface(set.surface, set.host, { idPrefix: 'late' });
+      steps.push(late.element.querySelector('[data-a2ui-id=p] .a2ui-notice > span')!.checkVisibility());
+      return steps;
+    }));
+  });
+  expect(seen).toEqual(Array(2).fill(Array(2).fill([false, true, false, true, true, false, false, true, true])));
+});
+
 // ---- a whole conversation
 
 const snapshot = (content: Body, messageId = 'a'): Body => ({ type: 'ACTIVITY_SNAPSHOT', messageId, activityType: 'a2ui-surface', replace: true, content });
@@ -206,5 +237,24 @@ plain.describe('a whole conversation with a slow server', () => {
     const refused = await run(page, [snapshot({ a2ui_operations: [create([{ id: 'root', component: 'Unheard' }])] })]);
     expect(refused.at(-1)).toEqual(failed);
     expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/secret|Unheard/);
+  });
+
+  plain('takes back that a surface failed when the next run brings it, under whatever message', async ({ page }) => {
+    const bad = snapshot({ a2ui_operations: [create([{ id: 'root', component: 'Unheard' }])] });
+    const good = { status: '', room: 0, parts: 0, notice: '', text: 'Good' };
+    expect((await run(page, [bad])).at(-1)).toMatchObject({ status: FAILED });
+    const next = await run(page, [snapshot({ status: 'building' }, 'b'), snapshot({ a2ui_operations: [create([text('root', 'Good')])] }, 'b')]);
+    expect(story(next, 'status')).toEqual([FAILED, BUILDING, '']);
+    expect(next.at(-1)).toEqual(good);
+    expect(await run(page, [])).toEqual([good]);
+  });
+
+  plain('has one line for the last question where the page asks for that, as in the README', async ({ page }) => {
+    await run(page, [snapshot({ status: 'failed' })]);
+    const next = await run(page, [snapshot({ a2ui_operations: [create([text('root', 'Good')])] }, 'b')], { isQuestion: true });
+    expect(story(next, 'status')).toEqual([FAILED, '']);
+    expect(next.at(-1)).toMatchObject({ status: '', text: 'Good' });
+    const again = await run(page, [snapshot({ status: 'building' }), snapshot({ status: 'failed' })], { isQuestion: true });
+    expect(again.at(-1)).toMatchObject({ status: FAILED, text: 'Good' });
   });
 });

@@ -102,6 +102,8 @@ export interface View {
   /** The rule for an address of a picture, a sound or a film. */
   readonly media: (address: unknown) => string | undefined;
   readonly fallbacks: Fallbacks | undefined;
+  /** Every element that ever stood in for a component here. One element cannot stand in two places. */
+  readonly standIns: WeakSet<Element>;
   readonly messages: Messages | undefined;
   /** The instances that are not drawn: those that may still arrive, and those of which nobody has told the person. */
   readonly absent: Set<Held>;
@@ -134,7 +136,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), fallbacks, messages, absent, adopting,
+    surface, idPrefix, drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -290,12 +292,15 @@ function drawable(view: View, instances: readonly Held[]): readonly Held[] {
   });
 }
 
-/** Asks what stands in for an instance, and whether a person has yet to be told of it. */
+/** Asks what stands in for an instance, and whether a person has yet to be told of it. Call it in a root of its own, which also keeps what a fallback reads from being tracked. */
 function askStandIn(view: View, instance: Held): Element | null {
   let found: Element | null | undefined;
   try {
-    if (view.drawn < MAX_NODES) found = untrack(() => standIn(view, instance));
-    if (found != null && !(found instanceof Element)) throw new TypeError('A fallback must return one element, or null.');
+    if (view.drawn < MAX_NODES) found = standIn(view, instance);
+    if (found != null) {
+      if (!(found instanceof Element) || found.isConnected || view.standIns.has(found)) throw new TypeError('A fallback must return one new element, or null.');
+      view.standIns.add(found);
+    }
   } catch (detail) {
     found = undefined;
     queueMicrotask(() => view.surface.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: `A fallback of the application threw, for component "${instance.componentId}".`, detail }));

@@ -115,12 +115,12 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
 }
 
 /** Takes over what `serve` gave, for the same surface. `done` says that it is over. */
-function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; done(): void; dispose(): void } {
+function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement, options: MountOptions = {}): { instances: Position; done(): void; dispose(): void } {
   return core.createRoot(dispose => {
     let instances: Position = () => [];
     const [adopting, setAdopting] = core.createSignal(true);
     core.hydrateIsland(() => {
-      const drawn = drawRoot(createView(surface, 'adopted', {}, adopting));
+      const drawn = drawRoot(createView(surface, 'adopted', options, adopting));
       instances = drawn.instances;
       return drawn.node;
     }, served);

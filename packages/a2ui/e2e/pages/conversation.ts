@@ -1,6 +1,6 @@
 // A whole page as an application makes it: a client, the bridge, the surfaces and the line for what is not there yet. Its
 // server is slow, and what the network hands over ends anywhere.
-import { onError } from '@getforma/core';
+import { createSignal, onError } from '@getforma/core';
 import { activities, createAgUiClient, snapshots, text } from '../../../ag-ui/src/index.js';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { basicCatalog } from '../../src/basic.js';
@@ -22,6 +22,8 @@ export interface Slowly {
   bytes: number;
   /** The connection is lost before the end. */
   isCut?: boolean;
+  /** The person asked something new, and the page has one line for the last question, as in the README. */
+  isQuestion?: boolean;
 }
 
 function start(options: MountOptions = {}) {
@@ -31,7 +33,8 @@ function start(options: MountOptions = {}) {
   onError(error => errors.push(String(error)));
   processor.onReport(({ level, code, componentId = '' }) => reports.push(`${level} ${code} ${componentId}`));
   const bridge = createSurfaceBridge(processor);
-  renderStatuses(bridge.statuses, main, options.messages);
+  const [earlier, setEarlier] = createSignal(bridge.statuses());
+  renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), main, options.messages);
   renderSurfaces(processor, main, options);
 
   let answer: Slowly;
@@ -66,6 +69,7 @@ function start(options: MountOptions = {}) {
       let isOver = false;
       const watch = (): void => { look(); if (!isOver) requestAnimationFrame(watch); };
       watch();
+      if (next.isQuestion) setEarlier(bridge.statuses());
       const result = await client.run({ threadId: 't', runId: `r${++runs}`, messages: [], ...await bridge.input() }, bridge.hooks(client.store));
       bridge.settled(result);
       await new Promise(requestAnimationFrame);

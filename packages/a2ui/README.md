@@ -67,22 +67,27 @@ A component that has not arrived takes no space, and appears in its place withou
 missing when the run ends, or cannot be drawn at all, is said in one sentence below the surface. Why goes to `onReport`.
 
 ```ts
+import { createSignal } from '@getforma/core';
 import { renderStatuses, renderSurfaces } from '@getforma/a2ui';
 
 renderSurfaces(processor, main, {
   fallbacks: { error: ({ componentId }) => myNote(componentId) },   // in its place, instead of the sentence. Null shows nothing
   messages: { lang: 'de', close: 'Schließen', incomplete: 'Ein Teil fehlt.', icons: { shoppingCart: 'Warenkorb' } },
 });
-renderStatuses(bridge.statuses, main);   // one sentence while surfaces are being made, or when one failed
+// One sentence while surfaces are being made, or when one failed. What failed before the last question is left out.
+const [earlier, setEarlier] = createSignal(bridge.statuses());
+renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), main);
+// And before each question, in `run` below: setEarlier(bridge.statuses());
 ```
 
 | | |
 |---|---|
 | The end of a run | The bridge knows it. Without the bridge call `processor.complete()`, or `processor.settle()` when the run broke off, or nobody can say that something is missing |
-| `fallbacks` | `pending` for what may still come, `error` for the rest. Each gives one element or null. One that throws is reported, and the page stands |
+| `fallbacks` | `pending` for what may still come, `error` for the rest. Each makes a new element or gives null. One that throws, or gives an element a second time, is reported, and the page stands |
 | `messages` | Every word that the package says by itself. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
 | Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
-| One line for the last question | `statuses()` also holds what failed earlier in the conversation. Filter it by `messageId` to leave that out |
+| One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. Without the filter the sentence stays beside what is right now |
+| A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
 
 ## Carry it on AG-UI
 

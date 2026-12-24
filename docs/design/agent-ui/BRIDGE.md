@@ -113,7 +113,9 @@ Before a surface is painted, and when one fails, the middleware sends a snapshot
 - Any state replaces a painted surface. `failed` can arrive after a valid paint and wins (`mw/src/index.ts:1188`).
 - Content with neither operations nor a known status draws nothing and gives a development warning (F).
 - If the run ends while an activity still says `building` or `retrying`, the page treats it as `failed` (F). A cut stream never delivers the final state.
-- The same goes for an activity whose surface the engine refused, when the run ends without one (F). There is no frame then in which anybody could say that it is missing.
+- The same goes for an activity when the engine refused a surface that it was to leave on the page, and the run ends without that surface (F). There is no frame then in which anybody could say that it is missing. One missing surface is enough, also beside others that are there.
+- That mark is about the surface and not about the message. It goes as soon as the surface exists, whichever activity makes it, and also when its own activity deletes it or is painted anew. A surface that was there and that a later message deleted was never lost (F).
+- `failed` that the agent sent, or that stands for a `building` without an end, names no surface. It stays until its own activity sends something else, so an application that shows one line for the last question leaves out what it had before that question ([ARCHITECTURE.md](ARCHITECTURE.md) D31) (F).
 - A surface that is there with a part missing has no status. However the run ended, its own frame says so ([ARCHITECTURE.md](ARCHITECTURE.md) D31) (F).
 - No state says that all is well (F).
 - Our own server does not send these states: it validates before it sends (F).
