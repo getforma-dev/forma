@@ -570,8 +570,9 @@ snippet, except in the shell's text form, which prints all of it.
   could not find the pages without running it and points to `forma verify build`;
   `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
-  group's client; and a relative import the build keeps of a file esbuild has
-  no loader for (`.svg`), in esbuild's words;
+  group's client; and an import that the build keeps of a file that esbuild has no
+  loader for (`.svg`), wherever the file is and however the import is written, in
+  esbuild's words;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses

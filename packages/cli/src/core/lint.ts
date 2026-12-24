@@ -34,9 +34,11 @@
 // out of step.
 //
 // CHECK-001 on a browser page: its entry, or a file that a module of it imports
-// by a relative path, is not there (BB-126, BB-169). A server-rendered page's
-// is the compiler layer's to find. On build.ts: a navigation group's client file
-// that is not there (BB-169).
+// by a relative path, is not there (BB-126, BB-169); or a module of it imports,
+// in whatever way, a file that the build has no loader for, wherever that is
+// (BB-184, BB-257). A server-rendered page's is the compiler layer's to find,
+// but for what a package's name leads to. On build.ts: a navigation group's
+// client file that is not there (BB-169).
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
@@ -50,7 +52,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, isFile, RELATIVE, type AppImports, type Unused } from './app-imports.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
-import { linkedPackages } from './linked-packages.js';
+import { linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -119,6 +121,8 @@ interface RequiredImport {
   column: number;
   /** It has import attributes (`with { type: 'text' }`), which choose how the build loads the file (BB-184). */
   attributes?: boolean;
+  /** The code handles its failure: the build lets it name a file that is not there. */
+  handled?: boolean;
   /** The file uses none of its names as a value: the build drops it, unless tsconfig.json keeps it (BB-249). */
   unused?: Unused;
 }
@@ -564,16 +568,16 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
   const required: RequiredImport[] = [];
-  /** The module of an import() or a require(), which the build looks for unless it drops the call or the code handles its failure. */
+  /** The module of an import() or a require(), which the build looks for unless it drops the call. */
   const called = (call: Node, arg: Node) => {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     if (typeof value !== 'string') return;
     imports.push(value);
     const attributes = (call.arguments?.length ?? 0) > 1 || !!call.options;
-    if (!scope.failureHandled(call) && !scope.mayBeDropped(call)) must({ value, loc: arg.loc }, attributes);
+    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes, handled: scope.failureHandled(call) });
   };
-  const must = (source: Node, attributes = false, unused?: Unused) => {
-    if (source.loc) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...(attributes ? { attributes } : {}), ...(unused ? { unused } : {}) });
+  const must = (source: Node, more: Partial<RequiredImport>) => {
+    if (source.loc) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...more });
   };
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
   // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
@@ -588,14 +592,14 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
         const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
         const kept = script || bare || scope.parents.get(node) !== ast.program || node.specifiers.some(usedAsValue);
         if (kept) imports.push(node.source.value);
-        must(node.source, declared(node), kept ? undefined : node.specifiers.some((s: Node) => s.importKind !== 'type') ? 'value' : 'type');
+        must(node.source, { attributes: declared(node), unused: kept ? undefined : node.specifiers.some((s: Node) => s.importKind !== 'type') ? 'value' : 'type' });
         break;
       }
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
         if (!node.source || node.exportKind === 'type') break;
         imports.push(node.source.value);
-        must(node.source, declared(node));
+        must(node.source, { attributes: declared(node) });
         break;
       case 'ImportExpression':
         called(node, node.source);
@@ -679,19 +683,16 @@ function buildResolves(fromDir: string, specifier: string): boolean {
 const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
 
 /**
- * The file a relative import names as written, when the app's build has no
- * loader for its extension (BB-184); null when it names none, or esbuild finds
- * the module by an extension it adds. @getforma/build 3.2 takes no loader or
- * plugin from build.ts. A file with no extension is loaded as JavaScript.
+ * The real path of a file that an import leads to, when the app's build has no
+ * loader for its extension (BB-184, BB-257); else null. Its name is enough, so
+ * a file outside the app root is judged too, and not read. @getforma/build 3.2
+ * takes no loader or plugin from build.ts. A file with no extension is loaded
+ * as JavaScript.
  */
-function unloadable(fromDir: string, specifier: string): string | null {
-  for (const name of [specifier, specifier.replace(/[?#].*$/, '')]) {
-    const file = path.resolve(fromDir, name);
-    if (!isFile(file)) continue;
-    const ext = path.extname(file);
-    return ext && !BUILD_LOADERS.has(ext) ? file : null;
-  }
-  return null;
+function unloadable(file: string): string | null {
+  const loads = (p: string) => path.extname(p) === '' || BUILD_LOADERS.has(path.extname(p));
+  const real = loads(file) ? null : realOrNull(file);
+  return real !== null && !loads(real) ? real : null;
 }
 
 /** Whether the walk has something to read where an import leads: a source, or what is no file (a folder outside the app root). */
@@ -714,9 +715,9 @@ const NO_CODE = /\.(?:css|json|txt)$/;
  */
 export interface WalkHooks {
   /** A relative import that resolves to no file, in a module that was read (BB-169). */
-  onUnresolved?: (file: string, at: RequiredImport) => void;
-  /** A relative import that the build keeps, of a file it has no loader for (BB-184), in a module that was read. */
-  onNoLoader?: (file: string, at: RequiredImport, loaded: string) => void;
+  onUnresolved?: (file: string, at: RequiredImport, byName: boolean) => void;
+  /** An import that the build keeps, of a file that it has no loader for (BB-184, BB-257), in a module that was read. */
+  onNoLoader?: (file: string, at: RequiredImport, loaded: string, byName: boolean) => void;
   onOutside?: (real: string) => void;
   onPackage?: (folder: string) => void;
   onNowhere?: (file: string, specifier: string, why: 'file' | 'config') => void;
@@ -752,7 +753,7 @@ export function reactiveReadsFrom(
       if (!NODE_MODULES.test(real)) hooks.onOutside?.(real);
       continue;
     }
-    // A link into an installed package.
+    // An installed package's file.
     if (file !== entry && NODE_MODULES.test(real.slice(root.length))) continue;
     // As the build has it: one module however it is reached, and its imports are from where it really is.
     if (modules.has(real)) continue;
@@ -768,20 +769,20 @@ export function reactiveReadsFrom(
     const kept = leads.unusedKept(dir);
     const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));
     for (const at of required) {
-      if (!RELATIVE.test(at.specifier)) continue;
-      if (hooks.onUnresolved && !buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
-      else if (hooks.onNoLoader && !at.attributes) {
-        const loaded = unloadable(dir, at.specifier);
-        if (loaded) hooks.onNoLoader(file, at, loaded);
-      }
+      const lead = leads(dir, at.specifier);
+      // A file, which the build opens; else there is none, or only a folder outside the app root.
+      if (lead !== null && 'file' in lead && isFile(lead.file)) {
+        const loaded = at.attributes ? null : unloadable(lead.file);
+        if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
+      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier)) hooks.onUnresolved?.(file, at, byName);
     }
     for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
       const lead = leads(dir, specifier);
       if (lead === null) continue;
       if ('linked' in lead) {
-        if (!NO_CODE.test(specifier)) hooks.onPackage?.(lead.linked);
+        if (!NO_CODE.test(specifier) && mayBeSource(lead.file)) hooks.onPackage?.(lead.linked);
       } else if ('nowhere' in lead) {
-        if (required.some((at) => at.specifier === specifier)) hooks.onNowhere?.(file, specifier, lead.nowhere);
+        if (required.some((at) => at.specifier === specifier && !at.handled)) hooks.onNowhere?.(file, specifier, lead.nowhere);
       } else if (!seen.has(lead.file) && mayBeSource(lead.file)) {
         queue.push({ file: lead.file, byName: byName || lead.byName });
       }
@@ -987,8 +988,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
           if (!nowhere[why].has(specifier)) nowhere[why].set(specifier, importer);
         },
         // A browser page's files, and those of a linked package, are read by
-        // this layer alone: each one it could not check is said (a server-rendered
-        // page's others are the compiler layer's).
+        // this layer alone: it says which of them it could not check, and which
+        // of their imports fail (a server-rendered page's others are the
+        // compiler layer's).
         onUnparsed: (unread, at, byName) => {
           if (!(browser || byName) || unparsed.has(unread)) return;
           unparsed.add(unread);
@@ -997,16 +999,12 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         onUnread: (unread, why, byName) => {
           if ((browser || byName) && why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
         },
-        ...(browser
-          ? {
-              onUnresolved: (importer, { specifier, line, column }) => {
-                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
-              },
-              onNoLoader: (importer, { line, column }, loaded) => {
-                add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
-              },
-            }
-          : {}),
+        onUnresolved: (importer, { specifier, line, column }, byName) => {
+          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
+        },
+        onNoLoader: (importer, { line, column }, loaded, byName) => {
+          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
+        },
       };
       for (const result of reactiveReadsFrom(file, project.root, hooks, undefined, leads)) {
         for (const f of result.findings) {

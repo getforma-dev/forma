@@ -10,12 +10,13 @@
 // - a package that node_modules links in from inside the app root, by its
 //   package.json: `exports`, else `browser`, `module` or `main`, else an index.
 //
-// An installed package is not the app's source, and is not opened. Neither is a
-// config or a package outside the app root: what was not read is told apart
+// An installed package is not the app's source: its package.json says where a
+// name leads (BB-257), and the walk opens none of its files. Nothing of a config
+// or a package outside the app root is read: what was not read is told apart
 // from what is not there, so that the lint can say it (D71f). An import of a
 // folder there leads to the folder, whatever its package.json names (BB-253).
-// Two rare forms of a linked package's package.json have no effect here: a
-// `browser` map of files, and a `require` condition beside `import`.
+// Two rare forms of a package's package.json have no effect here: a `browser`
+// map of files, and a `require` condition beside `import`.
 //
 // A name is compared with every key of `paths`, `imports` or `exports`. For a
 // table that no app has (20,000 `paths`) that takes seconds, and is left so.
@@ -28,12 +29,15 @@ import { inNodeModules, realOrNull, type LinkedPackages } from './linked-package
 import { CONFIG_FILE_CAP, readContained } from './project.js';
 import { isInsideRel } from './render.js';
 
-/** Where an import leads; null for an installed package, or one that is not there. */
+/** Where an import leads; null for the name of a package that is not there, or of an installed one that has no file for it. */
 export type Lead =
   /** A file: a source or not, inside the app root or not; or a folder outside it. `byName`: a package's name led there. */
   | { file: string; byName: boolean }
-  /** The real folder of a package that is linked in from outside the app root. */
-  | { linked: string }
+  /**
+   * The real folder of a package that is linked in from outside the app root.
+   * Its package.json is not read: `file` is what the import names, as written.
+   */
+  | { linked: string; file: string; byName: true }
   /** An alias or a package of the app's, and no file was found for it; or it may be an alias of a config that was not read (`config`). */
   | { nowhere: 'file' | 'config' }
   | null;
@@ -233,12 +237,8 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const rel = path.relative(root, p);
     return inNodeModules(isInsideRel(rel) ? rel : p);
   };
-  /** A file that was found: as it was reached, or by its real path where that went through node_modules; null for an installed package's. */
-  const to = (file: string, byName = false): Lead => {
-    if (!installed(file)) return { file, byName };
-    const real = realOrNull(file);
-    return real === null || installed(real) ? null : { file: real, byName };
-  };
+  /** What was found: as it was reached, or by its real path where that went through node_modules. */
+  const to = (file: string, byName = false): Lead => ({ file: (installed(file) ? realOrNull(file) : null) ?? file, byName });
 
   const lead = (dir: string, specifier: string): Lead => {
     if (RELATIVE.test(specifier)) {
@@ -275,11 +275,10 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     // A package with exports may name itself.
     const folder = own?.name === name && own.exports ? scope : packages.folder(dir, name);
     if (folder === null) return alias !== null || aliases?.partial || outside !== undefined || !NPM_NAME.test(name) ? nowhere : null;
-    if (installed(folder)) return null;
-    if (!isInsideRel(path.relative(root, folder))) return { linked: folder };
+    if (!installed(folder) && !isInsideRel(path.relative(root, folder))) return { linked: folder, file: path.join(folder, rest), byName: true };
     const exports = manifest(folder)?.exports ?? null;
     const file = exports !== null ? exported(folder, given(exports, `.${rest}`)) : rest ? at(path.join(folder, rest)) : fileIn(folder);
-    return file === null ? { nowhere: 'file' } : to(file, true);
+    return file !== null ? to(file, true) : installed(folder) ? null : { nowhere: 'file' };
   };
   const leads = new Map<string, Lead>();
   const known = (dir: string, specifier: string): Lead => {
