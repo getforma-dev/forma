@@ -3,17 +3,21 @@ import { batch, untrack } from '@getforma/core';
 import type { AgentToRendererMessage, Component, CreateSurface, RendererCapabilities, RendererDataModel, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
 import { rendererCapabilities, rendererDataModel } from './capabilities.js';
 import type { Catalog } from './catalog.js';
-import { checkMessage, refusalOf } from './check.js';
+import { checkMessage, refusalOf, type CheckScope } from './check.js';
 import { DataModel } from './data-model.js';
 import { A2uiError, reportOf, type A2uiReport } from './errors.js';
 import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
-import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS } from './limits.js';
+import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS, MAX_WORK, type Work } from './limits.js';
 import { Listeners } from './listeners.js';
+import { readOlderKeys } from './older-keys.js';
 import { SurfaceModel, type Environment, type SurfaceControl } from './surface.js';
 import { FORMA_VALIDATION, settingsOf, type ValidationConfig } from './validation.js';
 
 export interface ProcessorOptions<I = unknown> {
-  /** Every catalog a surface may use, in order of preference: of two with one id the first counts. The list never changes. */
+  /**
+   * Every catalog a surface may use, in order of preference: of two with one id the first counts. The list never changes.
+   * One for another version of the protocol is left out, so what names it is told that it is not here.
+   */
   catalogs: readonly Catalog<I>[];
   /** What is let through. The default is FORMA_VALIDATION. */
   validation?: ValidationConfig;
@@ -40,32 +44,38 @@ export class MessageProcessor<out I = unknown> {
   readonly #deleted = new Listeners<[surfaceId: string]>();
   readonly #reports = new Listeners<[report: A2uiReport]>();
   readonly #actions = new Listeners<[action: UserAction]>();
+  readonly #work: Work = { done: 0 };
   /** The warnings that were given. */
   readonly #warnings = new Set<string>();
   #disposed = false;
 
   constructor({ catalogs, validation = FORMA_VALIDATION, locale = pageLanguage(), timeZone, now, onOpenUrl }: ProcessorOptions<I>) {
     const byId = new Map<string, Catalog<I>>();
-    for (const catalog of catalogs) if (!byId.has(catalog.id)) byId.set(catalog.id, catalog);
+    for (const catalog of catalogs) if (catalog.protocolVersion === '1.0' && !byId.has(catalog.id)) byId.set(catalog.id, catalog);
     this.#catalogs = byId;
     this.#validation = settingsOf(validation);
     this.#environment = { locale, timeZone, now: () => now?.() ?? new Date(), ...(onOpenUrl && { onOpenUrl }) };
   }
 
   /**
-   * Applies one message or a list of them, in order. Never throws. Each message is applied whole or not at all: one
-   * that is refused is reported, and the next is checked against what is there. The call is one batch, so an effect
-   * that reads what several messages change runs once, after the last.
+   * Applies one message, a list of them or the wrapper `{ messages: [...] }`, in order. Never throws. Each message is
+   * applied whole or not at all: one that is refused is reported, and the next is checked against what is there. The
+   * call is one batch, so an effect that reads what several messages change runs once, after the last. Past MAX_WORK
+   * the rest of the list is refused with one report, and what was applied stays.
    */
   processMessages(messages: unknown, { validationConfig }: ExecutionContext = {}): void {
     const config = validationConfig === undefined ? this.#validation : settingsOf(validationConfig);
     batch(() => untrack(() => {
-      const list: readonly unknown[] = Array.isArray(messages) ? messages : [messages];
+      const list = listOf(messages);
+      // A listener may call this too. What that costs counts here as well.
+      const limit = this.#work.done + MAX_WORK;
       for (let index = 0; index < list.length; index += 1) {
         if (this.#disposed) return;
+        const isOver = this.#work.done >= limit;
         let message: unknown;
         try {
           message = list[index];
+          if (isOver) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', 'The messages of one call take too much work. This one and all after it were not applied.');
           if (nestsDeeper(message, MAX_NESTING)) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Global recursion limit exceeded: a message may nest ${MAX_NESTING} levels deep.`);
           // The caller's object may be live. From here on it is not read again, so what was checked is what is stored.
           message = copyJson(message);
@@ -73,6 +83,7 @@ export class MessageProcessor<out I = unknown> {
         } catch (error) {
           this.#report({ ...reportOf(error), surfaceId: surfaceIdOf(message) });
         }
+        if (isOver) return;
       }
     }));
   }
@@ -166,7 +177,9 @@ export class MessageProcessor<out I = unknown> {
 
   /** Checks a message and applies it, or throws why it may not be applied. Until every check has passed nothing changes. */
   #apply(message: unknown, config: ValidationConfig): void {
-    const problems = checkMessage(message, { catalog: id => this.#catalogs.get(id), surface: id => this.#surfaces.get(id)?.surface });
+    const scope: CheckScope = { catalog: id => this.#catalogs.get(id), surface: id => this.#surfaces.get(id)?.surface };
+    readOlderKeys(message, scope);
+    const problems = checkMessage(message, scope);
     const refusal = refusalOf(problems, config);
     if (refusal !== undefined) throw refusal;
     for (const { rule, ...problem } of problems) {
@@ -190,8 +203,8 @@ export class MessageProcessor<out I = unknown> {
     const hostFailed = (error: unknown): void => this.#hostFailed(surfaceId, error);
     const control = SurfaceModel.create<I>({
       id: surfaceId, catalogId, sendDataModel, metadata, hostFailed,
-      environment: this.#environment,
-      dataModel: new DataModel(dataModel as Json, hostFailed),
+      environment: this.#environment, work: this.#work,
+      dataModel: new DataModel(dataModel as Json, hostFailed, this.#work),
       catalog: id => this.#catalogs.get(id),
       dispatch: action => this.#actions.emit(hostFailed, action),
       report: report => this.#report(report),
@@ -252,6 +265,17 @@ export class MessageProcessor<out I = unknown> {
   #hostFailed(surfaceId: string, detail: unknown): void {
     this.#report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: 'A callback of the application threw.', surfaceId, detail });
   }
+}
+
+/** The messages of a call. The wrapper is for a transport that asks for an object, and holds nothing but the list. */
+function listOf(messages: unknown): readonly unknown[] {
+  try {
+    if (Array.isArray(messages)) return messages;
+    if (isObject(messages) && Array.isArray(messages.messages) && Object.keys(messages).length === 1) return messages.messages;
+  } catch {
+    // A live object of the caller. To copy it fails too, and that is reported.
+  }
+  return [messages];
 }
 
 /** The surface a message is about, or "" when it names none, or more than one. */

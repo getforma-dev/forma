@@ -818,6 +818,42 @@ fn the_older_keys_are_read_where_the_catalog_has_no_such_property() {
     );
 }
 
+#[test]
+fn a_binding_may_not_take_the_place_of_settings_however_the_schema_asks_for_them() {
+    let object = json!({ "type": "object" });
+    let with_binding = json!({ "properties": { "@path": { "type": "string" } } });
+    let asks = [
+        object.clone(),
+        json!({ "type": ["object", "null"] }),
+        json!({ "properties": { "size": {} } }),
+        json!({ "required": [] , "additionalProperties": true }),
+        json!({ "unevaluatedProperties": { "type": "string" } }),
+        json!({ "allOf": [{}, object] }),
+        json!({ "anyOf": [{ "type": "string" }, object] }),
+    ];
+    for schema in asks {
+        let problems = one_box(&schema).check_component(&boxed(&json!({ "@path": "/a" })));
+        let expected = ["INVALID_RESERVED_KEY /value/@path"];
+        assert_eq!(seen(&problems), expected, "{schema}");
+    }
+    let takes = [
+        json!({}),
+        json!(true),
+        json!({ "description": "Any value." }),
+        with_binding.clone(),
+        json!({ "allOf": [object, with_binding] }),
+        json!({ "anyOf": [object, { "$ref": "common_types.json#/$defs/DataBinding" }] }),
+        // What is only asked to choose a branch says nothing about the setting.
+        json!({ "if": { "properties": { "a": object }, "required": ["a"] }, "then": {} }),
+    ];
+    for schema in takes {
+        for value in [json!({ "@path": "/a" }), json!({ "a": { "@path": "/a" } })] {
+            let problems = one_box(&schema).check_component(&boxed(&value));
+            assert_eq!(seen(&problems), [""; 0], "{schema} {value}");
+        }
+    }
+}
+
 /// Box, with a schema for its value and with definitions.
 fn defined(schema: &Value, more: &Value) -> Arc<Catalog> {
     load(

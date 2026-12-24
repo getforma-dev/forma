@@ -113,8 +113,8 @@
       "messages": [
         {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"metadata":{"owner":"me"}}}
       ],
-      "forma": [null],
-      "permissive": [null],
+      "forma": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"}],
+      "permissive": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"}],
       "strict": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"}]
     },
     {

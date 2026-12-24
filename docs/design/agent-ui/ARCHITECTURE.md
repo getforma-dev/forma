@@ -300,12 +300,12 @@ All paths are under `packages/a2ui/src/`.
 | `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476 |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
-| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document`; FORMA-480 adds the version check |
+| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document` |
 | `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476; FORMA-554 lets nothing be stored that the tree refuses |
-| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
-| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
+| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog; FORMA-563 the budget of a call |
+| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants; `Work`, the count of what one processor's calls cost | FORMA-476; FORMA-563 adds `Work` |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
-| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
+| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
@@ -313,7 +313,9 @@ All paths are under `packages/a2ui/src/`.
 | `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
 | `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
-| `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
+| `engine/capabilities.ts` | The capabilities report and the returned data model | FORMA-479 |
+| `engine/metadata.ts` | `metadataFor`: what a page attaches to an action. `formaExtension`: one of Forma's `dev_getforma_` extensions, by its version. FORMA-490 and FORMA-497 read their hints with it | FORMA-480 |
+| `engine/older-keys.ts` | `readOlderKeys`: `catalogId`, `metadata`, `accessibility` and `checks` on a component, as early drafts of 1.0 wrote them, become the keys with `@`. The one place that knows them | FORMA-480 |
 | `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
 | `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488 |
 | `build/published.ts` | Compares a document with the released one of its id in `published/`, and refuses any difference | FORMA-503 |
@@ -327,7 +329,7 @@ All paths are under `packages/a2ui/src/`.
 ```ts
 // engine/processor.ts
 export interface ProcessorOptions<I = unknown> {
-  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts
+  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts, and one for another protocol version is left out
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
   onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; only true opens it, so a promise refuses
@@ -335,7 +337,7 @@ export interface ProcessorOptions<I = unknown> {
 export interface ExecutionContext { validationConfig?: Partial<ValidationConfig> }   // one call only; a rule left out is strict
 export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
-  processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws
+  processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws. One call has a budget of work (4.4)
   complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
   readonly catalogs: readonly Catalog<I>[]; // preferred first
   fresh(): MessageProcessor<I>;             // empty, with the same catalogs and settings: what messages come to can be tried there
@@ -382,7 +384,7 @@ export interface ComponentModel<I = unknown> {
 
 **D7. The unit is the message. Each one is checked against a candidate, then committed.**
 
-1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is copied, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
+1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. The wrapper holds nothing else, as its schema says; an object with more in it is read as a message. Each message is copied, `readOlderKeys` renames the older keys in the copy, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
 2. **Check.** `checkMessage` finds everything that is wrong with the message, its components and its calls, each against its own catalog. `refusalOf` says what the settings make of that: nothing, or the one error the message is refused with.
 3. **Tree.** The surface's `ComponentTree` lays the incoming components over the ones it knows and judges the result. It holds ids, types and references, never a component, and nothing the page can read. If a rule is broken it takes them out again. The caps are counted here.
 4. **Commit.** Only now is state written. A commit cannot fail on what the message holds.
@@ -398,18 +400,48 @@ export interface ComponentModel<I = unknown> {
 
 **What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update that is accepted costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
 
-That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap, but it reads the list of every row at its full path, so a long path costs more. A write that brings no list costs nothing here.
+That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. Rows without a list of their own are counted in one step, whatever their number. Others are read one by one, each from its row and not from the root of the data. A write that brings no list costs nothing here.
 
-**A small message can still cost the whole surface, and no cap counts the messages of one call.** Nothing is kept from a message that is refused, so the next one like it costs the same again. Processor time for one message of about 100 bytes, on Node 24 and an Apple M-series:
+**A refusal costs little when what is wrong can be seen from what is known.** A bound on the depth remembers the child it comes from. When a message passes the cap, the engine follows those children: if the levels are there, it refuses at once, and only a bound that is out of date makes it measure all again.
 
-| Message | Surface | Time |
+**One call has a budget of work.** A small message can still make the engine look at a whole surface, and nothing is kept from a message that is refused, so the next one like it costs the same again. So what is looked at is counted, over all messages of one `processMessages` call: 15,000,000 (`MAX_WORK`).
+
+| Counts | As |
+|---|---|
+| A row, a part of a path, or a component that is visited while the drawn nodes or the reach of the root are found | 1 |
+| A subscriber that a write to the data reaches, or a place below the written one that somebody watches | 1 |
+| A parent that is asked whether it takes a child, a reference that is looked through for children that did not come, a component that is listed because all are measured again or looked at for a way from the root | 1 |
+| A level of nested templates, each time that the counts of a child are added to those of a parent | 1. A component has one count for each level, so up to about 50 |
+| A parent on the way up, a component or a reference that is measured again although the message did not bring it, and each reference that a component has fewer or more than before | 6 (`TREE_WORK`), because it takes about six times as long |
+| A component that changed and is laid over the tree or taken out again, and each child that it names newly or names no more. A child that stays counts nothing | 12, because who names whom is kept twice |
+| An entry of a table that is copied, see below | 1 |
+| What the message itself brings, apart from the children that change | Nothing. The size of an event bounds it, at 0.2 to 0.5 s for each MB. The smaller the messages are, the more it is |
+
+- It is a count and never a time, so the same call ends at the same message on every machine.
+- It is looked at between two messages. So a message is whole or refused, as always, and the last one may go over by what one message can cost.
+- Past it the rest of the call is refused with one `RECURSION_LIMIT_EXCEEDED`, which names the surface of the first message that was not applied. The others may have been for other surfaces. What was applied stays, and the next call starts with a full budget.
+- What a listener of the application sends in between has a budget of its own, and counts in the call that woke it too.
+- The number was chosen by measuring. A full budget is 0.2 to 1.4 s of processor time on Node 24 and an Apple M-series that is busy with other work, for every kind of message that we found. What the messages bring comes on top of that.
+- A JavaScript Map finds a key more slowly each time that it was taken out before, until the Map is copied. With children that 8,300 components name, 1 MB of small messages took up to 10 s that way, most of it unseen by the budget. So a child that stays keeps its place, and the tree copies a table once a key may have been taken out of it 512 times (`MAX_GAPS`).
+- 200 honest messages fit, which is what one activity may hold. The dearest that we found each add a row to nested lists that nearly fill the surface. A drawn node then counts at most 2, and 1 for each part of its list's path. So 200 writes over 10,000 nodes stay below 14,000,000 when the paths have up to five parts, however deep the lists nest.
+
+| 200 writes that each add a row to a nearly full surface | Three parts | Five parts |
 |---|---|---|
-| An update that nests one level too deep: refused, after all is measured again | 9,500 components | 9.3 ms |
-| An update that takes 9,000 children from their parent, and is refused: they are taken out and put back | 9,001 components | 6.9 ms |
-| A write that brings a list | 9,801 nodes in nested lists, template paths of 1 part | 1.2 to 1.5 ms |
-| The same | the same, template paths of about 40 parts | 5.6 ms |
+| Two lists deep | 5,900,000 | 7,800,000 |
+| Three | 7,800,000 | 10,300,000 |
+| Four | 8,600,000 | 11,500,000 |
+| Five | 9,100,000 | 12,200,000 |
+| Eight | 9,600,000 | 12,900,000 |
 
-One event of 1 MB holds thousands of these, and `processMessages` applies them without a pause: 7,500 of the first kind took 70 s. A cap on the messages of a call would have to let through the 4,002 that upstream's largest scaling case sends in one, so it would still leave most of a minute. What would bound it is a cap on the work of one call, counted in components and rows that are visited. That is not built ([SECURITY.md](SECURITY.md) section 10).
+- Longer paths can pass the limit: five lists deep by paths of seven parts take 15,200,000. What is over is then refused, with the report.
+- Upstream's largest scaling case, 4,002 messages in one call, takes 254,000.
+
+| One event of about 1 MB | Messages | Before | Now |
+|---|---|---|---|
+| Updates that nest one level too deep, on 9,500 components | 7,500 | 70 s | 0.6 s. Each is refused by itself, and the budget is not used up |
+| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.3 to 0.6 s, and 47 messages were looked at |
+| Refused updates that drop 40 children, each named by 8,300 others | 8,900 | 10 s | 1.3 to 1.9 s, and 7,100 messages were looked at |
+| Writes that bring a row, under nested lists of 4,900 rows | 11,000 | 13 s | 0.7 s, and 1,021 messages were applied |
 
 **Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
 
@@ -443,7 +475,7 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 | No root yet | `allowMissingRoot` | true | true | false |
 | Still unresolved at `complete()` | `requireComplete` | true: reported | false | true |
 | An unknown message kind | `allowUnknownMessages` | true: ignored, with a warning | false | false |
-| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
+| An unknown property on a known message, but not in its `metadata` | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
 | A message that breaks the protocol's schema; duplicate ids in one message; a parent or child the catalog does not allow | fixed | refused | refused | refused |
 | Depth or size beyond a cap | `maxDepth`, `engine/limits.ts` | refused | refused | refused |
 
@@ -482,6 +514,7 @@ export interface FunctionTable { readonly schema: Schema; readonly at: number } 
 export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
 export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
 export function references(table: ComponentTable, component: Component): Reference[];    // in order, each place once
+export function describes(table: ComponentTable, name: string): boolean;                 // whether the component has a setting of this name
 export function checkCall(call: { '@call'?: unknown; args?: unknown; catalogId?: unknown }, path: string, judge: Judge): { catalog: Catalog; entry: FunctionEntry } | undefined;
 export interface Judge {                     // a message collects what is said; a call that runs throws at the first
   readonly surfaceId: string; catalog(id: string | undefined): Catalog | undefined;    // without an id, the default
@@ -512,6 +545,10 @@ What every module may rely on about a table, and nothing more:
 `ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references for `topology.ts`. The renderer needs none: a component places the children it has.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
+
+**Metadata is kept and never read.** What an extension adds stands under `metadata.extensions` of a surface and `@metadata.extensions` of a component. Its keys are Unicode identifiers, and `extensions` is the only key of metadata, with any settings. What a key holds is nobody's to judge: a `@path` in it is data, and so is a name such as `__proto__`. `SurfaceModel.metadata()` and `property('@metadata')` give it as it was sent. An update of a component replaces it whole. An action carries only the metadata that the page attaches (`resolveAction`): a component's own is not sent back, because the agent wrote it.
+
+**The older keys are read once, before the check.** Early drafts of 1.0 wrote the envelope of a component without `@`, and the standard asks a renderer to read both while agents change over (`a2ui_core.blueprint.md`, "Component Envelope Keys"). The surface's default catalog reads `catalogId`, and the catalog of the component reads the other three. A name that the component has a setting of is that setting. A component with both forms is refused, as one with a setting that its catalog does not have. So there is one exception: a type that the catalog does not have, where `allowUnknownElements` lets it in. Nothing says which settings such a component has, so both keys are stored, and only the one with `@` is read. `forma-a2ui` never sends an older key, so `Validator` does not read one. `read_older_keys` is there for a server that passes on what another agent wrote, and gives the same result.
 
 **One judge for a call.** `checkCall` says what is wrong with a call as it is written: its shape, its catalog, whether the page may call it, and its arguments. `checkMessage` and `callFunction` both ask it, so the arguments of a call that a message brought never fail when it runs. Two things are asked only when a call runs: whether a person's gesture is there, and whether the function has an implementation. One answer differs on purpose. A name that the table does not have refuses a message, as an unknown setting does. When a call runs it is passed over, because there it could only cost the binding (`packages/a2ui/tests/validation/calls.test.ts`).
 
@@ -547,7 +584,7 @@ export interface Budget { steps: number; depth: number; text: number; output: nu
 export function newBudget(input?: number): Budget;                          // full, from engine/limits.ts, or with this much `input`
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
-export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined;   // throws A2uiError
+export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation, metadata?: Metadata): UserAction | undefined;   // throws A2uiError
 
 // engine/catalog.ts
 export interface FunctionEntry {
@@ -1127,8 +1164,10 @@ What `Validator` gives for a refused message:
   | A fault of the tree with more than one culprit: who may sit in whom, a cycle, `@index` outside a template, the depth, the number of nodes | The component that is named, and with it the place. This crate goes through the parents by sorted id, the browser in the order they arrived |
   | A `createSurface` with a fault in its data and another one | This crate reports the `DATA_ERROR`. The browser reports the fault of the component, or that the surface already exists |
 
-- **The verdict differs in one point on purpose: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
-- **It differs in a second point, and there the server has to follow.** The browser refuses a `@path` or a `@call` where a catalog asks for an open object of settings (4.6). `Validator` still lets it through, so a page can refuse what a server sent. The shared corpus gets its cases together with the rule here (FORMA-555).
+- **The verdict differs in one point, on purpose: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- A `@path` or a `@call` where a catalog asks for an object of settings is refused here too, with the browser's code and place (4.6). The evaluator knows of each schema, with all it refers to and combines, whether it says nothing of an object, asks for settings or has a place for a binding.
+- `Validator` reads one message. What a page gets around it is for the application: `read_older_keys` for a message that another agent wrote with the older names, and each message of a `{"messages": [...]}` wrapper by itself. It has no budget for a call (4.4): the 200 messages that a server may send for one surface stay under the page's.
+- The two are also compared on generated messages: 27,469 from the published examples and schemas, and 30,000 short conversations with hidden bindings, metadata, the older names and wrappers in them, with two presets. Of 559,526 verdicts all agree but those on `format`, and so do the components that are stored. That run is made by hand when the rules change; the corpus holds what it found.
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
 - A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
@@ -1189,7 +1228,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,640, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 14,500, without capabilities. It is 1,700 over its line, and most of that is the tree of `topology.ts`. The older keys, the wrapper and the metadata of an action took 320 of it (FORMA-480), and the budget of a call 530 (FORMA-563) |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
 | `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |

@@ -39,6 +39,37 @@ describe('a message', () => {
   });
 });
 
+describe('the wrapper of a list', () => {
+  it('is read as its list, and may hold none', () => {
+    const { processor, reports } = start();
+    processor.processMessages({ messages: [create('one'), create('two')] });
+    processor.processMessages({ messages: [] });
+    expect([processor.surfaceIds(), reports]).toEqual([['one', 'two'], []]);
+  });
+
+  it('holds nothing but a list, and is no message of one', () => {
+    const { processor, reports } = start();
+    const inner = create('never');
+    for (const sent of [{ messages: inner }, { messages: [inner], version: '1.0' }, { messages: null }, [{ messages: [inner] }], { messages: { messages: [inner] } }]) processor.processMessages(sent);
+    expect(reports.map(({ code, level }) => [code, level])).toEqual(Array(5).fill(['VALIDATION_FAILED', 'error']));
+    expect(processor.surfaceIds()).toEqual([]);
+  });
+
+  it('may throw when it is read, and that is reported', () => {
+    const { processor, codes } = start();
+    expect(() => processor.processMessages({ get messages() { throw new Error('boom'); } })).not.toThrow();
+    expect(codes()).toEqual([['EXECUTION_ERROR', '']]);
+  });
+});
+
+it('a catalog for another version of the protocol is not one of the page, whoever names it', () => {
+  const old = { ...CATALOG, id: 'urn:test:old', protocolVersion: '0.9' } as unknown as Catalog;
+  const { processor, reports } = start({ catalogs: [old, CATALOG, { ...old, id: CATALOG.id }] });
+  processor.processMessages([create('a', { catalogId: old.id }), create('s'), components({ id: 'x', component: 'Text', '@catalogId': old.id }), components({ id: 'x', component: 'Text', text: { '@call': 'f', catalogId: old.id } }), components(text('ok'))]);
+  expect(reports.map(({ code, path, message }) => [code, path, message.includes(old.id)])).toEqual([['CATALOG_NOT_FOUND', '/catalogId', true], ['CATALOG_NOT_FOUND', '/components/0', true], ['CATALOG_NOT_FOUND', '/components/0/text', true]]);
+  expect([processor.surfaceIds(), processor.surface('s')!.componentIds(), processor.surface('s')!.resolveCatalog()]).toEqual([['s'], ['ok'], CATALOG]);
+});
+
 describe('a message that the caller still holds', () => {
   it('is copied: what the caller changes afterwards reaches nothing', () => {
     const { processor } = start();

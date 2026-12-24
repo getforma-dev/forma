@@ -1,6 +1,6 @@
 // `dispatch_action`: what leaves the page when a person uses a component. `select_catalog`: which catalog a name belongs to.
 import assert from 'node:assert/strict';
-import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type Catalog, type FunctionEntry, type UserAction } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type Catalog, type FunctionEntry, type Metadata, type UserAction } from '../../../src/engine.js';
 import { basicCatalog } from '../catalogs.js';
 import { assertError, evaluationOf } from '../expectations.js';
 import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../suites.js';
@@ -16,8 +16,6 @@ const LOCAL: Catalog['functions'] = {
 export function dispatchAction(testCase: Case): void {
   const { surfaceId = 's', sourceComponentId = 'c', scope = '/', dataModel = {}, actionPayload, userActivation = false, expectDispatched, expectError, metadata } = testCase;
   onlyKeys(testCase, [...LABELS, 'surfaceId', 'sourceComponentId', 'scope', 'dataModel', 'actionPayload', 'userActivation', 'expectDispatched', 'expectError', 'expectDataModel', 'metadata'], 'the case');
-  // FORMA-480 gives an action the metadata of its component. Until then there is nowhere to put it.
-  assert.equal(metadata, undefined, 'an action takes no metadata yet');
   const basic = basicCatalog();
   const catalog = { ...basic, functions: { ...basic.functions, ...LOCAL } };
   const processor = new MessageProcessor({ catalogs: [catalog] });
@@ -34,7 +32,7 @@ export function dispatchAction(testCase: Case): void {
       const row = /\/(\d+)$/.exec(String(scope));
       const action = resolveAction(actionPayload, String(sourceComponentId), evaluationOf(surface, {
         scope: { path: String(scope), ...(row && { index: Number(row[1]) }) }, isUserActivated: userActivation === true, inAction: true,
-      }));
+      }), metadata as Metadata | undefined);
       if (action) surface.dispatch(action);
     } catch (error) {
       surface.report(reportOf(error, String(sourceComponentId)));

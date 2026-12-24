@@ -91,7 +91,7 @@ What Forma chooses is the default a Forma app gets.
 
 The unit is one message: it is applied whole or not at all. A refused message does not undo the others of its batch.
 
-The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that.
+The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that. A key beside `extensions` in a message's `metadata` is refused with any settings, as upstream's case `test_v10_create_surface_metadata_only_holds_extensions` asks: `extensions` is the place for what a peer does not know.
 
 A comparison with upstream's own validator, used as a development tool, runs over 27,000 messages, whole and with one thing changed (FORMA-554, [the corpus](../../../spec/agent-ui/corpus/validation/README.md)). With our strict settings we refuse everything that its strict mode refuses. With our default and with the permissive settings we refuse everything that its permissive mode refuses, with one exception: the last row. Upstream refuses an unknown property there and drops only the older `theme`; we ignore every one, with a warning.
 

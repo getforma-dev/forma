@@ -327,6 +327,14 @@ describe('a message costs its size, not its size times its names', () => {
     expect(errors().map(([code]) => code)).toEqual(['VALIDATION_FAILED', 'INVALID_RESERVED_KEY']);
   });
 
+  it('with a path of 400,000 parts written, that thousands of templates begin like', () => {
+    const { errors, send } = page();
+    const rows = Array.from({ length: 3_000 }, (_, index) => rowsOf(`t${index}`, 'x', '/a'.repeat(50)));
+    send(create([box('root', ...rows.map(({ id }) => id)), ...rows, text('x')], { dataModel: { other: list(9_000) } }));
+    quickly(() => send(data('/a'.repeat(400_000), [1])));
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', expect.any(String), 's']]);
+  });
+
   it('with a child that never comes, named many times inside a list', () => {
     const { processor, errors, send } = page();
     quickly(() => send(create([rowsOf('root', 'p', '/rows'), { id: 'p', component: 'Box', children: list(100_000, 'm') } as Sent], { dataModel: { rows: list(1_000) } })));

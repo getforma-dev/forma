@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
 import { MessageProcessor, reportOf, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type ValidationConfig } from '../../../src/engine.js';
-import { checkMessage, refusalOf } from '../../../src/engine/check.js';
+import { checkMessage, refusalOf, type CheckScope } from '../../../src/engine/check.js';
+import { readOlderKeys } from '../../../src/engine/older-keys.js';
 import { settingsOf } from '../../../src/engine/validation.js';
 import { catalogFromDocument } from '../../../src/testing.js';
 import { basicCatalog, catalogAt, catalogsFor } from '../catalogs.js';
@@ -64,12 +65,15 @@ export function processMessages(testCase: Case, rules?: Rules, send: Send = (pro
   processor.dispose();
 }
 
-/** Each message goes through `checkMessage` first, and the processor must say what that said. The tree of the surface is the processor's to judge. */
+/** Each message goes through `readOlderKeys` and `checkMessage` first, and the processor must say what that said. The tree of the surface is the processor's to judge. */
 export function validate(testCase: Case, rules?: Rules): void {
   const catalogs = catalogsFor(testCase, [testCase.messages ?? testCase.payload, testCase.steps ?? []]);
   processMessages(testCase, rules, (processor, messages, config) => {
     for (const message of [messages].flat()) {
-      const problems = checkMessage(message, { catalog: id => catalogs.find(catalog => catalog.id === id), surface: id => processor.surface(id) });
+      const scope: CheckScope = { catalog: id => catalogs.find(catalog => catalog.id === id && catalog.protocolVersion === '1.0'), surface: id => processor.surface(id) };
+      const read = structuredClone(message);
+      readOlderKeys(read, scope);
+      const problems = checkMessage(read, scope);
       const refusal = refusalOf(problems, config === undefined ? settingsFor(rules) : settingsOf(config));
       const reports: A2uiReport[] = [];
       const stop = processor.onReport(report => reports.push(report));
@@ -81,6 +85,9 @@ export function validate(testCase: Case, rules?: Rules): void {
     }
   });
 }
+
+/** The published schema refuses the older name, and the processor reads it while agents change over. So the table is asked about the message as it was sent. */
+const OLDER_KEY = 'Invalid: component with bare legacy metadata on envelope';
 
 /** One message that a JSON Schema validator accepts or refuses. The surface it updates is there, and it has the catalog of the file. */
 export function schemaCase(testCase: Case, rules?: Rules): void {
@@ -98,7 +105,11 @@ export function schemaCase(testCase: Case, rules?: Rules): void {
   else if (testCase.catalog !== undefined) message = { ...data, createSurface: { catalogId: catalog.id, ...(data.createSurface as Fields) } };
   assert.deepEqual(reports, [], 'the surface is there');
   processor.processMessages(message);
-  if (testCase.valid) assert.deepEqual(reports, [], 'the message is valid');
+  if (testCase.name === OLDER_KEY) {
+    assert.deepEqual(reports, [], 'the processor reads the older name');
+    const refusal = refusalOf(checkMessage(message, { catalog: () => catalog, surface: () => undefined }), settingsFor(rules));
+    assert.deepEqual([refusal?.code, refusal?.path], ['VALIDATION_FAILED', '/components/0/metadata']);
+  } else if (testCase.valid) assert.deepEqual(reports, [], 'the message is valid');
   else assertError({ category: 'ValidationError' }, reports, 'the message is not valid');
   processor.dispose();
 }
