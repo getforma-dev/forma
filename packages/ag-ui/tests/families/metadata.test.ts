@@ -40,6 +40,23 @@ describe('metadata', () => {
     expect(warnings).toEqual(['unreduced-event:TOOL_CALL_ARGS']);
   });
 
+  describe.each([
+    ['message', { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'x' }, (item?: Message) => item?.metadata],
+    ['tool call', { type: 'TOOL_CALL_ARGS', toolCallId: 'one', delta: '' }, (item?: Message) => (item?.role === 'assistant' ? item.toolCalls?.[0]?.metadata : undefined)],
+  ] as const)('the cap', (name, event, read) => {
+    it(`on one ${name} passes at 1,000 keys and ends the run at one more`, async () => {
+      const keys = (from: number, length: number) => Object.fromEntries(Array.from({ length }, (_, index) => [`k${from + index}`, 0]));
+      const gather = async (...added: object[]) => {
+        const held = { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: '', toolCalls: [call('one')] }] };
+        const { client, result } = await respond([frame(STARTED, held, { type: 'TEXT_MESSAGE_START', messageId: 'a' }, ...added.map(value => ({ ...event, metadata: value })), { type: 'TEXT_MESSAGE_END', messageId: 'a' }, FINISHED)], { families: [text(), snapshots(), metadata()] });
+        return { result, size: Object.keys(read(client.store.conversation()[0]) ?? {}).length };
+      };
+      // A key that is written again is not one more.
+      expect(await gather(keys(0, 600), keys(600, 400), keys(0, 500))).toEqual({ result: { status: 'finished' }, size: 1_000 });
+      expect(await gather(keys(0, 600), keys(600, 400), keys(1_000, 1))).toEqual({ result: { status: 'rejected', failure: { kind: 'limit', limit: 'maxMetadataKeys', message: 'over maxMetadataKeys (1000)' } }, size: 1_000 });
+    });
+  });
+
   it('of an event that builds nothing goes nowhere, without a warning', async () => {
     const { messages, warnings } = await run([...message('m', 'x'), { type: 'CUSTOM', name: 'n', value: 1, metadata: { a: 1 } }, { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'm', role: 'assistant', content: 'x' }], metadata: { a: 1 } }]);
     expect(messages).toEqual([{ id: 'm', role: 'assistant', content: 'x' }]);

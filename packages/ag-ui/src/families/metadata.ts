@@ -1,4 +1,5 @@
 import type { Message } from '../generated/types.js';
+import { LimitError } from '../limits.js';
 import type { EventFamily } from '../store.js';
 
 const TEXT_ROLES: readonly Message['role'][] = ['assistant', 'user', 'system', 'developer'];
@@ -8,11 +9,16 @@ const METADATA: EventFamily<undefined> = {
   // It reduces no event by itself, so an event that no other family reads still warns.
   types: 'all',
   init: () => undefined,
-  reduce(event, { conversation, warn }) {
+  reduce(event, { conversation, limits: { maxMetadataKeys }, warn }) {
     const { metadata: added } = event;
     if (!added) return;
     // Key by key, and never inside a value. A spread keeps a key such as `__proto__` a key.
-    const merge = <T extends { metadata?: Message['metadata'] }>(item: T): T => ({ ...item, metadata: { ...item.metadata, ...added } });
+    const merge = <T extends { metadata?: Message['metadata'] }>(item: T): T => {
+      const metadata = { ...item.metadata, ...added };
+      // Each event that adds to it copies it, so its size is what a small event costs.
+      if (Object.keys(metadata).length > maxMetadataKeys) throw new LimitError('maxMetadataKeys', maxMetadataKeys);
+      return { ...item, metadata };
+    };
     const onMessage = (id: string, roles: readonly Message['role'][]): Message | undefined => {
       const message = conversation.get(id);
       return message && roles.includes(message.role) ? merge(message) : undefined;

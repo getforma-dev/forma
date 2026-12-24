@@ -34,7 +34,9 @@ function read(reported: readonly TokenUsage[]): RunUsage {
     const key = JSON.stringify([provider, model]);
     // The total is defined as the two together, so a producer may leave it out.
     const isKnown = entry.totalTokens === undefined && inputTokens !== undefined && outputTokens !== undefined;
-    groups.set(key, [...groups.get(key) ?? [], isKnown ? { ...entry, totalTokens: inputTokens + outputTokens } : entry]);
+    const group = groups.get(key) ?? [];
+    group.push(isKnown ? { ...entry, totalTokens: inputTokens + outputTokens } : entry);
+    groups.set(key, group);
   }
   const entries = [...groups.values()].map(group => {
     const { provider, model } = group[0] ?? {};

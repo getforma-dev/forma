@@ -49,7 +49,8 @@ family reads still reaches `onEvent`, checked.
 | `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
 | `usage()` | `selectUsage` | The tokens the last run used, for each provider and model and in total. An absent count is unknown, not zero |
 
-What a selector gives is for reading only. An object that did not change is the same object as before.
+What a selector gives is for reading only. An object that did not change is the same object as
+before. A state snapshot, or the `state` of a request, is compared as a whole: one that differs replaces every object in it.
 
 ## Draw it with Forma
 

@@ -57,6 +57,22 @@ describe('mirror', () => {
     expect(parts).toEqual([undefined, ['one'], ['two']]);
   });
 
+  it('a reader of a part of the state does not run again because another run began', async () => {
+    const store = createRunStore();
+    const snapshot = { type: 'STATE_SNAPSHOT', snapshot: { plan: { a: 1 } } };
+    const change = { type: 'STATE_DELTA', delta: [{ op: 'replace', path: '/plan/a', value: 2 }] };
+    const client = createAgUiClient({ url: '/run', families: [state()], store, fetch: replayFetch([STARTED, snapshot, FINISHED], [STARTED, FINISHED], [STARTED, change, FINISHED]).fetch });
+    const seen: unknown[] = [];
+    const dispose = createRoot(stop => {
+      const plan = mirror(store, from => (selectState(from) as { plan?: unknown } | undefined)?.plan);
+      createEffect(() => { seen.push(plan()); });
+      return stop;
+    });
+    for (const runId of ['1', '2', '3']) await client.run({ ...REQUEST, runId });
+    dispose();
+    expect(seen).toEqual([undefined, { a: 1 }, { a: 2 }]);
+  });
+
   it('follows the signals its selector reads', async () => {
     const { store } = counted();
     await play(store, ...message('a', 'first'), ...message('b', 'second'));
