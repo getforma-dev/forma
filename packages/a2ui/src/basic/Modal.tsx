@@ -20,9 +20,9 @@ export const on: ModalHandlers = {
     // While the dialog is open, it is the element that the handlers hear.
     if (key === 'close') (own as HTMLDialogElement).close();
     if (key !== 'open') return;
-    // Its name is what the person pressed. Not by `aria-labelledby`: Chrome reads nothing out of what cannot be reached.
+    // Its name is the label that the agent gave it, or else what the person pressed. Not by `aria-labelledby`: Chrome reads nothing out of what cannot be reached.
     const trigger = own.querySelector(':scope > .a2ui-modal-trigger') as Element;
-    set('title', trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || trigger.textContent?.trim().slice(0, 200) || trigger.querySelector('img')?.alt || 'Dialog');
+    set('title', own.getAttribute('aria-label') || trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || trigger.textContent?.trim().slice(0, 200) || trigger.querySelector('img')?.alt || 'Dialog');
     set('open', true);
     openDialog(own.querySelector(':scope > dialog'));
   },

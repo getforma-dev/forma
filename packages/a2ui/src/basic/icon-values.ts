@@ -20,7 +20,7 @@ export const fromSet = (icon: { readonly name?: string; readonly path: string })
 /** `shoppingCart` in words. An ending that only tells two drawings of one thing apart is left out. */
 const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today|Vert)$/, '').replace(/[A-Z]/g, ' $&').toLowerCase();
 
-const BUTTON = 'button, [role=button]', WATCHED = Symbol();
+const BUTTON = 'button, [role=button]', WATCHED = Symbol(), SAID = Symbol();
 
 /**
  * An icon is decoration beside the words it goes with. In a button that has no words it is all there is, and says its
@@ -35,10 +35,14 @@ export const named = (icon: Element): void => queueMicrotask(() => {
   const look = (): void => {
     const hidden = [...button.querySelectorAll('[aria-hidden=true]')].map(({ textContent }) => textContent).join('');
     const alone = button.textContent.trim().length === hidden.trim().length;
-    for (const each of button.querySelectorAll('.a2ui-icon')) {
+    for (const each of button.querySelectorAll<Element & { [SAID]?: string }>('.a2ui-icon')) {
       // One of a button inside this one is not its own.
       if (each.closest(BUTTON) !== button) continue;
+      // What the agent said of an icon stands: another name, or that nobody hears of it.
+      const given = each.getAttribute('aria-label');
+      if (each.hasAttribute('inert') || (given !== null && given !== each[SAID])) continue;
       const name = alone ? each.getAttribute('data-name') : null;
+      if (name !== null) each[SAID] = inWords(name);
       for (const [attribute, value] of name === null ? [['aria-hidden', 'true'], ['role'], ['aria-label']] as const : [['aria-hidden'], ['role', 'img'], ['aria-label', inWords(name)]] as const) {
         if (value === undefined) each.removeAttribute(attribute);
         else each.setAttribute(attribute, value);

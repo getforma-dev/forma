@@ -9,12 +9,12 @@ export function TextField(props: TextFieldProps) {
       <label>
         <span class="a2ui-label">{() => props.label}</span>
         {createShow(() => props.multiline,
-          () => <textarea placeholder={() => props.placeholder as string} aria-invalid={() => props.wrong} aria-describedby={props.domId}>{() => props.value}</textarea> as HTMLElement,
+          () => <textarea data-control="" placeholder={() => props.placeholder as string} aria-invalid={() => props.wrong} aria-describedby={props.domId}>{() => props.value}</textarea> as HTMLElement,
           () => createShow(() => props.secret,
-            () => <input type="password" autocomplete="new-password" ref={unseen(() => props.value)} placeholder={() => props.placeholder as string} aria-invalid={() => props.wrong} aria-describedby={props.domId} /> as HTMLElement,
-            () => h('input', { type: 'text', inputmode: () => props.keyboard, value: () => props.value, placeholder: () => props.placeholder, 'aria-invalid': () => props.wrong, 'aria-describedby': props.domId }) as HTMLElement))}
+            () => <input type="password" data-control="" autocomplete="new-password" ref={unseen(() => props.value)} placeholder={() => props.placeholder as string} aria-invalid={() => props.wrong} aria-describedby={props.domId} /> as HTMLElement,
+            () => h('input', { type: 'text', 'data-control': '', inputmode: () => props.keyboard, value: () => props.value, placeholder: () => props.placeholder, 'aria-invalid': () => props.wrong, 'aria-describedby': props.domId }) as HTMLElement))}
       </label>
-      <div id={props.domId}>
+      <div class="a2ui-notes" id={props.domId}>
         <p class="a2ui-error" aria-live="polite">{() => props.problem}</p>
         <p class="a2ui-hint" aria-live="polite">{() => props.advice}</p>
         <p class="a2ui-hint">{() => props.quiet}</p>

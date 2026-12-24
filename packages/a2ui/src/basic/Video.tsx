@@ -5,7 +5,7 @@ import { watched } from './media-values';
 export function Video(props: VideoProps) {
   return (
     <div class="a2ui-video" ref={watched(() => props.url)}>
-      <video controls playsInline preload="metadata" src={() => props.url as string} poster={(() => props.posterUrl) as unknown as string}></video>
+      <video data-control="" controls playsInline preload="metadata" src={() => props.url as string} poster={(() => props.posterUrl) as unknown as string}></video>
       <p class="a2ui-notice" role="status"><span hidden>This video is not available.</span></p>
     </div>
   );

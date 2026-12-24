@@ -232,6 +232,8 @@ export interface ChoicePickerProps {
   /** State of the page. */
   filter: string;
   /** Worked out from the others. */
+  group: string;
+  /** Worked out from the others. */
   picked: string;
   /** Worked out from the others. */
   type: 'checkbox' | 'radio';
@@ -244,6 +246,7 @@ export interface ChoicePickerProps {
 }
 export type ChoicePickerHandlers = Handlers<ChoicePickerProps, { label: string; value: string[]; filter: string }, never>;
 export interface ChoicePickerDerive {
+  group: (props: ChoicePickerProps) => string;
   picked: (props: ChoicePickerProps) => string;
   'options.spare': (props: ChoicePickerProps, row: ChoicePickerProps['options'][number]) => boolean;
   'options.hidden': (props: ChoicePickerProps, row: ChoicePickerProps['options'][number]) => boolean;

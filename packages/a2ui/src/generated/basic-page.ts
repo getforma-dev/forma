@@ -136,7 +136,7 @@ export const parts: CatalogParts = {
         type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
         role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',
       },
-      first: { picked: '', 'options.spare': false, 'options.hidden': false },
+      first: { group: '', picked: '', 'options.spare': false, 'options.hidden': false },
       later: choicePickerDerive,
     }),
     Slider: /* @__PURE__ */ component<SliderProps>({

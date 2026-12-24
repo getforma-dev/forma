@@ -14,6 +14,7 @@ import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
 import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
+import { keepAccessible } from './accessibility.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { mediaFrom } from './media.js';
@@ -81,6 +82,12 @@ export interface Held extends Instance {
 export interface View {
   readonly surface: SurfaceModel<ComponentImplementation>;
   readonly idPrefix: string;
+  /** What the application calls the frame around it. */
+  readonly label: string;
+  /** Whose element it is, for each instance on the page, and whose dialog. */
+  readonly owners: WeakMap<Element, Held>;
+  /** The elements that the agent wants read out when they change. */
+  readonly regions: Set<Element>;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
@@ -110,14 +117,14 @@ export interface View {
   report(error: unknown, instance: Instance): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins }: Pick<MountOptions, 'mediaOrigins'> = {}, adopting = (): boolean => false): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'label'> = {}, adopting = (): boolean => false): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   const view: View = {
-    surface, idPrefix, drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
+    surface, idPrefix, label, owners: new WeakMap(), regions: new Set(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -318,9 +325,14 @@ function draw(view: View, instance: Held, retry: () => void): Node {
       // onCleanup does nothing directly under a root (FORMA-560), so the end of an effect stands for it.
       createEffect(() => () => {
         leave(view, instance);
-        for (const release of instance.releases) release();
+        // Emptied, because a position keeps the last instances it had, and these hold on to the element.
+        for (const release of instance.releases.splice(0)) release();
       });
-      return dress(implementationOf(catalog, type)?.render(new Context(view, instance, place)), { [ID]: componentId });
+      const context = new Context(view, instance, place);
+      return dress(implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+        view.owners.set(element, instance);
+        keepAccessible(view, instance, context, element);
+      });
     });
   } catch (error) {
     instance.state = 'failed';

@@ -8,9 +8,9 @@ export function DateTimeInput(props: DateTimeInputProps) {
     <div class="a2ui-date-time-input">
       <label>
         <span class="a2ui-label">{() => props.label}</span>
-        <input type={() => props.type} value={() => props.shown} min={() => props.earliest} max={() => props.latest} aria-invalid={() => props.wrong} aria-describedby={props.domId} />
+        <input data-control="" type={() => props.type} value={() => props.shown} min={() => props.earliest} max={() => props.latest} aria-invalid={() => props.wrong} aria-describedby={props.domId} />
       </label>
-      <div id={props.domId}>
+      <div class="a2ui-notes" id={props.domId}>
         <p class="a2ui-error" aria-live="polite">{() => props.problem}</p>
         <p class="a2ui-hint" aria-live="polite">{() => props.advice}</p>
         <p class="a2ui-hint">{() => props.quiet}</p>

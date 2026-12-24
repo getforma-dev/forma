@@ -4,6 +4,7 @@
 //
 // A server has nothing to draw for it. No dialog is open before a person opens one.
 // Verified by: packages/a2ui/e2e/modal.spec.ts > "the label stays in sight and uncovered, whatever the size of the window, the zoom and the dialog"
+import { rest } from './focus.js';
 import type { Held } from './kernel.js';
 
 /** The class of the box in the frame that holds everything a surface draws. */
@@ -59,13 +60,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
       if (owner.contains(before) && focusOn(before)) return;
       if (focusAmong(owner)) return;
       const next = box.querySelector<HTMLElement>(`:scope > .${LAYER}:last-child > dialog`) ?? box.parentElement;
-      if (next === null) return;
-      if (!next.hasAttribute('tabindex')) {
-        // Only for now: with it, each later click on the surface would give the surface the focus.
-        next.tabIndex = -1;
-        next.addEventListener('blur', () => next.removeAttribute('tabindex'), { once: true });
-      }
-      next.focus();
+      if (next !== null) rest(next);
     });
   };
 
@@ -99,7 +94,7 @@ function arrange(box: HTMLElement): void {
   const dialogs = [...box.querySelectorAll<HTMLElement>(`:scope > .${LAYER} > dialog`)];
   const isOpen = dialogs.length > 0;
   // What arrives in the meantime arrives in one of these.
-  for (const child of box.children) (child as HTMLElement).inert = isOpen && child !== box.lastElementChild;
+  for (const child of box.children) (child as HTMLElement).inert = child.ariaHidden === 'true' || (isOpen && child !== box.lastElementChild);
 
   const label = box.previousElementSibling as HTMLElement | null;
   if (label !== null) {

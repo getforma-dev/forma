@@ -71,7 +71,8 @@ test('what a person types in a row, the caret and the focus move with it, while 
   expect(await page.evaluate(() => globalThis.stage.surface.dataModel.get('/rows'))).toEqual([{ id: 'c', note: '' }, { id: 'a', note: '' }, { id: 'b', note: 'my own b note' }]);
   // The key is on another row too now. Nobody can say which one the person was in, so neither says that it is.
   await send([{ id: 'b', note: 'one' }, { id: 'b', note: 'two' }]);
-  expect(await page.evaluate(() => [document.activeElement === document.body, ...globalThis.stage.findAll('input').map(input => (input as HTMLInputElement).value)])).toEqual([true, 'one', 'two']);
+  // The focus is on what is around the rows, and on no field.
+  expect(await page.evaluate(() => [document.activeElement?.className, ...globalThis.stage.findAll('input').map(input => (input as HTMLInputElement).value)])).toEqual(['a2ui-surface', 'one', 'two']);
 });
 
 test('rows with keys that leave let go of their data and their elements, also one that was only pressed', async ({ page }) => {

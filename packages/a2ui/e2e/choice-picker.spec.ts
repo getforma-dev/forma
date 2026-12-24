@@ -148,12 +148,12 @@ test('its look is a word of the catalog, and its rule is said with the group', a
   await draw(page, [picker({ displayStyle: 'chips', '@checks': checks })], { fruit: [], enough: false });
   await expect(page.locator('fieldset')).toHaveAttribute('data-style', 'chips');
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: 'Choose one more.', states: { invalid: 'true' } });
-  await expect(page.getByRole('alert')).toHaveText('Choose one more.');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('Choose one more.');
   // A warning is said too. It makes nothing invalid, and alarms nobody.
   await data(page, '/enough', { valid: false, severity: 'warning', message: 'Plums are late.' });
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: 'Plums are late.', states: { invalid: 'false' } });
   await expect(page.getByText('Plums are late.')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
   await send(page, picker());
   await expect(page.locator('fieldset')).toHaveAttribute('data-style', 'checkbox');
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: '', states: { invalid: 'false' } });
