@@ -33,8 +33,10 @@ export async function open(page: Page, name: string, problems: string[], mode: M
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
   page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') problems.push(`console: ${message.text()}`); });
-  await page.route('**/*', route => {
-    const { pathname } = new URL(route.request().url());
+  // For the windows that the page opens too.
+  await page.context().route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '' });
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY }, body: '<!doctype html><html lang="en"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
     if (pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body });
     return route.fulfill({ status: 404, body: '' });

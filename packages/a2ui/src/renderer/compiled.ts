@@ -4,6 +4,9 @@
 import { createComputed } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { ComponentTable } from '../engine/catalog.js';
+import { toBoolean, toText } from '../engine/coerce.js';
+import { newBudget } from '../engine/dynamic.js';
+import { spend } from '../engine/functions.js';
 import { isObject, own } from '../engine/json.js';
 import { dress } from './element.js';
 import type { ComponentImplementation, RenderContext } from './types.js';
@@ -38,23 +41,32 @@ function settingsAt(schema: Schema, at: number): Setting[] {
   });
 }
 
-/** The standard's text for any value ("Type Coercion Standards"). What is not there stays absent. */
-const text = (value: unknown): string | undefined =>
-  value === null || value === undefined ? undefined : typeof value === 'object' ? JSON.stringify(value) : String(value);
+/** Hears the length of each text that is handed on, and throws when it has been too much. */
+type Count = (characters: number) => void;
 
-/** The standard's truth of any value. An object is true only as the result of a check. */
-const truth = (value: unknown): boolean =>
-  typeof value === 'string' ? value.toLowerCase() === 'true' : typeof value === 'number' ? value !== 0 : value === true || (isObject(value) && value.valid === true);
+/** What one reading of a property may make: as much as the functions of one evaluation. A list may name one large object in each of its rows. */
+function newCount(): Count {
+  const budget = newBudget();
+  return characters => spend(budget, 'input', characters);
+}
+
+/** The text of a value. What is not there stays absent. */
+function textOf(value: unknown, count: Count): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const text = toText(value);
+  count(text.length);
+  return text;
+}
 
 /** A value in the declared type. One that has no meaning there is absent, and an absent text that must be there is empty. */
-function fit({ literal: { t, v, x } = {}, required }: Setting, value: unknown): unknown {
+function fit({ literal: { t, v, x } = {}, required }: Setting, value: unknown, count: Count): unknown {
   if (v !== undefined) return v.includes(value as string) ? value : undefined;
   if (t === 'string') {
-    const written = text(value) ?? (required ? '' : undefined);
+    const text = textOf(value, count) ?? (required ? '' : undefined);
     // A table may hold a choice of words as a pattern.
-    return written === undefined || x === undefined || x.test(written) ? written : undefined;
+    return text === undefined || x === undefined || x.test(text) ? text : undefined;
   }
-  if (t === 'boolean') return truth(value);
+  if (t === 'boolean') return toBoolean(value);
   if (t === 'number' || t === 'integer') return typeof value === 'number' ? value : undefined;
   if (t === 'array') return Array.isArray(value) ? value : [];
   return value;
@@ -78,7 +90,7 @@ export function compiled({ draw, keys = {}, press }: CompiledParts, { schema, at
       get(this: Props) {
         const { context, getters } = this[STATE];
         if (role === 'child' || role === 'children') return context[role](name);
-        return (getters[index] ??= context.prop(name, value => fit(setting, value)))();
+        return (getters[index] ??= context.prop(name, value => fit(setting, value, newCount())))();
       },
     });
   }
@@ -101,30 +113,31 @@ type Row = Readonly<Record<string, unknown>>;
  * Core draws a row once for a key and never looks at the item again. So a row here is a view: each field is a getter of
  * its own, which answers with what the data holds now for that key and wakes nobody while that is the same.
  *
- * A change of one cell writes one text, but it costs a look at every row and at every field that is shown. FORMA-493
+ * A change of one cell writes one text, but it costs a look at every field of every row. FORMA-493
  * measures a large table whose cells change one message at a time.
  */
 function rowsOf(context: RenderContext, name: string, fields: readonly Setting[], key: string | undefined): () => readonly object[] {
+  // A child position in a row comes with the first component that has one.
+  const shown = fields.filter(({ role }) => role !== 'child');
   const data = context.prop(name, value => {
     const rows = new Map<string, Row>();
+    const count = newCount();
     if (Array.isArray(value)) value.forEach((row: unknown, index) => {
-      const id = !isObject(row) ? undefined : key === undefined ? String(index) : text(own(row, key));
-      if (id !== undefined && !rows.has(id)) rows.set(id, row as Row);
+      const id = !isObject(row) ? undefined : key === undefined ? String(index) : textOf(own(row, key), count);
+      if (id !== undefined && !rows.has(id)) rows.set(id, Object.fromEntries(shown.map(field => [field.name, fit(field, own(row as Row, field.name), count)])));
     });
     return rows;
   });
   const view = (id: string): object => {
     const row = {};
-    for (const field of fields) {
-      // A child position in a row comes with the first component that has one.
-      if (field.role === 'child') continue;
+    for (const { name } of shown) {
       let getter: (() => unknown) | undefined;
       // A row that is about to leave keeps what it shows.
       const read = (before: unknown): unknown => {
         const now = data()?.get(id);
-        return now === undefined ? before : fit(field, own(now, field.name));
+        return now === undefined ? before : now[name];
       };
-      Object.defineProperty(row, field.name, field.name === key ? { value: id } : { get: () => (getter ??= createComputed(read))() });
+      Object.defineProperty(row, name, name === key ? { value: id } : { get: () => (getter ??= createComputed(read))() });
     }
     return row;
   };

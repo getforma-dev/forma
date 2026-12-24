@@ -11,7 +11,8 @@ import { resolvePath } from './pointer.js';
 /** How many things a surface keeps for its functions. A page needs a few; an agent that asks for more only makes it slower. */
 const MAX_KEPT = 100;
 
-function spend(budget: Budget, what: keyof Budget, amount: number): void {
+/** Takes work from a budget. Throws RECURSION_LIMIT_EXCEEDED when that is used up. */
+export function spend(budget: Budget, what: keyof Budget, amount: number): void {
   budget[what] -= amount;
   if (budget[what] < 0) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `One evaluation may not use more ${what}: its limit is reached.`);
 }

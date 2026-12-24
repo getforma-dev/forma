@@ -93,3 +93,20 @@ test('a surface may be deleted while its action is handled', async ({ page }) =>
     return { nodes: stage.host.childNodes.length, subscriptions: stage.processor.activeSubscriptions(), actions: stage.actions.length, reports: stage.codes(), errors: rig.errors, surfaces: stage.processor.surfaceIds() };
   })).toEqual({ nodes: 0, subscriptions: 0, actions: 1, reports: [], errors: [], surfaces: ['s'] });
 });
+
+test('openUrl opens one window when a person presses, and none when a script does', async ({ page, context }) => {
+  await page.evaluate(() => {
+    globalThis.stage = rig.draw({ dataModel: { site: 'https://example.com/report' }, components: [
+      { id: 'root', component: 'Button', child: 'label', action: { functionCall: { '@call': 'openUrl', args: { url: { '@path': '/site' } } } } }, { id: 'label', component: 'Text', text: 'Open' }] });
+  });
+  const opened = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'Open' }).click();
+  const other = await opened;
+  await other.waitForURL('https://example.com/report');
+  expect(await other.evaluate(() => window.opener)).toBeNull();
+  // A script presses the same button while the page still counts as used by a person.
+  const seen = await page.evaluate(() => { globalThis.stage.find('button').click(); return { active: navigator.userActivation.hasBeenActive, reports: globalThis.stage.codes(), actions: globalThis.stage.actions }; });
+  expect(seen).toEqual({ active: true, reports: ['EXPRESSION_ERROR root'], actions: [] });
+  await page.waitForTimeout(200);
+  expect(context.pages()).toHaveLength(2);
+});

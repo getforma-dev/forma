@@ -1,5 +1,5 @@
-// The Basic Catalog: the table that checks each of its components, and what draws those that are built. FORMA-488 writes
-// the tables and the views together, and FORMA-489 to FORMA-492 complete the views.
+// The Basic Catalog: the table that checks each of its components, what draws those that are built, and its functions.
+// FORMA-488 writes the tables and the views together, and FORMA-489 to FORMA-492 complete the views.
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { own } from '../engine/json.js';
 import { A2UI_BASIC_SCHEMA as schema, BASIC_COMPONENT } from '../generated/basic-schema.js';
@@ -8,6 +8,7 @@ import type { ComponentImplementation } from '../renderer/types.js';
 import { Button } from './Button.js';
 import { Card } from './Card.js';
 import { Column } from './Column.js';
+import { functions } from './functions.js';
 import { List } from './List.js';
 import { Row } from './Row.js';
 import { Text } from './Text.js';
@@ -26,6 +27,5 @@ export const basicCatalog: Catalog<ComponentImplementation> = {
     const parts = own(PARTS, name);
     return [name, { table: { schema, at }, ...(parts && { impl: compiled(parts, { schema, at }) }) }];
   })),
-  // The 14 standard functions join here with FORMA-478.
-  functions: {},
+  functions,
 };

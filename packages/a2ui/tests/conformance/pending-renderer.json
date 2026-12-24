@@ -15,7 +15,6 @@
   },
   "FORMA-490": {
     "conformance/core/adapter_conformance.yaml": [
-      "dynamic_repeater_list_insert_delete_reorder_and_index",
       "tabs_switch_content",
       "modal_open_shows_content"
     ]
@@ -23,8 +22,7 @@
   "FORMA-491": {
     "conformance/core/adapter_conformance.yaml": [
       "two_way_binding_control_write_updates_dependents",
-      "action_execution_event_vs_local_function_call",
-      "user_activation_gated_function_gesture_vs_programmatic"
+      "action_execution_event_vs_local_function_call"
     ]
   },
   "FORMA-492": {
