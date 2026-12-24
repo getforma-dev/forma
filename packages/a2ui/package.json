@@ -4,7 +4,9 @@
   "private": true,
   "description": "A2UI 1.0 for Forma: draw a screen an agent composed, from the components your page was built with",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "types": "./dist/index.d.ts",
   "module": "./dist/index.js",
   "exports": {
@@ -20,6 +22,7 @@
       "types": "./dist/basic.d.ts",
       "default": "./dist/basic.js"
     },
+    "./basic.css": "./dist/basic.css",
     "./ag-ui": {
       "types": "./dist/ag-ui.d.ts",
       "default": "./dist/ag-ui.js"
@@ -52,7 +55,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "check:pack": "publint && attw --pack . --profile esm-only"
+    "test:pixels": "playwright test --config playwright.pixels.config.ts",
+    "gallery": "node gallery/serve.mjs",
+    "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./basic.css"
   },
   "peerDependencies": {
     "@getforma/ag-ui": "^0.1.0",

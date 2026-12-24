@@ -16,12 +16,30 @@ test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 
 const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
   rtl: async (page, { id }) => { expect(await page.locator(`#${id} .a2ui-surface-content > *`).first().evaluate(element => getComputedStyle(element).direction)).toBe('rtl'); },
   'image-default': (page, { id }) => expect(page.locator(`#${id} .a2ui-image`)).toHaveAttribute('data-state', 'ready'),
-  'image-loading': (page, { id }) => expect(page.locator(`#${id} .a2ui-image`).first()).toHaveAttribute('data-state', 'loading'),
-  'image-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-image`).first()).toHaveAttribute('data-state', 'failed'),
-  'image-absent': (page, { id }) => expect(page.locator(`#${id} .a2ui-image`).first()).toHaveAttribute('data-state', 'absent'),
+  // A picture that has not come has its room already, as large as the one beside it that has.
+  'image-loading': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-image`).first()).toHaveAttribute('data-state', 'loading');
+    const [waiting, there] = [(await page.locator(`#${id} .a2ui-image`).first().boundingBox())!, (await page.locator('#image-default .a2ui-image').boundingBox())!];
+    expect([Math.round(waiting.width), Math.round(waiting.height)]).toEqual([Math.round(there.width), Math.round(there.height)]);
+    expect(waiting.height).toBeGreaterThan(150);
+  },
+  // One that will not come keeps its room too, and has a sign: a broken edge and a drawing in its middle.
+  'image-failed': (page, { id }) => missing(page, id, 'failed'),
+  'image-absent': (page, { id }) => missing(page, id, 'absent'),
   'video-default': (page, { id }) => expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'ready'),
-  'video-loading': (page, { id }) => expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'loading'),
-  'video-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This video is not available.'),
+  'video-loading': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'loading');
+    const [waiting, there] = [(await page.locator(`#${id} .a2ui-video`).boundingBox())!, (await page.locator('#video-default .a2ui-video').boundingBox())!];
+    expect(Math.round(waiting.height)).toBe(Math.round(there.height));
+  },
+  // The sentence stands in the room that the film would have had.
+  'video-failed': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This video is not available.');
+    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
+    const [failed, there] = [(await page.locator(`#${id} .a2ui-video`).boundingBox())!, (await page.locator('#video-default .a2ui-video').boundingBox())!];
+    expect(Math.round(failed.height)).toBe(Math.round(there.height));
+    expect(await page.locator(`#${id} .a2ui-video`).evaluate(box => getComputedStyle(box).outlineStyle)).toBe('dashed');
+  },
   'video-absent': (page, { id }) => expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'absent'),
   'audio-player-default': (page, { id }) => expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'ready'),
   'audio-player-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.'),
@@ -46,6 +64,15 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
   'modal-open': (page, { id }) => expect(page.locator(`#${id} dialog[open]`)).toBeVisible(),
   'tabs-default': (page, { id }) => expect(page.locator(`#${id} [role=tab][aria-selected=true]`)).toHaveCount(1),
 };
+
+async function missing(page: Page, id: string, state: string): Promise<void> {
+  const picture = page.locator(`#${id} .a2ui-image`).first();
+  await expect(picture).toHaveAttribute('data-state', state);
+  expect((await picture.boundingBox())!.height).toBeGreaterThan(150);
+  expect(await picture.evaluate(image => { const { outlineStyle, backgroundImage } = getComputedStyle(image); return [outlineStyle, backgroundImage.includes('gradient')]; })).toEqual(['dashed', true]);
+  // A picture that is there has neither.
+  expect(await page.locator('#image-default .a2ui-image').evaluate(image => { const { outlineStyle, backgroundImage } = getComputedStyle(image); return [outlineStyle, backgroundImage]; })).toEqual(['none', 'none']);
+}
 
 /** Whether something in a surface is wider than its place and does not scroll there. */
 const spills = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.a2ui-surface')].flatMap(surface => {
@@ -210,6 +237,84 @@ test('an entry shows its messages, its surface and its data, and draws one messa
   await openGallery(page, 'approval');
   await page.locator('.a2ui-button', { hasText: 'Not now' }).click();
   await expect(page.locator('#approval-default .g-log')).toContainText('"approved": false');
+});
+
+test('a field of the gallery changes the page and the data model together', async ({ page }) => {
+  const { problems } = await openGallery(page, 'form');
+  const data = page.locator('#form-default .g-data > pre');
+  await expect(data).toContainText('"name": "Harbour Studio"');
+  await page.getByLabel('Workspace name').fill('Quay Studio');
+  await expect(data).toContainText('"name": "Quay Studio"');
+  // A slider writes while it moves, and the number beside it is what the data holds.
+  await page.getByLabel('Seats').press('ArrowRight');
+  await expect(data).toContainText('"seats": 13');
+  await expect(page.locator('.a2ui-slider-value')).toHaveText('13');
+  await page.locator('.a2ui-options label', { hasText: 'Business' }).click();
+  await expect(data).toContainText(/"plan": \[\s+"business"\s+\]/);
+  await expect(page.locator('.a2ui-options label', { hasText: 'Team' }).locator('input')).not.toBeChecked();
+  await page.getByLabel('Start on').fill('2027-02-01');
+  await expect(data).toContainText('"start": "2027-02-01"');
+  await page.getByLabel('I accept the terms of service').check();
+  await expect(data).toContainText('"terms": true');
+  // And the other way: what the agent writes is what the fields show.
+  await page.evaluate(() => (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get('form-default')!
+    .send({ version: '1.0', updateDataModel: { surfaceId: 'form-default', path: '/form/name', value: 'From the agent' } }));
+  await expect(page.getByLabel('Workspace name')).toHaveValue('From the agent');
+  expect(await reports(page)).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('a change in one component of the gallery updates those that depend on it', async ({ page }) => {
+  await openGallery(page, 'form');
+  // The button depends on three fields, through its rule. It says why it does nothing until all three are right.
+  const create = page.locator('.a2ui-button', { hasText: 'Create workspace' });
+  await expect(create).toHaveAttribute('aria-disabled', 'true');
+  await expect(create.locator('.a2ui-error')).toHaveText('Fill in the name and the email, and accept the terms');
+  await page.getByLabel("Owner's email").fill('ada@example.com');
+  await expect(create).toHaveAttribute('aria-disabled', 'true');
+  await page.getByLabel('I accept the terms of service').check();
+  await expect(create).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(create.locator('.a2ui-error')).toBeHidden();
+  await create.click();
+  await expect(page.locator('#form-default .g-log')).toContainText('"name": "createWorkspace"');
+  await expect(page.locator('#form-default .g-log')).toContainText('"email": "ada@example.com"');
+  // One field less, and it is refused again.
+  await page.getByLabel('Workspace name').fill('');
+  await expect(create).toHaveAttribute('aria-disabled', 'true');
+
+  // A row of a list follows its data, and a text that reads a path follows it too.
+  await openGallery(page, 'dashboard');
+  await page.evaluate(() => (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get('dashboard-default')!
+    .send({ version: '1.0', updateDataModel: { surfaceId: 'dashboard-default', path: '/channels/0/open', value: '7 open' } }));
+  await expect(page.locator('.a2ui-tab-panel .a2ui-row').first()).toContainText('7 open');
+});
+
+test('the switches of the gallery change the theme, the direction, the text size and the view of what is drawn', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openGallery(page, 'button');
+  const root = page.locator('html');
+  const press = (group: string, name: string) => page.getByRole('group', { name: group }).getByRole('button', { name, exact: true });
+  const look = (): Promise<string[]> => page.locator('.a2ui-surface').first().evaluate(surface => { const { colorScheme, direction, fontSize } = getComputedStyle(surface); return [colorScheme, direction, fontSize]; });
+  expect(await look()).toEqual(['light dark', 'ltr', '16px']);
+  await expect(press('Theme', 'As the page')).toHaveAttribute('aria-pressed', 'true');
+
+  await press('Theme', 'Dark').click();
+  await expect(root).toHaveClass(/a2ui-dark/);
+  await press('Direction', 'Right to left').click();
+  await press('Text size', '200 %').click();
+  expect(await look()).toEqual(['dark', 'rtl', '32px']);
+  await expect(press('Theme', 'Dark')).toHaveAttribute('aria-pressed', 'true');
+  await expect(press('Theme', 'As the page')).toHaveAttribute('aria-pressed', 'false');
+  // The address says the same, so a look can be sent to someone.
+  expect(new URL(page.url()).search).toBe('?page=button&theme=dark&dir=rtl&size=200');
+
+  await expect(page.locator('.g-messages').first()).toBeVisible();
+  await press('View', 'Surfaces only').click();
+  await expect(page.locator('.g-messages').first()).toBeHidden();
+  await expect(page.locator('.a2ui-surface').first()).toBeVisible();
+  // A page of another kind: the names of a Forma page reach the surface.
+  await press('Page tokens', 'A Forma page').click();
+  expect(await page.locator('.a2ui-surface').first().evaluate(surface => getComputedStyle(surface).getPropertyValue('--accent'))).toContain('#7ee2a8');
 });
 
 const WHOLE = [...Object.keys(COMPONENTS), ...SURFACES].map(pageOf);

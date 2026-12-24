@@ -42,7 +42,6 @@
     --_a2ui-s: var(--a2ui-spacing-s, calc(var(--_a2ui-m) / 2));
     --_a2ui-xs: var(--a2ui-spacing-xs, calc(var(--_a2ui-s) / 2));
     --_a2ui-l: var(--a2ui-spacing-l, calc(var(--_a2ui-m) * 2));
-    --_a2ui-xl: var(--a2ui-spacing-xl, calc(var(--_a2ui-l) * 2));
     /* Between the children of a Row, a Column and a List. */
     --_a2ui-gap: calc(var(--_a2ui-m) * 1.5);
     /* Room for a focus ring in a box that scrolls: the ring and its distance. */
@@ -157,6 +156,8 @@
         border-radius: var(--_a2ui-radius);
         background: var(--_a2ui-surface);
         white-space: pre;
+        /* Code is written from left to right in every language. */
+        direction: ltr;
       }
     }
 
@@ -199,6 +200,11 @@
         background-position: center;
         /* The line is as long as the circle is wide. In a small box both are smaller. */
         background-size: min(1.06rem, 42%) min(1.06rem, 42%), min(1.5rem, 60%) min(1.5rem, 60%);
+      }
+      /* No room for the words of a description. A screen reader still has them. */
+      &:is([data-variant="icon"], [data-variant="avatar"]) {
+        overflow: hidden;
+        color: transparent;
       }
     }
 
@@ -449,7 +455,6 @@
       align-items: center;
       justify-content: center;
       box-sizing: border-box;
-      min-inline-size: 0;
       min-block-size: var(--_a2ui-control);
       margin: 0;
       padding: var(--_a2ui-s) var(--_a2ui-l);

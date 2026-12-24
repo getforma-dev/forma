@@ -9,6 +9,8 @@
 //
 // The ratchets are scripts/agent-ui-size.json, one line per entry so that two branches
 // that change different entries merge. The total has no ratchet, only the ceiling.
+// A stylesheet among the entries is measured as the file a page links. It has a ratchet
+// of its own and is no part of the total, which is JavaScript.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -27,11 +29,14 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 const MEASURES = ['raw', 'gzip', 'brotli'];
 
-/** Every public entry, from the packages' own exports maps. */
+/** Every public entry, from the packages' own exports maps. `style` is the built file of an entry that is a stylesheet. */
 export function publicEntries(root = ROOT) {
   return EXPERIMENTAL_NPM_PACKAGES.flatMap(name => {
     const manifest = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
-    return Object.keys(manifest.exports).map(entry => ({ specifier: manifest.name + entry.slice(1), page: !DEVELOPMENT_ENTRIES.includes(entry), node: NODE_ENTRIES.includes(entry) }));
+    return Object.entries(manifest.exports).map(([entry, target]) => {
+      const style = entry.endsWith('.css') ? resolve(root, `packages/${name}`, target) : undefined;
+      return { specifier: manifest.name + entry.slice(1), page: !style && !DEVELOPMENT_ENTRIES.includes(entry), node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
+    });
   });
 }
 
@@ -62,7 +67,11 @@ export const measure = code => ({
 /** Each public entry's size, and `page`: the source of the page the ceiling is about, which names all that the page entries export. */
 export async function measureEntries(root = ROOT) {
   const entries = {}, everything = [];
-  for (const [index, { specifier, page, node }] of publicEntries(root).entries()) {
+  for (const [index, { specifier, page, node, style }] of publicEntries(root).entries()) {
+    if (style) {
+      entries[specifier] = measure(readFileSync(style));
+      continue;
+    }
     const built = await bundle(`export * from ${JSON.stringify(specifier)};`, root, node ? 'node' : 'browser');
     entries[specifier] = measure(built.loaded);
     // Named one by one: `export *` twice would drop a name that both entries export.

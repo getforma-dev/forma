@@ -228,7 +228,7 @@ test("a page themed for another renderer of the standard looks right: upstream's
     'color-secondary', 'color-secondary-light', 'color-secondary-dark', 'color-secondary-hover', 'color-on-secondary', 'border-radius', 'color-border', 'border-width', 'border', 'font-family-title',
     'font-family-monospace', 'color-input', 'color-on-input', 'grid-base', 'spacing-xs', 'spacing-s', 'spacing-m', 'spacing-l', 'spacing-xl', 'font-size', 'font-scale', 'font-size-xs', 'font-size-s', 'font-size-m',
     'font-size-l', 'font-size-xl', 'font-size-2xl', 'line-height-headings', 'line-height-body'];
-  expect(upstream.filter(name => !SHEET.includes(`var(--a2ui-${name},`))).toEqual(['color-primary-light', 'color-primary-dark', 'color-secondary-light', 'color-secondary-dark', 'border', 'font-size-xs']);
+  expect(upstream.filter(name => !SHEET.includes(`var(--a2ui-${name},`))).toEqual(['color-primary-light', 'color-primary-dark', 'color-secondary-light', 'color-secondary-dark', 'border', 'spacing-xl', 'font-size-xs']);
 });
 
 test('a Forma page gives a surface its colours: --bg, --fg, --muted, --accent and --border', async ({ page }) => {

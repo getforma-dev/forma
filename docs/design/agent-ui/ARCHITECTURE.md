@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D30, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D32, each with its reason.
 
 ## 1. Rules for builders
 
@@ -43,7 +43,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./ag-ui` (the bridge), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./ag-ui` (the bridge), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
 
 ## 3. `@getforma/ag-ui`
 
@@ -823,13 +823,32 @@ All paths are under `packages/a2ui/src/`.
 | `basic/typed-values.ts`, `basic/text-values.ts`, `basic/date-time-values.ts` | When a check is held against a person who types; the decimal comma, and a secret that stays out of the markup; ISO 8601 and what a native control holds, both ways, and the browser's sentence for a date outside its limits | FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
-| `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
+| `basic/basic.css` | The one stylesheet of the Basic Catalog, published as `@getforma/a2ui/basic.css`: one cascade layer, the `--a2ui-*` properties read by name, logical properties, no rule outside a surface (D31) | FORMA-496 |
 | `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
 | `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
+
+**D31. The stylesheet reads the page and sets nothing on it.** `basic.css` is one cascade layer, `a2ui`, so a rule of the application that is in no layer wins whatever its selector, without `!important`. A page with layers of its own names this one first. Every rule starts at `:where(.a2ui-surface)`, so nothing outside a surface is matched and a selector weighs as little as its own classes.
+
+| Question | Answer | Reason |
+|---|---|---|
+| Where does a value come from | The `--a2ui-*` property of the standard's web renderers, by name. Then, for the five colours, `--bg`, `--fg`, `--muted`, `--accent` and `--border` of a Forma page. Then a value of the sheet's own | A page themed for another renderer of the standard looks right. A Forma page looks right with no setting at all |
+| Where is it set | Nowhere a page can see. The sheet declares only names that begin with `--_a2ui-`, on the surface, each as a `var()` of the page's name with its fallback | A default written on `.a2ui-surface` under a public name would win over the same name on `:root`, where a page sets it |
+| Light or dark | `.a2ui-dark` and `.a2ui-light`, on the surface or on anything around it, fix the scheme, and the nearer one wins. Without a class a surface has the `color-scheme` of the page, so it follows the person where the page does | Upstream's sheet sets `color-scheme: light dark` on `:root`. A sheet that touches nothing outside a surface cannot, and a dark surface on a page that is only light would be wrong. A Forma page declares `light dark` in its template |
+| Background and text | A pair, from one source: the page's two properties, or `Canvas` and `CanvasText` | The label must never be see-through, and a text colour is only readable on the background it was chosen for |
+| Words on the primary colour | White on a dark one and black on a light one, by a relative colour. A page can say otherwise with `--a2ui-color-on-primary` | A Forma page gives `--accent` and nothing to write on it, and its dark accent is a light green |
+| Space, type, lines | One scale of space from `--a2ui-grid-base`, one of type from `--a2ui-font-scale`, one radius, one line width, one focus ring in the colour of the text | One look for eighteen components. Font, size and line height are the page's |
+| Too wide | A Row scrolls in itself before a word in it is broken or a button is squeezed. Text in a Column wraps, and breaks a word that is longer than the line | A person can read every state at 280 pixels |
+| States | Each has a sign that is no colour: a broken edge for a button that does nothing, a mark and a second line for a failed rule, a tick in a chosen chip, a line under the open tab | WCAG 2.2 AA, and a forced palette |
+
+Of upstream's names, seven are not read: `--a2ui-color-primary-light`, `-primary-dark`, `-secondary-light` and `-secondary-dark`, because a hover colour is mixed from the colour itself and the text colour, which is right in both schemes; `--a2ui-border`, because the width and the colour are read; and `--a2ui-spacing-xl` and `--a2ui-font-size-xs`, because nothing is drawn that far apart or that small. The sheet adds three of its own, with upstream's way of naming: `--a2ui-color-muted`, `--a2ui-color-error` and `--a2ui-color-focus`. `--a2ui-top` is in [DEFINITION.md](DEFINITION.md) section 9.
+
+The published file is the source without its comments (`tsup.config.ts`). It has no `url()` and no `@import`, so it loads under `style-src 'self'` and can be joined to an application's own stylesheet.
+
+**D32. Pictures are compared where they were made, and geometry everywhere.** A font, a browser's own controls and the smoothing of an edge differ between machines, so a picture from one fails on another for no fault. `packages/a2ui/e2e/gallery.spec.ts` and `style.spec.ts` run on every machine and measure what no font changes: that each state is drawn, where the children of a Row and a Column stand, that nothing leaves its frame at 280 pixels, at twice the text size and from right to left, and the contrast of every text, icon and edge as the browser paints it. `npm run test:pixels -w packages/a2ui` compares 73 pictures, light, dark and right-to-left, with those in `packages/a2ui/e2e/pixels/<platform>/`. Today there are pictures for installed Chrome on macOS. On a platform without pictures that run fails and says so. It is not part of `test:browser`. `--update-snapshots` renews them, after a person has looked at what changed.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
@@ -1266,7 +1285,7 @@ What `Validator` gives for a refused message:
 
 ## 9. Byte plan
 
-The ceiling is 48,000 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
+The ceiling is 48,000 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. The stylesheet has a ratchet of its own in `scripts/agent-ui-size.json`, measured as the file a page links: 17,708 bytes, 4,074 gzip. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
 
 The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with six components that have only the settings FORMA-486 needed.
 
@@ -1391,7 +1410,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 |---|---|---|
 | FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
-| FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
+| FORMA-494 | `packages/a2ui/gallery/`, outside the packed files: `gallery.json`, the one file of data, with its shape in the README beside it; `page.ts`, which shows each entry as its messages, its surface and its data; `files.mjs`, which answers the page and its media under the policy of a `forma-server` page | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
