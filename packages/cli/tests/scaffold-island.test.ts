@@ -161,34 +161,37 @@ describe('forma add island: refusals', () => {
     expect(err.detail?.snippet).toMatch(/wrap[^\n]*<div>[^\n]*beside/i);
   });
 
-  it('CLI-004 with the snippet for a page of another shape, and writes nothing', async () => {
-    for (const [why, text] of [
-      ['imports no mount from @getforma/core', `${PAGE}`],
-      ['has no mount(...) statement of its own', `${CORE}${PAGE}if (x) { ${END} }`],
-      ['calls mount more than once', `${CORE}${PAGE}${END}${END}`],
-      ['hands no function to mount', `${CORE}${PAGE}mount(About(), '#app');\n`],
-      ['hands no function to mount', `${CORE}import { About } from './about';\nmount(About, '#app');\n`],
-      ['does not return one element as its page', `${CORE}import { About } from './about';\n${END}`],
-      ['does not return one element as its page', `${CORE}function About(props) {\n  return props.on ? <main></main> : <div></div>;\n}\n${END}`],
-      ['does not return one element as its page', `${CORE}function About(props) {\n  if (props.on) return <div></div>;\n  return <main></main>;\n}\n${END}`],
-      ["has a fragment as its page's root", `${CORE}function About() { return <><h1>a</h1></>; }\n${END}`],
-      ["has another component as its page's root", `${CORE}function About() { return <Layout><h1>a</h1></Layout>; }\n${END}`],
-      ["has an element with no children as its page's root", `${CORE}function About() { return <main />; }\n${END}`],
-      ['calls activateIslands with more than a list of names', `${CORE}const all = {};\n${PAGE}activateIslands(all);\n${END}`],
-      ['calls activateIslands with more than a list of names', `${CORE}const all = {};\n${PAGE}activateIslands({ ...all });\n${END}`],
-      ['calls activateIslands with more than a list of names', `${CORE}${PAGE}activateIslands({ [key]: About });\n${END}`],
-      ['calls activateIslands more than once', `${CORE}${PAGE}activateIslands({});\nactivateIslands({});\n${END}`],
-      ['registers its whole page as an island', `${CORE}${PAGE}activateIslands({ About });\n${END}`],
-      ["uses the name createSignal for another thing than @getforma/core's", `import { h, mount } from '@getforma/core';\nimport { createSignal } from './mine';\n${PAGE}${END}`],
-      ['does not parse at 3:10', `${CORE}function About() {\n  return <main>;\n}\n`],
-    ]) {
-      const root = withAbout(text!);
-      const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
-      if (why!.startsWith('does not parse')) expect([err.code, err.message]).toEqual(['CLI-004', expect.stringMatching(/^admin\/src\/about\/app\.tsx does not parse at \d+:\d+; forma found no place for the island and wrote nothing$/)]);
-      else expect([err.code, err.message]).toEqual(['CLI-004', `${ABOUT} ${why}; forma found no place for the island and wrote nothing`]);
-      expect(err.next).toEqual(['Place the printed snippet by hand, then run forma check and forma verify full']);
-      expect(read(root, ABOUT)).toBe(text);
-    }
+  // One test for each shape: every one makes an app of its own, and on Windows all
+  // of them together can take longer than one test may (FORMA-562).
+  it.each([
+    ['imports no mount from @getforma/core', `${PAGE}`],
+    ['has no mount(...) statement of its own', `${CORE}${PAGE}if (x) { ${END} }`],
+    ['calls mount more than once', `${CORE}${PAGE}${END}${END}`],
+    ['hands no function to mount', `${CORE}${PAGE}mount(About(), '#app');\n`],
+    ['hands no function to mount', `${CORE}import { About } from './about';\nmount(About, '#app');\n`],
+    ['does not return one element as its page', `${CORE}import { About } from './about';\n${END}`],
+    ['does not return one element as its page', `${CORE}function About(props) {\n  return props.on ? <main></main> : <div></div>;\n}\n${END}`],
+    ['does not return one element as its page', `${CORE}function About(props) {\n  if (props.on) return <div></div>;\n  return <main></main>;\n}\n${END}`],
+    ["has a fragment as its page's root", `${CORE}function About() { return <><h1>a</h1></>; }\n${END}`],
+    ["has another component as its page's root", `${CORE}function About() { return <Layout><h1>a</h1></Layout>; }\n${END}`],
+    ["has an element with no children as its page's root", `${CORE}function About() { return <main />; }\n${END}`],
+    ['calls activateIslands with more than a list of names', `${CORE}const all = {};\n${PAGE}activateIslands(all);\n${END}`],
+    ['calls activateIslands with more than a list of names', `${CORE}const all = {};\n${PAGE}activateIslands({ ...all });\n${END}`],
+    ['calls activateIslands with more than a list of names', `${CORE}${PAGE}activateIslands({ [key]: About });\n${END}`],
+    ['calls activateIslands more than once', `${CORE}${PAGE}activateIslands({});\nactivateIslands({});\n${END}`],
+    ['registers its whole page as an island', `${CORE}${PAGE}activateIslands({ About });\n${END}`],
+    ["uses the name createSignal for another thing than @getforma/core's", `import { h, mount } from '@getforma/core';\nimport { createSignal } from './mine';\n${PAGE}${END}`],
+    ['does not parse at 3:10', `${CORE}function About() {\n  return <main>;\n}\n`],
+  ])('CLI-004 with the snippet for a page of another shape, and writes nothing: it %s (%#)', async (why, text) => {
+    const root = withAbout(text);
+    const err = (await refusal(() => add(root, { write: true }))) as CliRefusal;
+    if (why.startsWith('does not parse')) expect([err.code, err.message]).toEqual(['CLI-004', expect.stringMatching(/^admin\/src\/about\/app\.tsx does not parse at \d+:\d+; forma found no place for the island and wrote nothing$/)]);
+    else expect([err.code, err.message]).toEqual(['CLI-004', `${ABOUT} ${why}; forma found no place for the island and wrote nothing`]);
+    expect(err.next).toEqual(['Place the printed snippet by hand, then run forma check and forma verify full']);
+    expect(read(root, ABOUT)).toBe(text);
+  });
+
+  it('CLI-004 with the snippet for a page of another shape: the shell prints what to place by hand', async () => {
     const text = await forma(withAbout(`${CORE}function About() { return <><h1>a</h1></>; }\n${END}`), ['add', 'island', 'Clock', '--page', 'about']);
     expect(text.exit).toBe(2);
     for (const part of [
