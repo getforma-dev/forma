@@ -187,6 +187,11 @@ forma_check_stage() {
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
       ;;
+    s33)
+      step "agent UI: the official AG-UI schema and client against our producer and reader"
+      (cd e2e/agent-ui && npm ci --ignore-scripts --no-audit --no-fund)
+      node --test e2e/agent-ui/*.test.mjs
+      ;;
     s12-overlap)
       step "npm test workspaces: core correctness partition, then the remaining packages"
       node scripts/check-core-partition.mjs unit overlap

@@ -32,6 +32,29 @@ async fn answer(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
 - The response closes with the run. What the work does after that, such as saving
   the thread, goes on without the page.
 
+## Ask before you act
+
+```rust
+let (sink, pending) = run
+    .interrupt(vec![Interrupt {
+        id: new_id(), // never used before on this thread
+        reason: "approval".into(),
+        message: Some("Delete the spring report?".into()),
+        expires_at: Some(rfc3339(SystemTime::now() + Duration::from_secs(600))),
+        ..Default::default()
+    }])
+    .await?;
+threads.keep(&thread_id, pending); // before the response ends
+drop(sink);
+```
+
+Every later request of the thread goes through `pending.answer(&resume, now)`, under the thread's
+lock. It gives each interrupt as you kept it, with its entry, or the reason to refuse the request:
+one is left out, unknown, answered twice or expired. A refusal changes nothing, and an answer counts
+once. The payload is what the page sent. It is not checked against the response schema.
+
+## Run the example
+
 The run types need only serde. `RunStream` is behind the `axum` feature.
 [`examples/run_server.rs`](examples/run_server.rs) has a route for each way a
 run can go:

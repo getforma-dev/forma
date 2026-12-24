@@ -1,0 +1,21 @@
+# The agent UI lane
+
+Upstream has no conformance suite for an AG-UI producer. So this lane starts the example server of
+[`forma-ag-ui`](../../crates/forma-ag-ui/examples/run_server.rs) and holds what it sends to three judges:
+the official JSON Schema, the official client, and our own reader, `@getforma/ag-ui`.
+
+```bash
+npm run build -w packages/ag-ui
+(cd e2e/agent-ui && npm ci --ignore-scripts)
+node --test e2e/agent-ui/*.test.mjs
+```
+
+Our reader reads the bytes the official client read, and both have to end in the same state. The one
+difference is listed in `DIFFERENCES` with its reason: tool calls, until FORMA-470 adds their family.
+
+## The pin
+
+`@ag-ui/client` is a development tool, installed here and nowhere else. It is 1.0.5, the newest release that is
+not later than the commit we vendor (2026-12-17). A later release may already follow a later text of the
+standard. The pin moves with the vendored commit, after the weekly report of `scripts/agent-ui-sync.mjs`, which
+reads it from `scripts/agent-ui-packages.json`.
