@@ -1253,7 +1253,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
 | Layout set | 4 of its 6 | 3,100 |
 | Choice inputs | 1 of its 4 | 2,200 |
-| Text inputs | new | 1,700. Built: 1,720. TextField alone is 670, DateTimeInput alone 1,280 |
+| Text inputs | new | 1,700. Built: 1,840. TextField alone is 720, DateTimeInput alone 1,390 |
 | The 14 functions | new | 1,200 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,569. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
 | **Reserve** | | **500** |
