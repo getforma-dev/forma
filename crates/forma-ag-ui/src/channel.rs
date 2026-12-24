@@ -182,6 +182,9 @@ impl IntoResponse for RunStream {
 /// The page went away.
 impl Drop for RunStream {
     fn drop(&mut self) {
+        // Closed first. A run that opens now either finds the channel closed or
+        // is open in time for `cancel` to stop it.
+        self.lines.close();
         self.canceller.cancel();
     }
 }
@@ -290,7 +293,10 @@ impl Sink for ChannelSink {
                 } else {
                     self.canceller.pass(Life::Over, Life::Open);
                 }
-                if !self.canceller.is_cancelled() {
+                // A page that left between two runs had nothing to stop. The room
+                // may be older than that, so a run asks again before it goes on.
+                let gone = !ends(event) && self.lines.is_closed();
+                if !self.canceller.is_cancelled() && !gone {
                     room.send(line);
                     return Ok(());
                 }
@@ -314,5 +320,75 @@ impl Sink for ChannelSink {
 
     fn is_cancelled(&self) -> bool {
         self.canceller.is_cancelled()
+    }
+}
+
+/// Two threads can meet where no test from outside can hold them. Here a reader
+/// of `Life` holds whoever wants to change it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::{Run, RunIds};
+    use std::thread;
+
+    /// A stream whose first run is over, and its sink.
+    async fn between_two_runs() -> (RunStream, ChannelSink) {
+        let (give, given) = oneshot::channel();
+        let stream = RunStream::spawn(|sink| async move {
+            let _ = give.send(sink);
+        });
+        let ids = RunIds::new("t", "r1");
+        let run = Run::start(given.await.unwrap(), ids, &[], None).await;
+        let sink = run.unwrap().complete().await.unwrap();
+        assert_eq!(*stream.canceller.0.borrow(), Life::Over);
+        (stream, sink)
+    }
+
+    /// Waits for the other thread, and says whether it got there.
+    fn reached(there: impl Fn() -> bool) -> bool {
+        let begun = Instant::now();
+        while !there() && begun.elapsed() < Duration::from_secs(5) {
+            thread::yield_now();
+        }
+        there()
+    }
+
+    #[tokio::test]
+    async fn a_run_that_starts_as_the_page_leaves_is_refused() {
+        let (mut stream, sink) = between_two_runs().await;
+        let (canceller, lines) = (stream.canceller(), sink.lines.clone());
+        let (runtime, before) = (Handle::current(), lines.capacity());
+
+        let held = canceller.0.borrow();
+        let second = thread::spawn(move || {
+            let start = Run::start(sink, RunIds::new("t", "r2"), &[], None);
+            runtime.block_on(start).map(drop)
+        });
+        // It has its room. The page leaves now, and its `cancel` finds no open run.
+        let has_room = reached(|| lines.capacity() < before);
+        stream.lines.close();
+        drop(held);
+
+        let refused = second.join().unwrap();
+        assert!(has_room);
+        assert!(
+            matches!(refused, Err(crate::RunError::Sink(ChannelError::Cancelled))),
+            "{refused:?}"
+        );
+        assert!(canceller.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn a_page_that_leaves_closes_the_channel_before_it_cancels() {
+        let (stream, sink) = between_two_runs().await;
+        let canceller = stream.canceller();
+
+        let held = canceller.0.borrow();
+        let page = thread::spawn(move || drop(stream));
+        let closed = reached(|| sink.lines.is_closed());
+        drop(held);
+
+        page.join().unwrap();
+        assert!(closed, "a run could open after `cancel` and be sent");
     }
 }
