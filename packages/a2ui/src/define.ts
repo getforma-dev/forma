@@ -66,7 +66,7 @@ export const boolean: Node<boolean> = { schema: { type: 'boolean' }, dynamic: 'D
 export const date: Node<string> = { schema: { type: 'string', format: 'date' } };
 export const time: Node<string> = { schema: { type: 'string', format: 'time' } };
 export const dateTime: Node<string> = { schema: { type: 'string', format: 'date-time' } };
-/** The address of a picture, a sound or a film. The renderer checks it before a view sees it. */
+/** The address of a picture, a sound or a film. The renderer checks it before a view sees it, wherever it stands. */
 export const media: Node<string> = { schema: { type: 'string', 'x-a2ui-url-context': 'media' }, dynamic: 'DynamicString' };
 /** Any value. Only for a `browserOnly` component: nobody can check it, and a model cannot be told its shape. */
 export const json: Node = { schema: {}, dynamic: 'DynamicValue' };
@@ -93,6 +93,20 @@ function together(parts: readonly (Definitions | undefined)[], at: Trace): Defin
 }
 
 const nodeOf = (field: Field): Node => ('name' in field ? field : field[0]);
+/** The schema of a node, through the shared names it goes by. */
+function meant({ schema, defs = {} }: Node): Json {
+  let found = schema;
+  while (typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/')) found = defs[found.$ref.slice('#/$defs/'.length)] ?? {};
+  return found;
+}
+/** Whoever raises an action names a setting of the component, so an action that stands deeper could never be raised. */
+function noAction({ raises }: Node, at: Trace): void {
+  if (raises) throw new CatalogError('an action is a setting of the component, not of a row, an object or a list. Declare it beside them, and let the pressed row write a bound setting first', at);
+}
+/** A default is read from the setting or the field that has it. */
+function noDefault({ schema }: Node, at: Trace): void {
+  if (schema.default !== undefined) throw new CatalogError('a default belongs to a setting or a field, not to a shared type or to the items of a list. Give it where the type is used, as in optional(Tone, "plain")', at);
+}
 interface Recorded { readonly schema: Json & { readonly properties: Readonly<Record<string, Json>> }; readonly keys: Readonly<Record<string, string>>; readonly defs: Definitions }
 /** The object schema of some fields, and what the nodes inside it know beside their schemas. */
 function record(fields: Fields, at: Trace): Recorded {
@@ -115,12 +129,16 @@ export function object(fields: Fields): Node<object> {
   return closed(fields, here(object));
 }
 function closed(fields: Fields, at: Trace): Node<object> {
+  for (const field of Object.values(fields)) noAction(nodeOf(field), at);
   const { schema, ...inside } = record(fields, at);
   return { schema: { ...schema, additionalProperties: false }, ...inside };
 }
 
 /** A list of single values. For a list of objects there is `rows`. */
 export function listOf<T>(items: Node<T>): Node<readonly T[]> {
+  const at = here(listOf);
+  noAction(items, at);
+  noDefault(items, at);
   return { schema: { type: 'array', items: items.schema }, ...(items === string && { dynamic: 'DynamicStringList' }), ...(items.defs && { defs: items.defs }) };
 }
 
@@ -141,8 +159,9 @@ export function rows<const F extends Fields>(key: TextFieldOf<F> | '@index', fie
 /** One meaning for several settings: `$defs/<name>` of the document. */
 export function named<T>(name: string, holds: Node<T>, sentence: string): Named<T> {
   const at = here(named);
-  if (!/^[A-Za-z]\w*$/.test(name)) throw new CatalogError(`named("${name}"): a name is a letter, then letters, digits and "_"`, at);
+  if (!/^[A-Z]\w*$/.test(name)) throw new CatalogError(`named("${name}"): a name is a capital letter, then letters, digits and "_"`, at);
   if (!sentence?.trim()) throw new CatalogError(`"${name}" has no sentence for the model`, at);
+  noDefault(holds, at);
   const { dynamic: _, ...rest } = holds;
   return { ...rest, name, schema: { $ref: `#/$defs/${name}` }, defs: together([holds.defs, { [name]: { ...holds.schema, description: sentence } }], at) };
 }
@@ -155,7 +174,8 @@ export function bound<T>(holds: Node<T>): Node<T> {
   const { dynamic, schema: literal, ...rest } = holds;
   if (/#\/\$defs\/(Child|ChildList|Action)"/.test(JSON.stringify([literal, holds.defs]))) throw new CatalogError('bound: a child or an action is written in the component, never in the data', at);
   if (literal.default !== undefined) throw new CatalogError(NO_DEFAULT, at);
-  if (literal.type === 'object' && literal.required === undefined) throw new CatalogError('bound: an object needs one required field, which tells it from a path or a call', at);
+  const { type, required } = meant(holds);
+  if (type === 'object' && required === undefined) throw new CatalogError('bound: an object needs one required field, which tells it from a path or a call', at);
   if (holds.bound) return holds;
   const context = literal['x-a2ui-url-context'];
   const schema = dynamic ? { ...common(dynamic), ...(context !== undefined && { 'x-a2ui-url-context': context }) } : { oneOf: [literal, common('DataBinding'), common('FunctionCall')] };
@@ -167,7 +187,7 @@ export function optional<T, const N extends Node<T>>(holds: N & Node<T>, fallbac
   if (fallback === undefined) return { ...holds, optional: true };
   const at = here(optional);
   if (holds.bound) throw new CatalogError(NO_DEFAULT, at);
-  const { enum: values, type } = holds.schema;
+  const { enum: values, type } = meant(holds);
   const fits = Array.isArray(values) ? values.includes(fallback) : type === 'integer' ? Number.isInteger(fallback) : typeof fallback === type;
   if (!fits || typeof fallback === 'object') {
     const wanted = Array.isArray(values) ? `not one of ${list(values)}` : typeof type === 'string' && !['object', 'array'].includes(type) ? `not of type ${type}` : 'for a setting that takes none. Only a text, a number, a boolean and a choice do';
@@ -241,6 +261,7 @@ export function defineComponent<const F extends Fields, const S extends { readon
         if (named === undefined || nodeOf(named).raises) throw new CatalogError(`the context of "${name}" names "${from}", which is not a setting. There is ${list(Object.keys(props))}`, raises.at);
         return [part, { setting: from }];
       }
+      noAction(nodeOf(from), raises.at);
       const filled = record({ [part]: from }, raises.at);
       contexts.push(filled.defs);
       return [part, filled.schema.properties[part]];

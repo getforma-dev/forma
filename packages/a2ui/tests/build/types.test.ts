@@ -50,6 +50,7 @@ it('each of these mistakes is found in the editor, before anything runs', () => 
     'a setting has no sentence': [[[CATALOG, "asOf: [optional(bound(dateTime)), 'When the figures were read.']", 'asOf: [optional(bound(dateTime))]']], /^catalog\.ts: .*(Source has 1 element|is not assignable to type 'Field')/],
     'the key of a list is no field': [[[CATALOG, "rows('id'", "rows('key'"]], /^catalog\.ts: Argument of type '"key"' is not assignable to parameter of type '"@index" \| TextFieldOf</],
     'a default is not one of the values': [[[CATALOG, "'plain'), 'plain')", "'plain'), 'level')"]], /^catalog\.ts: Argument of type '"level"' is not assignable to parameter of type '"good" \| "bad" \| "plain"/],
+    'a default that a shared type does not have': [[[CATALOG, 'tone: Tone,\n    apply', "tone: optional(Tone, 'level'),\n    apply"]], /^catalog\.ts: Argument of type '"level"' is not assignable to parameter of type '"good" \| "bad" \| "plain"/],
     'a rule names no setting': [[[CATALOG, "keyIn('selected')", "keyIn('selectd')"]], /^catalog\.ts: .*"selectd".* is not assignable to type/],
     'the function of an inPage value is misspelt': [[[PICKER, "'periods.hidden': (props, period)", "'periods.hiden': (props: PeriodPickerProps, period: PeriodPickerProps['periods'][number])"]], /'periods\.hiden'' does not exist in type 'PeriodPickerDerive'/],
     'the function of an inPage value gives another type': [[[PICKER, '!period.name.toLowerCase().includes(props.search.toLowerCase())', 'period.name']], /Type 'string' is not assignable to type 'boolean'/],
@@ -69,6 +70,7 @@ it('the vocabulary takes what it should', () => {
   const good: readonly Edit[][] = [
     [[CATALOG, "optional(choice('one', 'several'), 'one')", "optional(choice('one', 'several'))"]],
     [[CATALOG, "rows('id'", "rows('@index'"]],
+    [[CATALOG, 'tone: Tone,\n    apply', "tone: optional(Tone, 'plain'),\n    apply"]],
     [[CATALOG, "keyIn('selected')", "keyIn('asOf')"]],
     [[CATALOG, 'bound(listOf(string))', 'bound(string)']],
   ];

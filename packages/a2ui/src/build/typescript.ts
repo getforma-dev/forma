@@ -8,8 +8,8 @@
 import type { CheckNode, CheckTable } from './checks.ts';
 import type { Definition, Described, Literal, Model, Property, Type, UnionType } from './model.ts';
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-const WHOLE_NUMBER = /^(0|[1-9]\d*)$/;
+export const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+export const WHOLE_NUMBER = /^(0|[1-9]\d*)$/;
 
 /** A value as the source text of a literal. A text cannot end its quotes or its line. */
 export const literal = (value: Literal): string => (typeof value === 'string' ? `'${JSON.stringify(value).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'` : JSON.stringify(value));

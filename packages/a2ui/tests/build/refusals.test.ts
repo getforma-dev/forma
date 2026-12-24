@@ -2,12 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { fromDocument, inPage, keyIn, when, type Drawing } from '../../src/define.ts';
+import { CatalogError, fromDocument, inPage, keyIn, when, type Drawing } from '../../src/define.ts';
 import { emitCatalog } from '../../src/build/index.ts';
 import { declare, readJson, REPORTS, UPSTREAM, type Edit } from './support.ts';
 
 const CATALOG = 'catalog.ts';
 const change = (from: string, to: string): Edit => [CATALOG, from, to];
+
+const ACTION = 'an action is a setting of the component, not of a row, an object or a list. Declare it beside them, and let the pressed row write a bound setting first';
+const DEFAULT = 'a default belongs to a setting or a field, not to a shared type or to the items of a list. Give it where the type is used, as in optional(Tone, "plain")';
+const SHARED = (name: string): string => `"${name}" cannot be the name of a shared type: the generated types could not have it beside their own. Choose another`;
+const DOTTED = (name: string): string => `"${name}" has a dot in it, which stands between a list and a field of its rows. Choose another name`;
+const KEY = (name: string): string => `"${name}" cannot be the name of a setting or a field: such a key has a meaning of its own in JavaScript. Choose another`;
 
 /** One mistake, the call it is reported at, by its first words in the changed file, and what is said after the place. */
 const MISTAKES: Record<string, readonly [edits: readonly Edit[], at: string, says: string]> = {
@@ -29,6 +35,25 @@ const MISTAKES: Record<string, readonly [edits: readonly Edit[], at: string, say
   'an object in the data that nothing tells from a path': [[change('optional(bound(dateTime))', "bound(object({ day: [optional(date), 'The day.'] }))")], 'bound(object(', 'bound: an object needs one required field, which tells it from a path or a call'],
   'a value of a choice given twice': [[change("choice('one', 'several')", "choice('one', 'one')")], "choice('one', 'one')", 'choice(one, one): give each value once'],
   'one name for two shared things': [[change('tone: Tone,\n    apply', "tone: named('Tone', string, 'Any word.'),\n    pace: Tone,\n    apply")], 'defineComponent({\n  description: \'Lets', 'named("Tone") is used for two different things. Give one of them another name'],
+  'an action in a row': [[change("total: [number, 'The figure.']", "total: [number, 'The figure.'],\n      open: [action('open', { row: 'nothing' }), 'Opens the row.']")], "rows('id'", ACTION],
+  'an action in an object': [[change("percent: [number, 'The change since the period before, in percent.']", "percent: [optional(action('open')), 'Opens it.']")], 'object({\n        percent', ACTION],
+  'a list of actions': [[change('listOf(string)', "listOf(action('open'))")], "listOf(action('open')", ACTION],
+  "an action in an action's context": [[change("reason: [string, 'Why", "reason: [action('open'), 'Why")], "action('compare'", ACTION],
+  'a shared type with a default': [[change("named('Tone', choice('good', 'bad', 'plain')", "named('Tone', optional(choice('good', 'bad', 'plain'), 'plain')")], "named('Tone'", DEFAULT],
+  'a default for the items of a list': [[change('listOf(string)', "listOf(optional(string, 'May'))")], 'listOf(optional', DEFAULT],
+  'a default that a shared type does not have': [[change('tone: Tone,\n    apply', "tone: optional(Tone, 'level'),\n    apply")], 'optional(Tone', 'optional: the default "level" is not one of good, bad, plain'],
+  'a default on a bound shared type': [[change('tone: Tone,\n    apply', "tone: [bound(optional(Tone, 'plain')), 'What it means.'],\n    apply")], 'bound(optional(Tone',
+    'a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then'],
+  'a shared object in the data that nothing tells from a path': [[change('optional(bound(dateTime))', "bound(named('Day', object({ day: [optional(date), 'The day.'] }), 'A day.'))")], 'bound(named(', 'bound: an object needs one required field, which tells it from a path or a call'],
+  'a shared type with a name no type has': [[change("named('Tone'", "named('tone'")], "named('tone'", 'named("tone"): a name is a capital letter, then letters, digits and "_"'],
+  'a shared type with a name that the types import': [[change("named('Tone'", "named('Handlers'")], 'defineCatalog({', SHARED('Handlers')],
+  'a shared type with a name that the types write': [[change("named('Tone'", "named('SummaryTableProps'")], 'defineCatalog({', SHARED('SummaryTableProps')],
+  'a setting with a dot in its name': [[change('title: [bound(string)', "'rows.title': [bound(string)")], "defineComponent({\n  description: 'A table", `SummaryTable: ${DOTTED('rows.title')}`],
+  'a field with a dot in its name': [[change("percent: [number", "'per.cent': [number")], "defineComponent({\n  description: 'A table", `SummaryTable: ${DOTTED('per.cent')}`],
+  'a state with a dot in its name': [[change("state: { search: '' }", "state: { search: '', 'periods.open': false }")], "defineComponent({\n  description: 'Lets", `PeriodPicker: ${DOTTED('periods.open')}`],
+  'a setting is called by a whole number': [[change('title: [bound(string)', '1: [bound(string)')], "defineComponent({\n  description: 'A table", `SummaryTable: ${KEY('1')}`],
+  'a field that no view reads is called by a whole number': [[change("points: [bound(json), 'The points, as the charting library takes them.']", "points: [object({ 0: [number, 'The first.'] }), 'The points.']")], "defineComponent({\n  description: 'A line", `Trend: ${KEY('0')}`],
+  'the catalog has an empty id': [[change("'https://example.com/catalogs/reports/v1/catalog.json'", "' '")], 'defineCatalog({', 'the document is not a catalog: it needs a "catalogId" and "components"'],
   "an action's context names no setting": [[change("{ row: 'selected' }", "{ row: 'selectd' }")], "action('select_row'", 'the context of "select" names "selectd", which is not a setting. There is title, rows, asOf, selected, select'],
   'a rule names no setting': [[change("keyIn('selected')", "keyIn('selectd' as never)")], "keyIn('selectd'", 'SummaryTable: derive["rows.current"] names "selectd", which is not a setting. There is title, rows, asOf, selected, select'],
   'a rule names no list': [[change("'rows.current'", "'row.current'")], "keyIn('selected')", 'SummaryTable: derive["row.current"]: "row" is not a list of objects. There is rows'],
@@ -103,4 +128,57 @@ it('a document that someone else wrote is refused in the same words, at the call
     expect(message).toMatch(/^refusals\.test\.ts:\d+:\d+: /);
   }
   expect(emitCatalog(fromDocument(document('ChoicePicker'), { ChoicePicker: { ...picker, derive: { ...picker.derive, 'options.chosen': keyIn('value'), 'options.hidden': inPage(false) } } }, { pending }), REPORTS).size).toBe(5);
+});
+
+/** A document with one component, Note, whose settings are these. */
+const note = (properties: object, $defs: object = {}, { own = {}, ...notes }: Drawing & { readonly own?: object } = {}): ReturnType<typeof fromDocument> =>
+  fromDocument({ catalogId: 'https://example.com/v1', $defs, components: { Note: { type: 'object', ...own, properties: { component: { const: 'Note' }, ...properties }, required: ['component'] } } }, { Note: notes }, { pending: { Note: 'T-1' } });
+const common = (name: string): object => ({ $ref: `common_types.json#/$defs/${name}` });
+const shared = (name: string): object => ({ $ref: `#/$defs/${name}` });
+
+it('what the vocabulary cannot say is refused in a document, in words that name the component', () => {
+  const menu = { type: 'object', properties: { text: { type: 'string' }, next: shared('Menu') } };
+  const tree = { type: 'object', properties: { id: { type: 'string' }, below: { type: 'array', items: shared('Tree') } }, required: ['id'] };
+  const endless = (path: string, name: string): string => `Note: "${path}" is of the shared type "${name}" and inside it, so it has no end and a view cannot draw it. Declare as many levels as are drawn, or mark the component browserOnly`;
+  const misfit = (value: string, name = 'a'): string => `Note: the default ${value} of "${name}" is not a value that it takes`;
+  const isBound = 'Note: "a" can be bound, and a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then';
+  const media = { 'x-a2ui-url-context': 'media' };
+  const cases: [ReturnType<typeof fromDocument>, string][] = [
+    [note({ menu: shared('Menu') }, { Menu: menu }), endless('menu.next', 'Menu')],
+    [note({ tree: { type: 'array', items: shared('Tree') } }, { Tree: tree }, { keys: { tree: 'id', 'tree.below': 'id' } }), endless('tree.below', 'Tree')],
+    [note({ a: { type: 'number', default: 'zz' } }), misfit('"zz"')],
+    [note({ a: { type: 'integer', default: 1.5 } }), misfit('1.5')],
+    [note({ a: { type: 'integer', minimum: 1, default: 0 } }), misfit('0')],
+    [note({ a: { type: 'string', enum: ['x', 'y'], default: 'z' } }), misfit('"z"')],
+    [note({ a: { ...shared('Word'), default: 'z' } }, { Word: { type: 'string', enum: ['x', 'y'] } }), misfit('"z"')],
+    [note({ a: { type: 'boolean', default: null } }), misfit('null')],
+    [note({ a: { type: 'array', items: { type: 'string' }, default: ['x'] } }), misfit('["x"]')],
+    [note({ a: { ...common('Child'), default: 'x' } }), misfit('"x"')],
+    [note({ o: { type: 'object', properties: { deep: { type: 'number', default: true } } } }), misfit('true', 'deep')],
+    [note({ o: { type: 'object', properties: { deep: { type: 'number', default: true } } } }, {}, { browserOnly: true }), misfit('true', 'deep')],
+    [note({ a: { ...common('DynamicString'), default: 'a' } }), isBound],
+    [note({ a: { ...shared('Said'), default: 'a' } }, { Said: common('DynamicString') }), isBound],
+    [note({ a: { oneOf: [{ type: 'integer' }, common('DataBinding')], default: 1 } }), isBound],
+    [note({ a: shared('Word') }, { Word: { type: 'string', default: 'x' } }), 'the shared type "Word" has a default, which nobody reads there. Give it where the type is used, beside the "$ref"'],
+    [note({ a: shared('my-word') }, { 'my-word': { type: 'string' } }), SHARED('my-word')],
+    [note({ a: shared('NoteHandlers') }, { NoteHandlers: { type: 'string' } }), SHARED('NoteHandlers')],
+    [note({ a: shared('Pair') }, { Pair: { type: 'object', properties: { 12: { type: 'string' } } } }), KEY('12')],
+    [note(JSON.parse('{"o": {"type": "object", "properties": {"__proto__": {"type": "string"}}}}') as object), `Note: ${KEY('__proto__')}`],
+    [note({ a: { type: 'string', enum: ['/a.png'], ...media } }), 'catalog.json#/components/Note/properties/a/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one'],
+    [note({ a: { type: 'string' } }, { Base: { type: 'object', properties: { a: { type: 'string', ...media } } } }, { own: { allOf: [shared('Base')] } }),
+      'catalog.json#/components/Note/properties/a: one description says that the text is an address and the other does not'],
+  ];
+  for (const [declared, says] of cases) {
+    let error: unknown;
+    try { emitCatalog(declared, REPORTS); } catch (thrown) { error = thrown; }
+    expect(error, says).toBeInstanceOf(CatalogError);
+    expect((error as Error).message.replace(/^refusals\.test\.ts:\d+:\d+: /, '')).toBe(says);
+  }
+  // What stands right beside each of them is taken.
+  const right = [
+    note({ menu: shared('Menu') }, { Menu: menu }, { browserOnly: true }),
+    note({ from: shared('Day'), to: shared('Day') }, { Day: { type: 'object', properties: { at: { type: 'string' } } } }),
+    note({ a: { ...shared('Word'), default: 'x' }, b: { type: 'integer', minimum: 1, default: 1 }, c: { type: 'boolean', default: false }, d: { type: 'array', items: { type: 'string' }, default: [] } }, { Word: { type: 'string', enum: ['x', 'y'] } }),
+  ];
+  for (const declared of right) expect(emitCatalog(declared, REPORTS).size).toBe(5);
 });

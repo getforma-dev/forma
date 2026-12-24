@@ -10,13 +10,13 @@
  * | kind | fields |
  * |---|---|
  * | `any` | `nonNull` |
- * | `boolean`, `string` | `pattern` on a string |
+ * | `boolean`, `string` | `pattern` on a string, and `urlContext` when it is an address |
  * | `integer`, `number` | `minimum`, `maximum` |
  * | `values` | `values` (a `const` is a list of one) |
  * | `array` | `items`, `minItems` |
  * | `object` | `bases`, own `properties`, `required` names, `closed`, `some` names of which one is required, `rest` for the type of every other property, `names` for the pattern their names match |
  * | `union` | `by`: `type`, `tag` or `key`, `variants`, and `otherwise` for the member no tag or key chooses |
- * | `ref` | `name` of a definition |
+ * | `ref` | `name` of a definition, and `urlContext` when its text is an address |
  *
  * A union is chosen by one string property (`by: 'tag'`, the property in `tag`,
  * each variant with its `tags`), by which one of several properties is present
@@ -30,7 +30,7 @@
 /** A value a schema can name one by one. */
 export type Literal = string | number | boolean;
 /** A property as one schema describes it. Whether it is required may be said elsewhere. */
-export interface Described { readonly name: string; readonly doc?: string | undefined; readonly type: Type; readonly default?: Literal }
+export interface Described { readonly name: string; readonly doc?: string | undefined; readonly type: Type; /** As written: nobody has checked that it fits. */ readonly default?: unknown }
 export interface Property extends Described { readonly required: boolean }
 export interface ObjectType {
   readonly kind: 'object'; bases: readonly string[]; properties: readonly Described[]; required: readonly string[]; closed: boolean;
@@ -42,7 +42,7 @@ export interface Reference { readonly kind: 'ref'; readonly name: string; readon
 export type Type =
   | { readonly kind: 'any'; readonly nonNull: boolean }
   | { readonly kind: 'boolean' }
-  | { readonly kind: 'string'; readonly pattern?: string }
+  | { readonly kind: 'string'; readonly pattern?: string; readonly urlContext?: string }
   | { readonly kind: 'integer' | 'number'; minimum?: number; maximum?: number }
   | { readonly kind: 'values'; readonly values: readonly Literal[] }
   | { readonly kind: 'array'; readonly items: Type; minItems?: number }
@@ -95,6 +95,7 @@ const COMPOSED_KEYWORDS: typeof KEYWORDS = {
   allOf: '*', anyOf: ['object'], propertyNames: ['object'], patternProperties: ['object'],
   minProperties: ['object'], maxProperties: ['object'],
 };
+const URL_CONTEXT = 'x-a2ui-url-context';
 const TYPES = ['boolean', 'string', 'integer', 'number', 'array', 'object'];
 const JSON_SCHEMA = 'https://json-schema.org/draft/2020-12/schema';
 
@@ -312,6 +313,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
     if (left.kind === 'any' && right.kind === 'any') return { kind: 'any', nonNull: left.nonNull || right.nonNull };
     if (left.kind === 'any') return b;
     if (right.kind === 'any') return a;
+    if (contextOf(a) !== contextOf(b)) return fail(pointer, 'one description says that the text is an address and the other does not');
     if (left.kind === 'values' && right.kind === 'values') {
       if (right.values.every(value => left.values.includes(value))) return b;
       return left.values.every(value => right.values.includes(value)) ? a : undefined;
@@ -330,6 +332,15 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
     if (composed && right.kind === 'union') return bothUnion(right, a, pointer);
     if (composed && left.kind === 'object' && right.kind === 'object') return bothObjects(a, b, pointer);
     return fail(pointer, `cannot combine ${left.kind} with ${right.kind}`);
+  }
+
+  /** What the text of a type is an address for, said by it or by a definition it stands for. */
+  function contextOf(type: Type): string | undefined {
+    const here = settle(type);
+    if (here.kind === 'string') return here.urlContext;
+    if (here.kind !== 'ref') return undefined;
+    const target = here.urlContext === undefined ? definition(here.name)?.type : undefined;
+    return target === undefined ? here.urlContext : contextOf(target);
   }
 
   /** A union and another type: the members that can satisfy it, each narrowed by it. */
@@ -425,6 +436,10 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
       }
     };
 
+    // An address is checked before it is used, so a mark that no reader would see stops the run.
+    const urlContext = has(URL_CONTEXT) ? { urlContext: String(schema[URL_CONTEXT]) } : {};
+    if (has(URL_CONTEXT) && !has('$ref') && (schema.type !== 'string' || has('enum') || has('const'))) fail(`${pointer}/${URL_CONTEXT}`, 'is only read on a text, or beside a "$ref" to one');
+
     if (composed && has('allOf') && !has('unevaluatedProperties') && !has('properties')) {
       only('allOf', 'type');
       return all(schema, pointer);
@@ -447,8 +462,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
       }
       only('$ref', 'not');
       definition(name);
-      const context = schema['x-a2ui-url-context'];
-      const reference: Reference = { kind: 'ref', name, ...(context === undefined ? {} : { urlContext: String(context) }) };
+      const reference: Reference = { kind: 'ref', name, ...urlContext };
       return nonNull ? narrow(reference, { kind: 'any', nonNull }, pointer) : reference;
     }
 
@@ -483,13 +497,13 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
     if (kind === 'string') {
       if (refused !== undefined) only('not', 'type');
       const pattern = refused ?? schema.pattern;
-      if (pattern === undefined) return { kind };
+      if (pattern === undefined) return { kind, ...urlContext };
       try {
         new RegExp(pattern, 'u');
       } catch (error) {
         fail(`${pointer}/pattern`, (error as Error).message);
       }
-      return { kind, pattern };
+      return { kind, pattern, ...urlContext };
     }
     if (kind === 'integer' || kind === 'number') {
       const type: Extract<Type, { kind: 'integer' | 'number' }> = { kind };
@@ -566,7 +580,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
       name,
       doc: firstSentence(property.description),
       type: read(property, `${pointer}/properties/${escape(name)}`),
-      ...(['string', 'number', 'boolean'].includes(typeof property.default) && { default: property.default as Literal }),
+      ...(property.default !== undefined && { default: property.default }),
     }));
     const type: ObjectType = {
       kind: 'object', bases, properties: [...inline.properties, ...own], required: [...inline.required, ...required],

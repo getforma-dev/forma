@@ -143,9 +143,10 @@ An engine walks a component's settings without knowing the component. The checke
 | `r: 'children'` | A list of ids, or a template `{componentId, path}` |
 | `r: 'action'` | An event for the agent, or a function call |
 | `r: 'checks'` | The list of check rules |
-| `w: 'media'` | Beside `r: 'value'`: the text is a URL in this context, from the standard's `x-a2ui-url-context` |
+| `w: 'media'` | On a text, or beside `r: 'value'`: the text is a URL in this context, from the standard's `x-a2ui-url-context` |
 
 A setting with no mark is plain data. Marks can sit deeper: the `child` of a tab is under `tabs`, then `i`, then `p`.
+An address can also sit below `r: 'value'`, in the fields of rows that are bound. So whoever hands values to a view reads the literal member of that union to its end.
 
 ### Why tables and not generated functions
 

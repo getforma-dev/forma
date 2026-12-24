@@ -6,8 +6,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CatalogError, type DeclaredCatalog, type Drawing, type Json, type Trace } from '../define.ts';
 import { evaluate, isAbsent, names, ruleData, type Given, type GivenField, type RowsOf, type Source, type Worked } from './derive.ts';
-import { firstSentence, readModel, SchemaError, type Model, type ObjectType, type RawSchema, type Type } from './model.ts';
+import { firstSentence, readModel, SchemaError, type Literal, type Model, type ObjectType, type Property, type RawSchema, type Type } from './model.ts';
 import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, NAMES } from './standard.ts';
+import { IDENTIFIER, WHOLE_NUMBER } from './typescript.ts';
 
 export interface Setting extends GivenField {
   /** A handler may write it. */
@@ -34,6 +35,9 @@ export type CatalogDocument = RawSchema & { readonly catalogId: string; readonly
 export const EVERY = { domId: 'string' } as const;
 export const CHECKED = { invalid: 'boolean', error: 'string', hint: 'string' } as const;
 const RESERVED = ['id', 'component', ...Object.keys(EVERY)];
+/** What `types.ts` writes or uses beside the shared types: some for each component, and some once. */
+const WRITTEN = ['Props', 'Handlers', 'Derive'];
+const USED = ['Handlers', 'Record', 'NonNullable'];
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const own = <T>(record: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(record, name) ? record[name] : undefined);
@@ -46,7 +50,7 @@ export function readCatalog(declared: DeclaredCatalog, folder: string, model?: M
   const { drawing, pending, at } = declared;
   const refuse = (message: string, component?: string): never => { throw new CatalogError(message, component === undefined ? at.catalog : own(at.components, component) ?? at.catalog); };
   const document = declared.document as CatalogDocument;
-  if (typeof document.catalogId !== 'string' || !isObject(document.components)) refuse('the document is not a catalog: it needs a "catalogId" and "components"');
+  if (typeof document.catalogId !== 'string' || document.catalogId.trim() === '' || !isObject(document.components)) refuse('the document is not a catalog: it needs a "catalogId" and "components"');
 
   const all = Object.keys(document.components);
   for (const name of all) {
@@ -55,6 +59,10 @@ export function readCatalog(declared: DeclaredCatalog, folder: string, model?: M
   for (const [notes, what] of [[drawing, 'the drawing notes'], [pending, 'pending']] as const) {
     for (const name of Object.keys(notes)) if (!all.includes(name)) refuse(`"${name}" in ${what} is not a component of this catalog. There is ${names(all)}`);
   }
+  for (const [name, schema] of Object.entries(document.$defs ?? {})) {
+    if (!IDENTIFIER.test(name) || USED.includes(name) || WRITTEN.some(suffix => name.endsWith(suffix) && all.includes(name.slice(0, -suffix.length)))) refuse(`"${name}" cannot be the name of a shared type: the generated types could not have it beside their own. Choose another`);
+    if (isObject(schema) && schema.default !== undefined) refuse(`the shared type "${name}" has a default, which nobody reads there. Give it where the type is used, beside the "$ref"`);
+  }
   const placeable = new Set(['Surface', ...BASIC_COMPONENTS, ...all]);
   for (const name of all) for (const limit of ['allowedParents', 'allowedChildren'] as const) {
     for (const other of limitOf(document.components[name], limit) ?? []) if (!placeable.has(other)) refuse(`${name}: ${limit} names "${other}", which is not a component of this catalog or of the Basic Catalog`, name);
@@ -62,6 +70,11 @@ export function readCatalog(declared: DeclaredCatalog, folder: string, model?: M
   const views = viewsIn(folder);
   try {
     const read = model ?? modelOf(document);
+    for (const { file, section, key, type } of read.definitions) {
+      if (file !== CATALOG_FILE) continue;
+      const component = section === 'components' ? key : undefined;
+      checkFields(read, type, message => refuse(component === undefined ? message : `${component}: ${message}`, component));
+    }
     return {
       id: document.catalogId, document, model: read,
       components: all.map(name => readComponent(name, document.components[name] ?? {}, drawing[name] ?? {}, read, own(at.components, name) ?? at.catalog, views, own(pending, name))),
@@ -80,6 +93,41 @@ function modelOf(document: CatalogDocument): Model {
   if (Object.keys(functions).length > 0) throw new SchemaError(`${CATALOG_FILE}#/functions`, 'a generated catalog has no functions of its own yet. Leave them out, and use those of the Basic Catalog');
   const { anyComponent: _, anyFunction: __, ...shared } = $defs;
   return readModel([...DOCUMENTS, { file: CATALOG_FILE, schema: { ...rest, $defs: shared }, sections: { components: COMPONENTS_SECTION } }], { composed: true, annotations: ANNOTATIONS, names: NAMES });
+}
+
+/** Names and defaults that the files could not hold, or would tell in two ways, wherever they stand in a type. */
+function checkFields(model: Model, type: Type, refuse: (message: string) => never): void {
+  const nameable = (name: string): void => {
+    if (name === '__proto__' || WHOLE_NUMBER.test(name)) refuse(`"${name}" cannot be the name of a setting or a field: such a key has a meaning of its own in JavaScript. Choose another`);
+  };
+  const visit = (each: Type): void => checkFields(model, each, refuse);
+  if (type.kind === 'array') visit(type.items);
+  if (type.kind === 'union') {
+    for (const { tags = [], type: member } of type.variants) { tags.forEach(nameable); visit(member); }
+    if (type.otherwise) visit(type.otherwise);
+  }
+  if (type.kind !== 'object') return;
+  if (type.rest) visit(type.rest);
+  for (const { name, type: held, default: fallback } of type.properties) {
+    nameable(name);
+    if (fallback !== undefined && formsOf(model, held).some(isBinding)) refuse(`"${name}" can be bound, and a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then`);
+    if (fallback !== undefined && !fits(model, held, fallback)) refuse(`the default ${JSON.stringify(fallback)} of "${name}" is not a value that it takes`);
+    visit(held);
+  }
+}
+
+/** Can a view get this value for a setting of this type? A list may be empty, which is what a view gets without being told. */
+function fits(model: Model, type: Type, value: unknown): boolean {
+  if (type.kind === 'ref') return type.name !== 'Child' && fits(model, model.type(type.name) ?? model.resolve(type), value);
+  switch (type.kind) {
+    case 'values': return type.values.some(each => each === value);
+    case 'boolean': return typeof value === 'boolean';
+    case 'string': return typeof value === 'string' && (type.pattern === undefined || new RegExp(type.pattern, 'u').test(value));
+    case 'integer': case 'number': return typeof value === 'number' && (type.kind === 'number' || Number.isInteger(value)) && value >= (type.minimum ?? -Infinity) && value <= (type.maximum ?? Infinity);
+    case 'array': return Array.isArray(value) && value.length === 0 && !type.minItems;
+    case 'union': return type.variants.some(variant => fits(model, variant.type, value));
+    default: return false;
+  }
 }
 
 type Views = (component: string) => { readonly file: string; exports(name: string): boolean } | undefined;
@@ -106,6 +154,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
   for (const each of [...Object.keys(described), ...Object.keys(state), ...Object.keys(derive).filter(target => !target.includes('.'))]) {
     if (RESERVED.includes(each) || each.startsWith('@') || (checks && Object.hasOwn(CHECKED, each))) refuse(`"${each}" is a name every component already has. Choose another`, own(derive, each)?.at);
     if (used.has(each)) refuse(`"${each}" is used twice among the settings, the state and the derived values. Choose another`, own(derive, each)?.at);
+    if (each.includes('.')) refuse(dotted(each));
     used.add(each);
   }
 
@@ -117,7 +166,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
     for (const field of model.properties({ kind: 'ref', name: `${name}Component` })) {
       if (field.name === 'id' || field.name === 'component' || field.name.startsWith('@')) continue; // the envelope's own
       const { type, bound, beside } = reader.value(field.type, field.name, false);
-      settings.push({ ...field, type, bound });
+      settings.push({ ...given(field, type), bound });
       for (const each of beside) {
         if (used.has(each.name)) refuse(`"${each.name}" is used twice among the settings, the state and the derived values. Choose another`);
         used.add(each.name);
@@ -169,6 +218,19 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
 
 /** What stands in the document for "not written here": a path or a call. */
 const BINDINGS = ['DataBinding', 'FunctionCall', 'IndexSystemFunction', 'CatalogFunctionCall'];
+const isBinding = (type: Type): boolean => type.kind === 'ref' && BINDINGS.includes(type.name);
+
+/** What a union can be, with a union inside it as its own members. A name is kept, because it says what a member is for. */
+function formsOf(model: Model, type: Type): Type[] {
+  if (isBinding(type)) return [type];
+  const resolved = model.resolve(type);
+  return resolved.kind === 'union' ? [...resolved.variants.map(variant => variant.type), ...(resolved.otherwise ? [resolved.otherwise] : [])].flatMap(member => formsOf(model, member)) : [type];
+}
+
+/** "rows.tone" is a field of a list's rows, in every part of a page that has names. */
+const dotted = (name: string): string => `"${name}" has a dot in it, which stands between a list and a field of its rows. Choose another name`;
+const isLiteral = (value: unknown): value is Literal => ['string', 'number', 'boolean'].includes(typeof value);
+const given = ({ default: fallback, ...field }: Property, type: Given): GivenField => ({ ...field, type, ...(isLiteral(fallback) && { default: fallback }) });
 interface Value { readonly type: Given; readonly bound: boolean; /** The fields of a second, object form. */ readonly beside: readonly GivenField[] }
 
 /** The document's types as a view gets their values: resolved, and brought to one declared type. */
@@ -177,6 +239,8 @@ class ValueReader {
   private readonly keys: Readonly<Record<string, string>>;
   private readonly keyed: Set<string>;
   private readonly refuse: (message: string) => never;
+  /** The shared types that are being read, from the outermost in. */
+  private readonly reading: string[] = [];
 
   /** `keyed` receives each list of objects that is met. */
   constructor(model: Model, keys: Readonly<Record<string, string>>, keyed: Set<string>, refuse: (message: string) => never) {
@@ -190,9 +254,19 @@ class ValueReader {
     const plain = (given: Given): Value => ({ type: given, bound: false, beside: [] });
     if (type.kind === 'ref' && (type.name === 'Child' || type.name === 'ChildList')) return plain({ kind: 'string', role: 'child' });
     if (type.kind === 'ref' && type.name === 'Action') return plain({ kind: 'boolean', role: 'action' });
+    if (type.kind === 'ref') {
+      const { name, urlContext } = type;
+      if (this.reading.includes(name)) return this.refuse(`"${path}" is of the shared type "${name}" and inside it, so it has no end and a view cannot draw it. Declare as many levels as are drawn, or mark the component browserOnly`);
+      this.reading.push(name);
+      const value = this.value(this.model.type(name) ?? this.model.resolve(type), path, loose || urlContext !== undefined);
+      this.reading.pop();
+      return value;
+    }
     const resolved = this.model.resolve(type);
     switch (resolved.kind) {
-      case 'string': case 'boolean': return plain({ kind: resolved.kind, loose });
+      // An address that the page does not allow is absent, also where the document requires one.
+      case 'string': return plain({ kind: 'string', loose: loose || resolved.urlContext !== undefined });
+      case 'boolean': return plain({ kind: 'boolean', loose });
       case 'integer': case 'number': return plain({ kind: 'number', loose });
       case 'values': {
         const kinds = new Set(resolved.values.map(value => typeof value));
@@ -203,8 +277,8 @@ class ValueReader {
       case 'object': if (resolved.properties.length > 0 || resolved.bases.length > 0) return plain({ kind: 'object', fields: this.fields(resolved, path, loose) }); break;
       case 'array': return plain(this.list(resolved.items, path, loose));
       case 'union': {
-        const forms = this.formsOf(resolved);
-        const literals = forms.filter(form => !(form.kind === 'ref' && BINDINGS.includes(form.name)));
+        const forms = formsOf(this.model, resolved);
+        const literals = forms.filter(form => !isBinding(form));
         const objects = literals.filter(form => this.model.resolve(form).kind === 'object');
         const [first, ...more] = literals.filter(form => !objects.includes(form));
         const [group, ...groups] = objects;
@@ -216,13 +290,6 @@ class ValueReader {
       }
     }
     return this.refuse(`"${path}" can hold any value or one of several shapes, so a view cannot draw it. Declare its shape, or mark the component browserOnly`);
-  }
-
-  /** What a union can be, with a union inside it as its own members. A name is kept, because it says what a member is for. */
-  private formsOf(type: Type): Type[] {
-    if (type.kind === 'ref' && BINDINGS.includes(type.name)) return [type];
-    const resolved = this.model.resolve(type);
-    return resolved.kind === 'union' ? [...resolved.variants.map(variant => variant.type), ...(resolved.otherwise ? [resolved.otherwise] : [])].flatMap(member => this.formsOf(member)) : [type];
   }
 
   private list(items: Type, path: string, loose: boolean): Given {
@@ -242,6 +309,9 @@ class ValueReader {
   }
 
   private fields(type: ObjectType, path: string, loose: boolean): GivenField[] {
-    return this.model.properties(type).map(field => ({ ...field, type: this.value(field.type, `${path}.${field.name}`, loose).type }));
+    return this.model.properties(type).map(field => {
+      if (field.name.includes('.')) this.refuse(dotted(field.name));
+      return given(field, this.value(field.type, `${path}.${field.name}`, loose).type);
+    });
   }
 }

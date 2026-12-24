@@ -75,22 +75,28 @@ const fieldsOf = ({ properties, required }: Settings, indent: string): { text: s
   about: about(schema),
 }));
 
-function component(name: string, schema: RawSchema): string {
+function component(name: string, schema: RawSchema, shared: Definitions): string {
   const { component: _, ...properties } = settingsOf(schema).properties;
   const placed = (limit: unknown, words: string): string[] => (Array.isArray(limit) ? [`${words}: ${limit.join(', ')}.`] : []);
   const head = [oneLine(schema.description), ...placed(schema.allowedParents, 'Sits only in'), ...placed(schema.allowedChildren, 'Holds only')].filter(text => text !== '').join(' ');
   const lines = fieldsOf({ properties, required: settingsOf(schema).required }, '  ').map(field => `  ${field.text}${comment(field.about)}\n`);
-  return `${head === '' ? '' : `// ${head}\n`}${name} {\n${lines.join('')}}\n${actions(schema, properties)}`;
+  return `${head === '' ? '' : `// ${head}\n`}${name} {\n${lines.join('')}}\n${actions(schema, properties, shared)}`;
+}
+
+type Definitions = Readonly<Record<string, RawSchema>>;
+/** Can the setting itself be bound? One with a field that can be is not, and has no path to name. */
+function isBound({ $ref, oneOf = [] }: RawSchema, shared: Definitions): boolean {
+  if ($ref?.startsWith('#/$defs/')) return isBound(shared[nameOf($ref)] ?? {}, shared);
+  return $ref === undefined ? oneOf.some(member => isBound(member, shared)) : /^(Dynamic\w+|DataBinding)$/.test(nameOf($ref));
 }
 
 /** The actions, which the standard's schema has no place for: the event's name, and what each part of its context carries. */
-function actions(schema: RawSchema, properties: Settings['properties']): string {
+function actions(schema: RawSchema, properties: Settings['properties'], shared: Definitions): string {
   const declared = (schema.metadata as { extensions?: { dev_getforma_actions?: { actions?: Record<string, { event: string; context?: Record<string, RawSchema & { setting?: string }> }> } } } | undefined)?.extensions?.dev_getforma_actions?.actions ?? {};
-  const isBound = (setting: string): boolean => /DataBinding|\/Dynamic/.test(JSON.stringify(properties[setting] ?? {}));
   return Object.entries(declared).map(([name, { event, context = {} }]) => {
     const parts = Object.entries(context).map(([part, value]) => {
       const { setting } = value;
-      const carried = setting === undefined ? `<${typeOf(value, '')}${about(value) === '' ? '' : `: ${about(value)}`}>` : isBound(setting) ? `{"@path": <the path "${setting}" is bound to>}` : `<the value of "${setting}">`;
+      const carried = setting === undefined ? `<${typeOf(value, '')}${about(value) === '' ? '' : `: ${about(value)}`}>` : isBound(properties[setting] ?? {}, shared) ? `{"@path": <the path "${setting}" is bound to>}` : `<the value of "${setting}">`;
       return `${JSON.stringify(part)}: ${carried}`;
     });
     return `// Write "${name}" as {"event": {"name": ${JSON.stringify(event)}${parts.length > 0 ? `, "context": {${parts.join(', ')}}` : ''}}}.\n`;
@@ -141,6 +147,6 @@ ${used.includes('Child') ? 'type Child = ComponentId  // The id of one other com
 ## Components
 Written as {"id": ComponentId, "component": "<name>", …settings}.
 
-${Object.entries(components).map(([name, schema]) => component(name, schema)).join('\n')}
+${Object.entries(components).map(([name, schema]) => component(name, schema, own)).join('\n')}
 ${callable.length > 0 ? `## Functions\nWritten as {"@call": "<name>", "args": {…}}.\n\n${callable.map(([name, schema]) => functionLine(name, schema)).join('')}` : 'This catalog has no functions.\n'}${typeof instructions === 'string' ? `\n## Instructions of this catalog\n${instructions.trim()}\n` : ''}`;
 }

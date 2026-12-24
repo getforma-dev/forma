@@ -62,7 +62,8 @@ export const tableId = (nodes: readonly CheckNode[]): string => createHash('sha2
  *
  * `marks` puts a role on nodes, for a reader that walks a component's settings:
  * `{ roles: { [definition]: role }, bound: definition, role }`, where a union
- * with the `bound` definition as a member gets the second.
+ * with the `bound` definition as a member gets the second. A text that is an
+ * address is marked with what it is used for, wherever it stands.
  */
 export function buildChecks(model: Model, roots: readonly string[], { extend = [], marks }: { readonly extend?: readonly string[] | undefined; readonly marks?: Marks | undefined } = {}): CheckTable {
   const nodes: Slot[] = [];
@@ -86,9 +87,8 @@ export function buildChecks(model: Model, roots: readonly string[], { extend = [
 
   const add = (node: Slot): number => nodes.push(node) - 1;
   const of = (type: Type): number => {
-    if (type.kind !== 'ref') return add(build(type));
-    if (type.urlContext === undefined || marks === undefined) return ofDefinition(type.name);
-    return add({ ...build(model.resolve(type)), urlContext: type.urlContext });
+    const { alias, ...node } = build(type);
+    return alias ?? add(node);
   };
   // The checkers choose a member of a union by JSON type from the member's own type, so it is said even where it shows.
   const typed = (type: Type): number => {
@@ -108,10 +108,10 @@ export function buildChecks(model: Model, roots: readonly string[], { extend = [
 
   function build(type: Type): Slot {
     switch (type.kind) {
-      case 'ref': return { alias: ofDefinition(type.name) };
+      case 'ref': return type.urlContext === undefined || marks === undefined ? { alias: ofDefinition(type.name) } : { ...build(model.resolve(type)), urlContext: type.urlContext };
       case 'any': return type.nonNull ? { nonNull: true } : {};
       case 'values': return { values: type.values };
-      case 'string': return type.pattern === undefined ? { type: 'string' } : { type: 'string', pattern: type.pattern };
+      case 'string': return { type: 'string', ...(type.pattern !== undefined && { pattern: type.pattern }), ...(type.urlContext !== undefined && marks !== undefined && { urlContext: type.urlContext }) };
       case 'boolean': return { type: 'boolean' };
       case 'integer':
       case 'number': {

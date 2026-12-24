@@ -16,9 +16,9 @@ export function bundlePage(contents: string, options: BuildOptions = {}, folder 
 }
 
 type Page = Pick<typeof import('../fixtures/reports/generated/page.ts'), 'parts' | 'catalog'>;
-/** The generated page of the example, run. Its views are not drawn: they only have to be there. */
-export async function loadPage(): Promise<Page> {
-  const code = bundlePage("export { parts, catalog } from './generated/page';", { external: ['*.json'], platform: 'node', alias: { '@getforma/core': resolve(__dirname, '../../../core/dist/index.js'), '@getforma/a2ui': CONTRACT } });
+/** The generated page of the example, or of the catalog in `folder`, run. Its views are not drawn: they only have to be there. */
+export async function loadPage(folder = REPORTS): Promise<Page> {
+  const code = bundlePage("export { parts, catalog } from './generated/page';", { external: ['*.json'], platform: 'node', alias: { '@getforma/core': resolve(__dirname, '../../../core/dist/index.js'), '@getforma/a2ui': CONTRACT } }, folder);
   return await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`) as Page;
 }
 export const GENERATED = join(REPORTS, 'generated');

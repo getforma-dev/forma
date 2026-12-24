@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { emitCatalog, writeCatalog } from '../../src/build/index.ts';
-import { date, dateTime, defineCatalog, defineComponent, listOf, named, number, object, optional, rows, string } from '../../src/define.ts';
+import {
+  action, bound, choice, date, dateTime, defineCatalog, defineComponent, keyIn, listOf, media, named, number, object, optional, rows, string, when, type Component,
+} from '../../src/define.ts';
 import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../../src/generated/schema.js';
-import { extendSchema, type Parts } from '../../src/index.js';
+import { extendSchema, type CatalogParts, type Parts } from '../../src/index.js';
 import reports from '../fixtures/reports/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
 import { declare, REPORTS, type Edit } from './support.ts';
@@ -134,4 +136,85 @@ it('what a model gets wrong when it is not told is told, however deep it stands'
     }  // How big.
   }[]  // The visits.
 `);
+});
+
+/** The files and the page of a catalog with one component, Sample. */
+async function sample(component: Component): Promise<{ text: (file: string) => string; page: CatalogParts }> {
+  const folder = mkdtempSync(join(tmpdir(), 'forma-a2ui-sample-'));
+  try {
+    writeFileSync(join(folder, 'Sample.ts'), 'export const Sample = () => null;\n');
+    writeCatalog(defineCatalog({ catalogId: 'https://example.com/v1', title: 'Sample', description: 'One.', components: { Sample: component } }), folder);
+    const files = new Map(FILES.map(file => [file, readFileSync(join(folder, 'generated', file), 'utf8')]));
+    return { text: file => files.get(file) ?? '', page: (await loadPage(folder)).parts };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+it("the page's table marks every address, however it is declared, and nothing else", async () => {
+  const Picture = named('Picture', media, 'A picture.');
+  const { page, text } = await sample(defineComponent({
+    description: 'Pictures.',
+    props: {
+      plain: [media, 'One.'], given: [bound(media), 'One.'], shared: Picture, sharedBound: named('Given', bound(media), 'One.'), boundShared: [bound(Picture), 'One.'],
+      list: [listOf(media), 'Some.'], boundList: [bound(listOf(media)), 'Some.'], sharedList: [listOf(Picture), 'Some.'],
+      inside: [object({ src: [media, 'One.'], alt: [string, 'Words.'] }), 'One.'],
+      cards: [rows('id', { id: [string, 'A name.'], src: [media, 'One.'], given: [bound(media), 'One.'], shared: Picture }), 'Some.'],
+      boundCards: [bound(rows('id', { id: [string, 'A name.'], src: [optional(media), 'One.'], more: [optional(listOf(media)), 'Some.'] })), 'Some.'],
+      words: [string, 'Words.'], boundWords: [bound(string), 'Words.'], wordList: [listOf(string), 'Words.'],
+    },
+  }));
+  const marked = new Set<string>();
+  const walk = (at: number, path: string): void => {
+    const { p = {}, i, u = [], w } = page.schema[at] ?? {};
+    if (w !== undefined) marked.add(`${path} ${w}`);
+    for (const [name, held] of Object.entries(p)) if (typeof held === 'number' && !name.startsWith('@')) walk(held, path === '' ? name : `${path}.${name}`);
+    for (const each of i === undefined ? u : [i, ...u]) walk(each, path);
+  };
+  walk(page.components.Sample?.at ?? -1, '');
+  expect([...marked].sort()).toEqual([
+    'plain', 'given', 'shared', 'sharedBound', 'boundShared', 'list', 'boundList', 'sharedList', 'inside.src', 'cards.src', 'cards.given', 'cards.shared', 'boundCards.src', 'boundCards.more',
+  ].map(path => `${path} media`).sort());
+  // The page may refuse an address, so a view must expect none, also where the agent must send one.
+  for (const line of ['  plain?: string;', '  shared?: string;', '  list: string[];', '  inside: { src?: string; alt: string };', '  words: string;']) expect(text('types.ts')).toContain(`${line}\n`);
+});
+
+it('a default of a shared type reaches the document, the page, the types and the model', async () => {
+  const Tone = named('Tone', choice('good', 'bad'), 'What it means.');
+  const { page, text } = await sample(defineComponent({ description: 'One.', props: { tone: optional(Tone, 'bad'), other: Tone, open: optional(Tone) } }));
+  expect((JSON.parse(text('catalog.json')) as { components: object }).components).toMatchObject({ Sample: { properties: { tone: { $ref: '#/$defs/Tone', default: 'bad' } }, required: ['component', 'other'] } });
+  expect((page.components.Sample as Parts<never>).defaults).toEqual({ tone: 'bad' });
+  expect(text('types.ts')).toContain("  tone: 'good' | 'bad';\n");
+  expect(text('types.ts')).toContain("  open?: 'good' | 'bad';\n");
+  expect(text('instructions.md')).toContain('  tone?: Tone = "bad"\n  other: Tone\n  open?: Tone\n');
+});
+
+it("an action's context asks for a path exactly where the setting itself can be bound", async () => {
+  const { text } = await sample(defineComponent({
+    description: 'One.',
+    props: {
+      shared: named('Chosen', bound(string), 'One.'), day: [bound(date), 'A day.'], filter: [object({ word: [bound(string), 'A word.'] }), 'A filter.'], fixed: named('Fixed', string, 'One.'),
+      go: [action('go', { shared: 'shared', day: 'day', filter: 'filter', fixed: 'fixed' }), 'Goes.'],
+    },
+  }));
+  expect(text('instructions.md')).toContain('"context": {"shared": {"@path": <the path "shared" is bound to>}, "day": {"@path": <the path "day" is bound to>}, "filter": <the value of "filter">, "fixed": <the value of "fixed">}');
+});
+
+it('a state that names no row counts as its first value, and a rule over what can be absent can be absent', async () => {
+  const { page, text } = await sample(defineComponent({
+    description: 'One.',
+    props: {
+      steps: [rows('id', { id: [string, 'A name.'] }), 'The steps.'],
+      size: [optional(choice('small', 'large')), 'How big.'], fixed: [optional(choice('small', 'large'), 'small'), 'How big.'],
+    },
+    state: { open: 'a' },
+    derive: { 'steps.current': keyIn('open'), width: when('size', { small: 1, large: 2 }), height: when('fixed', { small: 1, large: 2 }) },
+  }));
+  const rules = (page.components.Sample as Parts<never>).derive as Rules;
+  const steps = [{ id: 'a' }, { id: 'b' }];
+  const current = (open: string): unknown[] => steps.map(step => rules['steps.current']?.({ open, steps }, step));
+  expect([current('a'), current('b'), current('gone')]).toEqual([[true, false], [false, true], [true, false]]);
+  expect([rules.width?.({ size: 'small' }), rules.width?.({ size: 'large' }), rules.width?.({})]).toEqual([1, 2, undefined]);
+  expect(text('types.ts')).toContain('  width?: number;\n');
+  expect(text('types.ts')).toContain('  height: number;\n');
 });
