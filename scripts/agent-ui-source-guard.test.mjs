@@ -1,7 +1,8 @@
 // What an agent sends reaches a page through @getforma/ag-ui and @getforma/a2ui, so
 // neither package may hold a way to turn a string into markup or code. The source and
 // the production bundles are parsed, not searched: a comment or a longer name that
-// mentions a sink is not a finding, and a property reached through brackets is.
+// mentions a sink is not a finding, and a property reached through brackets is. A name
+// put together at run time, or a method kept in a variable first, is beyond a parser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,11 +18,20 @@ const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'set
 /** Exports of @getforma/core that parse an HTML string, under names too common to refuse everywhere. */
 const CORE_HTML_IMPORTS = new Set(['template', 'templateMany']);
 
+/** The last name in the expression a member is read from: `ownerDocument` for `node.ownerDocument!`. */
+function receiverName(node) {
+  while (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) node = node.expression;
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  return ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : '';
+}
+
 /** Every use of a refused construct in one file, as `rule: text`. */
 function violations(code, fileName = 'source.ts') {
   const found = [];
   const report = (rule, node) => found.push(`${rule}: ${node.getText().slice(0, 60)}`);
   const literal = node => node && ts.isStringLiteralLike(node) ? node.text : undefined;
+  const writesDocument = (node, member) => /^write(ln)?$/.test(member) && /doc(ument)?$/i.test(receiverName(node.expression));
   const visit = node => {
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
@@ -31,17 +41,20 @@ function violations(code, fileName = 'source.ts') {
       if (node.text === 'console') report('console', parent);
     } else if (ts.isElementAccessExpression(node)) {
       const name = literal(node.argumentExpression);
-      if (HTML_SINKS.has(name)) report('HTML sink', node);
+      if (HTML_SINKS.has(name) || writesDocument(node, name)) report('HTML sink', node);
       if (name === 'eval') report('eval', node);
       if (name === 'Function') report('Function constructor', node);
       if (name === 'console') report('console', node);
     } else if (ts.isPropertyAssignment(node)) {
       if (HTML_SINKS.has(literal(node.name))) report('HTML sink', node);
+    } else if (ts.isComputedPropertyName(node)) {
+      if (HTML_SINKS.has(literal(node.expression))) report('HTML sink', node.parent);
     } else if (ts.isPropertyAccessExpression(node)) {
-      if (/^write(ln)?$/.test(node.name.text) && /(^|\.)document$/.test(node.expression.getText())) report('HTML sink', node);
+      if (writesDocument(node, node.name.text)) report('HTML sink', node);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression.getText().split('.').at(-1);
       if (/^set(Attribute|AttributeNS|Attr)$/.test(callee) && node.arguments.some(argument => HTML_SINKS.has(literal(argument)))) report('HTML sink', node);
+      if (/(^|\.)(Reflect\.(get|set|defineProperty)|Object\.defineProperty)$/.test(node.expression.getText()) && HTML_SINKS.has(literal(node.arguments[1]))) report('HTML sink', node);
       if (/^set(Timeout|Interval)$/.test(callee) && literal(node.arguments[0]) !== undefined) report('eval', node);
     } else if (ts.isImportDeclaration(node) && literal(node.moduleSpecifier)?.startsWith('@getforma/core')) {
       const names = node.importClause?.namedBindings;
@@ -110,6 +123,8 @@ test('each source rule goes red on the construct it refuses and stays quiet on i
   const red = {
     'HTML sink': ['node.innerHTML = text;', 'node["outerHTML"] = text;', 'node.insertAdjacentHTML("beforeend", text);', 'const { innerHTML } = node;',
       'import { setHTMLUnsafe } from "@getforma/core";', 'import { template as t } from "@getforma/core";', 'document.write(text);', 'window.document.writeln(text);',
+      'node.ownerDocument.write(text);', 'node.ownerDocument!.write(text);', 'document["write"](text);', 'frame["contentDocument"].write(text);', 'const draw = (doc: Document) => doc.write(text);',
+      'Reflect.set(node, "innerHTML", text);', 'Object.defineProperty(node, "innerHTML", { value: text });', '({ ["innerHTML"]: text });', 'const { ["innerHTML"]: markup } = node;',
       'h("div", { dangerouslySetInnerHTML: { __html: text } });', 'h("iframe", { "srcdoc": text });', 'frame.setAttribute("srcdoc", text);', 'new DOMParser().parseFromString(text, "text/html");'],
     eval: ['eval(text);', '(0, eval)(text);', 'globalThis["eval"](text);', 'setTimeout("run()", 1);'],
     'Function constructor': ['new Function(text);', 'Function("return 1")();', 'const Make = globalThis.Function;', 'const Make = Function;'],
@@ -120,7 +135,7 @@ test('each source rule goes red on the construct it refuses and stays quiet on i
     const found = violations(code);
     assert(found.length > 0 && found.every(each => each.startsWith(`${rule}:`)), `${code} -> ${JSON.stringify(found)}`);
   }
-  for (const code of ['// node.innerHTML = eval(text)\nnode.textContent = text;', 'const refused = new Set(["innerHTML", "srcdoc"]);', 'stream.write(text);', 'let f: Function; f instanceof Function;',
+  for (const code of ['// node.innerHTML = eval(text)\nnode.textContent = text;', 'const refused = new Set(["innerHTML", "srcdoc"]);', 'stream.write(text);', 'stream["write"](text);', 'Reflect.set(node, "title", "innerHTML");', '({ ["title"]: text });', 'let f: Function; f instanceof Function;',
     'const template = component.template;', 'const evaluate = 1; const url = "https://example.com/javascript";', 'setTimeout(() => run(), 1);', 'node.setAttribute("title", "innerHTML is refused");'])
     assert.deepEqual(violations(code), [], code);
 });
