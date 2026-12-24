@@ -71,7 +71,7 @@ look of its own can:
 | `a2ui-surface-notice` | The sentence in the frame, under what the agent drew, when a part of a surface is missing. It is there and empty before |
 | `a2ui-status`, `a2ui-status-text` | What `renderStatuses` draws, and its sentence. It holds an `a2ui-placeholder` while a surface is being made, and is there and empty when it has nothing to say |
 | `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
-| `[inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
+| `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
 | `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
 
 **If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
@@ -187,6 +187,7 @@ renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(stat
 | `messages` | Every word that the package says by itself. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
 | Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
 | One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
+| The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. If you add elements of your own to that element, give the status one of its own, under it |
 | A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
 
 ## For a person who does not see the page
