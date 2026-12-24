@@ -36,6 +36,8 @@ jobs:
           toolchain: stable
       - name: Install the locked test tools
         run: npm ci --ignore-scripts
+      - name: Build what the gates import
+        run: npm run build -w packages/core
       - name: Fetch the locked crates, because the rehearsal has no network
         run: cargo fetch --locked
       - name: Compare with each default branch and newest tag, and rehearse what is newer

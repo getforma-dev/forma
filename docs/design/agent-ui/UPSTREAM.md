@@ -7,7 +7,7 @@ A2UI and AG-UI go on changing. This page is what to do when they did (FORMA-538)
 Each Monday a [workflow](../../../.github/workflows/agent-ui-upstream.yml) compares both standards with our pins and updates one issue, "Agent UI standards: upstream report". When something is newer, it also rehearses the update in a copy of this repository, and the top of the report says what it would do to us. To see the same at any time (about a minute):
 
 ```sh
-npm ci --ignore-scripts && cargo fetch --locked
+npm ci --ignore-scripts && npm run build -w packages/core && cargo fetch --locked
 node scripts/agent-ui-sync.mjs a2ui --rehearse        # or: ag-ui. A commit, tag or branch may follow the name
 ```
 
@@ -65,7 +65,7 @@ node scripts/a2ui-upstream-verdicts.mjs                        # asks @a2ui/web_
 ## 5. Check, and open the pull request
 
 ```sh
-npm run build -w packages/ag-ui -w packages/a2ui && npm run typecheck -w packages/ag-ui -w packages/a2ui
+npm run build && npm run typecheck -w packages/ag-ui -w packages/a2ui
 npm test -w packages/ag-ui -w packages/a2ui                    # gates G1 and G2, the halves in the browser's language
 cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features
 node --test scripts/agent-ui-*.test.mjs && node scripts/agent-ui-size.mjs

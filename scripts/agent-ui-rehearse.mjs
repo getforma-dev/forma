@@ -16,7 +16,7 @@
  * Verified by: scripts/agent-ui-sync.test.mjs > "the report names the cases that are new, those that now fail and the types that changed"
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,11 +51,13 @@ const STANDARDS = {
 const LIMIT_MS = 300_000;
 const LONGEST_OUTPUT = 8 * 1024 * 1024;
 
+/** What a child may know of the job it runs in: where the tools are, and no token, no file of the runner and no path it could write a result to. */
+export const environmentOf = env => Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'CARGO_HOME', 'RUSTUP_HOME', 'RUSTUP_TOOLCHAIN'].flatMap(name => (env[name] === undefined ? [] : [[name, env[name]]])));
+
 /** Runs one of our commands. A child that hangs or floods is ended with everything it started. */
 function run({ folder, command, args }, root) {
-  const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'CARGO_HOME', 'RUSTUP_HOME', 'RUSTUP_TOOLCHAIN'].flatMap(name => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
   return new Promise(done => {
-    const child = spawn(command, args, { cwd: join(root, folder), env: { ...env, CARGO_TARGET_DIR: join(root, 'target'), CARGO_TERM_COLOR: 'never', NO_COLOR: '1' }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd: join(root, folder), env: { ...environmentOf(process.env), CARGO_TARGET_DIR: join(root, 'target'), CARGO_TERM_COLOR: 'never', NO_COLOR: '1' }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     let ended;
     const end = why => { ended ??= why; try { process.kill(-child.pid, 'SIGKILL'); } catch { /* it has ended */ } };
@@ -64,7 +66,11 @@ function run({ folder, command, args }, root) {
       stream.setEncoding('utf8').on('data', text => { output += text; if (output.length > LONGEST_OUTPUT) end('more output than anyone can read'); });
     }
     child.on('error', error => { ended ??= error.message; });
-    child.on('close', status => { clearTimeout(timer); done({ passed: status === 0 && ended === undefined, output, ended }); });
+    child.on('close', status => {
+      clearTimeout(timer);
+      // Where the copy stands says nothing to a reader.
+      done({ passed: status === 0 && ended === undefined, output: output.replaceAll(`${realpathSync(root)}/`, '').replaceAll(`${root}/`, ''), ended });
+    });
   });
 }
 
@@ -76,11 +82,14 @@ export function reasonIn({ output, ended }) {
   return said.replace(/^(::error::|Error: |error: )/, '');
 }
 
+/** A gate prints the name of a case on one line, whatever upstream put in it. */
+const oneLine = name => name.replace(/\s+/g, ' ');
+
 /**
  * What a gate printed: the counts, each case that fails with its reason, and whatever else stops it.
- * A gate that printed no counts did not get that far, and `stopped` says why.
+ * A gate that printed no counts did not get that far, and `stopped` says why. `suite` is put before a case that is named alone.
  */
-export function readGate(result) {
+export function readGate(result, suite) {
   const lines = result.output.split('\n');
   // The first such line is the gate's own. The name of a case can only come after it.
   const counts = lines.map(line => /^G\d \([\w-]+\) \w+: (\d+ passed, \d+ failed, .+)$/.exec(line)?.[1]).find(Boolean);
@@ -90,13 +99,14 @@ export function readGate(result) {
   const failed = new Map();
   const others = [];
   for (const problem of after('  STOPS THE GATE ')) {
-    const [, name, why] = /^(.+?): failed(?:: (.*))?$/.exec(problem) ?? [];
-    if (name !== undefined) failed.set(name, why ?? reasons.find(reason => reason.startsWith(`${name}: `))?.slice(name.length + 2) ?? '');
+    // Three of the gates end the line there. The producer's goes on with the reason.
+    const [, name, why] = /^(.+): failed$/.exec(problem) ?? /^(.+?): failed: (.*)$/.exec(problem) ?? [];
+    if (name !== undefined) failed.set(oneLine(suite === undefined || name.includes(' > ') ? name : `${suite} > ${name}`), why ?? reasons.find(reason => reason.startsWith(`${name}: `))?.slice(name.length + 2) ?? '');
     // The counts are off because a case failed. That is no second finding.
     else if (!problem.startsWith('counts: ')) others.push(problem);
   }
-  const wrongCounts = !result.passed && failed.size + others.length === 0;
-  return { counts, failed, others: wrongCounts ? ['the counts are not those of CONFORMANCE.md'] : others };
+  if (!result.passed && failed.size + others.length === 0) others.push('the counts are not those of CONFORMANCE.md');
+  return { counts, failed, others };
 }
 
 const DECLARATION = /^export (?:interface|type) ([\p{ID_Continue}$]+)/u;
@@ -166,13 +176,19 @@ function copyRepository(root) {
   symlinkSync(join(REPOSITORY, 'node_modules'), join(root, 'node_modules'), 'dir');
 }
 
+/** The producer has one suite, and its gate names a case without it. */
+function onlySuite(root, side) {
+  const suites = Object.keys(JSON.parse(readFileSync(join(root, 'docs/design/agent-ui/conformance.json'), 'utf8')).sides[side]);
+  return suites.length === 1 ? suites[0] : undefined;
+}
+
 /** The halves of the gate and the type check. The half in Node comes last and alone, because some of its cases measure time. */
 async function runGates({ gates, types: check }, root) {
   const results = new Map();
   const [errors] = await Promise.all([run(check, root), ...Object.entries(gates).filter(([, { command }]) => command === 'cargo').map(async ([side, each]) => { results.set(side, await run(each, root)); })]);
   for (const [side, each] of Object.entries(gates)) if (!results.has(side)) results.set(side, await run(each, root));
   return {
-    sides: Object.keys(gates).map(side => ({ side, ...readGate(results.get(side)) })),
+    sides: Object.keys(gates).map(side => ({ side, ...readGate(results.get(side), onlySuite(root, side)) })),
     typeErrors: errors.ended !== undefined ? [errors.ended] : errors.output.split('\n').filter(line => /^[^\s(].*: error TS\d+: /.test(line)),
   };
 }
@@ -222,8 +238,9 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
   const outcomeOf = (side, suite, name) => {
     const half = after.sides.find(other => other.side === side);
     if (half === undefined || half.stopped !== undefined) return 'not run here';
-    // The producer has one suite and names a case without it.
-    return half.failed.has(`${suite} > ${name}`) || half.failed.has(name) ? 'fails' : 'passes';
+    if (half.failed.has(oneLine(`${suite} > ${name}`))) return 'fails';
+    // A name that cannot be found again must not read as a pass.
+    return half.counts.includes(` ${half.failed.size} failed,`) ? 'passes' : 'not known, because not every failure could be read';
   };
   return {
     refused,

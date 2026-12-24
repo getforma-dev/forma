@@ -74,7 +74,7 @@ function verdict(run) {
 const NORMATIVE = /^(specification|docs\/spec|catalogs|spec)\//;
 const toRead = run => (run.text ?? []).filter(({ path, sections }) => NORMATIVE.test(path) && sections.length > 0);
 
-/** A case as the gates name it: its suite, ` > ` and its name. The producer has one suite and leaves it out. */
+/** A case as the gates name it: its suite, ` > ` and its name. */
 function named(name) {
   const at = name.indexOf(' > ');
   return at === -1 ? code(name) : `${code(name.slice(at + 3))} in ${code(name.slice(0, at))}`;
@@ -132,7 +132,7 @@ function impact(run, limit) {
     const names = typeNames(rehearsal);
     if (names.length > 0) lines.push(`- Generated types: ${shorten(names, Math.min(limit, AT_THE_TOP), 'in the details below').join(', ')}.`);
     if (rehearsal.newCases.length > 0) lines.push(`- New cases: ${rehearsal.newCases.length}. The details say what each side does with them.`);
-  } else if (rehearsal?.failed !== undefined) lines.push(`- What it does to us is not known: ${code(rehearsal.failed)}.`);
+  } else if (rehearsal?.failed !== undefined) lines.push(`- What it does to us is not known: ${code(rehearsal.failed, 240)}.`);
   else if (rehearsal?.sameAs !== undefined) return undefined;
   const texts = toRead(run).map(({ path, sections }) => `${shorten(sections.map(code), Math.min(limit, AT_THE_TOP)).join(', ')} in ${code(path)}`);
   if (texts.length > 0) lines.push(nested(['Read what the text says now. No case may cover it', texts]));

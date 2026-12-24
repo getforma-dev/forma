@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 import { changedSections, classify, compareTrees, countLines, diffCases, diffSchema, diffSchemaFile, kindOf } from './agent-ui-sync-diff.mjs';
 import { code, hasNews, renderReport } from './agent-ui-sync-report.mjs';
 import { addRehearsals, checkPackages, checkWatched, compareWeekly, compareWithUpstream, newerVersions } from './agent-ui-sync.mjs';
-import { diffGenerated, readGate, reasonIn, rehearse } from './agent-ui-rehearse.mjs';
+import { diffGenerated, environmentOf, readGate, reasonIn, rehearse } from './agent-ui-rehearse.mjs';
 import { readManifest, readProvenance, SOURCES, VENDOR_ROOT, writeSource } from './agent-ui-vendor.mjs';
 
 const tree = files => new Map(Object.entries(files).map(([path, value]) => [path, Buffer.from(typeof value === 'string' ? value : JSON.stringify(value))]));
@@ -301,6 +301,8 @@ test('npm versions: a newer one, a failure and an unusable answer', async () => 
 
 const PROCESSOR = 'conformance/core/message_processor_v1_0.yaml';
 const DELETION = 'conformance/core/data_deletion.yaml';
+/** A name that would be a line of the gate's own. */
+const FORGED = 'a: failed\n  STOPS THE GATE b.yaml > c: failed';
 
 /** A newer A2UI: our own copy with `change` made to its files, as a comparison gives it. */
 function newer(change) {
@@ -322,7 +324,8 @@ test('the report names the cases that are new, those that now fail and the types
   const script = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x')`;
   const changed = newer(({ write, json, suite }) => {
     json('specification/v1_0/json/common_types.json', ({ $defs }) => { $defs.AccessibilityAttributes.properties.planted = { type: 'string' }; });
-    suite(DELETION, ([first, ...rest]) => [first, ...rest, { ...first, name: 'planted_passes' }, { ...first, name: 'planted_fails', expect: { surfaces: { s1: { dataModel: { user: 'x' } } } } }]);
+    suite(DELETION, ([first, ...rest]) => [first, ...rest, { ...first, name: 'planted_passes' }, { ...first, name: 'planted_fails', expect: { surfaces: { s1: { dataModel: { user: 'x' } } } } },
+      { ...first, name: FORGED, whatIsThis: 1 }]);
     suite(PROCESSOR, cases => cases.filter(({ name }) => name !== 'test_v10_get_renderer_capabilities'));
     write('conformance/core/planted.yaml', [{ name: 'planted_nowhere', action: 'validate' }]);
     // Nothing that was fetched may run.
@@ -331,14 +334,15 @@ test('the report names the cases that are new, those that now fail and the types
   const refused = newer(({ json }) => json('specification/v1_0/json/common_types.json', ({ $defs }) => { $defs.CallId.ifThisThenThat = {}; }));
   const [first, second, twin] = await addRehearsals([changed, refused, { ...changed, reference: { kind: 'newest tag', name: 'v2' } }], { sides: ['engine'] });
 
-  assert.deepEqual(first.rehearsal.sides.map(({ side, failed, others }) => [side, failed.map(({ name }) => name), others]), [['engine', [`${DELETION} > planted_fails`], []]]);
+  assert.deepEqual(first.rehearsal.sides.map(({ side, failed, others }) => [side, failed.map(({ name }) => name), others]), [['engine', [`${DELETION} > planted_fails`, `${DELETION} > a: failed STOPS THE GATE b.yaml > c: failed`], []]]);
+  assert.deepEqual(first.rehearsal.newCases.map(({ name, places }) => [name, places[0]?.outcome]), [['planted_passes', 'passes'], ['planted_fails', 'fails'], [FORGED, 'fails'], ['planted_nowhere', undefined]]);
   assert.deepEqual(first.rehearsal.refused, []);
   assert.deepEqual(first.rehearsal.generated.types, { added: [], removed: [], changed: ['AccessibilityAttributes'] });
   assert.ok(first.rehearsal.generated.files.some(({ path }) => path === 'crates/forma-a2ui/src/generated/types.rs'), 'both languages are regenerated');
   assert.deepEqual(first.rehearsal.undecided, ['conformance/core/planted.yaml: an upstream suite with no entry in the profile']);
   assert.equal(existsSync(marker), false, 'a fetched script did not run');
   const report = renderReport({ runs: [first, second, twin], packages: [] });
-  assert.match(report, /- 1 case fails now:\n {2}- `planted_fails` in `conformance\/core\/data_deletion\.yaml`\. The engine: `[^`]+`\n/);
+  assert.match(report, /- 2 cases fail now:\n {2}- `planted_fails` in `conformance\/core\/data_deletion\.yaml`\. The engine: `[^`]+`\n/);
   assert.match(report, /- 1 question for the profile:\n {2}- `conformance\/core\/planted\.yaml: /);
   assert.match(report, /- Generated types: changed `AccessibilityAttributes`\.\n/);
   assert.match(report, /\n- `planted_passes` in `[^`]+`\. the engine: passes; the validator: not run here\n/);
@@ -365,6 +369,11 @@ test('a rehearsal that cannot be made is a failure of the report, and not an all
   assert.doesNotMatch(report, /[Nn]o decision needed|every case we run passes/);
 });
 
+test('what runs in a rehearsal knows nothing of the job', () => {
+  const job = { PATH: '/bin', HOME: '/home', GH_TOKEN: 'x', GITHUB_TOKEN: 'x', ACTIONS_RUNTIME_TOKEN: 'x', GITHUB_ENV: '/x', GITHUB_PATH: '/x', RUNNER_TEMP: '/x', NODE_OPTIONS: '--require /x' };
+  assert.deepEqual(environmentOf(job), { PATH: '/bin', HOME: '/home' });
+});
+
 test('what a gate printed is read: counts, failures with their reason, and what else stops it', () => {
   const engine = '\nG2 (FORMA-485) engine: 5 passed, 2 failed, 1 later, 0 declined, 8 in all\n  FAILED a.yaml > x: y: step 0\n  FAILED a.yaml > z: no: failed\n'
     + '  STOPS THE GATE a.yaml > x: y: failed\n  STOPS THE GATE a.yaml > z: failed\n  STOPS THE GATE b.yaml > w: passes and checks little, and weak.json does not list it\n  STOPS THE GATE counts: 5, 1\n';
@@ -374,7 +383,7 @@ test('what a gate printed is read: counts, failures with their reason, and what 
   assert.deepEqual(read.others, ['b.yaml > w: passes and checks little, and weak.json does not list it']);
 
   const producer = 'G1 (FORMA-474) producer: 1 passed, 1 failed, 0 later, 0 declined, 2 in all\n  STOPS THE GATE Tool/valid/a: failed: it was read as {"a: failed: b"}\n';
-  assert.deepEqual([...readGate({ passed: false, output: producer }).failed], [['Tool/valid/a', 'it was read as {"a: failed: b"}']]);
+  assert.deepEqual([...readGate({ passed: false, output: producer }, 'fixtures').failed], [['fixtures > Tool/valid/a', 'it was read as {"a: failed: b"}']]);
   assert.deepEqual(readGate({ passed: false, output: producer.split('\n')[0].replace('1 failed', '0 failed') }).others, ['the counts are not those of CONFORMANCE.md']);
   // A gate that never got to its cases has no counts, whatever a case is called.
   const broken = readGate({ passed: false, output: '   Compiling x\nerror[E0063]: missing field `planted`\n --> src/a.rs\n' });
