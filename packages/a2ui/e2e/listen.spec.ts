@@ -1,0 +1,41 @@
+// The page that a person goes through with a screen reader does what docs/design/agent-ui/A11Y-CHECK.md says of it.
+import { expect, test } from '@playwright/test';
+import { audit, toldOf } from './support/accessibility.js';
+import { assertBuilt, open } from './support/page.js';
+
+test.beforeAll(assertBuilt);
+
+test('each step of the manual check finds what it names', async ({ page }) => {
+  const problems: string[] = [];
+  await open(page, 'listen.ts', problems);
+  await page.clock.install();
+  const press = async (name: string): Promise<void> => { await page.getByRole('button', { name }).click(); };
+  expect(await toldOf(page, '[data-a2ui-id=name] input')).toMatchObject({ name: 'Your name', description: 'As it is in your passport. Enter your name.' });
+  expect(await toldOf(page, '[data-a2ui-id=send]')).toMatchObject({ name: 'Send', description: 'Accept the terms first.' });
+  expect((await audit(page)).violations).toEqual([]);
+
+  await page.getByRole('searchbox', { name: 'City' }).fill('ber');
+  await page.clock.runFor(1_000);
+  await expect(page.locator('.a2ui-count')).toHaveText('2 of 12');
+
+  await press('Paint everything again in 5 seconds');
+  await page.getByLabel('Your name').fill('Ada');
+  await page.clock.runFor(5_000);
+  await expect(page.getByLabel('Your name')).toBeFocused();
+  await expect(page.getByLabel('Your name')).toHaveValue('Ada');
+
+  await press('Take the name away in 5 seconds');
+  await page.getByLabel('Your name').click();
+  await page.clock.runFor(5_000);
+  await expect(page.getByRole('region', { name: 'Travel helper' })).toBeFocused();
+  await press('Start again');
+
+  await press('Send fifty updates in 5 seconds');
+  await page.clock.runFor(12_000);
+  await expect(page.locator('.a2ui-surface-news')).toHaveText('All 50 trips are compared.');
+  await press('Add an offer in 5 seconds');
+  await page.clock.runFor(12_000);
+  await expect(page.locator('.a2ui-surface-news')).toHaveText('Travel helper: new content');
+  await expect(page.getByText('Porto')).toBeVisible();
+  expect(problems).toEqual([]);
+});

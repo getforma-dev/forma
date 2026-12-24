@@ -108,7 +108,7 @@ export default fromDocument(document, {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
       // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
-      picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
       'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
       'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
@@ -123,12 +123,13 @@ export default fromDocument(document, {
 ```tsx
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+import { counted } from './choice-values';
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+    <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
       <legend>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-label={() => props.label} /> as HTMLElement)}
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} aria-label="Filter" /> as HTMLElement)}
       <div class="a2ui-options">
         {createList(() => props.options, option => option.value, option => (
           <label hidden={() => option.hidden}>
@@ -137,14 +138,17 @@ export function ChoicePicker(props: ChoicePickerProps) {
           </label> as HTMLElement
         ))}
       </div>
+      {createShow(() => props.filterable, () => <p class="a2ui-count" role="status" ref={counted(props)}></p> as HTMLElement)}
       <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" role="alert">{() => props.error}</p>
-        <p class="a2ui-hint">{() => props.hint}</p>
+        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
+        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
       </div>
     </fieldset>
   );
 }
 export const derive: ChoicePickerDerive = {
+  // The field above the options is named after all of them, also when the agent gives them another name.
+  group: ({ domId }) => `${domId}-group`,
   picked({ options, value }) {
     const keys = new Set(options.map(option => option.value));
     return value.find(key => keys.has(key)) ?? '';
@@ -299,9 +303,9 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 |---|---|
 | Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
 | Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address |
-| ChoicePicker | section 4 |
+| ChoicePicker | section 4. `group`, the id by which its filter is named: `inPage('')`, from `domId` |
 | Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)`. `tabs.tab` and `tabs.panel`, the ids with which a tab and its panel name each other: `inPage('')`, from `domId` and `key` |
-| Modal | `state: { open: false, title: '' }`. `title` is the name of the dialog, read out of the trigger when a person presses it |
+| Modal | `state: { open: false, title: '' }`. `title` is the name of the dialog: the label in `@accessibility`, or else read out of the trigger when a person presses it |
 | TextField | `multiline`, `secret` and `keyboard`: `when('variant', ...)`. `state: { stage: '' }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for the checks of a field that a person types in |
 | DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max`. The four of TextField for its checks. `state: { stage: '', form: '' }`: beside the stage, the last value that was one |
 | Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). `empty`: `inPage(false)`, and `said`, what a reader hears: `inPage('')`, both from `value`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
@@ -340,14 +344,17 @@ Upstream's vendored file is their only declaration. When it changes, the generat
   - What is no date leaves the field empty. Where a browser has no such control, the field is a line of text, and what is typed there and is no date is written as `""`.
   - A date outside `min` and `max` is written and marked invalid, with the browser's own sentence, whether a person entered it, the agent sent it or a limit moved. The sentence comes from a control that is not on the page (`rangeSentence`), so it is always about the value and the limits of now. It disables nothing: only a check does.
 - **A field that a person types in is judged when they leave it** (`basic/typed-values.ts`). Until then the sentence of a rule that failed is seen under the field and is its description, but the field is not marked invalid and nothing is read out. The same goes for a field that is still empty. A value that came wrong is marked at once. What is marked stays so until it is right. While a person corrects it, the sentence of the rule that fails now is only seen, and it is read out if one still fails when they leave. So a sentence is read out once each time they leave, and never at a key.
+- **Every input marks its notes in one way**: a box of the class `a2ui-notes` with the id of the component, which describes the control. In it `.a2ui-error` and `.a2ui-hint` have `aria-live="polite"`. Not `role="alert"`: that one interrupts, and a person who goes on to the next field would not hear its name. It is also read out when a surface arrives with it. Button has its notes inside itself, where they are read with it and never by themselves.
+- **A view marks its control with `data-control`**, where that is not its own element: the `<input>` in its label, the `<video>` in its box, the list of tabs. What an agent says with `@accessibility` goes there (D31 in [ARCHITECTURE.md](ARCHITECTURE.md)). Name the control with a label, a legend or a text that is seen, and give it no `aria-label` that changes: the agent's would be overwritten.
+- **The filter of a ChoicePicker** has the name of the whole picker, also the one an agent gives, or else "Filter". The line `.a2ui-count` under the options says how many are left, such as "3 of 12", when the person stops typing.
 - **A number field writes a point for a decimal comma.** `1,234` has two readings: it is written as `1.234` if the person's own language has the comma, and as typed if not. What has marks of both kinds is written as typed, and a `numeric` check then refuses it. A point is always a decimal one: `1.234` is written as it is, also for a person who means one thousand two hundred and thirty-four, and no check on the form of a number sees it. So an agent that asks for an amount gives its `numeric` check a sensible `min` and `max`.
 - **A secret is not in the page's markup.** `value` as a binding is also an attribute, which a style sheet and a recorder of the page can read. So the field for `obscured` is filled by `unseen` in `basic/text-values.ts`, and is empty in HTML from the server. `unseen` also answers for the field's `defaultValue`, which the adapter reads to put a field back when a person leaves it. Its text is in the data like any other, and travels where the agent binds it. A browser is asked not to fill in a saved password (`autocomplete="new-password"`): an agent's form is not the application's sign-in.
 - **Image, Video and AudioPlayer say whether there is something to see or hear**, as `data-state` on their element: `absent` (no address, or one that the page refuses), `loading`, `ready` or `failed` (`basic/media-values.ts`). The stylesheet finds the state there, and `data-variant` and `data-fit`.
   - An Image shows its description where the picture is missing, which is the browser's own doing. Without a description it is decoration, and a screen reader passes it by.
-  - A player says in a sentence that it is not available. The sentence is in English until `MountOptions.messages` exists (FORMA-497), and an application replaces it with a view of its own. The description of an AudioPlayer stands above it and is its name. A Video has no setting for a name but `@accessibility` (FORMA-495).
+  - A player says in a sentence that it is not available. The sentence is in English until `MountOptions.messages` exists (FORMA-497), and an application replaces it with a view of its own. The description of an AudioPlayer stands above it and is its name. A Video has no setting for a name but `@accessibility`: without it there is a warning in development.
   - A player never starts by itself. Another address stops it. One that is taken away stops it and empties it, which a browser does not do when only the attribute goes.
 - **The default icons are a file of their own** (`basic/icons.ts`), which a page asks for when it draws the first icon that has no path. They are drawn for this package on a grid of 24, with a round pen of 2, and come under its license. The path of an agent or of an application is filled, on the same grid. An icon is 1.5 times as large as the text around it, from the start.
-- **An icon is decoration, unless a button has nothing else in it.** Then it says its name in words: `shoppingCart` is "shopping cart", and `moreVert` is "more" (`basic/icon-values.ts`). These words are English, and a path has none. The label an agent gives is better: `@accessibility` on the button (FORMA-495). The name stands in `data-name`, so a stylesheet can turn `arrowBack`, `arrowForward`, `send` and the volumes around in a text that runs from right to left (FORMA-496).
+- **An icon is decoration, unless a button has nothing else in it.** Then it says its name in words: `shoppingCart` is "shopping cart", and `moreVert` is "more" (`basic/icon-values.ts`). These words are English, and a path has none. The label an agent gives is better: `@accessibility` on the button, or on the icon. The name stands in `data-name`, so a stylesheet can turn `arrowBack`, `arrowForward`, `send` and the volumes around in a text that runs from right to left (FORMA-496).
 - **Text is plain unless the page names `richText`.** Plain, `# Title` is shown as it is written. Rich, it is headings, lists up to 8 deep, emphasis, strong and code, made of elements and text nodes (`basic/markdown.ts`). HTML is shown as text, a link as its words and a picture as its description. Tables, quotes and rules are not read. A text of more than 100,000 characters is drawn as written, and each element counts for 1,000 characters of what a surface may draw. While a text grows, the blocks before the change stay as they are.
 - **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. A name for which it gives `''` comes from the default set, and a page that has a path for every name never asks for that set. Such a `path` also has to give `svgPath`, if agents may send one. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
 - `basic/index.ts` calls `createCatalog({ ...parts, functions, root })`, with the replacements laid over `parts.components`. `weight` is on all 18 and is drawn by none: `root` sets it as `flex-grow` on the instance's element, as a style property, which a strict policy allows. The server leaves it out.

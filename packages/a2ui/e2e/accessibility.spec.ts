@@ -7,7 +7,7 @@ import { at, CDN, data, draw, send, serve, type Body } from './support/display.j
 import { EVERYTHING, KNOWN, type State } from './support/everything.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
-declare global { var heard: string[] }
+declare global { var heard: string[]; var gone: WeakRef<Element>[] }
 
 test.use({ media: CDN });
 
@@ -196,4 +196,50 @@ test('an open dialog has the label that the agent gave it', async ({ page }) => 
   expect(await here(page)).toBe('dialog: Your trip');
   await send(page, text('c', 'Porto'));
   await expect(page.getByRole('dialog', { name: 'Your trip' })).toContainText('Porto');
+});
+
+test('what an agent says of an icon in a button stands, also when the icon and the words change', async ({ page }) => {
+  const icon = (settings: Body): Body => ({ id: 'icon', component: 'Icon', name: at('/icon'), '@accessibility': settings });
+  const said = async (): Promise<string[]> => (await reading(page)).slice(2);
+  await draw(page, [{ id: 'root', component: 'Button', child: 'row', action: { event: { name: 'go' } } }, { id: 'row', component: 'Row', children: ['icon', 'word'] }, icon({ label: 'Heart' }), text('word', at('/word'))], { icon: 'star', word: '' });
+  await expect.poll(said).toEqual(['  button "Heart"', '    image "Heart"']);
+  await data(page, '/icon', 'check');
+  await data(page, '/word', 'Like');
+  await expect.poll(said).toEqual(['  button "Heart Like"', '    image "Heart"', '    StaticText "Like"']);
+  await send(page, icon({ hidden: true }));
+  await data(page, '/word', '');
+  await expect.poll(said).toEqual(['  button']);
+});
+
+test('rows with settings let go of their elements when they leave', async ({ page }) => {
+  const row = { id: 'row', component: 'Card', child: 'word', '@accessibility': { label: at('n'), live: 'polite' } };
+  await draw(page, [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, row, text('word', at('n'))], { rows: Array.from({ length: 20 }, (_, n) => ({ n })) });
+  await page.evaluate(() => {
+    const { stage } = globalThis;
+    // The counter of the tests remembers every node.
+    stage.count.stop();
+    globalThis.gone = stage.findAll('.a2ui-card').slice(1).map(each => new WeakRef(each));
+    stage.send(rig.messages.data('/rows', [{ n: 'one' }]));
+    stage.send(rig.messages.components([{ id: 'root', component: 'Text', text: 'x' }]));
+  });
+  const session = await page.context().newCDPSession(page);
+  await expect.poll(async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
+  }).toBe(0);
+});
+
+test('a dialog that closed is forgotten, also when an agent said something of what was in it', async ({ page }) => {
+  await draw(page, [{ id: 'root', component: 'Modal', trigger: 'open', content: 'c' }, text('open', 'Open'), { ...text('c', 'c'), '@accessibility': { label: 'Note', live: 'polite' } }]);
+  await page.evaluate(() => { globalThis.stage.count.stop(); });
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.evaluate(() => { globalThis.gone = [new WeakRef(document.querySelector('dialog')!)]; });
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  const session = await page.context().newCDPSession(page);
+  await expect.poll(async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
+  }).toBe(0);
 });

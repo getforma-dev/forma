@@ -4,7 +4,7 @@ import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
 type Stage = ReturnType<Rig['stage']> & { drawn: ReturnType<Rig['renderSurfaces']> };
-declare global { var set: Stage; var gone: WeakRef<Element>[] }
+declare global { var painted: Stage; var gone: WeakRef<Element>[] }
 
 type Body = Record<string, unknown>;
 const at = (path: string): Body => ({ '@path': path });
@@ -146,6 +146,11 @@ test('what does not come again leaves the focus on what was around it, and never
   // The same id with another type is another thing.
   await update(page, { id: 'other', component: 'CheckBox', label: 'other', value: at('/yes') });
   expect(await here(page)).toEqual(['other', 'div', null, null]);
+  // And one that is a button now would be pressed by the next key.
+  await paint(page, FORM);
+  await page.getByLabel('name').click();
+  await update(page, ...button('name'));
+  expect(await here(page)).toEqual(['inner', 'div', null, null]);
 });
 
 test('a component that comes back a little later gets its person back, unless they have gone on', async ({ page }) => {
