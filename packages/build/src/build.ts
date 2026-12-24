@@ -834,8 +834,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
 
     // ── The views of the catalogs, for a server (FORMA-570) ────────────
     // Compiled once, before the identity that they are part of. Only with `ssr`: a build that compiles no page has no
-    // server that draws. What is refused joins the pages' diagnostics below. In watch mode it is printed, and the
-    // modules of the last good save stay.
+    // server that draws. What is refused joins the pages' diagnostics below. In watch mode it is printed, and that
+    // catalog keeps the modules of its last good save.
     // Verified by: packages/build/tests/catalog-views.test.ts > "a view that a server cannot draw fails the build at its place, and one marked browserOnly is named in the manifest"
     let views: ServerViews | undefined;
     if (catalogs && config.ssr) {
@@ -843,11 +843,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         const { reports, ...compiled } = catalogs.views(compiler!, distDir);
         for (const { catalog, diagnostics } of reports) collector.onDiagnostics([...diagnostics], catalog);
         if (config.watch) {
-          const names = new Set(reports.map(({ catalog }) => catalog));
-          const refused = collector.errors().filter(({ page }) => names.has(page));
-          if (refused.length > 0) {
-            console.error(`${refused.map(formatBuildDiagnostic).join('\n')}\n   The views compiled last stay in use on the server until this is fixed.`);
-            return;
+          for (const { catalog, isServed } of reports) {
+            const refused = collector.errors().filter(({ page }) => page === catalog);
+            if (refused.length > 0) console.error(`${refused.map(formatBuildDiagnostic).join('\n')}\n   ${isServed ? 'The views compiled last stay in use on the server' : `The server has no views of ${catalog}`} until this is fixed.`);
           }
           for (const [file, bytes] of compiled.files) writeFileAtomic(join(distDir, file), bytes);
         }

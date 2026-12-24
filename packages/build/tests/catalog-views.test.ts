@@ -142,6 +142,18 @@ describe('the compiled views of a catalog', () => {
     expect(existsSync(join(one.dist, first.manifest.catalogs![ID]!.views.Note!))).toBe(false);
   });
 
+  it('the notes for the server are part of the deployment, also when they alone are other ones', async () => {
+    const { edit, config } = application();
+    edit('catalogs/notes/catalog.ts', "'The one on top.'] }", "'The one on top.'], best: [bound(string), 'The best one.'] }");
+    const first = (await build(config)).manifest;
+    edit('catalogs/notes/catalog.ts', "keyIn('top')", "keyIn('best')");
+    const second = (await build(config)).manifest;
+    expect(second.catalogs![ID]!.server.Pile!.derive).toEqual({ 'notes.first': { keyIn: 'best' } });
+    // The modules, the document and the page are the same files.
+    expect(second.assets).toEqual(first.assets);
+    expect(second.build).not.toBe(first.build);
+  });
+
   it('a view that a server cannot draw fails the build at its place, and one marked browserOnly is named in the manifest', async () => {
     const { dist, write, edit, config } = application();
     await build(config);
@@ -158,6 +170,18 @@ describe('the compiled views of a catalog', () => {
     const { manifest } = await build(config);
     expect(Object.keys(manifest.catalogs![ID]!.views)).toEqual(['Pile']);
     expect(manifest.catalogs![ID]!.server.Note).toEqual({ browserOnly: true });
+  });
+
+  it('a view that cannot be parsed, or is no function, is told so, and not how a page imports its component', async () => {
+    const { write, config } = application();
+    const refusal = () => build(config).then(() => undefined, (error: Error & { diagnostics?: { code: string; message: string; fix: string }[] }) => error.diagnostics);
+    for (const [view, reason] of [[NOTE.replace("'p', {", "'p' {"), /could not be parsed \(.*\(3:\d+\)\)/], ["export const Note = { render: () => document.createElement('p') };\n", /not a function/]] as const) {
+      write('catalogs/notes/Note.ts', view);
+      const [only, ...others] = await refusal() ?? [];
+      expect(others).toEqual([]);
+      expect(only).toMatchObject({ code: 'BUILD-602', message: expect.stringMatching(reason) });
+      expect(only!.fix).toMatch(/^Correct the file if it cannot be parsed, and export the component from it as a function\. A ComponentImplementation is no function: it needs browserOnly in .*catalog\.ts\.$/);
+    }
   });
 
   it('are only in a build with ssr and catalogs, and without them the manifest has what it had', async () => {
@@ -211,6 +235,59 @@ describe('the compiled views of a catalog', () => {
       edit('catalogs/notes/Note.ts', "class: 'a-' + props.text", "class: 'last'");
       await saved(() => expect(readFileSync(join(dist, note())).includes('last')).toBe(true));
       await saved(() => expect(reported()).toEqual([]));
+    }, root);
+  }, 60_000);
+
+  it('in watch mode a refused view holds back its own catalog and no other, and the message says whether the server has any', async () => {
+    const { root, dist, write, edit, config } = application();
+    const OTHER = 'https://example.com/catalogs/other/v1/catalog.json';
+    write('catalogs/other/catalog.ts', CATALOG.replace(ID, OTHER));
+    write('catalogs/other/Note.ts', NOTE);
+    write('catalogs/other/Pile.ts', PILE);
+    write('catalogs/notes/Note.ts', NOTE.replace("class: 'note'", "class: 'a-' + props.text"));
+    await watching({ ...config, catalogs: [...config.catalogs!, join(root, 'catalogs/other/catalog.ts')] }, async watcher => {
+      await watcher.ready();
+      const catalogs = () => (watcher.manifest() as AssetManifest).catalogs!;
+      const holds = (id: string, text: string) => vi.waitFor(() => expect(readFileSync(join(dist, catalogs()[id]!.views.Note!)).includes(text)).toBe(true), { timeout: 10_000, interval: 50 });
+      const kept = 'The views compiled last stay in use on the server until this is fixed.';
+      expect(Object.keys(catalogs())).toEqual([OTHER, BASIC]);
+      expect(Object.keys(catalogs()[BASIC]!.views)).toHaveLength(18);
+      expect(watcher.output()).toMatch(/The server has no views of .*notes[\\/]catalog\.ts until this is fixed\./);
+      expect(watcher.output()).not.toContain(kept);
+
+      edit('catalogs/notes/Note.ts', "class: 'a-' + props.text", "class: 'mended'");
+      await holds(ID, 'mended');
+      expect(Object.keys(catalogs())).toEqual([ID, OTHER, BASIC]);
+      const good = catalogs()[ID];
+
+      edit('catalogs/notes/Note.ts', "class: 'mended'", "class: 'b-' + props.text");
+      await vi.waitFor(() => expect(watcher.output()).toContain(kept), { timeout: 10_000, interval: 50 });
+      edit('catalogs/other/Note.ts', "class: 'note'", "class: 'later'");
+      await holds(OTHER, 'later');
+      expect(catalogs()[ID]).toEqual(good);
+    }, root);
+  }, 60_000);
+
+  it('a watcher that starts with a catalog that was never written waits for the save that mends it', async () => {
+    const { root, edit, config } = application();
+    edit('catalogs/notes/catalog.ts', 'defineCatalog({ c', 'defineCatalog({{ c');
+    await watching(config, async watcher => {
+      await watcher.ready();
+      expect(watcher.output()).toContain('the catalog was not written');
+      expect(Object.keys(watcher.manifest().catalogs)).toEqual([BASIC]);
+      edit('catalogs/notes/catalog.ts', 'defineCatalog({{ c', 'defineCatalog({ c');
+      await vi.waitFor(() => expect(Object.keys(watcher.manifest().catalogs)).toEqual([ID, BASIC]), { timeout: 10_000, interval: 50 });
+    }, root);
+  }, 60_000);
+
+  it('in watch mode the Basic Catalog of the package does not stand in for a refused one that the application declares itself', async () => {
+    const { root, write, edit, config } = application();
+    edit('catalogs/notes/catalog.ts', ID, BASIC);
+    write('catalogs/notes/Note.ts', NOTE.replace("class: 'note'", "class: 'a-' + props.text"));
+    await watching(config, async watcher => {
+      await watcher.ready();
+      expect(watcher.manifest().catalogs).toEqual({});
+      expect(watcher.output()).toContain('The server has no views of ');
     }, root);
   }, 60_000);
 });

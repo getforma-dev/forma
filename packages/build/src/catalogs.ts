@@ -53,14 +53,20 @@ export interface CatalogRun {
 }
 
 /** What the compiler says about the views of one catalog, which is named as build.ts names it. */
-export interface ViewReport { readonly catalog: string; readonly diagnostics: readonly CompilerDiagnostic[] }
+export interface ViewReport {
+  readonly catalog: string;
+  readonly diagnostics: readonly CompilerDiagnostic[];
+  /** Whether the server has views of it. When these were refused, they are the ones that were compiled last. */
+  readonly isServed: boolean;
+}
 
 export interface Catalogs {
   /** The documents as they are on disk: each file's path under `outputDir`, which is the path of its catalog's id. */
   documents(): Map<string, Buffer>;
   /**
    * Compiles the views as they are on disk, for a server. The Basic Catalog's come with `@getforma/a2ui`, because a
-   * surface may hold components of both. `near`: see `compileViews`.
+   * surface may hold components of both. A catalog with a refused view keeps the modules and notes of its last call
+   * without one, and holds back no other. `near`: see `compileViews`.
    */
   views(compiler: ViewCompiler, near: string): ServerViews & { readonly reports: readonly ViewReport[] };
   /** Called in watch mode after a save was written. */
@@ -85,7 +91,8 @@ export function catalogProblems(catalogs: unknown, isInOutput: (file: string) =>
 /** Writes every catalog. In watch mode a refused one is printed instead of thrown, and each is written again when it is saved. */
 export async function writeCatalogs(names: readonly string[], watch: boolean): Promise<Catalogs> {
   const sources = await Promise.all(names.map(load));
-  const catalogs: Catalogs = { documents: () => documentsOf(sources), views: (compiler, near) => viewsOf(sources, compiler, near) };
+  const lastGood = new Map<Source, ServerCatalog>();
+  const catalogs: Catalogs = { documents: () => documentsOf(sources), views: (compiler, near) => viewsOf(sources, lastGood, compiler, near) };
   for (const source of sources) {
     if (watch) await watchSource(source, catalogs);
     else report(source, await declare(source, await bundled(source)));
@@ -276,9 +283,13 @@ function documentsOf(sources: readonly Source[]): Map<string, Buffer> {
   return found;
 }
 
-function viewsOf(sources: readonly Source[], compiler: ViewCompiler, near: string): ReturnType<Catalogs['views']> {
+function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog>, compiler: ViewCompiler, near: string): ReturnType<Catalogs['views']> {
   const reports: ViewReport[] = [];
-  const served = sources.map(({ name, folder }): ServerCatalog => {
+  const declared = new Set<string>();
+  for (const source of sources) {
+    const { name, folder } = source;
+    // Refused in watch mode before it was ever written. That was printed, and the next save comes here again.
+    if (!existsSync(join(folder, 'generated/catalog.json'))) continue;
     const generated = (file: string): unknown => JSON.parse(readFileSync(join(folder, 'generated', file), 'utf8'));
     const { catalogId: id, components } = generated('catalog.json') as { catalogId: string; components: object };
     const server = generated('server.json') as CatalogManifest['server'];
@@ -287,14 +298,23 @@ function viewsOf(sources: readonly Source[], compiler: ViewCompiler, near: strin
     const views = Object.keys(components).filter(component => server[component]?.browserOnly !== true)
       .flatMap(component => [`${component}.tsx`, `${component}.ts`].find(file => beside.includes(file)) ?? []);
     const { modules, diagnostics } = compileViews(compiler, views.map(file => join(folder, file)), near);
-    const wayOut = ` Or mark the component browserOnly in ${name}, and let its file export a ComponentImplementation: the server then leaves it to the page.`;
-    reports.push({ catalog: name, diagnostics: diagnostics.map(each => (each.strict ? { ...each, fix: each.fix + wayOut } : each)) });
-    return { id, server, modules };
-  });
+    declared.add(id);
+    if (!diagnostics.some(({ strict }) => strict)) lastGood.set(source, { id, server, modules });
+    reports.push({ catalog: name, diagnostics: diagnostics.map(each => (each.strict ? { ...each, fix: fixOf(each, name) } : each)), isServed: lastGood.has(source) });
+  }
+  const served = sources.flatMap(source => lastGood.get(source) ?? []);
   const [first] = sources;
   const basic = first && basicOf(first);
-  // An application may declare the Basic Catalog itself. Then its own views are the ones its page draws.
-  return { ...serverViews([...served, ...(basic && !served.some(({ id }) => id === basic.id) ? [basic] : [])]), reports };
+  // An application may declare the Basic Catalog itself. Then its own views are the ones its page draws, and the
+  // package's do not stand in for them while they are refused.
+  const isOwn = basic && (declared.has(basic.id) || served.some(({ id }) => id === basic.id));
+  return { ...serverViews([...served, ...(basic && !isOwn ? [basic] : [])]), reports };
+}
+
+/** What the author of a view can do. The compiler's own words for BUILD-602 are about the entry of a page, which a view has none of. */
+function fixOf({ code, fix }: CompilerDiagnostic, catalog: string): string {
+  if (code === 'BUILD-602') return `Correct the file if it cannot be parsed, and export the component from it as a function. A ComponentImplementation is no function: it needs browserOnly in ${catalog}.`;
+  return `${fix} Or mark the component browserOnly in ${catalog}, and let its file export a ComponentImplementation: the server then leaves it to the page.`;
 }
 
 /** The Basic Catalog with the modules that `@getforma/a2ui` was released with. */

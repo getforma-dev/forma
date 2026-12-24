@@ -580,7 +580,7 @@ await build({
 | Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
 | In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
 | In the output, with `ssr: true` | Each view is compiled to a module of its own, `SummaryTable.aa0aef99.ir`, for a server that draws surfaces. The manifest names it under the catalog's id |
-| On a save, in watch mode | The same again. The files in the catalog's folder are watched, so a view that takes markup from a file elsewhere is compiled again on the next save in the folder. A save that is refused is printed, and the files written last stay in use |
+| On a save, in watch mode | The same again. The files in the catalog's folder are watched, so a view that takes markup from a file elsewhere is compiled again on the next save in the folder. A save that is refused is printed, and the files written last stay in use. A view that a server cannot draw holds back the modules of its own catalog and no other |
 | When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
 
 The files are written by the application's own `@getforma/a2ui`, which this
