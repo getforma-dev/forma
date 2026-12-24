@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activities, selectActivities, selectState, state } from '../../src/index.js';
+import { countValues } from '../../../shared/json.js';
 import { FINISHED, STARTED, frame, respond } from '../support.js';
 
 const TARGETS = {
@@ -66,6 +67,11 @@ describe('a state that goes back with every request', () => {
     const full = await run(list(99_999));
     expect([full.result.status, full.value?.length]).toEqual(['finished', 99_999]);
     expect(await run(list(100_000))).toEqual({ result: over, value: undefined });
+  });
+
+  it('is counted as the server counts it: a text is one more for every 16 characters', () => {
+    // `values_are_counted_as_a_page_counts_them` in crates/forma-ag-ui/tests/builder.rs has the same value.
+    expect(countValues({ a: ['x'.repeat(15), 'é'.repeat(16), '\u{1F600}'.repeat(8), null, true, 1.5], ['k'.repeat(99)]: {} })).toBe(11);
   });
 
   it('holds the copies of a long text to a bound as well', async () => {

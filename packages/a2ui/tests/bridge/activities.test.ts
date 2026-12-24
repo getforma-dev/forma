@@ -279,6 +279,53 @@ describe('what the next request says', () => {
     expect(bridge.trusted()).toBe(true);
   });
 
+  it('names a surface with up to 50,000 values in its activity, so that a change of as many still fits', async () => {
+    const { run, bridge, processor, contents } = page();
+    // The content, its list, the creation with its version and its ids, the data and the list in it are 9 values. A text
+    // is one more for every 16 characters, and the id of the catalog is that long.
+    const zeros = (count: number) => Array.from({ length: count }, () => 0);
+    const others = 9 + Math.floor(BASIC.id.length / 16);
+    const holding = (values: number) => snapshot([create('s', { dataModel: { rows: zeros(values - others) } })]);
+    await run([holding(50_001)]);
+    expect(bridge.trusted()).toBe(false);
+    await run([holding(50_000)]);
+    expect(bridge.trusted()).toBe(true);
+    // The largest change that a server sends to it: the message, its version, its body, two texts in it and the list are 6.
+    expect((await run([append([data('/rows', zeros(49_994))])])).status).toBe('finished');
+    expect(processor.surface('s')!.dataModel.get('/rows')).toHaveLength(49_994);
+    // The reader takes 100,000 values, and there is no room for one more.
+    expect(bridge.trusted()).toBe(false);
+    expect(await run([patch([{ op: 'add', path: '/more', value: 0 }])])).toMatchObject({ status: 'rejected', failure: { limit: 'maxPatchedValues' } });
+    expect(contents()).toHaveLength(1);
+  });
+
+  it('counts a long text as many values, as the reader and the server do', async () => {
+    const { run, bridge } = page();
+    const others = 9 + Math.floor(BASIC.id.length / 16);
+    const holding = (values: number) => snapshot([create('s', { dataModel: { note: 'x'.repeat((values - others) * 16) } })]);
+    await run([holding(50_001)]);
+    expect(bridge.trusted()).toBe(false);
+    await run([holding(50_000)]);
+    expect(bridge.trusted()).toBe(true);
+    // The message is 6 values with the text itself. This is the largest that a server sends as a change.
+    expect((await run([append([data('/note', 'x'.repeat(49_994 * 16))])])).status).toBe('finished');
+    expect(await run([patch([{ op: 'add', path: '/more', value: 0 }])])).toMatchObject({ status: 'rejected', failure: { limit: 'maxPatchedValues' } });
+  });
+
+  it.each([[200, 100], [9_000, 3]])('no run fails when each writes a table of %i rows anew, %i times', async (rows, times) => {
+    const { run, bridge, processor } = page();
+    const table = (time: number) => Array.from({ length: rows }, () => Array.from({ length: 12 }, () => time));
+    let paints = 0;
+    for (let time = 0; time < times; time += 1) {
+      const isChange = bridge.trusted();
+      paints += Number(!isChange);
+      const { status } = await run([isChange ? append([data('/rows', table(time))]) : snapshot([create('s', { dataModel: { rows: table(time) } })])]);
+      expect([time, status, processor.surface('s')!.dataModel.get('/rows/0/0')]).toEqual([time, 'finished', time]);
+    }
+    // One paint for each 50,000 values of the small table. The large one is over that from the start.
+    expect(paints).toBe(rows === 200 ? 5 : times);
+  });
+
   it('of several surfaces it names the one the person used, else the last that was painted', async () => {
     const { run, asked, processor, bridge } = page();
     await run([snapshot([surface('One', 'one')], 'a'), snapshot([surface('Two', 'two')], 'b')]);
@@ -369,6 +416,25 @@ describe('what the next request says', () => {
     // What stands in a text is no value.
     expect(await sends({ note: `"${',[{'.repeat(40_000)}\\"` })).toBe(true);
     expect(await sends({ [`"${'\\",['.repeat(20_000)}`]: 1 })).toBe(true);
+  });
+
+  it('counts the press and the data together, and the press goes first', async () => {
+    const { run, bridge, processor } = page();
+    await run([snapshot([create('form', { sendDataModel: true, dataModel: { note: '' } })])]);
+    const { dataModel } = processor.surface('form')!;
+    const pressed = async (context: Fields): Promise<{ action: unknown; hasData: boolean }> => {
+      const { forwardedProps } = await bridge.input({ action: { name: 'go', surfaceId: 'form', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context } });
+      const { a2uiAction, forma } = forwardedProps as { a2uiAction: { userAction: { context: unknown } }; forma: { a2ui: Fields } };
+      return { action: a2uiAction.userAction.context, hasData: 'a2uiRendererDataModel' in forma.a2ui };
+    };
+    // Each fits alone. A server refuses a request with more than 100,000 values or 2,097,152 bytes.
+    for (const half of [Array.from({ length: 30_000 }, () => 0), 'x'.repeat(600_000)]) {
+      dataModel.set('/', { half } as never);
+      expect(await pressed({ small: 1 })).toEqual({ action: { small: 1 }, hasData: true });
+      expect(await pressed({ half })).toEqual({ action: { half }, hasData: false });
+      dataModel.set('/', { note: 'typed' });
+      expect(await pressed({ half })).toEqual({ action: { half }, hasData: true });
+    }
   });
 
   it('describes the page in both ways, and its catalogs only when the author says so', async () => {
@@ -470,5 +536,21 @@ describe('a page that asks for its thread again', () => {
     await run([], shows(21_000));
     expect(asked().forma).not.toHaveProperty('surface');
     expect(asked().forma.a2ui).toHaveProperty('a2uiRendererDataModel');
+  });
+
+  it('gives the room to the press first, then to the data, then to that state', async () => {
+    const { run, bridge } = page();
+    await run([snapshot([create('s', { sendDataModel: true, components: [label('root', 'x')], dataModel: { rows: [] } })])]);
+    const zeros = (length: number): number[] => Array.from({ length }, () => 0);
+    const sent = async (press: number, state: number): Promise<unknown[]> => {
+      const action = { name: 'go', surfaceId: 's', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: { rows: zeros(press) } };
+      const { forwardedProps } = await bridge.input({ action, shows: zeros(state) });
+      const { a2uiAction, forma } = forwardedProps as { a2uiAction: { userAction: unknown }; forma: { surface?: unknown; a2ui: Fields } };
+      expect(a2uiAction.userAction).toEqual(action);
+      return ['a2uiRendererDataModel' in forma.a2ui, forma.surface !== undefined];
+    };
+    expect(await sent(20_000, 20_000)).toEqual([true, true]);
+    expect(await sent(30_000, 30_000)).toEqual([true, false]);
+    expect(await sent(49_998, 1)).toEqual([false, false]);
   });
 });

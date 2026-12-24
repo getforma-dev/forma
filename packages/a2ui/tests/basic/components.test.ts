@@ -2,9 +2,8 @@
 // Every component of the Basic Catalog must also be one that a server can draw, and so must those of an application. So
 // each view is compiled here as a server's build compiles it, those of the example catalogs too, and a view that leaves
 // the compiler's admitted subset fails in this test.
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { collectDiagnostics, generateRealIr } from '@getforma/compiler';
 import { afterAll, describe, expect, it } from 'vitest';
 import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '../../src/generated/basic-schema.js';
@@ -15,13 +14,17 @@ const folderOf = (name: keyof typeof FOLDERS): string => resolve(import.meta.dir
 /** One component in each file, under the file's name. */
 const viewsIn = (folder: string): string[] => readdirSync(folder).filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4)).sort();
 const VIEWS = viewsIn(folderOf('basic'));
-const scratch = mkdtempSync(join(tmpdir(), 'forma-a2ui-fmir-'));
+// In the package, because the compiler follows only a relative path, and on Windows there is none to a temporary folder on
+// another drive. In `node_modules`, because the check takes any other new file here for a changed input.
+const modules = resolve(import.meta.dirname, '../../node_modules');
+mkdirSync(modules, { recursive: true });
+const scratch = mkdtempSync(join(modules, '.forma-fmir-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Compiles one component as the root of a page. Gives what the compiler refuses, and the size of the module. */
 function compile(file: string, name: string): { refused: string[]; bytes: number } {
   const entry = join(scratch, `${name}.tsx`);
-  writeFileSync(entry, `import { h, mount } from '@getforma/core';\nimport { ${name} } from '${file.replaceAll('\\', '/')}';\nmount(() => ${name}({}), '#app');\n`);
+  writeFileSync(entry, `import { h, mount } from '@getforma/core';\nimport { ${name} } from './${relative(scratch, file).replaceAll('\\', '/')}';\nmount(() => ${name}({}), '#app');\n`);
   try {
     const { result, diagnostics } = collectDiagnostics(() => generateRealIr(entry));
     return { refused: diagnostics.map(({ code, message }) => `${code} ${message}`), bytes: result?.binary.length ?? 0 };

@@ -4,6 +4,8 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { ROOT } from './agent-ui-size.mjs';
+import { EXPERIMENTAL_CRATES, EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 import { isInside, isVendored, movePin, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource, writeFiles, writeSource } from './agent-ui-vendor.mjs';
 
 // A private copy, so a planted fault never touches the vendored files.
@@ -63,6 +65,19 @@ test('an included path is matched as a folder or as an exact file', () => {
   assert.equal(isVendored('spec/1.0/package.json', provenance), false);
   assert.equal(isVendored('spec/draft/schema.json', provenance), false);
   assert.match(readProvenance('a2ui').commit, /^[0-9a-f]{40}$/);
+});
+
+// Git on Windows writes CRLF into every text file that no rule keeps on LF, and the tests of agent UI read their own
+// files, the design record and the corpus.
+test('every file that a test of agent UI may read keeps its line ends on Windows', () => {
+  const folders = [...EXPERIMENTAL_NPM_PACKAGES.map(name => `packages/${name}`), ...EXPERIMENTAL_CRATES.map(name => `crates/${name}`), 'docs/design/agent-ui', 'spec/agent-ui'];
+  for (const folder of folders) {
+    const files = execFileSync('git', ['ls-files', '-z', '--', folder], { cwd: ROOT });
+    const [listed, rules] = [files.toString(), execFileSync('git', ['check-attr', '-z', '--stdin', 'eol'], { cwd: ROOT, input: files, maxBuffer: 1 << 26 }).toString()].map(text => text.split('\0').slice(0, -1));
+    assert.ok(listed.length > 0, `${folder} has files`);
+    assert.deepEqual(rules.filter((_, index) => index % 3 === 0 && rules[index + 2] !== 'lf'), [], folder);
+    assert.equal(rules.length, 3 * listed.length);
+  }
 });
 
 test('the pin moves to a commit of a clone: its files are copied and what is gone is taken away', t => {

@@ -11,7 +11,7 @@ use crate::check::MAX_DEPTH;
 /// event a page reads. Without it, thirty `copy` operations make a gigabyte.
 const MAX_COPIED: usize = 1 << 20;
 
-/// The largest state a page takes, by [`size`]. It sends it back with every request.
+/// The largest state a page takes, by [`count_values`]. It sends it back with every request.
 pub(crate) const MAX_STATE: usize = 100_000;
 
 #[derive(Debug, PartialEq)]
@@ -188,12 +188,14 @@ fn depth(value: &Value) -> usize {
 }
 
 /// How many values a page counts in this one: each value, and one more for every 16
-/// characters of a text.
-pub(crate) fn size(value: &Value) -> usize {
+/// characters of a text. A page takes no state and no changed activity of more than
+/// 100,000.
+#[must_use]
+pub fn count_values(value: &Value) -> usize {
     1 + match value {
         Value::String(text) => text.encode_utf16().count() / 16,
-        Value::Array(array) => array.iter().map(size).sum(),
-        Value::Object(object) => object.values().map(size).sum(),
+        Value::Array(array) => array.iter().map(count_values).sum(),
+        Value::Object(object) => object.values().map(count_values).sum(),
         _ => 0,
     }
 }

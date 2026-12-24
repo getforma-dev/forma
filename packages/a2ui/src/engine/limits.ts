@@ -10,6 +10,11 @@ export const MAX_LIST_INDEX = 10_000;
 export const MAX_COMPONENTS = 10_000;
 /** Nodes one surface draws, with every row of every template counted. */
 export const MAX_NODES = 10_000;
+/**
+ * Components that one drawing of a surface holds, drawn or not, with every row. Twice as many as are drawn: while one
+ * message replaces a whole surface, what leaves and what comes are both there.
+ */
+export const MAX_HELD = 20_000;
 /** Characters of text in everything one surface draws: ten of the largest event. */
 export const MAX_TEXT = 10_000_000;
 /** Surfaces that are live at once. */

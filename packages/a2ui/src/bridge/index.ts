@@ -6,7 +6,7 @@ import { toWireError } from '../engine/errors.js';
 import { jsonEquals } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
-import { wellFormed } from '../../../shared/json.js';
+import { countValues, wellFormed } from '../../../shared/json.js';
 import { activityOf, addedBy, carriesCalls, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
 import { changesTo, createdBy, removal, targetOf, tried } from './repaint.js';
 
@@ -49,19 +49,24 @@ export interface SurfaceBridge {
 
 /** 2.4: an activity with more messages is due for a full paint, which starts it anew. */
 const MAX_MESSAGES = 200;
+/** 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to the other half. */
+const MAX_VALUES = 50_000;
 /** 3.1: the first ones are kept. */
 const MAX_WAITING = 32;
 /** Characters of one report. A longer one repeats an id of the agent's, and would grow every request until one gets through. */
 const MAX_REPORT = 4_096;
-/** Bytes. A server takes no more data than this back, and a request that is too large never gets through. */
+/**
+ * Bytes of the press, the data and the state that a surface was drawn from, together: half of what a request may hold.
+ * A server takes no more data than this back, and a request that is too large never gets through.
+ */
 const MAX_DATA = 1_048_576;
-/** JSON values. A server takes 100,000 in a request, and the rest of it needs room too. */
+/** JSON values, of all three together too. A server takes 100,000 in a request, and the rest of it needs room as well. */
 const MAX_DATA_VALUES = 50_000;
 
 /** By surface id, the activity that has it now. Empty when none changes hands. */
 type Heirs = ReadonlyMap<string, string>;
 
-/** 3.1: whether a server takes this much data back. It counts values as `forma-ag-ui` does, before it reads them. */
+/** 3.1: whether a server takes this much. It counts values as `forma-ag-ui` does, before it reads them. */
 function isTaken(json: string): boolean {
   if (new TextEncoder().encode(json).length > MAX_DATA) return false;
   let values = 1;
@@ -251,7 +256,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     return [wanted, ...[...sure].reverse()].find(surfaceId => {
       if (surfaceId === undefined || !sure.has(surfaceId) || !processor.surface(surfaceId)) return false;
       const content = contents.get(owners.get(surfaceId) ?? '');
-      return content !== undefined && (messagesIn(content)?.length ?? 0) <= MAX_MESSAGES;
+      return content !== undefined && (messagesIn(content)?.length ?? 0) <= MAX_MESSAGES && countValues(content) <= MAX_VALUES;
     });
   };
 
@@ -295,9 +300,10 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const capabilities = await processor.getRendererCapabilities({ includeInlineCatalogs: inlineCatalogs });
       // Nothing waits from here on, so the rest is of one moment.
       const held = processor.getRendererDataModel();
-      const data = held && isTaken(JSON.stringify(held)) ? held : undefined;
-      // They share the room. Without the state the server paints in full.
-      const isShown = shows === undefined || isTaken(JSON.stringify([shows, data]));
+      // They share the room. The press goes first: it arrives without the data, and without the state the server paints in full.
+      const press = action ? JSON.stringify(action) : '';
+      const data = held && isTaken(JSON.stringify(held) + press) ? held : undefined;
+      const isShown = shows === undefined || isTaken(JSON.stringify([shows, data]) + press);
       return writeRequest({
         action, paint, replay, shows, capabilities, data, messages: [...waiting], surfaceId: isShown ? nameable(action?.surfaceId) : undefined, catalog: processor.catalogs[0],
       });

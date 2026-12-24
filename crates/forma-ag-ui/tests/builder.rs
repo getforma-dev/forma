@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use forma_ag_ui::types::{Event, Message, RunFinishedOutcome, TokenUsage};
 use forma_ag_ui::{
-    Run, RunError, RunIds, SequenceError, Sequencer, PROTOCOL_VERSION, RUN_ABANDONED,
+    count_values, Run, RunError, RunIds, SequenceError, Sequencer, PROTOCOL_VERSION, RUN_ABANDONED,
 };
 use serde_json::{json, Value};
 use support::reader::Reader;
@@ -965,6 +965,14 @@ async fn a_state_that_no_page_takes_is_refused_and_the_run_goes_on_with_the_one_
     run.state_snapshot(half).await.unwrap();
     let copy = json!([{"op": "copy", "path": "/more", "from": "/list"}]);
     assert_eq!(run.emit(event(state_delta(copy))).await, refused());
+}
+
+/// "is counted as the server counts it" in packages/ag-ui/tests/state/patch-caps.test.ts has the same value.
+#[test]
+fn values_are_counted_as_a_page_counts_them() {
+    let texts = ["x".repeat(15), "é".repeat(16), "\u{1F600}".repeat(8)];
+    let value = json!({"a": [texts[0], texts[1], texts[2], null, true, 1.5], "k".repeat(99): {}});
+    assert_eq!(count_values(&value), 11);
 }
 
 #[tokio::test]
