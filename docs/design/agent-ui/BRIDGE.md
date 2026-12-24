@@ -160,7 +160,7 @@ Errors never start a run (F). If they did, an agent that repeats its mistake wou
 
 - Required by A2UI: `name`, `surfaceId`, `sourceComponentId`, `timestamp`, `context` (S, `a2ui/json/renderer_to_agent.json:58`). Upstream's type marks all of them optional (`mw/src/types.ts:128-143`). We always send all five.
 - A2UI 1.0 also has `userMessage`, `catalogId` and `metadata`. Upstream's type does not list them, but the middleware passes on the whole object (`mw/src/index.ts:480`). We send them when present.
-- Our server wraps the value as `{"version": "1.0", "action": <userAction>}` and validates it against `renderer_to_agent.json`. It then accepts only an action it issued for that surface (FORMA-483).
+- Our server wraps the value as `{"version": "1.0", "action": <userAction>}` and validates it against `renderer_to_agent.json`. It then accepts only an action it issued for that surface (`decode_action`, FORMA-483; [ARCHITECTURE.md](ARCHITECTURE.md) section 8).
 - Upstream turns the action into a user message for the model and hides that message from the page (`mw/src/index.ts:472-483`). Its id comes from `runId`, so a retry must reuse the `runId` and a new press must not (`mw/src/index.ts:455-456`).
 
 ### 3.3 Everything else
@@ -184,7 +184,7 @@ AG-UI's request has no metadata field and strips members it does not know (`agui
 - `components` maps each component name to its schema. With `inlineCatalogs` off, each schema is `{}` (F). That still lets the middleware check names, and it keeps the model's prompt small.
 - Our server does not read the entry when capabilities are present. Without them it takes the entry's `catalogId` as the only supported catalog (F).
 
-**The returned data model** holds the live surfaces created with `sendDataModel: true`, and no others (S, `a2ui/docs/a2ui_protocol.md:1103`). A surface with no data is sent as `{}`. It goes with every request, also a plain question. It goes only to the agent that made the surface (S, `a2ui/docs/a2ui_protocol.md:1105`), so one bridge serves one agent address. The server treats it as untrusted input, with a size limit (SECURITY.md).
+**The returned data model** holds the live surfaces created with `sendDataModel: true`, and no others (S, `a2ui/docs/a2ui_protocol.md:1103`). A surface with no data is sent as `{}`. It goes with every request, also a plain question. It goes only to the agent that made the surface (S, `a2ui/docs/a2ui_protocol.md:1105`), so one bridge serves one agent address. The server treats it as untrusted input, with a size limit (SECURITY.md). Data it does not take is dropped with a warning and does not fail the request: after a cut run the page may still have a surface that is gone on the server.
 
 The server reads a request in this order (F): capabilities, data model, `messages`, then the action. The action is judged against the data the person saw.
 
@@ -383,7 +383,7 @@ Each name is followed by its line in the file.
 **FORMA-479, the capabilities report.** Size: S to M. It builds values. It does not place them.
 
 - Browser: `a2uiRendererCapabilities` from the registered catalogs, with `inlineCatalogs` behind the author's option; `a2uiRendererDataModel` from live surfaces with `sendDataModel`; the context entry, with empty or full schemas.
-- Server: read the capabilities; read the returned data model, with a size limit; offer the agent capabilities object with `acceptsInlineCatalogs: false`. FORMA-503 adds the choice of a catalog, or the refusal (3.3).
+- Server: read the capabilities; offer the agent capabilities object with `acceptsInlineCatalogs: false`. FORMA-503 adds the choice of a catalog, or the refusal (3.3).
 - *Not possible:* "offered when the agent accepts them" cannot be learned from the wire in AG-UI 1.0. It is an option set by the author.
 - *Unnecessary:* the server needs no code to refuse inline catalogs. It never reads them.
 - There are two carriers, not one: A2UI's object for our server, and the context entry for upstream's middleware.
@@ -391,7 +391,7 @@ Each name is followed by its line in the file.
 **FORMA-484, the bridge.** Size: M, at the upper end. Most of the risk is in the first two browser parts.
 
 - Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
-- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request.
+- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request. A server that keeps a `Validator` for the thread's page applies the messages of a difference to it before it sends them, and paints in full if one is refused: the differ does not know what earlier surfaces left on the page ([ARCHITECTURE.md](ARCHITECTURE.md), D21).
 - *Unnecessary:* reading A2UI out of tool results, reading double-encoded text, sending status states, and taking message ids apart.
 - *Left to FORMA-523:* both function pairs. The place is fixed here and the queue is shared.
 - Of the two fixtures the ticket names, only `adk-express-1.0-live.json` is a stream. `a2ui-1.0-basic-catalog.json` is the catalog that goes in the context entry. The other captured streams are A2UI 0.9 or carry no A2UI, and are out of scope.

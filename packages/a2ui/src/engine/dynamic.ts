@@ -1,5 +1,6 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
 import type { FunctionCall } from '../generated/types.js';
+import { isBinding } from './check.js';
 import { A2uiError } from './errors.js';
 import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
@@ -28,7 +29,7 @@ export interface Budget {
   text: number;
   /** Characters for templates to write. */
   output: number;
-  /** Characters of the texts that functions work on. */
+  /** Characters of the texts that functions work on. The bindings of one value share it, each rule of a check too. */
   input: number;
 }
 
@@ -46,7 +47,7 @@ export interface Evaluation {
   readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
+   * arguments are one binding (`oneOfMany`). Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
   /**
@@ -58,8 +59,18 @@ export interface Evaluation {
 
 export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
 
-/** Whether an object stands for something else, whatever else is in it. */
-export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
+/**
+ * Resolves one binding of many, with a budget of its own for all but `input`. That one is shared: a template draws one
+ * binding in thousands of rows, and each of them may read the same large text.
+ */
+export function oneOfMany<T>(evaluation: Evaluation, resolve: (one: Evaluation) => T): T {
+  const budget = { ...newBudget(), input: evaluation.budget.input };
+  try {
+    return resolve({ ...evaluation, failed: undefined, budget });
+  } finally {
+    evaluation.budget.input = budget.input;
+  }
+}
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
@@ -82,7 +93,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     let result: unknown;
     try {
       // What is inside this binding throws up to here.
-      result = resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
+      result = oneOfMany(evaluation, one => resolveBinding(value, one));
     } catch (error) {
       failed(error);
       return null;

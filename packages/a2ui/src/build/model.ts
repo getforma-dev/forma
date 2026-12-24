@@ -68,6 +68,7 @@ export interface SchemaDocument {
 }
 export interface ModelOptions {
   readonly composed?: boolean; readonly annotations?: readonly string[]; readonly names?: Readonly<Record<string, string>>;
+  readonly formats?: Readonly<Record<string, string>>;
   readonly unread?: Readonly<Record<string, { readonly was: unknown; readonly reason: string }>>;
   readonly enumerations?: Readonly<Record<string, { readonly values: readonly Literal[]; readonly doc: string }>>;
 }
@@ -156,6 +157,7 @@ export function firstSentence(text: unknown): string | undefined {
  * |---|---|
  * | `composed` | the source composes and closes its schemas in the ways only A2UI's do. Without it they stop the run |
  * | `annotations` | more keywords that only describe |
+ * | `formats` | the pattern that a string with this `format` must match. Any other format only describes |
  * | `names` | `{ [pointer]: name }`: an inline schema that becomes a definition |
  * | `unread` | `{ [pointer]: { was, reason } }`: a constraint the model leaves out on purpose, and what it said then |
  * | `enumerations` | `{ [name]: { values, doc } }`: definitions that no schema holds |
@@ -500,7 +502,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
 
     if (kind === 'string') {
       if (refused !== undefined) only('not', 'type');
-      const pattern = refused ?? schema.pattern;
+      const pattern = refused ?? schema.pattern ?? options.formats?.[String(schema.format)];
       if (pattern === undefined) return { kind, ...urlContext };
       try {
         new RegExp(pattern, 'u');

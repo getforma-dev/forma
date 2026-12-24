@@ -35,7 +35,7 @@ const text = { $ref: 'common_types.json#/$defs/DynamicString' };
 const bound = (literal: object): object => ({ anyOf: [literal, { $ref: 'common_types.json#/$defs/DataBinding' }] });
 const component = (name: string, properties: object, required: string[] = []): object =>
   ({ type: 'object', properties: { component: { const: name }, ...properties }, required: ['component', ...required] });
-const cells = { id: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' }, delta: { type: 'string' } };
+const cells = { id: { type: 'string' }, label: text, value: text, delta: text };
 
 /** How often each hand-written component ran a binding, by component id. A test clears it. */
 export const runs = new Map<string, number>();

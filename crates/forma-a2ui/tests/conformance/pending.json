@@ -20,30 +20,5 @@
       "Invalid flat agent capabilities missing 1.0 version key",
       "Valid agent capabilities omitting optional supportedCatalogIds"
     ]
-  },
-  "FORMA-483": {
-    "conformance/agent/agent_functions.yaml": [
-      "test_process_action_with_its_callback",
-      "test_process_error_with_its_callback",
-      "test_process_malformed_action_with_its_callback",
-      "test_process_message_with_an_unknown_key",
-      "test_process_message_with_extra_key_without_callback",
-      "test_process_message_without_a_version",
-      "test_process_message_with_another_version"
-    ],
-    "specification/v1_0/test/cases/renderer_messages.json": [
-      "Valid action message",
-      "Valid action message with optional userMessage",
-      "Valid error message (validation failed)",
-      "Valid error message (unallowed parent)",
-      "Valid error message (unallowed child)",
-      "Invalid updateDataModel (renamed)",
-      "error: Valid with callId",
-      "error: Invalid with BOTH callId and surfaceId",
-      "error: Invalid with NEITHER callId nor surfaceId",
-      "Valid action message with metadata.extensions",
-      "Invalid: action metadata.extensions has invalid key name",
-      "Invalid: action metadata contains unrecognized property (additionalProperties: false)"
-    ]
   }
 }

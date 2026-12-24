@@ -39,7 +39,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 `define.ts` imports nothing. `build/` imports `define.ts` and holds the generator: the reader of a schema, the check table and the TypeScript writer. `scripts/agent-ui-codegen/` imports those three from it, so there is one generator. The vendored schemas it reads are bundled into the entry, so an application's build needs neither them nor the script. No page entry imports either of the two, and a test on the built files holds that (FORMA-488).
 
-`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465).
+`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465). Whoever needs more than the issues passes `look`, which is shown each value with its node: the engine finds the children of a component that way.
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
@@ -97,7 +97,7 @@ All paths are under `packages/ag-ui/src/`.
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView`; `selectToolRecords` | FORMA-470; FORMA-518 adds the records |
 | `tools.ts` | The tools the page runs, the consent each one needs, and the record of both | `createToolRegistry`, `ToolRegistry`, `ToolRegistryOptions`, `ToolEffect`, `ConsentRequest`, `ToolRecord` | FORMA-470; FORMA-518 adds consent |
 | `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
-| `families/interrupts.ts` | Pending interrupts and the resume entries | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472 |
+| `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
 
@@ -154,6 +154,7 @@ export interface EventFamily<S = unknown> {
   start?(input: RunAgentInput, draft: Draft<S>): void;   // the request as sent, at the first RUN_STARTED of its response, after reset
   input?(state: S): Partial<RunAgentInput>;         // what this family offers for the next request
   checkRequest?(input: RunAgentInput, state: S): void;   // throws if the whole request may not be sent; changes nothing
+  failed?(failure: RunFailure, draft: Draft<S>): void;   // the request failed; comes before the subscribers hear of it
 }
 export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
 export interface Conversation {
@@ -263,7 +264,8 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **What did not change is the same object.** A patch replaces the objects and lists on the way to its change and shares the rest. A message snapshot keeps each message that says the same. An activity, and an item that takes metadata, stays the same object when the event changes nothing in it; an activity snapshot that differs replaces the whole content. A state snapshot, and the state a request carries, keep the whole state when they say the same, and replace all of it when they do not. So a page, and `mirror`, compare by identity, and nobody may change what a selector gives. An activity that a message snapshot dropped is absent from `selectActivities(store)`, and one it kept is the same object: that is all the bridge needs to know.
 - **Usage is that of one run**, the standard's own boundary. `RUN_ERROR` after `RUN_FINISHED` replaces it when it carries usage. A count that one entry leaves out is absent in the total, because absent means unknown. A total for a thread is the application's sum over its runs.
 - A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
-- **While an interrupt is pending, only its answer goes out.** `interrupts()` holds what the last run asked, until the next run starts. `checkRequest` refuses a request without one entry for each, with an entry for another, with two for one, or that resolves an expired one. The run then settles `rejected` with the kind `malformed`, and nothing is sent. The check is on the request, not in `resume()`, so an ordinary message cannot go past an open question either. A store that has read no run cannot know what is open, so there the server judges. Two interrupts with one id refuse the stream, because one answer would count for both.
+- **While an interrupt is pending, only its answer goes out.** `interrupts()` holds what the last run asked, until the next run starts. `checkRequest` refuses a request without one entry for each, with an entry for another, with two for one, or that resolves an expired one. The run then settles `rejected` with the kind `malformed`, and nothing is sent. The check is on the request, not in `resume()`, so an ordinary message cannot go past an open question either. A store that has read no run cannot know what is open, so there the server judges. The same holds after the server refused an answer with `INTERRUPT_ANSWERED` or `INTERRUPT_NOT_PENDING`: another page was faster, so the question goes from the store, and the next request finds out what is open now. Two interrupts with one id refuse the stream, because one answer would count for both.
+- **To try again is to send the same request with a new run id**, for a question, for tool results and for answers alike. `RunHooks.onRequest` gives the request as it was sent. So `interrupts()` lets the same answers out again until a run with them has finished, also once their run has started and after the time of one is over: the server has them already.
 - A warning is a code and a place, for example `stripped:TEXT_MESSAGE_CONTENT/futureProp`, `dropped-event:FUTURE_EVENT`, `newer-version:1.1` or `patch-not-applied:STATE_DELTA: /a does not resolve`. In a request the place begins with `request`.
 - The request is enforced like an event before it is sent. A run id that this client already sent is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
 
@@ -296,16 +298,16 @@ All paths are under `packages/a2ui/src/`.
 | `generated/renderer-to-agent-schema.ts`, `generated/capabilities-schema.ts` | `A2UI_RENDERER_TO_AGENT_SCHEMA`; `A2UI_CAPABILITIES_SCHEMA`. Each starts with the rows of `A2UI_SCHEMA` | FORMA-475 |
 | `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
-| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath` | FORMA-476 |
+| `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476 |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
 | `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document`; FORMA-480 adds the version check |
-| `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Candidate`, `Environment` | FORMA-476 |
+| `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476; FORMA-554 lets nothing be stored that the tree refuses |
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
-| `engine/validation.ts` | `ValidationConfig` and the three presets | FORMA-477 |
-| `engine/check.ts` | The one reader of a table: properties, calls, child references | FORMA-477 |
-| `engine/topology.ts` | The candidate graph: duplicates, composition, cycles, depth, references, root | FORMA-554 |
+| `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
+| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
+| `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
 | `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; `evaluateChecks`: the check rules of a component | FORMA-478 |
@@ -379,8 +381,8 @@ export interface ComponentModel<I = unknown> {
 **D7. The unit is the message. Each one is checked against a candidate, then committed.**
 
 1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is copied, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
-2. **Candidate.** For the surface the message names, the processor builds what the surface would become: the incoming components laid over the stored ones, and for `createSurface` the inline data. Nothing the page can see is written. A `Candidate` holds the incoming components with their catalogs and looks a stored one up by id. It copies nothing, so many small messages cost time in proportion to their number.
-3. **Check.** `check.ts` checks each incoming component and each nested call against its own catalog. `topology.ts` checks the candidate graph. The caps are counted here. A problem ends the message.
+2. **Check.** `checkMessage` finds everything that is wrong with the message, its components and its calls, each against its own catalog. `refusalOf` says what the settings make of that: nothing, or the one error the message is refused with.
+3. **Tree.** The surface's `ComponentTree` lays the incoming components over the ones it knows and judges the result. It holds ids, types and references, never a component, and nothing the page can read. If a rule is broken it takes them out again. The caps are counted here.
 4. **Commit.** Only now is state written. A commit cannot fail on what the message holds.
 
 | Case | What happens |
@@ -388,9 +390,26 @@ export interface ComponentModel<I = unknown> {
 | `updateComponents` with one bad component | No component of that message is stored. The surface keeps its last valid graph |
 | `createSurface` with inline data and components, one of them bad | No surface is made. A later message for that id reports `INTEGRITY_ERROR` |
 | `createSurface` that passes | The data is the surface's first state. Then the components are written, and then `onSurfaceCreated` runs |
-| `updateDataModel` | One `DataModel.set`, which checks the whole path before it writes |
+| `updateDataModel` | The tree counts the rows it would bring. Then one `DataModel.set`, which checks the whole path before it writes |
 | A list or a wrapper of several messages | Each is its own transaction, in order. A refused message is reported, and the next is checked against the state that exists. The whole call is one reactive batch, so the page never draws a state between two messages |
 | A listener of the application throws during a commit | The commit stands. The throw is reported with `origin: 'host'` |
+
+**What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update that is accepted costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
+
+That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap, but it reads the list of every row at its full path, so a long path costs more. A write that brings no list costs nothing here.
+
+**A small message can still cost the whole surface, and no cap counts the messages of one call.** Nothing is kept from a message that is refused, so the next one like it costs the same again. Processor time for one message of about 100 bytes, on Node 24 and an Apple M-series:
+
+| Message | Surface | Time |
+|---|---|---|
+| An update that nests one level too deep: refused, after all is measured again | 9,500 components | 9.3 ms |
+| An update that takes 9,000 children from their parent, and is refused: they are taken out and put back | 9,001 components | 6.9 ms |
+| A write that brings a list | 9,801 nodes in nested lists, template paths of 1 part | 1.2 to 1.5 ms |
+| The same | the same, template paths of about 40 parts | 5.6 ms |
+
+One event of 1 MB holds thousands of these, and `processMessages` applies them without a pause: 7,500 of the first kind took 70 s. A cap on the messages of a call would have to let through the 4,002 that upstream's largest scaling case sends in one, so it would still leave most of a minute. What would bound it is a cap on the work of one call, counted in components and rows that are visited. That is not built ([SECURITY.md](SECURITY.md) section 10).
+
+**Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
 
 The unit is the message because the standard validates one message against one candidate graph (`a2ui_core.blueprint.md`, "Graph Validation Runs Before Mutation, Against a Candidate Graph"), and it requires the data before the components ("`createSurface` operation ordering"). It also asks for one write per top-level key, so that no subscriber hears of a replaced root. Here nobody can subscribe before the data is in place, so there is nobody to tell and the data is laid down at once. A call is not one transaction: undoing data writes and deletions across messages would be a second mechanism, and after any refused message the bridge already asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
 
@@ -414,24 +433,27 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 
 | What arrives | Field | `FORMA_` | `PERMISSIVE_` | `STRICT_` |
 |---|---|---|---|---|
-| A component type, setting or function not in the surface's catalogs | `allowUnknownElements` | false: the message is refused | true: the fallback is drawn | false |
+| A component type or a function not in the surface's catalogs | `allowUnknownElements` | false: the message is refused | true: the fallback is drawn, or the call fails when it runs | false |
+| A setting that the catalog does not give a component it knows | fixed | refused | refused | refused |
 | A cycle among components | `allowCycles` | false: refused whole | true: the fallback is drawn | false |
 | A child that has not arrived | `allowDanglingReferences` | true | true | false |
-| A component not yet reachable from the root | `allowOrphanComponents` | true | true | false |
+| A component not yet reachable from the root | `allowOrphanComponents`. As upstream has it, `allowMissingRoot` lets it through too | true | true | false |
 | No root yet | `allowMissingRoot` | true | true | false |
 | Still unresolved at `complete()` | `requireComplete` | true: reported | false | true |
 | An unknown message kind | `allowUnknownMessages` | true: ignored, with a warning | false | false |
-| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: dropped | false |
+| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
 | A message that breaks the protocol's schema; duplicate ids in one message; a parent or child the catalog does not allow | fixed | refused | refused | refused |
 | Depth or size beyond a cap | `maxDepth`, `engine/limits.ts` | refused | refused | refused |
 
-- Until FORMA-554 makes the processor follow a `ValidationConfig`, it does what the `PERMISSIVE_` column says about messages, and draws no conclusion from a component's table or the tree.
 - A message that carries a function call (`callRendererFunction`, `agentFunctionResponse`) is ignored with a warning until FORMA-523.
-- The rules in the row marked fixed have no field: no preset and no upstream case turns them off.
+- The rules in the rows marked fixed have no field: no preset and no upstream case turns them off. A catalog that the page does not have is one of them, and so is a static `@index` outside a list template.
+- The root, missing children and unreachable components are judged for the whole surface as the message leaves it, whichever message brought them. A setting of one call holds for that call.
+- `complete()` reports with `INTEGRITY_ERROR` and names a component: the root when it is missing, each component that names a child that did not arrive, and each component sent since the last call that the root does not reach. A component that a later message left behind is not reported, also when both came in one run. A missing root and a missing child are reported at the end of every run until they come. At most 100 reports for a surface and a run.
 - The table follows [PROFILE.md](PROFILE.md), "Validation, rule by rule". If the two differ, the profile wins and this table is corrected.
 - A conformance case takes its rules from [`conformance.json`](conformance.json) ([CONFORMANCE.md](CONFORMANCE.md), "Rules for a case with no mark"): its `strictMode`, else its suite's column. An unmarked `validate` case is strict. `strict` runs `STRICT_VALIDATION`, `permissive` runs `PERMISSIVE_VALIDATION`, and `streaming` runs `STRICT_VALIDATION` with a missing child, an unreachable component and a missing root allowed. A `validationConfig` on a case or a step is laid over `STRICT_VALIDATION`, through `ExecutionContext`.
-- The cap on components counts ids: those that were sent and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
-- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components, expanded nodes and drawn text in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked on the candidate, before memory grows. Nodes and text are counted by the renderer, as it draws them.
+- The cap on components counts ids: those that were sent, those that a component names and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
+- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components, expanded nodes and drawn text in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked before memory grows. Drawn text is counted by the renderer, as it draws it. The drawn nodes count each row of each list, so a message that writes data can pass that cap too. A child that has not arrived counts as one node each time it is named, and a list without rows counts as one, because the renderer keeps a place for each. Apart from that count, no component may pass the cap when every list has one row, whatever the data holds. So a surface can be refused although its lists are empty now: three empty lists, each over a component that names 4,000 children, are too many. This bound is checked before any data is read, and it keeps the counts small. A row that the page itself adds is counted at the next message, and by the renderer when it draws.
+- **Known limit: depth counts the components that the root does not reach.** A chain that a later message left behind still has its depth. A message that puts more below it, and so passes the cap, is refused even if what the root reaches is shallow. That takes a chain of nearly 50 levels that was left behind. Counting from the root alone would let a chain of any length wait for its root, and refuse the message that brings it. Both validators count this way.
 
 ### 4.6 The catalog object and the one checker
 
@@ -455,12 +477,23 @@ export interface ComponentTable {
 export interface FunctionTable { readonly schema: Schema; readonly at: number }   // the place of the whole call, such as REQUIRED_CALL
 
 // engine/check.ts — the only module of the engine that looks inside a table. renderer/compiled.ts reads the types of the properties
-export function checkComponent(table: ComponentTable, component: Component, problems: Problem[]): void;
-export function checkCall(entry: FunctionEntry, call: FunctionCall, problems: Problem[]): void;
-export function references(table: ComponentTable, component: Component): Reference[];
-export function nestedCalls(table: ComponentTable, component: Component): FunctionCall[];
-export interface Problem { code: ErrorCode; message: string; path: string; componentId?: string }
-export type Reference = { property: string; componentId: string; template?: { path: string } };
+export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
+export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
+export function references(table: ComponentTable, component: Component): Reference[];    // in order, each place once
+export function checkCall(call: { '@call'?: unknown; args?: unknown; catalogId?: unknown }, path: string, judge: Judge): { catalog: Catalog; entry: FunctionEntry } | undefined;
+export interface Judge {                     // a message collects what is said; a call that runs throws at the first
+  readonly surfaceId: string; catalog(id: string | undefined): Catalog | undefined;    // without an id, the default
+  say(path: string, message: string, code?: ReportCode, rule?: Problem['rule']): void;
+  run(schema: Schema, at: number, value: unknown, path: string, look?: Look): void;    // says what `check` finds
+}
+export function isBinding(value: Record<string, unknown>): boolean;                      // it has a `@path` or a `@call`
+export function indexCallIn(value: unknown): string | undefined;                         // the path of a call of `@index`
+export interface CheckScope { catalog(id: string): Catalog | undefined; surface(id: string): { catalogId: string | undefined } | undefined }
+export interface Problem {
+  code: ReportCode; message: string; path?: string; componentId?: string;
+  rule?: 'allowUnknownElements' | 'allowUnknownMessages' | 'allowUnknownProperties';    // the setting that lets it through, if there is one
+}
+export interface Reference { way: (string | number)[]; componentId: string; template?: string }   // way: from the component, such as ['tabs', 0, 'child']
 ```
 
 **D9. One small checker reads compact tables. No validator is generated per component.** A custom catalog needs the same checks at run time as the Basic Catalog, and a table per component costs far fewer bytes than a function per component.
@@ -474,9 +507,14 @@ What every module may rely on about a table, and nothing more:
 - A page never builds a table from a message, and the loader from JSON Schema is never in a page.
 - The keys of lists, defaults and derived values are not in the table. They stand beside it in `Parts` ([DEFINITION.md](DEFINITION.md) section 5), and only the adapter of D23 reads them.
 
-`ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `check.ts` runs the shared `check` and turns its issues into `Problem`s. `references` is the only source of child references for `topology.ts`. The renderer needs none: a component places the children it has.
+`ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references for `topology.ts`. The renderer needs none: a component places the children it has.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
+
+**One judge for a call.** `checkCall` says what is wrong with a call as it is written: its shape, its catalog, whether the page may call it, and its arguments. `checkMessage` and `callFunction` both ask it, so the arguments of a call that a message brought never fail when it runs. Two things are asked only when a call runs: whether a person's gesture is there, and whether the function has an implementation. One answer differs on purpose. A name that the table does not have refuses a message, as an unknown setting does. When a call runs it is passed over, because there it could only cost the binding (`packages/a2ui/tests/validation/calls.test.ts`).
+
+**A binding stands only where the table has one.** An open object of settings lets `@path` or `@call` through as one more name, and then data that nobody checked would take the place of settings that were. So a binding there is refused with `INVALID_RESERVED_KEY`, in a component and in the arguments of a call alike. It may stand where the table says nothing, `{}`.
+
 Two upstream `validate` cases expect the step itself to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error: `EXPRESSION_ERROR` and `RECURSION_LIMIT_EXCEEDED` count as `ValidationError`. In every other case that expects an error, the error must come from `processMessages`.
 
 **D23. The document is the centre of a catalog. An application writes it in TypeScript, and one generator writes the rest from it.** [DEFINITION.md](DEFINITION.md) has the comparison, the API and every output.
@@ -553,10 +591,10 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | The budget runs out, in steps or in depth | `callFunction`, `expression.ts` | `RECURSION_LIMIT_EXCEEDED` |
 | The catalog resolves but does not declare the function, or the function has no `execute` | `callFunction` | `EXPRESSION_ERROR`, until FORMA-523 sends such a call to the agent |
 | `openUrl` with an address that AS-6 refuses, or that `onOpenUrl` refuses | `basic/functions.ts` | `EXPRESSION_ERROR` |
-| An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over | `callFunction` | `EXPRESSION_ERROR` |
+| An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over, if it is an identifier | `checkCall`, asked by `callFunction` | `EXPRESSION_ERROR` |
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
-**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one. What such a list may make in all is up to `Evaluation.made`, which hears the length of each text that a call has made and may end the whole value. The renderer counts it against what the surface may draw.
+**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one. Only the texts that functions are given count for all of them together: what one drawing of a surface resolves before the page has its next turn shares the 10,000,000 characters (`oneOfMany`, `View.budget`). A template draws one binding in thousands of rows, and each of them may read the same large text. What such a list may make in all is up to `Evaluation.made`, which hears the length of each text that a call has made and may end the whole value. The renderer counts it against what the surface may draw.
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
@@ -612,7 +650,8 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
 - `toWireError` is the one rule for what is sent: `level` is error and `origin` is not host. The bridge queues what it returns for the next request ([BRIDGE.md](BRIDGE.md) 3.3).
-- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. A processor gives one warning once, and at most 100 in all.
+- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. `complete()` is the exception: it goes past this rule, because a component that is missing is never sent again, and each run must hear of it. A processor gives one warning once, and at most 100 in all.
+- A refused message gives one report, whatever is wrong with it. When a component has several problems, the path is the place that holds them all, and the sentence is that of the first.
 - A cycle refused by validation reports `RECURSION_LIMIT_EXCEEDED`, as upstream's case `test_batch_atomic_rollback_on_candidate_topology_cycle` expects. The drawn fallback reports `CYCLIC_REFERENCE`.
 
 ## 5. `@getforma/a2ui`: the renderer kernel
@@ -769,9 +808,9 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, and the bounds and retention it needs, to the store |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
-| `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-517 adds the approval state; FORMA-519 |
+| `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
-| `examples/run_server.rs` | The server the verification lane starts, with one route for each way a run can go | FORMA-466. FORMA-468 adds the scenarios it needs |
+| `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
 
 ```rust
 pub trait Sink {
@@ -812,7 +851,7 @@ impl PendingInterrupts {
 }
 pub struct Resumed { pub answers: Vec<Answer>, pub ignored: Vec<String> }   // `ignored`: ids that came while nothing was pending
 pub struct Answer { pub interrupt: Interrupt, pub entry: ResumeEntry }   // the interrupt as the server kept it
-pub enum ResumeError { Uncovered { id }, NotPending { id }, Repeated { id }, Expired { id }, Status { id } }   // and `code()`
+pub enum ResumeError { Uncovered { id }, NotPending { id }, Repeated { id }, Expired { id }, Status { id }, Answered { id } }   // and `code()`, which is that of the `Rejection` it becomes
 pub fn rfc3339(time: SystemTime) -> String;                              // for `expiresAt`
 
 // Behind the `axum` feature.
@@ -825,6 +864,13 @@ impl IntoResponse for RunStream {}
 impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
+impl Thread {                                                            // besides its messages, runs and waiting calls
+    pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
+}
+impl TrustedInput {                                                      // besides the messages, the state and the rest
+    pub fn answers(&self) -> &[Answer];                                  // each one once
+    pub fn repeated_answers(&self) -> &[Answer];                         // an earlier request brought these too
+}
 pub trait TrustPolicy: Send + Sync {
     fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
 }
@@ -864,13 +910,14 @@ impl<O> RunRequest<O> {
 
 Writing is `async`, because a page that stops reading has to slow the producer, and a synchronous `send` on a full channel can only fail or block a thread. `ChannelSink` waits for room, and after 30 seconds it cancels the run ([SECURITY.md](SECURITY.md) section 6). `RunStream::spawn` gives the work its own task, because a response body that nobody reads is not polled and could not see the time pass. It drops the work when the page goes away, when it stalls and when a `Canceller` says so, also while the work waits for something else. All three stop an open run only. The response closes when the work lets go of the sink, which the endings give back because a response may carry several runs, and what the work does after the end, such as saving the thread, goes on without the page and has no time limit here. It sends the keep-alive comment. `Vec<Event>` is the sink for tests: its future is always ready, so the default features need no async runtime. `fail` takes a code and a sentence, both `'static`, so the text of a source error does not compile (AS-8).
 
-**A run that asks hands back what its thread now waits on.** `interrupt` closes what is open, ends the run and returns `PendingInterrupts`. The server keeps it for the thread before it lets go of the sink, so no answer can come before its question is kept.
+**A run that asks hands back what its thread now waits on.** `interrupt` closes what is open, ends the run and returns `PendingInterrupts`. Behind `RunRequest` the thread has them already: `ThreadSink` saves them with the end of the run, before the page sees it. A server without the endpoint keeps the value itself, before it lets go of the sink.
 
-- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending and approves nothing. For that the store holds the thread's lock, or its row, across the call: FORMA-467's `ThreadStore` keeps the value in the thread's record.
-- **A page that missed the response to its answer is not locked out.** It still holds the questions, and both our client and the official one send nothing without an answer to them. The official one also holds them when the resuming run fails. So when nothing is pending, `answer` takes the request, gives no `Answer`, and names the entries in `ignored`. They never count as an approval (AS-7). The server writes a warning and runs the request as one without a `resume` list, which is what the standard asks for an entry the producer does not know.
-- While something is pending, an entry for anything else refuses the whole request. The standard would let the run go on without it. We do not, because the person answered another question than the one that is open.
-- **A page that missed the question itself** cannot answer it, and every request it sends is refused. The way out is to ask again: a run that ends with `interrupt(pending.interrupts().to_vec())`. The ids stay the same, so an answer still counts once. The standard allows this for an interrupt without an entry. The server that owns the thread decides when (FORMA-467).
-- A resume entry names an interrupt by its id alone, and the standard makes ids unique within one run only. So the server gives each an id the thread has never used, or an old answer would fit a new question.
+- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending and approves nothing. The extractor does it after the policy and before the budget is asked, so a refusal costs nothing. The lease keeps a second request of the same process out, and the revision one of another server.
+- **A page that missed the response to its answer is not locked out.** It still holds the questions, and both our client and the official one send nothing without an answer to them. The official one also holds them when the resuming run fails. So the thread remembers the answers it took last. The same ones again are a retry: a run starts, `answers()` is empty and `repeated_answers()` has them, because only the application knows how far the first run came. Another answer to one of them is refused with `INTERRUPT_ANSWERED`: the first one may have been carried out. The metadata of an entry is no part of the answer.
+- **A page that missed the question itself is asked again.** It cannot answer what it does not know, and a second tab is in the same place. Such a request names none of the open interrupts, and nothing the thread did not ask before. Its run ends at once with the same interrupts, which the standard allows. The application's code does not run, the budget is not asked, and nothing of the request is kept but the run id: the page holds its messages and sends them again with the answers. So a handler settles the answers and then acts on the message too: no later request asks it again. `question()` can also still be the message that led to the interrupts, so a handler that asks a model tells it what is settled.
+- **An entry that answers nothing** is dropped and named in `forma.input.dropped`, as the standard asks for an entry the producer does not know: any entry when nothing is pending and the thread did not take an answer to it last, and one for an older question. It is never an approval (AS-7).
+- While something is pending, an entry for an interrupt this thread never raised refuses the whole request, and so does one beside an answer to an open question. The standard would let the run go on without it. We do not, because the person answered another question than the one that is open.
+- A resume entry names an interrupt by its id alone, and the standard makes ids unique within one run only. So a thread remembers the last 1,000 ids, and `ThreadSink` refuses a run that uses one again: an old answer would fit the new question.
 - The guard refuses two interrupts with one id, and an `expiresAt` that is not RFC 3339, which the page and the server could read differently.
 
 **D19. `TrustedInput` is a different type from `RunAgentInput`.** Code that plans a run can only be handed what the policy admitted, with its history from the `ThreadStore` (AS-4). What the policy dropped becomes one `forma.input.dropped` custom event.
@@ -883,7 +930,7 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **A state that is not accepted refuses the request.** To drop it would leave the page and the server with two baselines for the same changes.
 - **The model gets the application's description of a page tool**, not the one in the request.
 - **What the page wrote is marked** `Origin::Page` in the history: the role does not say it, because a tool message comes from the server or from the page.
-- **`unchecked_resume` hands on the answers to interrupts unjudged.** `src/interrupt.rs` judges them.
+- **A handler gets answers only as the thread judged them**, each with the interrupt as the server kept it. A policy does not see the `resume` list.
 
 **D23. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
 
@@ -900,12 +947,13 @@ The crate is not a second engine. It checks and builds what our own server sends
 |---|---|---|
 | `src/generated/` | Both message directions, the common types, the catalog definition, `ErrorCode`, and the check table with its checker. Not the Basic Catalog: a component is open data, checked against a catalog document | FORMA-475 |
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
-| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
+| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482; FORMA-483 adds where a component holds its actions |
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
-| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the returned data model (AS-15) and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
+| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the rest of what a page declares and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
-| `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
+| `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
+| `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
@@ -955,8 +1003,33 @@ impl Validator {
     pub fn surface_ids(&self) -> impl Iterator<Item = &str>;
 }
 pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
-pub fn diff(old: &Surface, new: &Surface) -> Vec<AgentToRendererMessage>;
-pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Result<DecodedAction, ActionError>;
+
+/// One whole surface, checked step by step while it is built. `catalogs` are the page's, the surface's own first.
+impl Surface {
+    pub fn new(id: &str, catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>>;
+    pub fn component(&mut self, id: &str, component: &str, settings: Value) -> Result<&mut Self, Vec<Problem>>;
+    pub fn data(&mut self, path: &str, value: Value) -> Result<&mut Self, Vec<Problem>>;   // as `updateDataModel` writes
+    pub fn send_data_model(&mut self) -> &mut Self;
+    pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>>;                    // one `createSurface`, strict
+}
+/// `FullPaint` is a `createSurface`: the page has to drop the old surface first.
+pub enum Difference { Changes(Vec<AgentToRendererMessage>), FullPaint(Box<AgentToRendererMessage>) }
+pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>>;              // `Err`: `new` cannot be painted
+
+/// What a thread's surfaces offer. Plain data with serde, one for each thread. Empty is the default.
+pub struct IssuedActions(/* private */);
+impl IssuedActions {
+    pub fn issue(&mut self, surface: &Surface);                                             // with every surface that is sent
+    pub fn withdraw(&mut self, surface_id: &str);
+    pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError>;         // for an action that must not run twice
+}
+/// `action` is the bare body, as `forwardedProps.a2uiAction.userAction` holds it.
+pub fn decode_action(action: &Value, issued: &IssuedActions, catalogs: &[Arc<Catalog>]) -> Result<DecodedAction, ActionError>;
+pub struct DecodedAction { pub name: String, pub surface_id: String, pub component_id: String, pub timestamp: String,
+                           pub user_message: Option<String>, pub context: Map<String, Value> }
+pub enum ActionError { Malformed(Vec<Problem>), NotIssued, Context { entry: String }, CatalogNotFound { id: String }, Repeated }
+pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>>;       // any message of a page
+pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
 ```
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
@@ -976,11 +1049,25 @@ What `Validator` gives for a refused message:
   | A fault of the tree with more than one culprit: who may sit in whom, a cycle, `@index` outside a template, the depth, the number of nodes | The component that is named, and with it the place. This crate goes through the parents by sorted id, the browser in the order they arrived |
   | A `createSurface` with a fault in its data and another one | This crate reports the `DATA_ERROR`. The browser reports the fault of the component, or that the surface already exists |
 
-- **The verdict differs in one point: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- **The verdict differs in one point on purpose: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- **It differs in a second point, and there the server has to follow.** The browser refuses a `@path` or a `@call` where a catalog asks for an open object of settings (4.6). `Validator` still lets it through, so a page can refuse what a server sent. The shared corpus gets its cases together with the rule here (FORMA-555).
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
 - A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
-**D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one.
+**D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one, in this crate and in the browser's engine.
+
+- It applies its messages to the old surface with `Validator` before it gives them back, and compares the result with the new one. It answers with a full paint when they do not give it, when they are more bytes than the paint, when they are more than the 200 messages a page keeps ([BRIDGE.md](BRIDGE.md) 2.4), and when the id, the default catalog or `sendDataModel` differs.
+- **A member of an object that did not change is not sent again** while its neighbours can be written one by one, also in the rows of a list. A person may have typed into it, and the server does not know. So `{"sum": 1, "total": 1, "note": ""}` with two new numbers is two messages, although one would be shorter. An object that gets a `null` or changes under an empty name is written whole, because `updateDataModel` cannot say either. Only members that the server's data names are safe: what was typed at a path without a value is deleted when the object around it is written whole. So a server gives every path that an input is bound to a first value, such as `""`.
+- **An object is written whole before the surface is painted.** A full paint sends all of the data, so it overwrites what was typed anywhere. When the writes that keep every such member are more than 200 messages, or more bytes than the paint, the differ plans again and writes a place whole where that is shorter or where it would take too many messages. It starts with the deepest objects and goes one level up only while the writes still do not fit, so an object that did not change at all is sent again only when nothing less will do. Only when a plan with the root written whole fails too is the answer a full paint.
+- A list that keeps its length is written item by item when a member in it did not change, and otherwise item by item or whole, whichever is shorter. For a list that got longer only the length counts: its rows may have moved, so what was typed belongs to no place. A list that got shorter is written whole. The standard has no way to insert or remove an item, so one row in the middle writes the rows after it too. Rows that are components, named in `children`, do not have that cost.
+- **A component that is gone stays on the page.** No message can delete one. The differ knows those of the old surface and judges by them. Those of earlier surfaces it does not know: should one ever make a page refuse a message, the page reports it, and its next request gets a full paint (BRIDGE.md 2.7). It takes a catalog with `allowedChildren` or the like, and an id that comes back as another component. A server that keeps a `Validator` for the thread's page applies the messages to it first, and paints in full if one is refused.
+- Measured on the captured change of one panel in the reference dashboard: the full paint is 28,573 bytes of A2UI, the proof's hand-written differ sent 2,499, and `diff` sends 570.
+
+**What `decode_action` holds an action to.** The component offers an action of that name on that surface now, as the catalog types it: data that only looks like an action offers nothing. The context has the entries of the offer and no others.
+
+- What the server wrote out has to come back as it was, and the application gets the server's own value. A page may leave out an entry whose binding led nowhere.
+- What the server bound or had computed is user input. It is held to what the component's catalog declares in `dev_getforma_actions` ([DEFINITION.md](DEFINITION.md), section 8), under whatever name the server gave the event. A value that holds a binding or a call is refused, so that it cannot become one when the application writes it into the next surface.
+- `take_once` tells presses apart by surface, component, name and `timestamp`. A second press is another press. To offer a button for one press, send the surface without it and `issue` that.
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
@@ -1016,7 +1103,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip |
 |---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,092, with every family. That is 1,792 over, more than the reserve holds, so other groups have to stay under their lines |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,228, with every family. That is 1,928 over, more than the reserve holds, so other groups have to stay under their lines |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400. Built: 2,850 |
 | Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600. Built: 2,700 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700. Built: 2,530 |
@@ -1024,11 +1111,11 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,640, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600 |
-| Dynamic values, expressions, `functions.ts`, actions | 1,988 | 3,400 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |
+| Dynamic values, expressions, `functions.ts`, actions | 1,988 | 3,400. Built, without the expressions, which come with `basic/`: 1,640 |
 | Reports, capabilities, metadata | 304 | 1,200 |
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
@@ -1068,7 +1155,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
-| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. An entry in `Resumed::ignored` is never an approval | `families/interrupts.ts` |
+| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |

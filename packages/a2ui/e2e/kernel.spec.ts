@@ -186,7 +186,7 @@ test.describe('what cannot be drawn', () => {
         steps.push([drawn.length, drawn.at(-1)!.textContent, set.codes()]);
       };
       await step(messages.components([list('/b')]));
-      await step(messages.components([{ id: 'row', component: 'Card', child: 'none' }]));
+      await step(messages.components([{ id: 'row', component: 'Probe', text: { '@path': 't' } }]));
       await step(messages.components([{ id: 'row', component: 'Text', text: { '@path': 't' } }]));
       await step(messages.data('/b', rows('c').slice(0, 3)));
       // What was counted is given back exactly once, so there is room for as many as before and for no more.
@@ -243,6 +243,25 @@ test.describe('what cannot be drawn', () => {
       return steps;
     });
     expect(seen).toEqual([true, 'title', 0, ['RECURSION_LIMIT_EXCEEDED table'], 5450, 'xyxyxy']);
+  });
+
+  test('rows that each read one large text stop at ten million characters between them', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const catalogId = rig.basicCatalog.id;
+      const long = { '@call': 'length', args: { value: { '@path': '/big' }, min: 1 }, catalogId };
+      const text = { '@call': 'and', args: { values: Array.from({ length: 9 }, () => long) }, catalogId };
+      const set = rig.draw({ dataModel: { big: 'a'.repeat(1_000_000), rows: Array.from({ length: 9998 }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Probe', text }] });
+      set.count.stop();
+      await null;
+      const drawn = () => set.findAll('output').filter(place => place.title === 'true').length;
+      // The first row reads nine million characters, and the second one comes to the end.
+      const steps: unknown[] = [set.findAll('.a2ui-list > *').length, drawn(), set.codes()];
+      set.send(rig.messages.data('/big', 'a'));
+      steps.push(drawn());
+      return steps;
+    });
+    expect(seen).toEqual([9998, 1, ['RECURSION_LIMIT_EXCEEDED row'], 9998]);
   });
 
   test('a component written by hand counts only the text it shows now, however often that changed', async ({ page }) => {

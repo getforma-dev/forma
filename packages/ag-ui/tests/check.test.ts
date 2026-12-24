@@ -26,6 +26,14 @@ describe('what the checker reports', () => {
     expect(check(TABLE, 0, value)).toEqual([]);
   });
 
+  it('shows each value it reads with its nodes and the way to it, and nothing that no node describes', () => {
+    const seen: unknown[] = [];
+    check(TABLE, 0, { kind: 'note', id: 'abc', other: [1], body: ['a'], link: { via: 'file', name: 'n', more: 1 } }, undefined, (node, value, way) => seen.push([way.join('/'), TABLE.indexOf(node), value]));
+    expect(seen).toEqual([
+      ['', 0, expect.anything()], ['id', 1, 'abc'], ['body', 5, ['a']], ['body', 2, ['a']], ['body/0', 7, 'a'], ['link', 6, expect.anything()], ['link', 10, expect.anything()], ['link/name', 8, 'n'],
+    ]);
+  });
+
   it.each([
     ['unknown', { other: 1 }, { path: '/other', kind: 'unknown' }],
     ['value, for a property that must equal one string', { kind: 'memo' }, { path: '/kind', kind: 'value', expected: ['note'] }],

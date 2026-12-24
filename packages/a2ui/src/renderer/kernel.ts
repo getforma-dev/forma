@@ -9,7 +9,7 @@
 // Verified by: packages/a2ui/e2e/adoption.spec.ts > "the same tree adopts server HTML without making or writing a node, and then keeps it in step"
 import { createComputed, createEffect, createList, createSignal, createUnownedRoot, on, runWithOwner, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
-import type { Scope } from '../engine/dynamic.js';
+import { newBudget, type Budget, type Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
 import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
@@ -81,6 +81,11 @@ export interface View {
   /** How many characters of text they hold. */
   characters: number;
   /**
+   * What the bindings may still read, together, until the page has its next turn. One message draws all that it changes
+   * in one turn, so a short one cannot make thousands of rows each read a large text.
+   */
+  readonly budget: Budget;
+  /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
    * positions that each write for themselves overflow the stack, and what a list makes belongs to whichever effect
@@ -97,10 +102,18 @@ export interface View {
 export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string): View {
   const waiting = new Set<() => void>();
   let busy = false;
+  let budget: Budget | undefined;
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   return {
     surface, idPrefix, drawn: 0, characters: 0,
+    get budget() {
+      if (budget === undefined) {
+        budget = newBudget();
+        queueMicrotask(() => { budget = undefined; });
+      }
+      return budget;
+    },
     commit(write) {
       waiting.add(write);
       if (busy) return;

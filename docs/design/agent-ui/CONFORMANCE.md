@@ -37,7 +37,14 @@ This page lists every suite, how to run a case, and what each gate must print. [
 
 A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
 The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
-G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
+G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart. It has a half for each language, and each prints its row:
+
+| Half | Command |
+|---|---|
+| reader | `(cd packages/ag-ui && npx vitest run tests/conformance/gate.test.ts)` |
+| producer | `cargo test -p forma-ag-ui --test gate` |
+
+Each half runs every case itself, reads the folders of upstream as well as the profile, and compares its counts with the table above. A failed case, one that did not run, one that upstream has and the profile does not, and any entry in a pending list each stop it, and a test plants one of each. The reader's half prints apart the passes that check little. It also reads all 68 streams as a newer producer would send them, with unknown events, unknown members and the members that the draft of 1.1 adds, and each must end as it does without them.
 
 ## The answer for a case
 
@@ -142,6 +149,9 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
 - Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
 - A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
+- Each message of a `validate` case goes through `checkMessage` before the processor gets it, and the processor must refuse it with the same code, place and sentence.
+- A `from_json` case judges a component by one catalog alone. A call into another catalog is for that one to judge, so the harness puts a catalog in its place that takes any arguments.
+- A `select_catalog` case is about whose component it is, and its components leave settings out. So the harness gives every catalog of the case that type, with any settings.
 - A case of `functions.yaml` without a surface is about the function alone, and gives values that a message cannot hold as literals, such as a text where a number belongs. They arrive by a binding, as they do in a page. One case leaves out the bound that the schema of `numeric` asks for, and gets one.
 - `openUrl` runs in a gesture there, and the harness records what is opened and how.
 - `item_index_2` is row 2 of the repeated component `item_index`. The engine draws nothing, so the harness finds the row by the list whose template holds the component.

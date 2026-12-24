@@ -1,7 +1,7 @@
 import { createEffect, createRoot, createSignal, onCleanup } from '@getforma/core';
-import { MessageProcessor, newBudget, type A2uiReport, type Catalog, type DataModel, type Evaluation, type ProcessorOptions, type Read, type SurfaceModel, type UserAction } from '../../src/engine.js';
+import { MessageProcessor, newBudget, PERMISSIVE_VALIDATION, type A2uiReport, type Catalog, type DataModel, type Evaluation, type ProcessorOptions, type Read, type SurfaceModel, type UserAction } from '../../src/engine.js';
 
-/** A catalog for surfaces with components. The processor looks up a component's catalog, not yet what is in it. */
+/** A catalog with nothing in it. These tests are about what the engine does with a component, so they let every type through. */
 export const CATALOG: Catalog = { id: 'urn:test:catalog', protocolVersion: '1.0', components: {}, functions: {} };
 
 type Body = Record<string, unknown>;
@@ -14,7 +14,7 @@ export const remove = (surfaceId = 's'): Body => message('deleteSurface', { surf
 
 /** A processor that writes down what it reports and dispatches. */
 export function start(options: Partial<ProcessorOptions> = {}) {
-  const processor = new MessageProcessor({ catalogs: [CATALOG], ...options });
+  const processor = new MessageProcessor({ catalogs: [CATALOG], validation: PERMISSIVE_VALIDATION, ...options });
   const reports: A2uiReport[] = [];
   const actions: UserAction[] = [];
   processor.onReport(report => reports.push(report));

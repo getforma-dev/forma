@@ -100,7 +100,7 @@ export class Context implements RenderContext {
   private resolve(value: unknown, read: Read, made: Count): unknown {
     if (typeof value !== 'object') return value;
     return resolveDynamic(value, {
-      surface: this.view.surface, scope: this.scope, read, isUserActivated: false, inAction: false, budget: newBudget(),
+      surface: this.view.surface, scope: this.scope, read, isUserActivated: false, inAction: false, budget: this.view.budget,
       failed: error => this.view.report(error, this.instance), made,
     });
   }

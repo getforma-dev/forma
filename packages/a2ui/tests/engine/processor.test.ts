@@ -24,10 +24,11 @@ describe('a message', () => {
     expect(processor.surfaceIds()).toEqual(['ok']);
   });
 
-  it('may come alone, and a property it should not have is passed over', () => {
+  it('may come alone, and a property it should not have is passed over, with a warning for each', () => {
     const { processor, reports } = start();
     processor.processMessages({ ...create('s', { newer: true }), also: 1 });
-    expect([processor.surfaceIds(), reports]).toEqual([['s'], []]);
+    expect(processor.surfaceIds()).toEqual(['s']);
+    expect(reports.map(({ code, level, path, surfaceId }) => [code, level, path, surfaceId])).toEqual([['VALIDATION_FAILED', 'warning', '/newer', 's'], ['VALIDATION_FAILED', 'warning', '/also', 's']]);
   });
 
   it('of a function call is passed over with one warning', () => {

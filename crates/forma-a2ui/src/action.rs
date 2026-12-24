@@ -1,0 +1,376 @@
+//! What a person did on a surface, taken only when this server offered it.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::catalog::Catalog;
+use crate::check::{actions, holds_binding, judge_answer, Problem};
+use crate::surface::{message, typed, Surface};
+use crate::types::{ActionMessage, RendererToAgentMessage};
+
+/// How many actions a thread remembers as taken.
+const MAX_TAKEN: usize = 256;
+
+/// The actions a thread's surfaces offer, and which surfaces return their data.
+///
+/// It is plain data for a thread store to keep, one for each thread, in memory or as JSON. An action that was
+/// offered on another thread is not in it, so it is refused. A new thread has the empty one, the default.
+///
+/// Hold the thread's lock, or its row, from [`decode_action`] until the change is saved.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IssuedActions {
+    surfaces: BTreeMap<String, IssuedSurface>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    taken: Vec<Press>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IssuedSurface {
+    send_data_model: bool,
+    actions: Vec<IssuedAction>,
+}
+
+/// An action as a component offers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IssuedAction {
+    component_id: String,
+    component: String,
+    catalog_id: String,
+    /// The JSON Pointer to it, from the component.
+    path: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    user_message: Option<Value>,
+    /// As it was sent, with its bindings and calls.
+    context: Map<String, Value>,
+}
+
+/// One press of one button. A retry of it has the same time, and a new press another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Press {
+    surface_id: String,
+    component_id: String,
+    name: String,
+    timestamp: String,
+}
+
+impl IssuedActions {
+    /// Records what a surface offers now, in place of what it offered before. Call it with every surface that
+    /// is sent, whether it goes as a full paint or as changes.
+    pub fn issue(&mut self, surface: &Surface) {
+        let scope = surface.scope();
+        let mut offered = Vec::new();
+        for id in surface.component_ids() {
+            let Some(component) = surface.get(id) else {
+                continue;
+            };
+            let Some(catalog) = scope.catalog_of(component) else {
+                continue;
+            };
+            for path in actions(component, &scope) {
+                let event = component.pointer(&path).and_then(|it| it.get("event"));
+                // The other kind of action is a function that runs in the page.
+                let Some(Value::String(name)) = event.and_then(|event| event.get("name")) else {
+                    continue;
+                };
+                let context = event.and_then(|event| event.get("context")?.as_object());
+                offered.push(IssuedAction {
+                    component_id: id.clone(),
+                    component: component["component"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    catalog_id: catalog.id().to_owned(),
+                    path,
+                    name: name.clone(),
+                    user_message: event.and_then(|event| event.get("userMessage").cloned()),
+                    context: context.cloned().unwrap_or_default(),
+                });
+            }
+        }
+        let issued = IssuedSurface {
+            send_data_model: surface.returns_data(),
+            actions: offered,
+        };
+        self.surfaces.insert(surface.id().to_owned(), issued);
+    }
+
+    /// Forgets a surface that was deleted: nothing on it can be used any more.
+    pub fn withdraw(&mut self, surface_id: &str) {
+        self.surfaces.remove(surface_id);
+    }
+
+    /// Lets one press count once. Call it for an action that must not run twice, before it runs.
+    ///
+    /// The same press sent again, by a retry or a second tab, is refused. A later press of the same button is
+    /// another press: to offer a button for one press only, send the surface without it.
+    /// The thread remembers its last 256.
+    ///
+    /// # Errors
+    ///
+    /// [`ActionError::Repeated`] when the press was taken before.
+    pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError> {
+        let press = Press {
+            surface_id: action.surface_id.clone(),
+            component_id: action.component_id.clone(),
+            name: action.name.clone(),
+            timestamp: action.timestamp.clone(),
+        };
+        if self.taken.contains(&press) {
+            return Err(ActionError::Repeated);
+        }
+        if self.taken.len() >= MAX_TAKEN {
+            self.taken.remove(0);
+        }
+        self.taken.push(press);
+        Ok(())
+    }
+
+    /// Whether a surface that is there was created to return its data. `None` for one that is not there.
+    pub(crate) fn sends_data_model(&self, surface_id: &str) -> Option<bool> {
+        Some(self.surfaces.get(surface_id)?.send_data_model)
+    }
+}
+
+/// An action this server offered, as a person used it.
+///
+/// That it was offered says nothing of whether this person may do it. The application decides that.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct DecodedAction {
+    /// The name the server gave the event.
+    pub name: String,
+    /// The surface it was used on.
+    pub surface_id: String,
+    /// The component it was used on. Every row of a list has the same one.
+    pub component_id: String,
+    /// When, by the clock of the page.
+    pub timestamp: String,
+    /// What the event says a person did, in words.
+    pub user_message: Option<String>,
+    /// The entries the server gave the event. What it wrote out is as it wrote it. What it bound or had
+    /// computed is **what the page sent, which is user input**, and is missing when it stood for nothing.
+    ///
+    /// `serde_json::from_value(Value::Object(action.context))` reads it into a type of the application.
+    pub context: Map<String, Value>,
+}
+
+/// Why an action was not taken. Nothing of it may run.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ActionError {
+    /// It is not an action as the standard writes it.
+    Malformed(Vec<Problem>),
+    /// No surface of this thread offers it now.
+    NotIssued,
+    /// This entry of the context, or `userMessage`, is not what the server offered or its catalog describes.
+    Context {
+        /// The name of the entry.
+        entry: String,
+    },
+    /// The catalog of the component is not among those given, so the context cannot be judged.
+    CatalogNotFound {
+        /// The `catalogId` of the component.
+        id: String,
+    },
+    /// The press was taken before.
+    Repeated,
+}
+
+impl ActionError {
+    /// A code for the page, such as `ACTION_NOT_ISSUED`.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Malformed(_) => "ACTION_MALFORMED",
+            Self::NotIssued => "ACTION_NOT_ISSUED",
+            Self::Context { .. } => "ACTION_CONTEXT",
+            Self::CatalogNotFound { .. } => "ACTION_CATALOG_NOT_FOUND",
+            Self::Repeated => "ACTION_REPEATED",
+        }
+    }
+}
+
+impl fmt::Display for ActionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Malformed(problems) => {
+                formatter.write_str("the action is malformed")?;
+                let mut problems = problems.iter();
+                problems.try_for_each(|problem| write!(formatter, "; {problem}"))
+            }
+            Self::NotIssued => formatter.write_str("no surface of this thread offers this action"),
+            Self::Context { entry } => {
+                write!(
+                    formatter,
+                    "{entry:?} is not what the action was offered with"
+                )
+            }
+            Self::CatalogNotFound { id } => write!(formatter, "the catalog {id:?} is not here"),
+            Self::Repeated => formatter.write_str("this press was taken before"),
+        }
+    }
+}
+
+impl std::error::Error for ActionError {}
+
+/// Reads a message of a page: an action, an error, or one of the two about function calls.
+///
+/// It holds the message to the standard's schema and to the caps, and says nothing about whether this server
+/// asked for it.
+///
+/// # Errors
+///
+/// Every reason it is not one of the standard's messages, up to 100.
+pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>> {
+    let problems = judge_answer(message);
+    if problems.is_empty() {
+        typed(message.clone())
+    } else {
+        Err(problems)
+    }
+}
+
+/// Reads what a person did, from the bare body of the standard's `action` as a page sends it.
+///
+/// It is taken when a surface of this thread offers an action of this name on this component now, and when its
+/// context has the entries of the offer and no other. An entry the server wrote out has to come back as it
+/// was. One it bound or had computed may be anything, unless the component's catalog declares its actions
+/// (`metadata.extensions.dev_getforma_actions`): then it has to fit what is declared.
+///
+/// # Errors
+///
+/// Why it is not taken.
+pub fn decode_action(
+    action: &Value,
+    issued: &IssuedActions,
+    catalogs: &[Arc<Catalog>],
+) -> Result<DecodedAction, ActionError> {
+    let message = message("action", action.clone());
+    let problems = judge_answer(&message);
+    if !problems.is_empty() {
+        return Err(ActionError::Malformed(problems));
+    }
+    let ActionMessage { action, .. } = typed(message).map_err(ActionError::Malformed)?;
+
+    let offers = issued.surfaces.get(&action.surface_id);
+    let offers = offers.into_iter().flat_map(|surface| &surface.actions);
+    let offers = offers.filter(|offer| {
+        offer.component_id == action.source_component_id
+            && offer.name == action.name
+            && action
+                .catalog_id
+                .as_ref()
+                .is_none_or(|id| *id == offer.catalog_id)
+    });
+    // One component may offer the same name twice, each time with another context.
+    let mut refused = ActionError::NotIssued;
+    for offer in offers {
+        match offer.context(&action.context, catalogs) {
+            Ok(context) => {
+                if let Some(said) = &action.user_message {
+                    let offered = offer.user_message.as_ref();
+                    if offered
+                        .and_then(|it| resolved(it, Some(&json!(said))))
+                        .is_none()
+                    {
+                        let entry = "userMessage".to_owned();
+                        refused = ActionError::Context { entry };
+                        continue;
+                    }
+                }
+                return Ok(DecodedAction {
+                    name: action.name,
+                    surface_id: action.surface_id,
+                    component_id: action.source_component_id,
+                    timestamp: action.timestamp,
+                    user_message: action.user_message,
+                    context,
+                });
+            }
+            Err(error) => refused = error,
+        }
+    }
+    Err(refused)
+}
+
+impl IssuedAction {
+    /// The context to hand on, when what the page sent is an answer to this offer.
+    fn context(
+        &self,
+        sent: &BTreeMap<String, Value>,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Map<String, Value>, ActionError> {
+        let wrong = |entry: &String| ActionError::Context {
+            entry: entry.clone(),
+        };
+        if let Some(extra) = sent.keys().find(|entry| !self.context.contains_key(*entry)) {
+            return Err(wrong(extra));
+        }
+        let catalog = catalogs.iter().find(|it| it.id() == self.catalog_id);
+        let catalog = catalog.ok_or_else(|| ActionError::CatalogNotFound {
+            id: self.catalog_id.clone(),
+        })?;
+        let mut context = Map::new();
+        for (entry, offered) in &self.context {
+            let value = resolved(offered, sent.get(entry)).ok_or_else(|| wrong(entry))?;
+            let Some(value) = value else { continue };
+            if !catalog.context_fits(&self.component, &self.path, entry, &value) {
+                return Err(wrong(entry));
+            }
+            context.insert(entry.clone(), value);
+        }
+        Ok(context)
+    }
+}
+
+/// What a value of an offer stands for, when the page sent this for it. The outer `None` refuses it, and the
+/// inner one is a binding that stood for nothing, which a page leaves out.
+///
+/// It goes through a value as `resolveDynamic` of the browser's engine does.
+fn resolved(offered: &Value, sent: Option<&Value>) -> Option<Option<Value>> {
+    let same = match (offered, sent) {
+        (Value::Object(object), _)
+            if object.contains_key("@path") || object.contains_key("@call") =>
+        {
+            // What came back is a value. It must not turn into a binding when the application uses it.
+            return (!sent.is_some_and(holds_binding)).then(|| sent.cloned());
+        }
+        (Value::Object(object), Some(Value::Object(sent))) => {
+            let mut whole = Map::new();
+            for (name, member) in object {
+                // A name of the data that starts with an `@` is written with two.
+                let name = name
+                    .strip_prefix('@')
+                    .filter(|rest| rest.starts_with('@'))
+                    .unwrap_or(name);
+                if let Some(member) = resolved(member, sent.get(name))? {
+                    whole.insert(name.to_owned(), member);
+                }
+            }
+            let known = sent.keys().all(|name| whole.contains_key(name));
+            return known.then_some(Some(Value::Object(whole)));
+        }
+        (Value::Array(items), Some(Value::Array(sent))) => {
+            if items.len() != sent.len() {
+                return None;
+            }
+            let items = items.iter().zip(sent);
+            let items =
+                items.map(|(item, sent)| Some(resolved(item, Some(sent))?.unwrap_or(Value::Null)));
+            return Some(Some(Value::Array(items.collect::<Option<_>>()?)));
+        }
+        // A page writes 1.0 as 1, and rounds what does not fit a double.
+        (Value::Number(offered), Some(Value::Number(sent))) => offered.as_f64() == sent.as_f64(),
+        (offered, sent) => Some(offered) == sent,
+    };
+    same.then(|| Some(offered.clone()))
+}

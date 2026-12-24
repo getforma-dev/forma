@@ -1,0 +1,233 @@
+//! A surface as a server describes it, checked while it is built.
+
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::catalog::Catalog;
+use crate::check::{Problem, Scope};
+use crate::pointer;
+use crate::types::{AgentToRendererMessage, ErrorCode};
+use crate::validate::{SurfaceState, ValidationConfig, Validator};
+use crate::PROTOCOL_VERSION;
+
+/// One surface as it should look: its components, their actions, and its data.
+///
+/// It describes a whole screen. For the next screen build the next surface, and let
+/// [`diff`](crate::diff) find what to send.
+///
+/// Each step is checked as it is taken, so a mistake is found at the line that makes it. What only the
+/// whole surface can show, such as a child that never came, [`paint`](Self::paint) reports.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use forma_a2ui::{Catalog, Problem, Surface};
+/// # use serde_json::json;
+/// # let text = json!({ "type": "object", "properties": { "text": { "$ref": "common_types.json#/$defs/DynamicString" } } });
+/// # let button = json!({ "type": "object", "properties": {
+/// #     "child": { "$ref": "common_types.json#/$defs/Child" }, "action": { "$ref": "common_types.json#/$defs/Action" } } });
+/// # let catalog = Catalog::from_json(&json!({
+/// #     "protocolVersion": "1.0", "catalogId": "own", "components": { "Text": text, "Button": button } })).unwrap();
+/// # let catalogs = [Arc::new(catalog)];
+/// let mut surface = Surface::new("orders", &catalogs)?;
+/// surface
+///     .component("root", "Button", json!({
+///         "child": "label",
+///         "action": { "event": { "name": "send_order", "context": { "order": 7, "note": { "@path": "/note" } } } }
+///     }))?
+///     .component("label", "Text", json!({ "text": { "@path": "/total" } }))?
+///     .data("/total", json!("3 orders"))?;
+/// let message = surface.paint()?;
+/// # assert_eq!(json!(message)["createSurface"]["dataModel"], json!({ "total": "3 orders" }));
+/// # Ok::<(), Vec<Problem>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct Surface {
+    id: String,
+    catalogs: Vec<Arc<Catalog>>,
+    send_data_model: bool,
+    /// The ids of the components, in the order they were given.
+    components: Vec<String>,
+    /// A page with this one surface.
+    page: Validator,
+}
+
+impl Surface {
+    /// An empty surface. The catalogs are those the page has, and the first is the surface's own: a
+    /// component of another one names it with `@catalogId`.
+    ///
+    /// # Errors
+    ///
+    /// Why a page would refuse the id.
+    pub fn new(id: &str, catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>> {
+        let mut surface = Self {
+            id: id.to_owned(),
+            catalogs: catalogs.to_vec(),
+            send_data_model: false,
+            components: Vec::new(),
+            page: Validator::new(catalogs.to_vec(), ValidationConfig::outgoing()),
+        };
+        let empty = surface.creation();
+        surface.page.check(&message("createSurface", empty))?;
+        Ok(surface)
+    }
+
+    /// Asks the page to return the data of this surface with every request, what a person typed included.
+    ///
+    /// Only the application's own code should decide that, never what a model wrote.
+    pub fn send_data_model(&mut self) -> &mut Self {
+        self.send_data_model = true;
+        self
+    }
+
+    /// Adds a component: its id, its name in the catalog, and its settings as the standard writes them.
+    ///
+    /// # Errors
+    ///
+    /// Why a page would refuse it, with paths from the message that would bring it alone. An id that is
+    /// there already is refused too, and so are settings with an `id` or a `component` of their own.
+    /// Then nothing has changed.
+    pub fn component(
+        &mut self,
+        id: &str,
+        component: &str,
+        settings: Value,
+    ) -> Result<&mut Self, Vec<Problem>> {
+        let refused = |code, path: &str, says: &str| {
+            vec![Problem {
+                code,
+                surface_id: self.id.clone(),
+                component_id: Some(id.to_owned()),
+                path: format!("/components/0{path}"),
+                message: format!("Component '{id}' {says}."),
+            }]
+        };
+        let Value::Object(mut whole) = settings else {
+            let says = "has settings that are not an object";
+            return Err(refused(ErrorCode::ValidationFailed, "", says));
+        };
+        for (name, value) in [("id", id), ("component", component)] {
+            if whole.insert(name.to_owned(), json!(value)).is_some() {
+                let says = format!("has a second {name:?} in its settings");
+                let path = format!("/{name}");
+                return Err(refused(ErrorCode::ValidationFailed, &path, &says));
+            }
+        }
+        if self.state().is_some_and(|it| it.component(id).is_some()) {
+            return Err(refused(ErrorCode::IntegrityError, "/id", "is there twice"));
+        }
+        let body = json!({ "surfaceId": self.id, "components": [whole] });
+        self.page.check(&message("updateComponents", body))?;
+        self.components.push(id.to_owned());
+        Ok(self)
+    }
+
+    /// Writes data, by the rules of the standard's `updateDataModel`: `path` is a JSON Pointer, `/` is all of
+    /// it, what is missing on the way is made, and `null` deletes.
+    ///
+    /// # Errors
+    ///
+    /// Why a page would refuse it. Then nothing has changed.
+    pub fn data(&mut self, path: &str, value: Value) -> Result<&mut Self, Vec<Problem>> {
+        let root = pointer::parse(path).is_ok_and(|segments| segments.is_empty());
+        if root && !value.is_object() && !value.is_null() {
+            return Err(vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: self.id.clone(),
+                component_id: None,
+                path: "/value".to_owned(),
+                message: "The data of a surface is an object.".to_owned(),
+            }]);
+        }
+        let body = json!({ "surfaceId": self.id, "path": path, "value": value });
+        self.page.check(&message("updateDataModel", body))?;
+        Ok(self)
+    }
+
+    /// The whole surface as one `createSurface`, which draws it on a page that does not have it.
+    ///
+    /// # Errors
+    ///
+    /// Every reason a page would refuse it, with every rule of [`ValidationConfig::strict`] held: a missing
+    /// root, a child that is not there, a component that nothing names.
+    pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>> {
+        let mut body = self.creation();
+        let components = self.components.iter().filter_map(|id| self.get(id));
+        body["components"] = components.cloned().collect();
+        let data = self.model();
+        if data != json!({}) {
+            body["dataModel"] = data;
+        }
+        let message = message("createSurface", body);
+        Validator::new(self.catalogs.clone(), ValidationConfig::strict()).check(&message)?;
+        typed(message)
+    }
+
+    /// The body of a `createSurface` for an empty one.
+    fn creation(&self) -> Value {
+        let mut body = json!({ "surfaceId": self.id });
+        if let Some(id) = self.catalog_id() {
+            body["catalogId"] = json!(id);
+        }
+        if self.send_data_model {
+            body["sendDataModel"] = json!(true);
+        }
+        body
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn catalog_id(&self) -> Option<&str> {
+        self.catalogs.first().map(|catalog| catalog.id())
+    }
+
+    pub(crate) fn returns_data(&self) -> bool {
+        self.send_data_model
+    }
+
+    pub(crate) fn component_ids(&self) -> &[String] {
+        &self.components
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<&Value> {
+        self.state()?.component(id)
+    }
+
+    /// Its data now.
+    pub(crate) fn model(&self) -> Value {
+        self.state().map_or_else(|| json!({}), SurfaceState::data)
+    }
+
+    pub(crate) fn scope(&self) -> Scope<'_> {
+        Scope::new(&self.catalogs, self.catalog_id())
+    }
+
+    /// A page that shows it.
+    pub(crate) fn page(&self) -> Validator {
+        self.page.clone()
+    }
+
+    fn state(&self) -> Option<&SurfaceState> {
+        self.page.surface(&self.id)
+    }
+}
+
+pub(crate) fn message(kind: &str, body: Value) -> Value {
+    json!({ "version": PROTOCOL_VERSION, kind: body })
+}
+
+/// A message that passed its check, as its type.
+pub(crate) fn typed<T: for<'de> Deserialize<'de>>(message: Value) -> Result<T, Vec<Problem>> {
+    T::deserialize(message).map_err(|error| {
+        vec![Problem {
+            code: ErrorCode::ValidationFailed,
+            surface_id: String::new(),
+            component_id: None,
+            path: String::new(),
+            message: error.to_string(),
+        }]
+    })
+}

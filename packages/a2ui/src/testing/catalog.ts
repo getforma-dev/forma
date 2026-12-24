@@ -1,5 +1,5 @@
 // A catalog from its JSON Schema document, for tests. A page never does this: its tables are made when it is built.
-import type { Schema, SchemaNode } from '../../../shared/check.js';
+import type { Role, Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry, FunctionEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
 import {
@@ -17,6 +17,9 @@ const COMMON: Readonly<Record<string, number>> = {
   DynamicString: DYNAMIC_STRING, DynamicStringList: DYNAMIC_STRING_LIST, DynamicValue: DYNAMIC_VALUE, Extensions: EXTENSIONS,
   FunctionCall: FUNCTION_CALL, IndexSystemFunction: INDEX_SYSTEM_FUNCTION,
 };
+
+/** The one `format` that is a rule, as in the generated tables. */
+const URI = /^[A-Za-z][A-Za-z0-9+.\-]*:\S*$/u;
 
 type JsonSchema = Record<string, unknown>;
 
@@ -168,34 +171,46 @@ class Tables {
       t: type,
       ...(typeof schema.minimum === 'number' && { l: schema.minimum }),
       ...(typeof schema.maximum === 'number' && { h: schema.maximum }),
+      ...(schema.format === 'uri' && { x: URI }),
       ...(typeof schema.pattern === 'string' && { x: new RegExp(schema.pattern, 'u') }),
     };
   }
 
-  /** One member for each JSON type. Strings become one pattern, and objects are told apart by a property each must have. */
+  /**
+   * One member for each JSON type. Strings become one pattern, and objects are told apart by a property each must have.
+   * A member keeps the part it plays, and the members of a union inside this one play the part of that union. Only
+   * `value` belongs to the whole: it says that a binding may stand here.
+   */
   private union(members: number[]): SchemaNode {
     const texts: (string | undefined)[] = [];
+    const textRoles = new Set<Role | undefined>();
     const byName: Record<string, number> = {};
     const others: number[] = [];
     let rest: number | undefined;
-    const add = (place: number): void => {
-      const node = this.schema[place] ?? {};
-      if (node.u) return node.u.forEach(add);
+    const add = (member: number, outer?: Role): void => {
+      const node = this.schema[member] ?? {};
+      const role = node.r === undefined || node.r === 'value' ? outer : node.r;
+      if (node.u) return node.u.forEach(place => add(place, role));
+      const marked = (place: number): number => (role === undefined || this.schema[place]?.r === role ? place : this.add({ ...this.schema[place], r: role }));
       const type = node.t ?? (node.v ? typeof node.v[0] : 'object');
-      if (type === 'string') texts.push(node.v ? `^(?:${node.v.map(value => literal(String(value))).join('|')})$` : node.x?.source);
-      else if (type !== 'object') others.push(place);
+      if (type === 'string') {
+        texts.push(node.v ? `^(?:${node.v.map(value => literal(String(value))).join('|')})$` : node.x?.source);
+        textRoles.add(role);
+      } else if (type !== 'object') others.push(marked(member));
       else if (node.m && node.d === undefined) {
-        Object.assign(byName, node.m);
-        rest = node.e ?? rest;
+        for (const [name, place] of Object.entries(node.m)) byName[name] = marked(place);
+        if (node.e !== undefined) rest = marked(node.e);
       } else {
         const name = node.d ?? (node.q ? Object.keys(node.p ?? {})[0] : undefined);
-        if (name === undefined) rest = place;
+        if (name === undefined) rest = marked(member);
         else if (Object.hasOwn(byName, name)) throw new Error(`two members of a union ask for "${name}"`);
-        else byName[name] = place;
+        else byName[name] = marked(member);
       }
     };
-    members.forEach(add);
-    if (texts.length > 0) others.unshift(this.add({ t: 'string', ...(!texts.includes(undefined) && { x: new RegExp(texts.map(text => `(?:${text})`).join('|'), 'u') }) }));
+    members.forEach(member => add(member));
+    if (textRoles.size > 1) throw new Error('a union joins the id of a child with another text, and nothing tells the two apart');
+    const [textRole] = textRoles;
+    if (texts.length > 0) others.unshift(this.add({ t: 'string', ...(textRole !== undefined && { r: textRole }), ...(!texts.includes(undefined) && { x: new RegExp(texts.map(text => `(?:${text})`).join('|'), 'u') }) }));
     if (Object.keys(byName).length > 0) others.push(this.add({ t: 'object', m: byName, ...(rest !== undefined && { e: rest }) }));
     else if (rest !== undefined) others.push(this.add({ ...this.schema[rest], t: 'object' }));
     if (new Set(others.map(place => this.schema[place]?.t)).size !== others.length) throw new Error('two members of a union have one JSON type');
