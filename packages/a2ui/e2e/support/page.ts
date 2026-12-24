@@ -71,10 +71,16 @@ export const test = base.extend<{ problems: string[]; mode: Mode; media: string;
 });
 export { expect } from '@playwright/test';
 
+/** The first of the two packages in this folder whose published files are older than their source. */
+export function staleIn(packages: string): string | undefined {
+  const newest = (folder: string): number => Math.max(...readdirSync(resolve(packages, folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(resolve(entry.parentPath, entry.name)).mtimeMs));
+  return ['ag-ui', 'a2ui'].find(name => newest(`${name}/src`) > newest(`${name}/dist`));
+}
+
 /** The tests that read the published files need them to be as new as the source. */
 export function assertBuilt(): void {
-  const newest = (folder: string): number => Math.max(...readdirSync(resolve(PACKAGE, folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(resolve(entry.parentPath, entry.name)).mtimeMs));
-  if (newest('src') > newest('dist')) throw new Error('packages/a2ui/dist is older than its source: run `npm run build -w packages/a2ui` first');
+  const stale = staleIn(resolve(PACKAGE, '..'));
+  if (stale !== undefined) throw new Error(`packages/${stale}/dist is older than its source: run \`npm run build -w packages/${stale}\` first`);
 }
 
 export type Body = Record<string, unknown>;

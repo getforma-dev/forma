@@ -119,13 +119,17 @@ async function perform(page: Page, surfaceId: string, { op, messages, targetNode
   throw new Error(`${where}: the harness cannot do this yet`);
 }
 
-/** The frame of a surface on the page. */
-const frame = async (page: Page, surfaceId: string): Promise<Locator> => page.locator('.a2ui-surface').nth(await page.evaluate(id => conformance.current!.frameOf(id), surfaceId));
+/** The frame of a surface on the page. For Playwright the one at -1 is the last one, which is another surface's. */
+async function frame(page: Page, surfaceId: string): Promise<Locator> {
+  const index = await page.evaluate(id => conformance.current!.frameOf(id), surfaceId);
+  assert(index >= 0, `${surfaceId}: no such surface is on the page`);
+  return page.locator('.a2ui-surface').nth(index);
+}
 
 /** Enters a value the way a person does, in the control that the component drew. A press lands on the words beside a box, which is where many people aim. */
 async function enter(page: Page, surfaceId: string, targetNode: string, value: unknown): Promise<void> {
-  const type = await page.evaluate(([surfaceId, targetNode]) => conformance.current!.typeOf(surfaceId, targetNode), [surfaceId, targetNode] as const);
   const target = (await frame(page, surfaceId)).locator(`[data-a2ui-id=${JSON.stringify(targetNode)}]`).first();
+  const type = await page.evaluate(([surfaceId, targetNode]) => conformance.current!.typeOf(surfaceId, targetNode), [surfaceId, targetNode] as const);
   const field = target.locator('input, textarea').first();
   const limit = { timeout: 2_000 };
   if (type === 'TextField') {
@@ -361,7 +365,7 @@ const TURN_KEYS = ['userText', 'modelChunks', 'expectWire', 'expectViewTree', 'e
 interface Request {
   messages: { role: string; content?: unknown }[];
   forwardedProps: {
-    a2uiAction?: { userAction: unknown };
+    a2uiAction?: { userAction: { surfaceId: string } };
     forma: { surface?: { surfaceId: string }; a2ui: { version: number; messages?: unknown[]; a2uiRendererCapabilities: unknown; a2uiRendererDataModel?: unknown } };
   };
 }
@@ -380,6 +384,8 @@ async function holdConversation(page: Page, testCase: Case, rules?: Rules): Prom
   /** Every message for a surface so far: what the activity that carries it holds. */
   const logs = new Map<string, unknown[]>();
   let data: Outcome['data'] = {};
+  /** BRIDGE.md 2.7: the surfaces that are still what the agent painted, the last one at the end. */
+  let trusted: string[] = [];
 
   /** The next request, which carries all that the person and the page have to say of the turn before. */
   const ask = async (userText: unknown, expected: unknown, where: string): Promise<Request> => {
@@ -387,11 +393,15 @@ async function holdConversation(page: Page, testCase: Case, rules?: Rules): Prom
     const request = await page.evaluate(text => conformance.current!.ask(text), (userText ?? null) as string | null) as Request;
     const { a2uiAction, forma, ...others } = request.forwardedProps;
     const { version, messages = [], a2uiRendererCapabilities, a2uiRendererDataModel, ...more } = forma.a2ui;
+    const { a2ui: _, surface, ...additions } = forma;
     assertOutbound(expected ?? [], [...(a2uiAction ? [{ version: '1.0', action: a2uiAction.userAction }] : []), ...messages], `${where}: outbound`);
     // A surface that was created to send its data sends it whole with each request, and no other one does.
     const sends = created.filter(({ surfaceId, sendDataModel }) => sendDataModel === true && String(surfaceId) in data).map(({ surfaceId }) => String(surfaceId));
     assert.deepEqual(a2uiRendererDataModel, sends.length === 0 ? undefined : { version: '1.0', surfaces: Object.fromEntries(sends.map(id => [id, data[id]])) }, `${where}: the data that is sent`);
-    assert.deepEqual([version, a2uiRendererCapabilities, others, more], [1, { '1.0': { supportedCatalogIds: [BASIC] } }, {}, {}], `${where}: the rest of the request`);
+    // BRIDGE.md 4.1. The state is not named beside it, because no agent here sends one.
+    const surfaceId = trusted.find(id => id === a2uiAction?.userAction.surfaceId) ?? trusted.at(-1);
+    assert.deepEqual(surface, surfaceId === undefined ? undefined : { version: 1, surfaceId }, `${where}: the surface that is named`);
+    assert.deepEqual([version, a2uiRendererCapabilities, others, additions, more], [1, { '1.0': { supportedCatalogIds: [BASIC] } }, {}, {}, {}], `${where}: the rest of the request`);
     assert.deepEqual(request.messages.filter(({ role }) => role === 'user').map(({ content }) => content), asked, `${where}: what the person said`);
     return request;
   };
@@ -432,6 +442,9 @@ async function holdConversation(page: Page, testCase: Case, rules?: Rules): Prom
       await after(String(operation.surfaceId), () => perform(page, String(operation.surfaceId), operation, where));
     }
     if (turn.expectDataModel !== undefined) assert.deepEqual(data, turn.expectDataModel, `${where}: the data`);
+    // Only a full paint gives trust. In no case of upstream does an error take it from a surface that is live.
+    const painted = (events as Fields[]).filter(({ type }) => type === 'ACTIVITY_SNAPSHOT').map(({ messageId }) => String(messageId).slice(ACTIVITY.length));
+    trusted = [...trusted.filter(id => !painted.includes(id)), ...painted].filter(id => id in data);
     // A turn that does not speak of errors has those that it expects to be sent, and no other.
     if (turn.expectErrors !== undefined) assertMembers(turn.expectErrors, errors, `${where}: errors`);
     else assert.equal(errors.length, list(turn.expectOutbound).filter(message => isFields(message) && 'error' in message).length, `${where}: errors, got ${JSON.stringify(errors)}`);
@@ -440,6 +453,9 @@ async function holdConversation(page: Page, testCase: Case, rules?: Rules): Prom
   // What the last turn left to say would go out now.
   await ask(null, before.expected, before.where);
 }
+
+/** What the id of an activity begins with. The id of its surface follows. */
+const ACTIVITY = 'a2ui-surface-';
 
 /**
  * The events that bring these messages, as BRIDGE.md 2.3 and 2.4 have a server send them: one activity for each surface.
@@ -451,7 +467,7 @@ function paint(messages: Fields[], logs: Map<string, unknown[]>, named: string |
     const isKnown = logs.has(surfaceId) && surfaceId === named;
     const all = [...logs.get(surfaceId) ?? [], ...added];
     logs.set(surfaceId, all);
-    const activity = { messageId: `a2ui-surface-${surfaceId}`, activityType: 'a2ui-surface' };
+    const activity = { messageId: ACTIVITY + surfaceId, activityType: 'a2ui-surface' };
     return isKnown ? { type: 'ACTIVITY_DELTA', ...activity, patch: added.map(value => ({ op: 'add', path: '/a2ui_operations/-', value })) }
       : { type: 'ACTIVITY_SNAPSHOT', ...activity, replace: true, content: { a2ui_operations: all } };
   });
