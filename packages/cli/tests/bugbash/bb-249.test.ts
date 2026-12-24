@@ -62,6 +62,8 @@ describe('BB-249: the lint reads a relative import where the build keeps it', ()
     ['in a declared module', "declare module 'm' {\n  import { Shape } from './part';\n  export const shape: Shape;\n}\n"],
     ['h, which JSX calls', "import { h } from './part';\nexport const view = <p />;\n"],
     ['h, which a fragment calls', "import { h } from './part';\nimport { Fragment } from '@getforma/core';\nexport const view = <>text</>;\n"],
+    ['a name that JSX calls by a comment', "/** @jsx LIMIT */\nimport { LIMIT } from './part';\nexport const view = <p />;\n"],
+    ['a name that a fragment calls by a comment', "// @jsxFrag LIMIT\nimport { h } from '@getforma/core';\nimport { LIMIT } from './part';\nexport const view = <>text</>;\n"],
   ])('kept: %s', async (_form, home) => {
     const root = lintApp(home, { files: FILES });
     expect(await build(root)).toEqual(bundled);
@@ -103,8 +105,22 @@ describe('BB-249: an option of tsconfig.json that keeps such imports', () => {
     ['preserveValueImports', { preserveValueImports: true }, UNUSED, bundled],
     ['preserveValueImports', { preserveValueImports: true }, TYPE, dropped],
     ['importsNotUsedAsValues', { importsNotUsedAsValues: 'error' }, TYPE, bundled],
+    ['importsNotUsedAsValues', { importsNotUsedAsValues: 'preserve' }, TYPE, bundled],
+    ['jsxFactory', { jsxFactory: 'LIMIT' }, "import { LIMIT } from './part';\nexport const view = <p />;\n", bundled],
+    ['jsxFragmentFactory', { jsxFragmentFactory: 'LIMIT' }, "import { h } from '@getforma/core';\nimport { LIMIT } from './part';\nexport const view = <>text</>;\n", bundled],
+    ['the names that the build has', { jsxFactory: 'h', jsxFragmentFactory: 'Fragment' }, UNUSED, dropped],
   ])('%s %j: %s', async (_option, options, home, built) => {
     const root = lintApp(home, { files: { ...FILES, 'tsconfig.json': tsconfig({}, { extends: '../tsconfig.base.json' }), '../tsconfig.base.json': tsconfig(options) } });
+    expect(await build(root)).toEqual(built);
+    expect((await check(root)).read).toEqual(built.files);
+  });
+
+  // Whether such a config has the option is not known. TypeScript refuses the second form where it does.
+  it.each([
+    ['names that are all marked as types are read, since the build may keep them', TYPE, { verbatimModuleSyntax: true }, bundled],
+    ['a name that is only used as a type is not', "import { Shape } from './part';\nexport const s = { id: 1 } as Shape;\n", {}, dropped],
+  ])('in a config outside the app root: %s', async (_what, home, options, built) => {
+    const root = lintApp(home, { files: { ...FILES, 'tsconfig.json': tsconfig({}, { extends: '../../tsconfig.base.json' }), '../../tsconfig.base.json': tsconfig(options) } });
     expect(await build(root)).toEqual(built);
     expect((await check(root)).read).toEqual(built.files);
   });

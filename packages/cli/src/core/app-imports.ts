@@ -134,6 +134,9 @@ interface Aliases {
   verbatimModuleSyntax?: unknown;
   importsNotUsedAsValues?: unknown;
   preserveValueImports?: unknown;
+  /** The names that JSX calls. */
+  jsxFactory?: unknown;
+  jsxFragmentFactory?: unknown;
   /** One of the configs was not read: it is outside the app root, not there, or not JSON. */
   partial: boolean;
 }
@@ -217,7 +220,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const options = isTable(own?.compilerOptions) ? own.compilerOptions : {};
     if (typeof options.baseUrl === 'string') found.baseUrl = pathOf(found, dir, options.baseUrl);
     if (isTable(options.paths)) Object.assign(found, { paths: options.paths, pathsIn: dir });
-    for (const name of ['verbatimModuleSyntax', 'importsNotUsedAsValues', 'preserveValueImports'] as const) if (name in options) found[name] = options[name];
+    for (const name of ['verbatimModuleSyntax', 'importsNotUsedAsValues', 'preserveValueImports', 'jsxFactory', 'jsxFragmentFactory'] as const) if (name in options) found[name] = options[name];
     return found;
   };
   /** The path that a config gives, from the folder `from` unless it is written with `${configDir}`. */
@@ -296,9 +299,14 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
   };
   return Object.assign(known, {
     unusedKept(dir: string): Unused[] {
-      const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports } = aliasesFor(dir) ?? {};
+      const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports, jsxFactory = 'h', jsxFragmentFactory = 'Fragment', partial } = aliasesFor(dir) ?? {};
       if (verbatimModuleSyntax === true || importsNotUsedAsValues === 'preserve' || importsNotUsedAsValues === 'error') return ['value', 'type'];
-      return preserveValueImports === true ? ['value'] : [];
+      const kept: Unused[] = [];
+      // Where JSX calls other names than the build's own, any name may be used.
+      if (preserveValueImports === true || jsxFactory !== 'h' || jsxFragmentFactory !== 'Fragment') kept.push('value');
+      // A config that was not read may hold verbatimModuleSyntax. Then the build keeps an import whose names are all marked as types.
+      if (partial && verbatimModuleSyntax === undefined) kept.push('type');
+      return kept;
     },
   });
 }

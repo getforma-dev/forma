@@ -582,6 +582,8 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
   // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
   const script = /\.[cm]?jsx?$/i.test(filename);
+  // A comment may give JSX other names to call than namesOf has: any name may then be used.
+  const ownJsx = /@jsx(?:Frag)?\s/.test(source);
   let used: Set<Node> | null = null;
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
   walk(ast.program, (node) => {
@@ -590,9 +592,10 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
         if (node.importKind === 'type') break;
         // For its side effect, which `import {} from './x'` is not. In a declared module esbuild keeps each import.
         const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
-        const kept = script || bare || scope.parents.get(node) !== ast.program || node.specifiers.some(usedAsValue);
+        const names = node.specifiers.some((s: Node) => s.importKind !== 'type');
+        const kept = script || bare || scope.parents.get(node) !== ast.program || (ownJsx && names) || node.specifiers.some(usedAsValue);
         if (kept) imports.push(node.source.value);
-        must(node.source, { attributes: declared(node), unused: kept ? undefined : node.specifiers.some((s: Node) => s.importKind !== 'type') ? 'value' : 'type' });
+        must(node.source, { attributes: declared(node), unused: kept ? undefined : names ? 'value' : 'type' });
         break;
       }
       case 'ExportNamedDeclaration':
