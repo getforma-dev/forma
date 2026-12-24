@@ -6,7 +6,7 @@ import type { EventFamily, RunStore } from '../store.js';
 /** A message with `open`: whether its end is still to come. It stays open when the stream is cut, because its end never came. */
 export type TextMessage = (DeveloperMessage | SystemMessage | AssistantMessage | UserMessage) & { open: boolean };
 
-const isText = (message: Message): message is DeveloperMessage | SystemMessage | AssistantMessage | UserMessage =>
+export const isText = (message: Message): message is DeveloperMessage | SystemMessage | AssistantMessage | UserMessage =>
   message.role === 'assistant' || message.role === 'user' || message.role === 'system' || message.role === 'developer';
 
 /** The messages themselves are in the conversation. */

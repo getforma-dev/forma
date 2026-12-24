@@ -1,9 +1,8 @@
 import type { Message } from '../generated/types.js';
-import { equal } from '../json-patch.js';
+import { adopt } from '../json-patch.js';
 import { keepWithin } from '../limits.js';
 import type { EventFamily } from '../store.js';
-
-const TEXT_ROLES: readonly Message['role'][] = ['assistant', 'user', 'system', 'developer'];
+import { isText } from './text.js';
 
 const METADATA: EventFamily<undefined> = {
   name: 'metadata',
@@ -20,20 +19,20 @@ const METADATA: EventFamily<undefined> = {
       keepWithin(limits, 'maxMetadataKeys', Object.keys(metadata).length);
       return { ...item, metadata };
     };
-    const onMessage = (id: string, roles: readonly Message['role'][]): Message | undefined => {
+    const onMessage = (id: string, isKind: (message: Message) => boolean): Message | undefined => {
       const message = conversation.get(id);
-      return message && roles.includes(message.role) ? merge(message) : undefined;
+      return message && isKind(message) ? merge(message) : undefined;
     };
     let target: Message | undefined;
     switch (event.type) {
       case 'TEXT_MESSAGE_START': case 'TEXT_MESSAGE_CONTENT': case 'TEXT_MESSAGE_END':
-        target = onMessage(event.messageId, TEXT_ROLES);
+        target = onMessage(event.messageId, isText);
         break;
       case 'ACTIVITY_SNAPSHOT': case 'ACTIVITY_DELTA':
-        target = onMessage(event.messageId, ['activity']);
+        target = onMessage(event.messageId, ({ role }) => role === 'activity');
         break;
       case 'TOOL_CALL_RESULT':
-        target = onMessage(event.messageId, ['tool']);
+        target = onMessage(event.messageId, ({ role }) => role === 'tool');
         break;
       // The call's own, not that of the message that holds it: one message may hold several calls.
       case 'TOOL_CALL_START': case 'TOOL_CALL_ARGS': case 'TOOL_CALL_END':
@@ -47,8 +46,7 @@ const METADATA: EventFamily<undefined> = {
       default: return;
     }
     if (!target) warn(`metadata-not-placed:${event.type}`);
-    // Metadata that says nothing new leaves the item the same object.
-    else if (!equal(conversation.get(target.id), target)) conversation.put(target);
+    else conversation.put(adopt(conversation.get(target.id), target));
   },
 };
 

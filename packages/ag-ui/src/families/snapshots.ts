@@ -1,5 +1,5 @@
 import type { Message } from '../generated/types.js';
-import { equal } from '../json-patch.js';
+import { adopt } from '../json-patch.js';
 import type { EventFamily } from '../store.js';
 
 /** Messages a producer may not know of. A snapshot that carries one of a role declares every one of that role. */
@@ -17,8 +17,7 @@ const SNAPSHOTS: EventFamily<undefined> = {
       const next = given.get(message.id);
       given.delete(message.id);
       if (!next) return isClientOnly(message) && !declared.has(message.role) ? [message] : [];
-      // One that says the same stays the same object, so a list on the page does not draw it again.
-      return [equal(message, next) ? message : next];
+      return [adopt(message, next)];
     });
     conversation.replace([...held, ...given.values()]);
   },

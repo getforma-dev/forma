@@ -29,6 +29,9 @@ export function equal(a: unknown, b: unknown): boolean {
     && keys.every(key => Object.hasOwn(b, key) && equal(a[key], b[key]));
 }
 
+/** `held` if `next` says the same, so that what did not change stays the same object and nothing on the page runs again for it. */
+export const adopt = <T>(held: unknown, next: T): T => (equal(held, next) ? held as T : next);
+
 /**
  * Applies an RFC 6902 patch, whole or not at all. The operations have passed enforcement, so their shape is known
  * to be right. A pointer through a prototype key does not apply.
