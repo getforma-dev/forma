@@ -21,22 +21,24 @@ export const RATCHETS = 'scripts/agent-ui-size.json';
 /** All of both packages' page code, with every component. Equals AGENT_UI_CEILING_GZIP in packages/build/src/route-size.ts. */
 export const CEILING_GZIP = 48_000;
 /** Development entries: measured like the rest, never part of a page and so never part of the total. */
-export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector']);
+export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', './define', './build']);
+/** Of those, the ones a build runs in Node. A page that reaches one must not bundle. */
+export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 const MEASURES = ['raw', 'gzip', 'brotli'];
 
 /** Every public entry, from the packages' own exports maps. */
 export function publicEntries(root = ROOT) {
   return EXPERIMENTAL_NPM_PACKAGES.flatMap(name => {
     const manifest = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
-    return Object.keys(manifest.exports).map(entry => ({ specifier: manifest.name + entry.slice(1), page: !DEVELOPMENT_ENTRIES.includes(entry) }));
+    return Object.keys(manifest.exports).map(entry => ({ specifier: manifest.name + entry.slice(1), page: !DEVELOPMENT_ENTRIES.includes(entry), node: NODE_ENTRIES.includes(entry) }));
   });
 }
 
-/** The production bundle of `source`, whose imports resolve as an application's would. */
-export async function bundle(source, root = ROOT) {
+/** The production bundle of `source`, whose imports resolve as an application's would. For a page, unless it is for Node. */
+export async function bundle(source, root = ROOT, platform = 'browser') {
   const result = await build({
     stdin: { contents: source, resolveDir: root }, absWorkingDir: root, write: false, metafile: true, logLevel: 'silent',
-    bundle: true, minify: true, format: 'esm', target: 'es2022', platform: 'browser', conditions: ['production'], legalComments: 'none',
+    bundle: true, minify: true, format: 'esm', target: 'es2022', platform, conditions: ['production'], legalComments: 'none',
     external: ['@getforma/core', '@getforma/core/*', 'alien-signals'],
   });
   return { code: result.outputFiles[0].contents, exports: Object.values(result.metafile.outputs)[0].exports, inputs: Object.keys(result.metafile.inputs) };
@@ -50,8 +52,8 @@ export const measure = code => ({
 
 export async function measureEntries(root = ROOT) {
   const entries = {}, everything = [];
-  for (const [index, { specifier, page }] of publicEntries(root).entries()) {
-    const built = await bundle(`export * from ${JSON.stringify(specifier)};`, root);
+  for (const [index, { specifier, page, node }] of publicEntries(root).entries()) {
+    const built = await bundle(`export * from ${JSON.stringify(specifier)};`, root, node ? 'node' : 'browser');
     entries[specifier] = measure(built.code);
     // Named one by one: `export *` twice would drop a name that both entries export.
     if (page && built.exports.length) everything.push(`export { ${built.exports.map(name => `${name} as e${index}_${name}`).join(', ')} } from ${JSON.stringify(specifier)};`);

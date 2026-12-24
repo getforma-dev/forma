@@ -28,6 +28,9 @@ export function errorCodes(document) {
   return codes;
 }
 
+/** Written by `basic.mjs` into the generated folder, from the declaration in `packages/a2ui/src/basic/catalog.ts`. */
+export const BASIC_FILES = ['basic-props.ts', 'basic-page.ts', 'basic-server.json', 'basic-instructions.md'];
+
 export const A2UI = {
   vendor: 'spec/vendor/a2ui',
   from: 'upstream/{specification/v1_0,catalogs/basic/v1}',

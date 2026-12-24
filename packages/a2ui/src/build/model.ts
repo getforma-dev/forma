@@ -30,7 +30,7 @@
 /** A value a schema can name one by one. */
 export type Literal = string | number | boolean;
 /** A property as one schema describes it. Whether it is required may be said elsewhere. */
-export interface Described { readonly name: string; readonly doc?: string | undefined; readonly type: Type }
+export interface Described { readonly name: string; readonly doc?: string | undefined; readonly type: Type; readonly default?: Literal }
 export interface Property extends Described { readonly required: boolean }
 export interface ObjectType {
   readonly kind: 'object'; bases: readonly string[]; properties: readonly Described[]; required: readonly string[]; closed: boolean;
@@ -566,6 +566,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
       name,
       doc: firstSentence(property.description),
       type: read(property, `${pointer}/properties/${escape(name)}`),
+      ...(['string', 'number', 'boolean'].includes(typeof property.default) && { default: property.default as Literal }),
     }));
     const type: ObjectType = {
       kind: 'object', bases, properties: [...inline.properties, ...own], required: [...inline.required, ...required],

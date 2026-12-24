@@ -14,6 +14,8 @@ const WHOLE_NUMBER = /^(0|[1-9]\d*)$/;
 export const literal = (value: Literal): string => (typeof value === 'string' ? `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` : JSON.stringify(value));
 /** A name as an object literal or a type writes it. */
 export const key = (name: string): string => (IDENTIFIER.test(name) ? name : literal(name));
+/** One property of a value, as an expression reads it. */
+export const member = (of: string, name: string): string => (IDENTIFIER.test(name) ? `${of}.${name}` : `${of}[${literal(name)}]`);
 export const doc = (text: string | undefined, indent = ''): string => (text === undefined ? '' : `${indent}/** ${text}. */\n`);
 
 export interface TypesOptions { readonly holds?: (definition: Definition) => boolean; readonly imports?: string; readonly flat?: boolean }
