@@ -348,6 +348,24 @@ it('an answer that the server left out is never called sent, and the question st
   expect(page.presses()).toEqual(['Approve', 'Decline']);
 });
 
+it('an answer that the server left out did not count, also when its run fails or breaks off after that', async () => {
+  const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }], more: 0 } };
+  for (const [reply, status] of [[[dropped, BROKEN], 'failed'], [[dropped], 'truncated']] as const) {
+    const page = openPage();
+    await page.asks({ id: 'i', message: 'Delete the spring report?' });
+    page.replies.push(reply);
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.client.store.status()).toBe(status));
+    await page.settle();
+    expect([page.sentence(), page.frames().length, page.host.querySelectorAll('button').length]).toEqual(['This question is not open any more, so your answer did not count.', 1, 0]);
+    // The person goes on, and nothing asks for an answer first.
+    page.replies.push([DONE]);
+    expect((await page.run()).status).toBe('finished');
+    expect([page.frames(), page.sentence()]).toEqual([[], '']);
+    document.body.replaceChildren();
+  }
+});
+
 it('an answer callback that throws, or starts no run, leaves the form as it was', async () => {
   let answer = (): Promise<undefined> => Promise.reject(new Error('a defect of the page'));
   const page = openPage({ answer: () => answer() });

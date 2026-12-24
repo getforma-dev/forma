@@ -213,7 +213,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     for (const question of shown) if (isDone || question === last) keep(question);
     const isLate = expire() || code === 'INTERRUPT_EXPIRED';
     const open = untrack(questions);
-    if (open.length > 0) tell(!isDone ? (isLate ? 'expired' : 'unsent') : waits(open));
+    if (open.length > 0) tell(isDone || open[0]?.lost ? waits(open) : isLate ? 'expired' : 'unsent');
     else tell(isDone ? 'sent' : ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
   };
