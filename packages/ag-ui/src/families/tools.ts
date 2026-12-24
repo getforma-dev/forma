@@ -1,7 +1,7 @@
 import { MAX_DEPTH } from '../../../shared/check.js';
 import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } from '../generated/types.js';
 import { nestsDeeper } from '../limits.js';
-import { checkAllClosed, checkItem } from '../sequence.js';
+import { checkItems } from '../sequence.js';
 import type { Conversation, Draft, EventFamily, RunStore } from '../store.js';
 import type { ToolRegistry } from '../tools.js';
 
@@ -87,11 +87,8 @@ const TOOLS: EventFamily<ToolsState> = {
   init: () => ({ calls: [], finished: false, begun: false, views: new WeakMap() }),
   check(event, { calls }) {
     const open = calls.filter(call => call.open).map(call => call.id);
-    if (event.type === 'RUN_FINISHED') checkAllClosed(open, 'tool call');
-    // A result answers its call and does not open it again.
-    else if (event.type === 'TOOL_CALL_START' || event.type === 'TOOL_CALL_ARGS' || event.type === 'TOOL_CALL_END') {
-      checkItem(event, `tool call ${event.toolCallId}`, open.includes(event.toolCallId), event.type === 'TOOL_CALL_START');
-    }
+    // A result answers its call, open or not.
+    checkItems(event, 'tool call', open, 'TOOL_CALL_START', 'toolCallId' in event && event.type !== 'TOOL_CALL_RESULT' ? event.toolCallId : undefined);
   },
   reduce(event, draft) {
     const { conversation, state } = draft;

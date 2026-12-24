@@ -1,5 +1,5 @@
 import type { AssistantMessage, DeveloperMessage, Message, SystemMessage, UserMessage } from '../generated/types.js';
-import { checkAllClosed, checkItem } from '../sequence.js';
+import { checkItems } from '../sequence.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 /** A message with `open`: whether its end is still to come. It stays open when the stream is cut, because its end never came. */
@@ -21,8 +21,7 @@ const TEXT: EventFamily<TextState> = {
   types: ['TEXT_MESSAGE_START', 'TEXT_MESSAGE_CONTENT', 'TEXT_MESSAGE_END', 'RUN_FINISHED', 'RUN_ERROR'],
   init: () => ({ open: [], views: new WeakMap() }),
   check(event, { open }) {
-    if (event.type === 'RUN_FINISHED') checkAllClosed(open, 'message');
-    else if ('messageId' in event) checkItem(event, `message ${event.messageId}`, open.includes(event.messageId ?? ''), event.type === 'TEXT_MESSAGE_START');
+    checkItems(event, 'message', open, 'TEXT_MESSAGE_START', 'messageId' in event ? event.messageId : undefined);
   },
   reduce(event, draft) {
     const { conversation, state } = draft;

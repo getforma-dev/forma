@@ -1,5 +1,5 @@
 import { ReaderError } from './failure.js';
-import type { Event as AgUiEvent } from './generated/types.js';
+import type { Event as AgUiEvent, EventType } from './generated/types.js';
 import { lists, type EventFamily, type RunStore } from './store.js';
 
 /** The rule of the standard's order that a stream broke. The message of the violation names the item. */
@@ -16,14 +16,17 @@ export class ProtocolViolation extends ReaderError {
   }
 }
 
-/** Refuses to open an item that is open, and to continue or close one that is not. */
-export function checkItem(event: AgUiEvent, item: string, isOpen: boolean, opens: boolean): void {
-  if (isOpen === opens) throw new ProtocolViolation(opens ? 'already-open' : 'not-open', `${event.type}: ${item} is ${opens ? 'already' : 'not'} open`);
-}
-
-/** Refuses `RUN_FINISHED` while an item is open. */
-export function checkAllClosed(open: Iterable<string>, kind: string): void {
-  for (const item of open) throw new ProtocolViolation('open-at-finish', `RUN_FINISHED: ${kind} ${item} is still open`);
+/**
+ * Holds one kind of item to the order. An event of the type `opener` needs `item` closed, any other event about an item
+ * needs it open, and `RUN_FINISHED` needs all of them closed.
+ */
+export function checkItems(event: AgUiEvent, kind: string, open: readonly string[], opener: EventType, item: string | undefined): void {
+  const { type } = event;
+  if (type === 'RUN_FINISHED') {
+    if (open.length > 0) throw new ProtocolViolation('open-at-finish', `${type}: ${kind} ${open[0]} is still open`);
+  } else if (item !== undefined && open.includes(item) === (type === opener)) {
+    throw new ProtocolViolation(type === opener ? 'already-open' : 'not-open', `${type}: ${kind} ${item} is ${type === opener ? 'already' : 'not'} open`);
+  }
 }
 
 /** Gives the check of one response's order, to be called with each event. A violation changes nothing. */
