@@ -2,6 +2,7 @@
 import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
+import { CONTENT } from './dialog.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
@@ -105,7 +106,7 @@ function frame(surfaceId: string, label: string): { element: HTMLElement; conten
   name.className = 'a2ui-surface-label';
   name.textContent = label;
   const content = document.createElement('div');
-  content.className = 'a2ui-surface-content';
+  content.className = CONTENT;
   // Also for a component with a fixed or an absolute position this box is then the whole page, so it cannot cover the
   // label. Set here and not in a stylesheet, which a page can leave out.
   content.style.contain = 'layout';

@@ -3,7 +3,7 @@
 
 import { component, type CatalogParts } from '../renderer/parts.js';
 import { A2UI_BASIC_SCHEMA, TEXT_COMPONENT, IMAGE_COMPONENT, ICON_COMPONENT, VIDEO_COMPONENT, AUDIO_PLAYER_COMPONENT, ROW_COMPONENT, COLUMN_COMPONENT, LIST_COMPONENT, CARD_COMPONENT, TABS_COMPONENT, MODAL_COMPONENT, DIVIDER_COMPONENT, BUTTON_COMPONENT, TEXT_FIELD_COMPONENT, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, DATE_TIME_INPUT_COMPONENT } from './basic-schema.js';
-import type { TextProps, ImageProps, IconProps, VideoProps, AudioPlayerProps, RowProps, ColumnProps, ListProps, CardProps, DividerProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
+import type { TextProps, ImageProps, IconProps, VideoProps, AudioPlayerProps, RowProps, ColumnProps, ListProps, CardProps, TabsProps, ModalProps, DividerProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
 import { Text } from '../basic/Text.js';
 import { Image, derive as imageDerive } from '../basic/Image.js';
 import { Icon, derive as iconDerive } from '../basic/Icon.js';
@@ -13,6 +13,8 @@ import { Row } from '../basic/Row.js';
 import { Column } from '../basic/Column.js';
 import { List } from '../basic/List.js';
 import { Card } from '../basic/Card.js';
+import { Tabs, on as tabsOn, derive as tabsDerive } from '../basic/Tabs.js';
+import { Modal, on as modalOn } from '../basic/Modal.js';
 import { Divider } from '../basic/Divider.js';
 import { Button, on as buttonOn } from '../basic/Button.js';
 import { TextField, on as textFieldOn, derive as textFieldDerive } from '../basic/TextField.js';
@@ -71,8 +73,26 @@ export const parts: CatalogParts = {
       at: CARD_COMPONENT,
       draw: Card,
     }),
-    Tabs: { at: TABS_COMPONENT },
-    Modal: { at: MODAL_COMPONENT },
+    Tabs: /* @__PURE__ */ component<TabsProps>({
+      at: TABS_COMPONENT,
+      draw: Tabs,
+      on: tabsOn,
+      keys: { tabs: '@index' },
+      state: { open: '0' },
+      derive: {
+        'tabs.selected': (props, row: TabsProps['tabs'][number]) => row.key === (props.tabs.some(each => each.key === props.open) ? props.open : '0'),
+        'tabs.state': (props, row: TabsProps['tabs'][number]) => row.selected ? 'true' : 'false',
+        'tabs.tabindex': (props, row: TabsProps['tabs'][number]) => row.selected ? 0 : -1,
+      },
+      first: { 'tabs.tab': '', 'tabs.panel': '' },
+      later: tabsDerive,
+    }),
+    Modal: /* @__PURE__ */ component<ModalProps>({
+      at: MODAL_COMPONENT,
+      draw: Modal,
+      on: modalOn,
+      state: { open: false, title: '' },
+    }),
     Divider: /* @__PURE__ */ component<DividerProps>({
       at: DIVIDER_COMPONENT,
       draw: Divider,

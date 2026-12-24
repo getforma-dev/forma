@@ -20,6 +20,11 @@ export interface Gesture<P, Written, Raised extends string> {
   set<K extends keyof Written>(name: K, value: Written[K]): void;
   /** Runs the action that the agent put in this setting. With `'once'`, a double click is one press: see `RenderContext.action`. */
   raise(name: Raised, how?: 'once'): void;
+  /**
+   * Opens a dialog of the component's own markup over the rest of its surface: see `RenderContext.openDialog`. The
+   * handlers go on hearing what happens in it, with the dialog as `event.currentTarget`.
+   */
+  openDialog(dialog: HTMLDialogElement | null): void;
 }
 /** What a view's file exports as `on`. */
 export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };

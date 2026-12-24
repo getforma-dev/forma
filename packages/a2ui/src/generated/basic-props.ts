@@ -134,9 +134,11 @@ export interface ModalProps {
   weight?: number;
   /** State of the page. */
   open: boolean;
+  /** State of the page. */
+  title: string;
   domId: string;
 }
-export type ModalHandlers = Handlers<ModalProps, { open: boolean }, never>;
+export type ModalHandlers = Handlers<ModalProps, { open: boolean; title: string }, never>;
 
 export interface DividerProps {
   /** The orientation of the divider. */

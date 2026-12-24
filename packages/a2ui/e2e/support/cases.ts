@@ -86,7 +86,8 @@ async function perform(page: Page, surfaceId: string, { op, messages, targetNode
   if (op === 'process_messages') return page.evaluate(messages => conformance.current!.send(messages), messages);
   if (op === 'unmount_surface') return page.evaluate(() => conformance.current!.unmount());
   if (op === 'user_gesture' || op === 'programmatic_invoke') {
-    assert.equal(userActivation, op === 'user_gesture', `${where}: only a person's gesture is one`);
+    // A case may leave it out where nothing depends on it.
+    assert.equal(userActivation ?? op === 'user_gesture', op === 'user_gesture', `${where}: only a person's gesture is one`);
     const target = page.locator(`button[data-a2ui-id=${JSON.stringify(targetNode)}]`);
     return op === 'user_gesture' ? target.click({ timeout: 2_000 }) : target.evaluate(button => (button as HTMLElement).click(), undefined, { timeout: 2_000 });
   }

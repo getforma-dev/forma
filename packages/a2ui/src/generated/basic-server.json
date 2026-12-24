@@ -48,7 +48,8 @@
   },
   "Modal": {
     "state": {
-      "open": false
+      "open": false,
+      "title": ""
     }
   },
   "TextField": {

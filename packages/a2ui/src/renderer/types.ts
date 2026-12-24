@@ -93,6 +93,17 @@ export interface RenderContext {
    */
   action(name: string): (event?: Event, how?: 'once') => void;
   /**
+   * Opens a dialog of the component's own markup over the rest of the surface, and gives it the focus. The label of the
+   * surface stays in sight, and nothing else of the surface can be reached until the dialog fires `close`, which it does
+   * for the Escape key and for its own `close()`, or leaves the component, alone or with an element around it. Never use
+   * `showModal()`: it covers the label. A page with a header that stays in sight says how high it is in `--a2ui-top`, or
+   * the label is behind it.
+   *
+   * While it is open the dialog stands at the end of the surface, so an event in it does not reach the component's
+   * element. Listen on the dialog itself. Null, for a component that has left, does nothing.
+   */
+  openDialog(dialog: HTMLDialogElement | null): void;
+  /**
    * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
    * goes into an attribute only through here.
    */

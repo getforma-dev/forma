@@ -46,6 +46,19 @@ it('leaves out what stood in a part that its component took down', () => {
   expect(plain(describeView(view))).toEqual(shown);
 });
 
+it('finds what is in a dialog that is open under the component it belongs to, and nothing else there', () => {
+  const view = draw({ id: 'root', component: 'Row', children: ['modal', 'a'] }, { id: 'modal', component: 'Modal', trigger: 'a', content: 'b' }, text('a'), text('b'));
+  view.element.querySelector<HTMLElement>('.a2ui-modal-trigger')!.click();
+  const [a, b] = ['a', 'b'].map(id => ({ id, state: 'resolved', type: 'Text', text: id }));
+  expect(plain(describeView(view))).toEqual({ id: 'root', state: 'resolved', type: 'Row', children: [{ id: 'modal', state: 'resolved', type: 'Modal', children: [a, b] }, a] });
+  const content = view.element.querySelector('dialog [data-a2ui-id=b]')!;
+  const extra = view.element.querySelector('dialog')!.appendChild(content.cloneNode(true)) as Element;
+  expect(() => describeView(view)).toThrow('"b" is on the page and in no position');
+  extra.remove();
+  content.remove();
+  expect(() => describeView(view)).toThrow('"b" is not on the page where it should be');
+});
+
 it('gives a page the instances to read and not to write', () => {
   const view = draw({ id: 'root', component: 'Row', children: ['a'] }, text('a'));
   const root = view.instances()[0] as Instance;

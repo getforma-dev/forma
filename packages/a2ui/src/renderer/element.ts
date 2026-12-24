@@ -27,6 +27,30 @@ export function dress(node: unknown, attributes: Readonly<Record<string, string>
 }
 
 /**
+ * What stands for a button because the agent may put a button there, or only a text or a picture. A view marks it with
+ * `data-press`, directly in its element. While nothing in it can take the focus it is itself a button, for the keyboard
+ * and for a screen reader. While it is empty, because what belongs there has not arrived, there is nothing to press.
+ */
+export function keepPressable(element: Element): void {
+  const mark = element.querySelector<HTMLElement>(':scope > [data-press]');
+  if (mark === null) return;
+  const look = (): void => {
+    const isButton = mark.firstElementChild !== null && [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
+    for (const [name, value] of [['role', 'button'], ['tabindex', '0']] as const) {
+      if (isButton) mark.setAttribute(name, value);
+      else mark.removeAttribute(name);
+    }
+  };
+  look();
+  new MutationObserver(look).observe(mark, { childList: true, subtree: true });
+  mark.addEventListener('keydown', event => {
+    if (event.target !== mark || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    mark.click();
+  });
+}
+
+/**
  * Keeps the controls inside an element as they were given last, where the browser changes one because of something else
  * and core writes only what is new. It moves a slider into its range, and nothing moves it back when the range changes.
  * And of two chosen checkboxes that become radio buttons it lets one go, which is not always the one that the view does.

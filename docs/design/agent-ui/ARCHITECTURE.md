@@ -704,11 +704,12 @@ All paths are under `packages/a2ui/src/renderer/`.
 |---|---|---|
 | `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486; each member named below with another ticket comes with it |
 | `kernel.ts` | One tree of keyed lists: a list for each child position, an instance for each component in it, rebuild on a change of type, late children, components that throw, the guards against cycles, depth and size | FORMA-486 |
-| `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side |
+| `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side. FORMA-490 adds `openDialog` |
 | `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
-| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepControls`: a slider stays on its value when its range changes, and checkboxes and radio buttons stay as chosen when one kind becomes the other | FORMA-486; FORMA-488; FORMA-491 |
+| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepControls`: a slider stays on its value when its range changes, and checkboxes and radio buttons stay as chosen when one kind becomes the other. `keepPressable`: what stands for a button is one for the keyboard too | FORMA-486; FORMA-488; FORMA-490; FORMA-491 |
+| `dialog.ts` | `openDialog`: a dialog inside the content box of the frame, with everything that the browser does for `showModal()`, which would cover the label (AS-12) | FORMA-490 |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
 | `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types; and `component`, which has no code of its own | FORMA-488 |
 | `compiled.ts` | `createCatalog`, and the adapter between a compiled view and a `RenderContext`: props by name, state, the values that are worked out, checks | FORMA-486 started it; FORMA-488 |
@@ -735,6 +736,7 @@ export interface RenderContext {
   rows<T>(source: () => T): () => T;                   // the same rows, or what they are made from, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event, how?: 'once') => void;   // call it inside the gesture's own handler. `once`: a double click is one press
   metadata(): () => Metadata | undefined;              // (FORMA-480)
+  openDialog(dialog: HTMLDialogElement | null): void;  // over the rest of the surface, under the label. Never showModal(). In the handler of the person's gesture (FORMA-490)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
   adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
@@ -777,7 +779,7 @@ The tree is made only of what core can describe while it takes over a server's H
 
 | Concern | Decision |
 |---|---|
-| **Key** | `<type>:<id>`, and in a template also `:<path>/<index>`. A type from another catalog than the surface's default is `<type>@<catalog id>`. The second reference to one id in one list ends in `#1`. A server writes the key as `data-forma-key` |
+| **Key** | `<type>:<id>`, and in a template also `:<path>/<index>`. A type from another catalog than the surface's default is `<type>@<catalog id>`. A row that the key hint tells apart has its key in the place of its index, after a `=` and written as `encodeURIComponent` writes it, with `~` as `%7E`: `Card:row:/orders/=42`. A list inside a row that moves goes on from that name: `Text:tag:/orders/=42/tags/0`. The second reference to one id in one list ends in `#1`. A server writes the key as `data-forma-key` |
 | **Instance** | One per component reference, and in a template one per row. It is built again only when its key changes. Every other change reaches it through its getters. When its type changes, its bindings may run once more before it leaves, so a getter reads the component only while the component still has the instance's type and catalog |
 | **Instance tree** | Each instance knows the instances in its child positions, drawn or not, and `SurfaceView.instances` gives the first. `describeView`, focus and the inspector read it. Only `kernel.ts` writes it: the published `Instance` is read-only, and the kernel's own record, `Held`, stays inside `renderer/` |
 | **Instance mark** | The kernel writes `data-a2ui-id`, the component id, on each instance's element, and the server writes the same. An adapter uses it to tell its own markup from a nested component's |
@@ -785,7 +787,8 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Children in rows** | A child, or a child list, in a row of a list setting has a position named after the row: `tabs/0/child`, and with a key `panels/summary/body`. So a row that moves takes its component along. When the row leaves, so does the position. `references` in `check.ts` finds these children too, so the rules of the tree hold for them |
 | **Child lists** | A list of ids is matched by id: a reorder moves nodes. An id listed twice is two instances |
 | **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. A null row keeps its place. A template that points at another list makes other rows |
-| **Key hint** | Optional: a `dev_getforma_` extension on the component ([PROFILE.md](PROFILE.md), Forma's additions). Rows are then matched by the value at that path, and a reorder moves nodes. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal. Without the hint, or with a duplicate key, rows are matched by index |
+| **Key hint** | Optional, on the component that holds the template: `"@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }` ([PROFILE.md](PROFILE.md), Forma's additions). `path` starts at the row, and `.` is the row itself. Rows are then matched by the text or number there, and a reorder moves nodes and makes none. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal, and so does every list inside it. A row whose key is missing, longer than 200 characters or the key of another row too is matched by index, and the others are not touched by it. The hint only saves work, so a path that cannot be read counts as no hint and is no error |
+| **An open dialog** | Is moved out of its component to the end of the content box, and leaves a comment where it was. The component still owns it: it ends with the instance, and with the part of the view that drew it. `describeView` finds what is in it by the instance tree |
 | **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt |
 | **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. An instance with a fallback gets a row. The default draws nothing. A fallback never reports: the engine or the kernel already has |
 | **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
@@ -1290,7 +1293,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
 | Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
 | Display set | 1 of its 6 is in the proof | 2,200 | 2,975. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 554, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |
-| Layout set | 4 of its 6 | 3,100 | 61, for four |
+| Layout set | 4 of its 6 | 3,100 | 2,520: Tabs 415, Modal 244, `openDialog` 1,105, a trigger that is no button 161, the key hint 539, the four boxes 50 |
 | Choice inputs | 1 of its 4 | 2,200 | 1,010: Button 185, CheckBox 70, ChoicePicker 300, Slider 350 |
 | Text inputs | new | 1,700 | 1,840: TextField alone 720, DateTimeInput alone 1,390 |
 | The 14 functions | new | 1,200 | 3,478: `regex.ts` 1,439, `functions.ts` 999, `date.ts` 998 |

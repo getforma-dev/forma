@@ -1,10 +1,4 @@
 {
-  "FORMA-490": {
-    "conformance/core/adapter_conformance.yaml": [
-      "tabs_switch_content",
-      "modal_open_shows_content"
-    ]
-  },
   "FORMA-495": {
     "conformance/core/accessibility.yaml": [
       "test_accessibility_attributes_plumbing",

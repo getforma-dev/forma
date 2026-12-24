@@ -3386,7 +3386,7 @@
       "ticket": [
         "FORMA-490"
       ],
-      "where": "Component metadata: `@metadata.extensions.dev_getforma_key`",
+      "where": "Component metadata: `@metadata.extensions.dev_getforma_key`, whose `path` names the field of a row",
       "versionField": "`version` inside the entry",
       "peer": "Ignores it and matches by position",
       "discussion": "Unkeyed children (#1745)",

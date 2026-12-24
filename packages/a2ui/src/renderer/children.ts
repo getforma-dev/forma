@@ -1,7 +1,12 @@
 // Which components stand in a child position: the one a property names, a list of ids, or a template over a list in the data.
-import { isObject } from '../engine/json.js';
+import { createComputed } from '@getforma/core';
+import { readAt } from '../engine/data-model.js';
+import type { Scope } from '../engine/dynamic.js';
+import { isObject, type Json } from '../engine/json.js';
 import { MAX_NODES } from '../engine/limits.js';
-import { resolvePath } from '../engine/pointer.js';
+import { formaExtension } from '../engine/metadata.js';
+import { dataPath, resolvePath } from '../engine/pointer.js';
+import type { Metadata } from '../generated/types.js';
 import type { Held, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
 
@@ -10,7 +15,19 @@ interface Template {
   readonly componentId: string;
   readonly path: string;
   readonly rows: number;
+  /** Where each row is now, by its name, when rows move: by the key hint, or because the list is in a row that does. */
+  readonly places?: ReadonlyMap<string, number>;
 }
+
+/** The scope of a row that moves. Its path and its number are read from a signal, so they follow the row. */
+interface MovingScope extends Scope {
+  /** What the row is called for good, written like its path: `/orders/=42` for the one that is at `/orders/0` now. */
+  readonly name: string;
+}
+const nameOf = (scope: Scope): string | undefined => (scope as Partial<MovingScope>).name;
+
+/** A longer key tells nothing apart. It is part of the DOM id of everything in its row. */
+const MAX_KEY = 200;
 
 /** `now` is what names the child, or the children, as the component was sent. */
 export function childOf({ scope }: Held, now: () => unknown): () => Reference[] {
@@ -28,16 +45,38 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): () =
     if (Array.isArray(value)) return value;
     if (!isObject(value) || typeof value.componentId !== 'string' || typeof value.path !== 'string') return [];
     const path = resolvePath(value.path, scope.path);
-    const rows = read(path);
-    return { componentId: value.componentId, path, rows: Array.isArray(rows) ? Math.min(rows.length, MAX_NODES) : 0 };
+    const data = read(path);
+    const all = Array.isArray(data) ? data : [];
+    const [rows, field, around] = [Math.min(all.length, MAX_NODES), keyField(view, instance), nameOf(scope)];
+    const places = field === undefined && around === undefined ? undefined : placesOf(all.slice(0, rows), field, resolvePath(value.path, around ?? scope.path));
+    return { componentId: value.componentId, path, rows, ...(places && { places }) };
   }, sameList);
+
+  const moving = new Map<string, MovingScope>();
+  const scopeOf = (name: string): MovingScope => {
+    const at = createComputed<Scope>(before => {
+      const { path, places } = list() as Partial<Template>;
+      const index = places?.get(name);
+      // A row that is about to leave stays where it was.
+      if (path === undefined || index === undefined) return before ?? { path: name };
+      const now = { path: below(path, index), index };
+      return before?.path === now.path ? before : now;
+    });
+    return { name, get path() { return at().path; }, get index() { return at().index as number; } };
+  };
 
   return () => {
     const value = list() ?? [];
     if ('componentId' in value) {
-      const base = value.path === '/' ? '' : value.path;
+      const { componentId: id, path, rows, places } = value;
       // The row's place in the data is in its key, so a template that points at another list makes other rows.
-      return Array.from({ length: value.rows }, (_, index) => ({ id: value.componentId, scope: { path: `${base}/${index}`, index }, suffix: `:${base}/${index}` }));
+      if (places === undefined) return Array.from({ length: rows }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
+      for (const name of moving.keys()) if (!places.has(name)) moving.delete(name);
+      return Array.from(places.keys(), name => {
+        const scope = moving.get(name) ?? scopeOf(name);
+        moving.set(name, scope);
+        return { id, scope, suffix: `:${name}` };
+      });
     }
     const seen = new Map<string, number>();
     return value.flatMap(id => {
@@ -49,8 +88,47 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): () =
   };
 }
 
+const below = (path: string, segment: string | number): string => `${path === '/' ? '' : path}/${segment}`;
+
+/**
+ * Where a row holds what tells it from the others, if the agent said so: `dev_getforma_key` with a `path` that starts at
+ * the row. A path that cannot be read says nothing. The hint only saves work, so it is no reason to refuse anything.
+ */
+function keyField({ surface }: View, { componentId }: Held): readonly string[] | undefined {
+  const path = formaExtension(surface.component(componentId).property('@metadata') as Metadata | undefined, 'key')?.path;
+  if (typeof path !== 'string') return undefined;
+  try {
+    const { relative, segments } = dataPath(path);
+    return relative ? segments : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The rows by name, in order. A row whose key is missing, or is the key of another row too, is called by its number:
+ * nobody can say which of two rows with one key a person was typing in.
+ */
+function placesOf(rows: readonly (Json | undefined)[], field: readonly string[] | undefined, base: string): ReadonlyMap<string, number> {
+  // Not `map`, which leaves out the slots of a list that were never written.
+  const keys = Array.from(rows, row => (field === undefined ? undefined : keyText(readAt(row, field))));
+  const [seen, repeated] = [new Set<string | undefined>(), new Set<string | undefined>()];
+  for (const key of keys) (seen.has(key) ? repeated : seen).add(key);
+  return new Map(keys.map((key, index) => [below(base, key === undefined || repeated.has(key) ? index : key), index]));
+}
+
+/** A key as a part of a path that no number and no field can be. */
+function keyText(value: Json | undefined): string | undefined {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  // Half of a character cannot be written in an address.
+  if ((text === '' && value !== '') || text.length > MAX_KEY || /\p{Surrogate}/u.test(text)) return undefined;
+  return `=${encodeURIComponent(text).replaceAll('~', '%7E')}`;
+}
+
 /** A property keeps its value while its JSON does, so a list of ids is the same only if it is that very list. */
 function sameList(before: readonly unknown[] | Template | undefined, now: readonly unknown[] | Template | undefined): boolean {
   if (before === undefined || now === undefined || !('componentId' in before) || !('componentId' in now)) return before === now;
-  return before.componentId === now.componentId && before.path === now.path && before.rows === now.rows;
+  const [was, is] = [before.places, now.places];
+  return before.componentId === now.componentId && before.path === now.path && before.rows === now.rows
+    && (was === is || (was !== undefined && is !== undefined && [...is].every(([name, index]) => was.get(name) === index)));
 }
