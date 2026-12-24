@@ -71,29 +71,29 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
 
   /** The container and the key that a pointer names. The value must exist, unless one is to be added there. */
   const locate = (pointer: string, use: 'read' | 'change' | 'add'): [Container, string] => {
-    const keys = keysOf(pointer);
-    let holder = root;
-    for (const [index, key] of keys.entries()) {
-      const isLast = index === keys.length - 1;
-      const isNew = isLast && use === 'add';
-      let found = key;
-      if (FORBIDDEN.includes(key)) throw new NotApplicable(`${pointer} does not resolve`);
+    const refuse = (): never => { throw new NotApplicable(`${pointer} does not resolve`); };
+    const find = (holder: Container, key: string, isNew: boolean): string => {
       if (Array.isArray(holder)) {
-        if (isNew && key === '-') found = String(holder.length);
-        else if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= holder.length + (isNew ? 1 : 0)) throw new NotApplicable(`${pointer} is not in the list`);
-      } else if (!isNew && !Object.hasOwn(holder, key)) throw new NotApplicable(`${pointer} does not resolve`);
-      if (isLast) return [holder, found];
-      let next = holder[found];
-      if (!isContainer(next)) break;
+        if (isNew && key === '-') return String(holder.length);
+        return /^(0|[1-9]\d*)$/.test(key) && Number(key) < holder.length + (isNew ? 1 : 0) ? key : refuse();
+      }
+      return !FORBIDDEN.includes(key) && (isNew || Object.hasOwn(holder, key)) ? key : refuse();
+    };
+    const keys = keysOf(pointer);
+    const last = keys.pop() ?? '';
+    let holder = root;
+    for (const key of keys) {
+      let next = holder[find(holder, key, false)];
+      if (!isContainer(next)) return refuse();
       if (use !== 'read' && !own.has(next)) {
         spend(Object.values(next).length);
         // A spread keeps a key such as `__proto__` a key. It never sets a prototype.
-        next = holder[found] = (Array.isArray(next) ? next.slice() : { ...next }) as Container;
+        next = holder[key] = (Array.isArray(next) ? next.slice() : { ...next }) as Container;
         own.add(next);
       }
       holder = next as Container;
     }
-    throw new NotApplicable(`${pointer} does not resolve`);
+    return [holder, find(holder, last, use === 'add')];
   };
 
   const insert = (pointer: string, value: unknown, replacing = false): void => {
