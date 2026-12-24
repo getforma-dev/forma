@@ -47,6 +47,7 @@ export interface Instance {
   readonly parent: Instance | undefined;
   /** The property of the parent that names it. */
   readonly property: string;
+  /** Levels below the root. */
   readonly depth: number;
   state: InstanceState;
   /** It failed, and the agent has sent its component again since. */
@@ -145,7 +146,7 @@ function instanceOf({ surface }: View, parent: Instance | undefined, property: s
   const before = known?.get(key);
   if (before !== undefined && !before.mended) return before;
 
-  const depth = parent === undefined ? 1 : parent.depth + 1;
+  const depth = parent === undefined ? 0 : parent.depth + 1;
   const state = type === undefined ? 'pending'
     : isInside(parent, id, scope) ? 'cyclic'
     : implementationOf(catalog, type) === undefined ? 'unknown-type'
@@ -172,7 +173,7 @@ function diagnose(view: View, instance: Instance): void {
   const report = (code: ReportCode, problem: string): void => view.report(new A2uiError(code, `Component "${componentId}" ${problem}.`), instance);
   if (state === 'unknown-type') report('UNKNOWN_COMPONENT_TYPE', `has the type "${type}", which this page cannot draw`);
   else if (state === 'cyclic') report('CYCLIC_REFERENCE', 'is referenced from inside itself');
-  else if (state === 'too-deep') report('RECURSION_LIMIT_EXCEEDED', `is nested more than ${MAX_NESTING} components deep`);
+  else if (state === 'too-deep') report('RECURSION_LIMIT_EXCEEDED', `is more than ${MAX_NESTING} levels below the root`);
 }
 
 const place: Place = (view, parent, property, references) => {

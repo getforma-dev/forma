@@ -142,20 +142,29 @@ test.describe('what cannot be drawn', () => {
     expect(seen).toEqual({ text: 'abcd', reports: [] });
   });
 
-  test('fifty levels are drawn and the next one is not', async ({ page }) => {
+  // The engine refuses a message that would draw as much. A page can also write the data itself, as an input does.
+  test('fifty levels below the root are drawn and the next one is not', async ({ page }) => {
     const seen = await page.evaluate(async () => {
-      const cards = (levels: number) => [...Array.from({ length: levels - 1 }, (_, level) => ({ id: level === 0 ? 'root' : `c${level}`, component: 'Card', child: `c${level + 1}` })), { id: `c${levels - 1}`, component: 'Text', text: 'deepest' }];
-      const [fits, passes] = [rig.draw({ components: cards(50) }), rig.draw({ components: cards(51) })];
+      const cards = Array.from({ length: 15 }, (_, level) => ({ id: `c${level}`, component: 'Card', child: level === 14 ? 'kids' : `c${level + 1}` }));
+      const set = rig.draw({ dataModel: {}, components: [{ id: 'root', component: 'Card', child: 'c0' }, ...cards, { id: 'kids', component: 'List', children: { path: 'kids', componentId: 'root' } }] });
+      const kids = (levels: number): object => (levels === 0 ? {} : { kids: [kids(levels - 1)] });
+      set.surface.dataModel.set('/kids', [kids(1)]);
       await null;
-      return [fits, passes].map(set => ({ text: set.find('.a2ui-surface-content').textContent, reports: set.codes(), cards: set.findAll('.a2ui-card').length }));
+      const levels = (): number => Math.max(...set.findAll('[data-a2ui-id]').map(element => { let count = 0; for (let at = element.parentElement?.closest('[data-a2ui-id]'); at; at = at.parentElement?.closest('[data-a2ui-id]')) count += 1; return count; }));
+      const fits = [levels(), set.codes()];
+      set.surface.dataModel.set('/kids', [kids(2)]);
+      await null;
+      return [fits, [levels(), set.codes()]];
     });
-    expect(seen).toEqual([{ text: 'deepest', reports: [], cards: 49 }, { text: '', reports: ['RECURSION_LIMIT_EXCEEDED c50'], cards: 50 }]);
+    // Seventeen components for each level of the data. Three times seventeen end fifty levels below the root.
+    expect(seen).toEqual([[50, []], [50, ['RECURSION_LIMIT_EXCEEDED root']]]);
   });
 
   test('ten thousand instances are drawn and no more, however the rows multiply', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const list = (id: string, componentId: string): object => ({ id, component: 'List', children: { path: '/rows', componentId } });
-      const set = rig.draw({ dataModel: { rows: Array.from({ length: 200 }, () => 0) }, components: [list('root', 'a'), list('a', 'b'), list('b', 'c'), { id: 'c', component: 'Text', text: 'c' }] });
+      const set = rig.draw({ dataModel: { rows: [] }, components: [list('root', 'a'), list('a', 'b'), list('b', 'c'), { id: 'c', component: 'Text', text: 'c' }] });
+      set.surface.dataModel.set('/rows', Array.from({ length: 200 }, () => 0));
       await null;
       return { drawn: set.findAll('[data-a2ui-id]').length, reports: [...new Set(set.reports.map(({ code }) => code))] };
     });

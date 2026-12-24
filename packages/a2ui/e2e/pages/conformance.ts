@@ -4,7 +4,7 @@ import { MessageProcessor, renderSurfaces, toWireError, type A2uiReport, type Ca
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { catalogFromDocument, describeView, type ViewNode } from '@getforma/a2ui/testing';
 import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
-import { settingsFor } from '../../tests/conformance/settings.js';
+import { optionsFor } from '../../tests/renderer/options.js';
 
 export interface Setup {
   /** The ids under which the case uses the Basic Catalog. */
@@ -50,7 +50,7 @@ function elementAt(tree: ViewNode | undefined, address: string): Element | undef
 
 function start({ basic, documents, rules }: Setup) {
   const catalogs = [...basic.map(id => ({ ...basicCatalog, id })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...settingsFor(rules) });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor(rules) });
   const host = document.body.appendChild(document.createElement('main'));
   let seen: Pick<Outcome, 'reports' | 'actions' | 'outbound' | 'heldAtDeletion' | 'errors'>;
   const clear = (): void => { seen = { reports: [], actions: [], outbound: [], heldAtDeletion: {}, errors: [] }; };

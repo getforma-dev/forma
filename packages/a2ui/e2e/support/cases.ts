@@ -69,10 +69,12 @@ async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise
     }
     if (expected.expectThemeAbsent !== undefined) assert.deepEqual(outcome.themed, [], `${where}: no surface has a theme`);
     if (expected.expectActions !== undefined) assertMembers(expected.expectActions, outcome.actions, `${where}: actions`);
-    if (expected.expectErrors !== undefined) assertMembers(expected.expectErrors, outcome.reports, `${where}: errors`);
+    // A warning is for the page alone, and no case speaks of one.
+    const errors = outcome.reports.filter(({ level }) => level === 'error');
+    if (expected.expectErrors !== undefined) assertMembers(expected.expectErrors, errors, `${where}: errors`);
     if (expected.expectOutbound !== undefined) assertSent(expected.expectOutbound, outcome.outbound, `${where}: outbound`);
     // What a step does not expect must not happen.
-    else assert.deepEqual([expected.expectErrors === undefined ? outcome.reports : [], expected.expectActions === undefined ? outcome.actions : []], [[], []], `${where}: no error and no action was expected`);
+    else assert.deepEqual([expected.expectErrors === undefined ? errors : [], expected.expectActions === undefined ? outcome.actions : []], [[], []], `${where}: no error and no action was expected`);
     assert.deepEqual([...problems, ...outcome.errors], [], `${where}: the page reported a problem`);
   }
 }
@@ -153,14 +155,16 @@ async function validateDrawn(page: Page, testCase: Case, rules?: Rules): Promise
     onlyKeys(rest, [], where);
     assert(expect !== undefined || expectError !== undefined, `${where} expects nothing`);
     const outcome = await step(page, '', [], () => page.evaluate(payload => conformance.current!.send(payload), payload));
-    if (expectError === undefined) assert.deepEqual(outcome.reports, [], `${where}: no error was expected`);
+    const errors = outcome.reports.filter(({ level }) => level === 'error');
+    if (expectError === undefined) assert.deepEqual(errors, [], `${where}: no error was expected`);
     else {
       assert(isFields(expectError));
       onlyKeys(expectError, ['category', 'message'], `${where} expectError`);
-      // Upstream refuses the message. Here the one binding that fails is reported when it is drawn, as an error of its
-      // expression, so its wording says that it is the failure the case means.
+      // The message is refused, or the one binding that fails is reported when it is drawn, as an error of its
+      // expression. Either way the wording says that it is the failure the case means.
       assert.equal(expectError.category, 'ValidationError');
-      assertMembers([{ code: 'EXPRESSION_ERROR', message: expectError.message }], outcome.reports, where);
+      assertMembers([{ message: expectError.message }], errors, where);
+      assert(['VALIDATION_FAILED', 'EXPRESSION_ERROR'].includes(errors[0]!.code), `${where}: ${errors[0]!.code}`);
     }
     if (isFields(expect)) {
       onlyKeys(expect, ['surfaces'], `${where} expect`);

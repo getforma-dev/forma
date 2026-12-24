@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, type ComponentImplementation } from '../../src/index.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
-import { settingsFor } from '../conformance/settings.js';
+import { optionsFor } from '../renderer/options.js';
 
 const [open, setOpen] = createSignal(true);
 const own: Record<string, ComponentImplementation> = {
@@ -15,7 +15,7 @@ const table = basicCatalog.components.Card!.table;
 const catalog = { ...basicCatalog, components: { ...basicCatalog.components, ...Object.fromEntries(Object.entries(own).map(([name, impl]) => [name, { table, impl }])) } };
 
 function draw(...components: object[]) {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...settingsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: { rows: [1, 2] }, components } });
   // A host that is on no page.
   return mountSurface(processor.surface('s')!, document.createElement('main'));
