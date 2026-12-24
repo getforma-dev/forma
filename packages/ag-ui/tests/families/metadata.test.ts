@@ -68,6 +68,10 @@ describe('metadata', () => {
     const skipped = await run([...message('m', 'x'), wrong]);
     expect(skipped.messages).toEqual([{ id: 'm', role: 'assistant', content: 'x' }]);
     expect(skipped.warnings).toEqual(['not-an-activity:m', 'metadata-not-placed:ACTIVITY_DELTA']);
+    const activity = { type: 'ACTIVITY_SNAPSHOT', messageId: 'act', activityType: 'x', content: { n: 1 } };
+    const drawn = await run([activity, { type: 'TEXT_MESSAGE_START', messageId: 'act', metadata: { a: 1 } }, { type: 'TEXT_MESSAGE_END', messageId: 'act' }]);
+    expect(drawn.messages).toEqual([{ id: 'act', role: 'activity', activityType: 'x', content: { n: 1 } }]);
+    expect(drawn.warnings).toEqual(['metadata-not-placed:TEXT_MESSAGE_START']);
     // Named before the family that makes the message, it comes too early for the first event.
     const early = await run([{ type: 'TEXT_MESSAGE_START', messageId: 'm', metadata: { a: 1 } }, { type: 'TEXT_MESSAGE_END', messageId: 'm' }], [metadata(), text()]);
     expect(early.warnings).toEqual(['metadata-not-placed:TEXT_MESSAGE_START']);
