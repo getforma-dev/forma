@@ -1,0 +1,317 @@
+# How a component and a catalog are declared (FORMA-487)
+
+FORMA-488 builds this. The modules it touches are in [ARCHITECTURE.md](ARCHITECTURE.md), decision D23.
+
+## 1. The decision
+
+**An application declares its catalog in TypeScript, with a small vocabulary. The catalog document (JSON Schema) is written from that, and one generator writes everything else from the document. A catalog that already has a document, such as upstream's Basic Catalog, enters at the document.**
+
+```
+  catalogs/reports/catalog.ts ──▶ ┐                    ┌─▶ catalog.json     the contract: servers, agents, Rust builders (FORMA-502)
+     defineCatalog(...)           │  the document      ├─▶ types.ts         what a view and its handlers are given; what an agent writes
+                                  ├─ and its drawing ──┼─▶ page.ts          the check table joined to the views: what a page imports
+  upstream's catalog.json ──────▶ │  notes             ├─▶ instructions.md  the text for a model
+     fromDocument(json, notes)    ┘                    └─▶ server.json      list keys and derived values, for HTML from the server
+```
+
+**Why.** The document is what gets published, reviewed and compared, and what Rust reads. The merged generator already turns one into types and a check table. So the document is the right centre, and it is the wrong thing to type by hand. The vocabulary removes the typing and adds what an editor can check.
+
+**Cost if wrong.** If the vocabulary is wrong, only `define.ts` changes (195 lines in the prototype). Documents, views, handlers and Rust stay, and an application can hand its own JSON to `fromDocument`. If developers cannot live with generated files, types worked out by TypeScript can be added later without changing a declaration.
+
+## 2. The three sketches
+
+Each drew the same two components, on the server and in the browser. They are throwaway code and are not merged. The last column is a prototype of the choice (section 12).
+
+| | Schema first | Types first | Document first | **Chosen** |
+|---|---|---|---|---|
+| A component is | a TypeScript value; types inferred | a TypeScript type; a generator reads it | its entry in the JSON document | a TypeScript value; the document is written from it |
+| Lines for an application's table: declaration, view | 18, 18 | 54 together | 55, 28 | 25, 20, imports counted |
+| Lines for upstream's ChoicePicker: declaration, view | 22, 14 | 52 together | 7, 25 | 7, 27 with its filter, which no sketch drew |
+| Change to the server compiler | a private API, and the source text replaced | 61 lines and 13 names of this package | none | none |
+| A derived value | data, written once: two rules | a function, and a Rust twin by hand | data, written once: four functions | data, written once: two rules. Else a function in the page only |
+| Of the 18 Basic components it can say | 12; nine constraints of the other six are lost | 14 | 17, from upstream's file | 18, from upstream's file |
+| Rust types by the merged generator | yes | refuses its document | yes | yes |
+| A mistake in the declaration is reported | in words, with no line | with file, line and column | with a JSON Pointer | with file, line and column |
+| Mistakes caught before the page runs | 14 of 14 | 18 of 19 | not counted | 18 of 19, 11 of them in the editor |
+| Page, gzip: checker, standard rows, adapter, both components | 3,752 | 3,544 | 3,883 | 4,552, with state, nested lists, the filter, hints and held typing |
+| Valid first replies from a model | 10 of 10 | 10 of 10 | 10 of 10 | not run: the text is made as in the sketches |
+| Two reviews, of 30 each: a developer's view; bytes, compiler, Rust and upkeep | 19; 20 | 23; 16 | 16; 27 | |
+
+Bytes and model runs do not separate the sketches: 339 bytes apart against a ceiling of 48,000, and ten easy requests each. What lasts does. Types first needs hand-written Rust and a compiler that knows this package. Schema first needs two type engines that agree. Document first makes a developer write JSON Schema.
+Kept from schema first: the vocabulary with a sentence beside each setting, and derived values as data. From types first: handlers that write only what is bound and raise only what is declared, positions in errors, and the event's name in the declaration. From document first: the document as the centre, upstream's file read as it is, drawing notes kept out of it, and a printed props type that the compiler reads unchanged.
+
+## 3. An application's own component, in full
+
+`catalogs/reports/catalog.ts`. A build runs this file in Node. It holds declarations only and never imports a view.
+
+```ts
+import { action, bound, choice, dateTime, defineCatalog, defineComponent, keyIn, number, object, optional, rows, string } from '@getforma/a2ui/define';
+const SummaryTable = defineComponent({
+  description: 'A table of figures, one row for each thing compared. A person can select one row.',
+  props: {
+    title: [bound(string), 'The heading above the table.'],
+    rows: [bound(rows('id', {
+      id: [string, 'A short, stable name for the row.'],
+      label: [string, 'What the row is about.'],
+      total: [number, 'The figure.'],
+      change: [optional(object({
+        percent: [number, 'The change since the period before, in percent.'],
+        direction: [choice('up', 'down', 'flat'), 'Which way the figure went.'],
+      })), 'Leave it out when the period before is not known.'],
+    })), 'The rows, in the order to show them.'],
+    asOf: [optional(bound(dateTime)), 'When the figures were read.'],
+    selected: [optional(bound(string)), 'The id of the selected row. Bind it: pressing a row writes it.'],
+    select: [optional(action('select_row', { row: 'selected' })), 'Raised when a person presses a row, after `selected` is written.'],
+  },
+  derive: { 'rows.current': keyIn('selected') },
+  allowedParents: ['Surface', 'Column', 'Card'],
+});
+export default defineCatalog({
+  catalogId: 'https://example.com/catalogs/reports/v1/catalog.json',
+  title: 'Reports', description: 'What the reports page can draw.', components: { SummaryTable },
+});
+```
+
+`catalogs/reports/SummaryTable.tsx`. The file and its function have the component's name. A page imports `catalog` from `./catalogs/reports/generated/page` and passes it to `MessageProcessor`.
+
+```tsx
+import { createList, h } from '@getforma/core';
+import type { SummaryTableHandlers, SummaryTableProps } from './generated/types';
+
+export function SummaryTable(props: SummaryTableProps) {
+  return (
+    <table class="summary-table">
+      <caption>{() => props.title} <time>{() => props.asOf}</time></caption>
+      <thead><tr><th scope="col">Name</th><th scope="col">Total</th><th scope="col">Change</th></tr></thead>
+      <tbody>{createList(() => props.rows, row => row.id, row => (
+        <tr>
+          <th scope="row"><button type="button" data-key={() => row.id} aria-current={() => row.current}>{() => row.label}</button></th>
+          <td>{() => row.total}</td>
+          <td data-direction={() => row.change.direction}>{() => row.change.percent}</td>
+        </tr> as HTMLElement
+      ))}</tbody>
+    </table>
+  );
+}
+export const on: SummaryTableHandlers = {
+  click({ key, set, raise }) { if (key !== undefined) { set('selected', key); raise('select'); } },
+};
+```
+
+## 4. A component whose document upstream wrote, in full
+
+`packages/a2ui/src/basic/catalog.ts`, the entry of ChoicePicker. Everything else about it is read from upstream's file.
+
+```ts
+export default fromDocument(document, {
+  ChoicePicker: {
+    keys: { options: 'value' }, state: { filter: '' },
+    derive: {
+      type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
+      'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
+    },
+  },   // the other entries are in section 9
+});
+```
+
+`packages/a2ui/src/basic/ChoicePicker.tsx`:
+
+```tsx
+import { createList, createShow, h } from '@getforma/core';
+import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+
+export function ChoicePicker(props: ChoicePickerProps) {
+  return (
+    <fieldset class="a2ui-choice" data-style={() => props.displayStyle} aria-invalid={() => props.invalid}>
+      <legend id={props.domId}>{() => props.label}</legend>
+      {createShow(() => props.filterable, () => <input type="search" aria-labelledby={props.domId} /> as HTMLElement)}
+      {createList(() => props.options, option => option.value, option => (
+        <label hidden={() => option.hidden}>
+          <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+          <span>{() => option.label}</span>
+        </label> as HTMLElement
+      ))}
+      <p class="a2ui-error" role="alert">{() => props.error}</p>
+      <p class="a2ui-hint">{() => props.hint}</p>
+    </fieldset>
+  );
+}
+export const derive: ChoicePickerDerive = { 'options.hidden': (props, option) => !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()) };
+export const on: ChoicePickerHandlers = {
+  input({ event, key, set }) { if (key === undefined) set('filter', (event.target as HTMLInputElement).value); },
+  change({ key, props, set }) {
+    if (key === undefined) return;
+    const others = props.value.filter(value => value !== key);
+    set('value', props.variant === 'mutuallyExclusive' ? [key] : others.length < props.value.length ? others : [...props.value, key]);
+  },
+};
+```
+
+## 5. The API
+
+```ts
+// @getforma/a2ui/define: no DOM, no import, never in a page
+type Field = readonly [holds: Node, sentence: string] | Named;         // a setting without a sentence does not compile
+const string, number, integer, boolean, date, time, dateTime, media, json, child, children: Node;
+function choice<V extends string>(...values: V[]): Node<V>;  function listOf<T>(items: Node<T>): Node<T[]>;
+function object(fields: Record<string, Field>): Node;                  // closed: no other field is allowed
+function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
+                                                                       // '@index': rows with no key, each given its position as `key`
+function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice
+function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`
+function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
+function action(event: string, context?: Record<string, SettingName | Field>): Node;
+function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
+interface Drawing {                                                    // private to the page and its server
+  keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
+  state?: Record<string, string | number | boolean>;                   // what a person changes that is not data, with its first value
+  derive?: Record<string, Rule>;                                       // 'name' for the component, 'list.name' for each row
+  browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view
+}
+function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
+  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
+function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
+  components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
+function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
+// @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would. Throws CatalogError { file?, line?, column? }
+function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
+// @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
+function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
+interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
+  document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
+interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
+interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
+  keys?: Record<string, string>; defaults?: Partial<P>; state?: Partial<P>;                    // names as in `Drawing`
+  derive?: Record<string, (props: P, row: never) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
+  first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
+function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
+function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
+type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;
+  set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised): void }
+// @getforma/a2ui/basic. Each entry is laid over the generated one of that name, whose place and limits it keeps. An unknown name throws
+function createBasicCatalog(options?: { components?: Record<string, { impl: ComponentImplementation } | { later: object }> }): Catalog<ComponentImplementation>;
+const basicCatalog: Catalog<ComponentImplementation>;                  // createBasicCatalog()
+```
+
+- Names are the document's own words: `catalogId`, `description`, `allowedParents`. What the vocabulary cannot say, such as a range, is said in the sentence, or the document is written by hand and given to `fromDocument`.
+- `json` is any value. Neither a view nor a model can know its shape, so only a `browserOnly` component may use it. It exists for catalogs already in use: the reference dashboard's nine components, written this way, gave the document it has today, apart from key order and the action entries.
+- A default is for a setting that is not `bound`: `optional(bound(string), 'x')` and `bound(optional(string, 'x'))` both throw. The data may hold nothing yet, and a blank says so. The sentence can say what is shown then.
+- A `child`, `children` or `action` inside `bound` throws. They are written in the component, never in the data.
+
+## 6. What is generated, and where it goes
+
+All of it goes to `generated/` beside `catalog.ts` and is **committed**. So a reviewer sees each change to the contract, `tsc` works before any build, and any bundler can build the page. The Forma build writes the files before it bundles and on each save (FORMA-500). CI runs the check (FORMA-504).
+
+| File | Holds | Read by |
+|---|---|---|
+| `catalog.json` | The document, valid against `catalog_definition.json` | Reviewers; `forma-a2ui`; `src/build.rs`, for the Rust builders; the build, which publishes it at its address; the page, only when it sends its catalog in band |
+| `types.ts` | For each component: `<Name>Props`, `<Name>Handlers`, `<Name>Derive` when it has `inPage` values, and `<Name>Component`, the settings as an agent writes them | `tsc`, and the server compiler's own declared-props reader. No code |
+| `page.ts` | `parts`, and `catalog = createCatalog(parts)`: the rows of the check table, the places, defaults, keys, state, and each rule as one TypeScript expression | The page |
+| `server.json` | `keys`, `state`, `derive` and `browserOnly` as data | `forma-a2ui` with `ssr`, beside the document, which has the types and defaults |
+| `instructions.md` | This catalog's part of the text for a model: the types it uses, a signature per component, and its own `instructions` | The `agent` feature, as text built into the server. It adds the rules that hold for every catalog (FORMA-514) |
+
+One compiled module per view, for the server, comes from the application's build and is not committed (FORMA-500, FORMA-510).
+For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`, written by `scripts/agent-ui-codegen`. Its document stays upstream's file.
+
+A model reads a signature per component. Nested fields stand one on a line with their sentences, and types, formats, allowed values, defaults and required marks all survive. A format comes with an example: `A fixed value is written as date-time "2026-01-31T09:30:00Z"`. An action comes with its whole event: `Write "select" as {"event": {"name": "select_row", "context": {"row": {"@path": <the path "selected" is bound to>}}}}`.
+
+## 7. What a view and its handlers are given
+
+A view is markup and bindings in the compiler's admitted subset ([subset.md](../../../packages/compiler/docs/subset.md)). It returns one element, reads each value in a function, and computes nothing: `!props.x`, a ternary and `String(x)` are refused with BUILD-610.
+
+| Declared | The view gets | Absent, or of another type |
+|---|---|---|
+| Text, a date or a time | A string, by the standard's conversion (`a2ui_core.blueprint.md`, "Type Coercion Standards") | absent |
+| `media` | The address, if `RenderContext.media` allows it | absent |
+| `number`, `integer` | A finite number. Text that is a number counts | absent |
+| `choice` | One of its values | its default, else absent |
+| `boolean` | By the standard's table | `false` |
+| `object`, a list | Always there. A row that is not an object, has no key or repeats one is left out | absent fields; no rows |
+| `child`, `children` | The drawn components. Place it as `{props.child}` inside an element | nothing |
+| `action` | `true` when the agent set it | `false` |
+| `checks: true` | `invalid`: a rule of severity `error` failed. `error`: the message of the first one. `hint`: the message of the first failed `warning` or `info` | `false`, empty and empty |
+| Always | `domId`, unique in the page | |
+
+- **Nothing is made up.** A missing figure is a blank, never 0, and an unknown word is never the first choice. The generated type says `?` wherever that can happen. In development, a value that is there and does not fit is reported once per component and setting, as a warning with its path.
+- **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none.
+- **Only an error makes a control invalid**, and only that disables it. A warning or an info leaves it enabled and shows as `hint`. A plain `false` is an error. For a rule whose condition is a call, the rule's message wins over the result's. For one bound to data, the result's wins (`a2ui_protocol.md`, "`DynamicBoolean` and `CheckRule` Coercion").
+- **A format is told to the model and is not checked**, by the browser's table or by Rust's. Both come from one document, so they give one verdict.
+- **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. A handler runs under no owner, because what it opens must outlive it.
+- **`close` is the exception.** A `<dialog>` fires it, for Escape too, and it does not bubble. The adapter listens for it in the capture phase and gives it only to the component whose own markup fired it, so closing a modal inside a modal leaves the outer one open.
+- **Typing is never overwritten.** When a handler of an `input` event calls `set` on a bound setting, the adapter calls `editing(true)` on that binding, and `editing(false)` when focus leaves that input. An update that arrives between the two waits. A view does nothing for it, but a field a person types in must write from `input`, not from `change`.
+
+## 8. Derived values, state, actions, parents and keys
+
+| Concern | Declared as | In the page | On the server |
+|---|---|---|---|
+| Is this row chosen? | `keyIn(setting)`: the row's key is the setting, or is in it | An expression in `page.ts` | The same rule, from `server.json` |
+| One value for another | `when(name, { value: result, ... })`, one case for every value. A case may be another `when`. In a list, `'list.name'` reads the row, and an earlier derived value of it | The same | The same |
+| Anything else | `inPage(first)`, and a function under that name in the view file's `derive` | `first` until the server's HTML is taken over, then the function | Always `first` |
+| What a person changes that is not data | `state: { open: '0' }` | A signal per instance. Handlers `set` it. When `keyIn` reads a state and no row has its key, the state counts as its first value | The first value |
+| An action | `action(event, context)`. A context entry names the setting whose value it carries, or is a `[node, sentence]` the agent fills | `raise` sends what the agent wrote | Not involved |
+| Parents and children | `allowedParents`, `allowedChildren`: names from this catalog, the Basic Catalog, or `Surface` | Checked by `topology.ts` | Checked by `validate.rs` |
+| The key of a list | `rows(key, ...)`, or `keys` for a document from elsewhere. `'@index'` in either when rows have none: each row then has its position as `key` | The key of `createList` | The same |
+
+- **There are two rules and there will be no third without a new decision.** A value that needs more is `inPage`, or belongs in the data. So no derived value is ever written in Rust by hand. The price is that an `inPage` value is right only once the page runs.
+- **An action carries only what the agent wrote.** The standard defines the context as the agent's own entries, resolved. So a component writes the value to a bound setting first, and the agent binds the context to the same path. The document says which, in the component's `metadata.extensions`: `"dev_getforma_actions": { "version": 1, "actions": { "select": { "event": "select_row", "context": { "row": { "setting": "selected" } } } } }`. A context entry is that, or the JSON Schema of a value the agent fills. FORMA-502 can write the binding itself from it.
+- Keys, state and derived values stay out of the document. A published catalog never changes, and how a page draws must be free to.
+
+## 9. The 18 Basic components
+
+Upstream's vendored file is their only declaration. When it changes, the generator runs, and a new setting or value reaches the types, the table and the instructions with no edit. What no longer fits stops the run: a key that is gone, a value with no case.
+
+| Component | Its entry in `basic/catalog.ts`, beside upstream's document |
+|---|---|
+| Text, Image, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
+| ChoicePicker | section 4 |
+| Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)` |
+| Modal | `state: { open: false }` |
+| TextField | `type` and `multiline`: `when('variant', ...)` |
+| DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max` |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` |
+| Icon | `path`: `inPage('')`, from the default icon set. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath` |
+
+- **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
+- **Tabs moves focus from its `keydown` handler**: the arrow keys, Home and End `set` the open tab and focus its button, since only that one can be reached with Tab. Modal calls `showModal()` after its `click` handler has `set` `open`, and `close()` from its close button. Its `close` handler sets `open` back. The browser then keeps focus inside and returns it.
+- **DateTimeInput converts both ways**, because a native control accepts only its own format: `2026-01-31T09:30:00Z` would draw an empty field. Its `input` handler converts back before `set`. A value with a zone is shown in the person's and written back with a zone. One without is written back without, and with its seconds, as `two_way_binding_inputs_checkbox_choice_slider_datetime` expects. HTML from the server shows the field empty until the page runs.
+- **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. The default set stays in the bundle. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` (FORMA-489) that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
+- `basic/index.ts` calls `createCatalog({ ...parts, functions, root })`, with the replacements laid over `parts.components`. `weight` is on all 18 and is drawn by none: `root` sets it as a style property on the instance's element, which a strict policy allows. The server leaves it out.
+- While the views are being written, `pending` names each component with no view, and its ticket. They are checked and drawn as the fallback. A listed component that has a view stops the run. The list is empty when FORMA-489 to FORMA-492 have landed.
+
+## 10. What happens on a mistake
+
+From one mistake at a time in the prototype. "Generator" means `writeCatalog`, and so the build and the check. Its line and column are those of the call that was wrong, such as `keyIn('selectd')`: each call keeps its own stack. A build that bundles `catalog.ts` before running it must turn source maps on.
+
+| Mistake | Found by | Says |
+|---|---|---|
+| A setting or a row's field misspelt in a view, or renamed in the declaration only | Editor; server compiler | `Property 'titel' does not exist on type 'SummaryTableProps'. Did you mean 'title'?` |
+| A handler writes a setting that is not bound, writes the wrong type, or raises what is not an action | Editor | `Argument of type '"selct"' is not assignable to parameter of type '"select"'` |
+| A setting has no sentence | Editor; generator | `"asOf" has no sentence for the model` |
+| The key is no field; a default is not one of the values; a rule names no setting | Editor; generator | `catalog.ts:9:18: rows: the key "key" is not a required text field. There is id, label, total, change` |
+| A default on a bound setting, in either order | Generator | `a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then` |
+| A setting, a state or a derived value is named `id`, `component` or `domId`, or `invalid`, `error` or `hint` where there are checks; starts with `@`; or is used twice | Generator | `"id" is a name every component already has. Choose another` |
+| A rule names no list, or misses a value; an action's context names no setting | Generator | `derive["type"] has no case for "mutuallyExclusive", which "variant" can be` |
+| A parent or child that is no component | Generator | `allowedParents names "Colum", which is not a component of this catalog or of the Basic Catalog` |
+| No view, or no function for an `inPage` value | Generator | `there is no Other.tsx beside the declaration that exports Other` |
+| The files were not generated again, after an edit or after an update of the package | The check, in CI, and `extendSchema` at start. A Forma build cannot meet it | `generated/types.ts is out of date` |
+| A published document changed under its id | Generator (FORMA-503) | names the id, the change, and the next version |
+| `bound` forgotten on data | **Nobody.** It shows in the diff of `catalog.json` | |
+| An agent sends a wrong setting; or it binds data of the wrong shape | `check.ts` and `check.rs`; the adapter | the message is refused; a blank, and a warning in development |
+
+**Published ids.** When a catalog is released, its document is copied to `published/v1.json` beside `catalog.ts`. The generator refuses to write a document that has the id of a file there and other content. A sentence is part of the document, so a better sentence is a new version too. The folder also holds the older documents a server still has to accept. FORMA-503 builds this.
+
+## 11. What ships in the page, and without the Forma build
+
+**In the page:** the views and handlers, the rows of the check table, keys, defaults and rules (710 bytes gzip for all of SummaryTable), and once the adapter in `renderer/compiled.ts` (about 2,100 in the prototype). A catalog that is imported and not used adds nothing.
+**Not in the page:** `catalog.ts`, `define.ts`, `build/`, every sentence, type and event name, `server.json` and `instructions.md`. `catalog.json` is a chunk of its own, loaded only when a page sends its catalog in band.
+
+**Without the Forma build** a developer still declares and generates, with `writeCatalog(declared, import.meta.dirname)` in a three-line script. Node 22.18 and later runs `catalog.ts` as it is. Any bundler that turns JSX into `h` calls builds the page, and a view may also be written as `h()` calls. The prototype's page ran in Chrome with and without Forma's plugin. A `Catalog` is a plain object too, so a hand-written `ComponentImplementation` needs no generator. What is lost: files written again on save, HTML from the server, and the size check of the route.
+
+## 12. What was run, and what is left
+
+The prototype declared SummaryTable, and ChoicePicker, Tabs, Modal, TextField, DateTimeInput, Slider, Icon, Text and Column from upstream's file, over the merged generator and the unchanged compiler. All ten views compiled for the server with no diagnostics. The Rust side drew one surface of SummaryTable, Tabs, ChoicePicker and Column with null, repeated, keyless and mistyped rows. Chrome adopted it with its first element kept and no error, and the same page mounted without it had the same rows, inputs and tabs. Writes, the action, the filter, a press inside a tab and a change to one cell were checked. In Chrome alone: only the open tab and the open modal in the tree, the arrow keys, Escape in a modal inside a modal, focus back on the trigger, fewer tabs than the open one, a warning against an error, an update in the middle of a word, dates with and without a zone, and `createBasicCatalog` with other icons and another Text. The table and a JSON Schema validator agreed on 13 components, 8 of them wrong. All 18 upstream components were read.
+
+Left to others: every view compiled for the server in CI from the first one (FORMA-488); property tests that the page's expressions and Rust's rules agree (FORMA-508); the 20 requests of the model evaluation on this text (FORMA-515).
+Views import their types without `.js`, which the compiler's reader does not resolve, and write `as HTMLElement` on a list row until `@getforma/core` types a row as an element (FORMA-541).
+Not in the vocabulary until an application needs one: its own functions, a parent from a third catalog, and ranges.
