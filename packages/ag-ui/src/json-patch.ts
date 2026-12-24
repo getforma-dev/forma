@@ -84,7 +84,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
       let next = holder[found];
       if (!isContainer(next)) break;
       if (use !== 'read' && !own.has(next)) {
-        spend(Array.isArray(next) ? next.length : Object.keys(next).length);
+        spend(Object.values(next).length);
         // A spread keeps a key such as `__proto__` a key. It never sets a prototype.
         next = holder[found] = (Array.isArray(next) ? next.slice() : { ...next }) as Container;
         own.add(next);
@@ -94,22 +94,23 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     throw new NotApplicable(`${pointer} does not resolve`);
   };
 
-  /** Puts in a value, which needs room unless it was in the document before. */
-  const insert = (pointer: string, value: unknown, needsRoom: boolean, replacing = false): void => {
+  const insert = (pointer: string, value: unknown, replacing = false): void => {
     const [holder, key] = locate(pointer, replacing ? 'change' : 'add');
     const size = measure(value);
     if (nestsDeeper(value, limits.maxJsonDepth - pointer.split('/').length + 1)) throw new LimitError('maxJsonDepth', limits.maxJsonDepth);
     const inserts = Array.isArray(holder) && !replacing;
     if (!inserts && Object.hasOwn(holder, key)) held -= count(holder[key]);
-    if (needsRoom) grow(size);
+    grow(size);
     if (inserts) holder.splice(Number(key), 0, value);
     else holder[key] = value;
   };
 
+  /** Takes a value out. A move puts it back in elsewhere. */
   const take = (pointer: string): unknown => {
     if (pointer === '') throw new NotApplicable('the whole document cannot be removed');
     const [holder, key] = locate(pointer, 'change');
     const value = holder[key];
+    held -= count(value);
     if (Array.isArray(holder)) holder.splice(Number(key), 1);
     else delete holder[key];
     return value;
@@ -123,19 +124,19 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
   try {
     for (const operation of patch) {
       const { op, path } = operation;
-      if (op === 'add' || op === 'replace') insert(path, operation.value, true, op === 'replace');
+      if (op === 'add' || op === 'replace') insert(path, operation.value, op === 'replace');
       else if (op === 'copy') {
         const value = read(operation.from);
         share(value);
-        insert(path, value, true);
-      } else if (op === 'remove') held -= count(take(path));
+        insert(path, value);
+      } else if (op === 'remove') take(path);
       else if (op === 'test') {
         const value = read(path);
         measure(value);
         if (!equal(value, operation.value)) throw new NotApplicable(`the test at ${path} failed`);
       } else if (operation.from === path) read(path);
       else if (path.startsWith(`${operation.from}/`)) throw new NotApplicable(`${operation.from} cannot move into itself`);
-      else insert(path, take(operation.from), false);
+      else insert(path, take(operation.from));
     }
   } catch (error) {
     if (error instanceof NotApplicable) return { applied: false, reason: error.message };
