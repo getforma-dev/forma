@@ -147,6 +147,7 @@ it('a child in a list of ids is one child, however the catalog writes the list',
   const slots = (id: string, more: Record<string, unknown> = {}): Sent => ({ id, component: 'Slots', ...more });
   const named = (more: Record<string, unknown>) => references(catalog.components.Slots!.table, slots('root', more) as Component).map(({ way, componentId }) => [way.join('.'), componentId]);
   for (const name of ['slots', 'children', 'either']) expect(named({ [name]: ['a', 'b'] }), name).toEqual([[`${name}.0`, 'a'], [`${name}.1`, 'b']]);
+  expect(named({ either: 'a' })).toEqual([['either', 'a']]);
   expect(named({ groups: [['a'], ['b', 'a']] })).toEqual([['groups.0.0', 'a'], ['groups.1.0', 'b'], ['groups.1.1', 'a']]);
 
   for (const name of ['slots', 'children', 'either']) {
@@ -158,6 +159,21 @@ it('a child in a list of ids is one child, however the catalog writes the list',
       send(create(components));
       expect([errors(), processor.surfaceIds()], name).toEqual([[], ['s']]);
     }
+  }
+});
+
+it('a child that a setting holds alone or in a list is judged the same', () => {
+  const id = { $ref: 'common_types.json#/$defs/ComponentId' };
+  const either = { oneOf: [{ type: 'array', items: id }, id] };
+  const catalog = catalogFromDocument({ catalogId: CATALOG.id, protocolVersion: '1.0', components: { Slot: { type: 'object', properties: { component: { const: 'Slot' }, either } } }, functions: {} });
+  const answers = (either: unknown, ...others: string[]) => {
+    const { processor, reports, send } = page(STRICT_VALIDATION, [catalog]);
+    send(create([{ id: 'root', component: 'Slot', either }, ...others.map(id => ({ id, component: 'Slot' }))]));
+    processor.complete();
+    return reports.map(({ code }) => code);
+  };
+  for (const held of [(id: string) => id, (id: string) => [id]]) {
+    expect([answers(held('a'), 'a'), answers(held('missing')), answers(held('root'))]).toEqual([[], ['INTEGRITY_ERROR'], ['RECURSION_LIMIT_EXCEEDED']]);
   }
 });
 
