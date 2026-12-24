@@ -145,7 +145,7 @@ const NOT_COMPARED = {
 async function loadRunner(project: Project): Promise<RunCatalogs> {
   const found = resolveInstalled(project.npmDir, '@getforma/build', false, './catalogs');
   if (!found) throw new CliRefusal('CLI-003', '@getforma/build is not installed; run npm ci', ['npm ci']);
-  return (await importInstalled(found, '@getforma/build')).runCatalogs as RunCatalogs;
+  return (await importInstalled(found, '@getforma/build', project.npmDir)).runCatalogs as RunCatalogs;
 }
 
 function result(action: 'build' | 'check', catalogs: CatalogsData['catalogs'], raw: RawDiagnostic[], info: string[], next: string[], paths: PathContext): { exit: ExitCode; data: CatalogsData } {

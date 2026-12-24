@@ -25,9 +25,11 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { parseExpression } from '@babel/parser';
 import { CliRefusal, UsageError } from '../core/codes.js';
+import { dependsOn } from '../core/crates.js';
 import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
 import { projectPath, projectText } from '../core/render.js';
 import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
+import { majorMinor, ownVersion } from '../core/versions.js';
 import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type RustSource, type Source } from './anchors.js';
 import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
@@ -546,6 +548,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
         { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
         { file: buildRel, where: WHERE.routes, ...(cssNote ? { note: cssNote } : {}), lines: [`    ${routeLine(plainCss ?? '[]')}`] },
         { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
+        // PAGE_IMPORTS' other crates are in every template's Cargo.toml; the dashboard's has no forma-ir (BB-245).
+        ...(dependsOn(root, 'forma-ir') === false
+          ? [{ file: 'Cargo.toml', where: 'which has no forma-ir, a crate that the code below uses: add it with this command, in the app root', lines: [`cargo add forma-ir@^${majorMinor(ownVersion())}.0`] }]
+          : []),
         ...(uses.length === 0 ? [] : [{ file: mainRel, where: WHERE.imports, lines: uses }]),
         { file: mainRel, where: 'above struct AppState', lines: parts.struct },
         { file: mainRel, where: WHERE.field, lines: [`    ${parts.field}`] },

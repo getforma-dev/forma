@@ -10,7 +10,7 @@ In `admin/`, `forma verify full` exits 0 (see [testing](recipes/testing)).
 
 ```bash
 cd admin
-npm ci
+npm ci --include=dev   # the build tools are dev dependencies
 npm run build:ssr   # minimal; native-router and dashboard: npm run build
 cd ..
 cargo build --release --locked

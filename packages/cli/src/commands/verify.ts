@@ -87,7 +87,7 @@ import { appCrates } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
-import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
+import { CONFIG_FILE_CAP, findProject, includeDev, notReadReason, npxLine, readJsonFile, readRegular, serverNear, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -130,7 +130,7 @@ export { VERIFY_CATALOGUE };
 
 /** The SSR build as a next line gives it: the script, and where npm runs (`in admin/`, `in the app root`). */
 const ssrBuildIn = (where: string, script: 'build:ssr' | 'build' = 'build:ssr') => `npm run ${script} ${where}, then forma verify full`;
-const npmCiIn = (where: string) => `npm ci ${where} (with network approval), then forma verify again`;
+const npmCiIn = (where: string, dev = '') => `npm ci${dev} ${where} (with network approval), then forma verify again`;
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
@@ -473,7 +473,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     if (program) {
       st.steps.build = 'failed';
       st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
-      st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project), includeDev(project.npmDir, env)));
       return false;
     }
     const npmFailed = npmEnvironmentFailure(r.stderr);
@@ -481,7 +481,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     if (npmFailed || refusal) {
       st.steps.build = 'failed';
       st.diagnostics.push(refusal ? localRefusalFinding('build', refusal) : cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project)));
+      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project), includeDev(project.npmDir, env)));
       return false;
     }
   }
