@@ -36,7 +36,7 @@ test('a deleted file and an unlisted file are both reported', t => {
   assert.deepEqual(verifySource('ag-ui', root).sort(), [
     'ag-ui/upstream/LICENSE is missing',
     'ag-ui/upstream/spec/1.0/extra.json is not in MANIFEST.sha256',
-    'ag-ui: the licence upstream/LICENSE is missing',
+    'ag-ui: the license upstream/LICENSE is missing',
   ].sort());
 });
 

@@ -4,14 +4,14 @@ The agent UI packages implement two outside standards. Their specifications,
 schemas and test suites are copied here at pinned commits, so the code is
 generated and tested against the exact upstream text, offline.
 
-| Folder | Standard | Source | Licence |
+| Folder | Standard | Source | License |
 |---|---|---|---|
 | [`a2ui/`](a2ui/PROVENANCE.json) | A2UI 1.0: what a screen made by an agent looks like as data | [a2ui-project/a2ui](https://github.com/a2ui-project/a2ui) | Apache-2.0, in [`a2ui/upstream/LICENSE`](a2ui/upstream/LICENSE) |
 | [`ag-ui/`](ag-ui/PROVENANCE.json) | AG-UI 1.0: the event stream between an agent and a page, and the sources of the middleware that defines how A2UI travels inside it | [ag-ui-protocol/ag-ui](https://github.com/ag-ui-protocol/ag-ui) | MIT, in [`ag-ui/upstream/LICENSE`](ag-ui/upstream/LICENSE) |
 
 Each folder holds:
 
-- `PROVENANCE.json`: the repository, the commit, the licence, and which upstream paths are copied.
+- `PROVENANCE.json`: the repository, the commit, the license, and which upstream paths are copied.
 - `MANIFEST.sha256`: one checksum per file. `shasum -a 256 -c MANIFEST.sha256` reads it too.
 - `upstream/`: the files, under the paths they have upstream.
 

@@ -71,7 +71,7 @@ export function verifySource(name, root = VENDOR_ROOT) {
     if (!isVendored(path.slice(UPSTREAM.length + 1), provenance)) problems.push(`${name}/${path} is outside the paths PROVENANCE.json includes`);
   }
   for (const path of manifest.keys()) if (!present.has(path)) problems.push(`${name}/${path} is missing`);
-  if (!present.has(provenance.licenseFile)) problems.push(`${name}: the licence ${provenance.licenseFile} is missing`);
+  if (!present.has(provenance.licenseFile)) problems.push(`${name}: the license ${provenance.licenseFile} is missing`);
   return problems;
 }
 
