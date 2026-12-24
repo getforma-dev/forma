@@ -66,9 +66,12 @@ if (pending.length > 0) {
 }
 ```
 
+- Never give one registry to two clients, also not one after the other. An answer that comes after the first client
+  was disposed would go out with the next request of the second, on another thread.
 - Only a registered tool runs, at most once for a call, with arguments that fit its `parameters`.
 - `parameters` may use `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`,
-  `minimum`, `maximum` and `pattern`. `register` throws for a keyword it could not check.
+  `minimum`, `maximum` and `pattern`. `register` throws for a keyword it could not check,
+  and for an `enum` of objects or lists.
 - A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
   `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
 - There is no time limit. If the next request goes out first, the call is answered as unfinished and a later result is dropped.

@@ -149,6 +149,7 @@ export interface EventFamily<S = unknown> {
 }
 export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
 export interface Conversation {
+  all(): readonly Message[];
   get(id: string): Message | undefined;
   put(message: Message): void;              // in place of the message with that id, else at the end
   replace(messages: readonly Message[]): void;
@@ -169,7 +170,7 @@ export interface ToolCallView extends ToolCall {             // what the two sel
   readonly problem?: string;                // or why they cannot be used
   readonly result?: ToolMessage;
 }
-export function createToolRegistry(): ToolRegistry;           // one for each client
+export function createToolRegistry(): ToolRegistry;           // one for each client: its waiting answers go out with the next request of whoever has it
 export interface ToolRegistry {
   register(tool: Tool, run: (args: unknown) => unknown): void;
   definitions(): Tool[];
@@ -200,12 +201,13 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, enforces it, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there, or for a tool result an answer to the same call. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Activity messages are left out, because the standard forbids sending them (`basic/run-input.mdx`, "`messages`"). Then the whole is enforced. So an application may pass `store.conversation()` as it is, with the person's new message after it.
 - **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
-- **Which lane a chunk is in.** Its `subagentRunId` says, else whoever opened the item it names. A chunk with neither goes on with the agent's own open item of its kind, else with the only one that is open. More than one is refused as `incomplete-chunk`. Any other event closes the chunk stream of its own lane by the same rule. A repeat of `role`, `name`, `toolCallName` or `parentMessageId` must equal what the opener said, and saying what the opener left out is a conflict too (`role` left out is `assistant`).
-- **A tool call is on the assistant message that `parentMessageId` names.** Without one, or if that message is somebody else's, the call gets an assistant message whose id is the call's. A result may replace only an earlier result of the same call.
-- **Which calls are pending.** Those of the last run that have no result, once the run has finished. The reader always works this out from the stream, because the standard makes `pendingToolCallIds` the same list and lets it be absent. A call that an interrupt names in `toolCallId` is not pending: the resume entry answers it. Calls stay pending until the next run starts, so a request that fails loses none.
+- **Which lane a chunk is in.** Its `subagentRunId` says, else whoever opened the item it names, else whoever has the message that a call names as its parent. A chunk with neither goes on with the agent's own open item of its kind, else with the only one that is open. More than one is refused as `incomplete-chunk`. Any other event closes the chunk stream of its own lane by the same rule. A repeat of `role`, `name`, `toolCallName` or `parentMessageId` must equal what the opener said, and saying what the opener left out is a conflict too (`role` left out is `assistant`).
+- **A tool call is on the assistant message that `parentMessageId` names.** Without one, or if that message is somebody else's, the call gets an assistant message whose id is the call's. A call that is opened again keeps its name and its message, and a start that says otherwise gives the warning `reopened-otherwise`.
+- **A call has one answer.** The first one stands, the page's or the agent's, and only a result with the same `messageId` may replace it. A second one is left out with the warning `already-answered`. A result whose id belongs to another message is left out too, and then the call still has no answer. A result for a call that no message holds is kept, with the warning `result-without-a-call`, because a page may not have the whole history.
+- **Which calls are pending.** Those of the last run that have no result, once the run has finished. The reader always works this out from the stream, because the standard makes `pendingToolCallIds` the same list and lets it be absent. A call that an interrupt names in `toolCallId` is not pending: the resume entry answers it. Calls stay pending until the next run starts, so a request that fails loses none, also when the server refuses it with a `RUN_ERROR` before any run.
 - **The page runs its tools itself, after the run.** `await client.run(...)`, then `await Promise.all(selectPendingToolCalls(store).map(registry.run))`, then `client.run(...)` again. Nothing runs by itself.
 - **Every pending call of a page tool is answered in the next request.** These are answers with `error` set: a tool that is not registered, arguments that are not JSON or do not fit `parameters`, a tool that threw, and a call whose tool has not returned when the next request goes out. For a tool that threw, the page gets the error through `reportError` and the agent only "the tool failed". There is no time limit, because a tool may wait for a person. A result that comes after its call was answered is dropped.
-- **What `parameters` may say.** `type` (one or several), `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `minimum`, `maximum` and `pattern`: what the table of `check.ts` can hold. `register` throws for any other keyword that restricts, so no schema is half checked. `format` and descriptions are notes.
+- **What `parameters` may say.** `type` (one or several), `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `minimum`, `maximum` and `pattern`: what the table of `check.ts` can hold. `register` throws for any other keyword that restricts, so no schema is half checked. It also throws for what the table cannot hold in these: an `enum` of objects or lists, a property named by a number, and a required property that `additionalProperties: false` forbids. A required property that is not described is held to `additionalProperties`. A schema with properties and no `type` asks for an object, which is stricter than the standard. `format` and descriptions are notes.
 - The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
 - An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through. A family whose `types` is `'all'` looks at every event and does not count as listing one. The run events, `RAW` and `CUSTOM` belong to no family and never warn.
 - A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
@@ -752,7 +754,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `chunks.ts` | new | 600. Built: 700 |
 | `json-patch.ts` | 3,635 | 1,500 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 |
-| `tools()` and the registry | new | 1,000. Built: 2,150, of which 1,200 for `tools()` and its selectors |
+| `tools()` and the registry | new | 1,000. Built: 2,470, of which 1,340 for `tools()` and its selectors |
 | **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **13,700** |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |

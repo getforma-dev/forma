@@ -145,6 +145,22 @@ describe('the lane of each subagent', () => {
     expect(short(OPEN, { ...START, messageId: 'undefined' }, { type: 'CUSTOM', name: 'x', value: 1 })).toContain('END m');
   });
 
+  it('a call on the message of a subagent is in its lane, also when it leaves its owner out', () => {
+    const CALL = { toolCallId: 'c', toolCallName: 'f', parentMessageId: 's' };
+    for (const opener of [call({ ...CALL, delta: '1' }), { type: 'TOOL_CALL_START', ...CALL }]) {
+      const seen = short(OPEN, mine('s'), opener, chunk({ delta: 'b' }));
+      expect(seen.slice(4, 6)).toEqual(['END s @s', expect.stringMatching(/^START c/)]);
+      expect(seen.at(-1)).toBe('CONTENT m b');
+    }
+    expect(expandAll(mine('s'), call(CALL)).at(-1)).toEqual({ type: 'TOOL_CALL_START', ...CALL, subagentRunId: 's' });
+    // The message may be one that only another call has named.
+    expect(short(OPEN, call({ ...CALL, parentMessageId: 'new', subagentRunId: 's' }), call({ ...CALL, toolCallId: 'd', parentMessageId: 'new' }), chunk({ delta: 'b' }))).toEqual([
+      'START m', 'CONTENT m a', 'START c @s', 'END c @s', 'START d @s', 'CONTENT m b',
+    ]);
+    // On the agent's own message it is the agent's.
+    expect(short(OPEN, mine('s'), call({ ...CALL, parentMessageId: 'm' })).slice(4)).toEqual(['END m', 'START c']);
+  });
+
   it('an event of the whole run closes every lane', () => {
     for (const type of ['RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'MESSAGES_SNAPSHOT']) {
       expect(short(OPEN, mine('s'), { type }).slice(4), type).toEqual(['END m', 'END s @s', type]);

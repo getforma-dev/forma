@@ -5,7 +5,10 @@ import type { ContentPart, Message, Tool, ToolMessage } from './generated/types.
 import { nestsDeeper } from './limits.js';
 import { readParameters } from './parameters.js';
 
-/** The tools one client's page runs. Give it to `tools(registry)`. */
+/**
+ * The tools one client's page runs. Give it to `tools(registry)` of that client only: the answers that wait go out
+ * with the next request of whoever has the registry, so with two clients one thread's answer would reach the other.
+ */
 export interface ToolRegistry {
   /**
    * Offers a tool. `run` gets arguments that hold to `tool.parameters`, or whatever the agent sent if there are none.

@@ -246,6 +246,29 @@ describe('the answers in the next request', () => {
     expect([answers(client.store.conversation()).length, registry.results()]).toEqual([1, []]);
   });
 
+  it('a call that the page answered is not answered again by the agent', async () => {
+    const registry = createToolRegistry();
+    registry.register(PAY, () => 'paid');
+    const { client, run, answerAll, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], [STARTED, { type: 'TOOL_CALL_RESULT', messageId: 'r', toolCallId: 'c', content: 'by the agent' }, FINISHED], [STARTED, FINISHED]);
+    await run();
+    await answerAll();
+    await run();
+    expect(client.store.warnings()).toEqual(['already-answered:c']);
+    await run();
+    expect(answers(requests[2]?.messages)).toEqual([{ id: 'c-result', role: 'tool', toolCallId: 'c', content: 'paid' }]);
+  });
+
+  it('a call whose result could not be kept is still answered', async () => {
+    const registry = createToolRegistry();
+    registry.register(PAY, () => 'paid');
+    // The result has the id of the message that holds the call.
+    const { run, answerAll, requests } = page(registry, [STARTED, ...call('c', 'pay'), { type: 'TOOL_CALL_RESULT', messageId: 'c', toolCallId: 'c', content: 'x' }, FINISHED], [STARTED, FINISHED]);
+    await run();
+    await answerAll();
+    await run();
+    expect(answers(requests[1]?.messages).map(({ content }) => content)).toEqual(['paid']);
+  });
+
   it("a call of a tool that is not the page's is not answered for it", async () => {
     const registry = createToolRegistry();
     registry.register(PAY, () => 'paid');
@@ -265,9 +288,37 @@ describe('the answers in the next request', () => {
     expect(selectPendingToolCalls(client.store)).toHaveLength(1);
     expect((await run()).status).toBe('failed');
     expect(registry.results()).toHaveLength(1);
+    expect(selectPendingToolCalls(client.store)).toHaveLength(1);
     expect((await run()).status).toBe('finished');
     expect(requests.slice(1).map(({ messages }) => answers(messages).map(({ content }) => content))).toEqual([['paid'], ['paid'], ['paid']]);
     expect(registry.results()).toEqual([]);
+  });
+});
+
+describe('a request that is refused before a run', () => {
+  const BUSY = { type: 'RUN_ERROR', message: 'busy' };
+  it.each<[string, 'forgotten' | 'running' | 'returned']>([
+    ['that the page had not run', 'forgotten'], ['whose tool is still running', 'running'], ['whose tool has returned since', 'returned'],
+  ])('leaves a call %s waiting, and the request after it carries the answer', async (_name, state) => {
+    let finish: (value: string) => void = () => undefined;
+    const registry = createToolRegistry();
+    registry.register(PAY, () => new Promise(resolve => { finish = resolve; }));
+    const { client, run, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], [BUSY], [BUSY], [STARTED, FINISHED]);
+    await run();
+    const [pending] = selectPendingToolCalls(client.store) as [ToolCallView];
+    const running = state === 'forgotten' ? undefined : registry.run(pending);
+    for (let tries = 0; tries < 2; tries++) {
+      expect((await run()).status).toBe('failed');
+      expect(selectPendingToolCalls(client.store)).toEqual([pending]);
+    }
+    if (state === 'returned') {
+      finish('paid');
+      await running;
+    }
+    await run();
+    const unfinished = saysWhy('c', 'the page had not finished this call when the conversation went on');
+    expect(answers(requests[3]?.messages)).toEqual([state === 'returned' ? { id: 'c-result', role: 'tool', toolCallId: 'c', content: 'paid' } : unfinished]);
+    expect(selectPendingToolCalls(client.store)).toEqual([]);
   });
 });
 

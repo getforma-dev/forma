@@ -38,6 +38,39 @@ describe('where a call is kept', () => {
     expect(store.conversation().filter(({ role }) => role !== 'assistant')).toEqual([{ id: 'r-a', role: 'tool', toolCallId: 'a', content: 'done', subagentRunId: 's' }]);
     expect(selectMessages(store)[0]).toMatchObject({ id: 'm', content: 'hi' });
     expect(store.warnings()).toEqual(['not-the-result-of:b: m', 'not-the-result-of:b: r-a']);
+    // The call has no answer, so it waits for one.
+    expect(selectPendingToolCalls(store).map(({ id }) => id)).toEqual(['b']);
+  });
+
+  it('a call has one answer: the first stands, and the agent may write only that one again', async () => {
+    const store = await run(...call('a', ''), result('a'), result('a', { messageId: 'other', content: 'second' }), result('a', { content: 'again' }), FINISHED);
+    expect(store.conversation().filter(({ role }) => role === 'tool')).toEqual([{ id: 'r-a', role: 'tool', toolCallId: 'a', content: 'again' }]);
+    expect([store.warnings(), selectPendingToolCalls(store)]).toEqual([['already-answered:a'], []]);
+  });
+
+  it('a result for a call that nobody made is kept, with a warning', async () => {
+    const store = await run(...call('a', ''), result('a'), result('nope'), FINISHED);
+    expect(store.conversation().at(-1)).toEqual({ id: 'r-nope', role: 'tool', toolCallId: 'nope', content: 'done' });
+    expect(store.warnings()).toEqual(['result-without-a-call:nope']);
+  });
+
+  it('a call that is opened again keeps its name and its message, also in a later run', async () => {
+    const first = call('c', '1', { parentMessageId: 'm' });
+    const kept = [{ id: 'm', role: 'assistant', toolCalls: [made('c', '12')] }];
+    for (const between of [[], [FINISHED, STARTED]]) {
+      const alike = await run(...first, ...between, ...call('c', '2', { parentMessageId: 'm' }), FINISHED);
+      expect([alike.conversation(), alike.warnings()]).toEqual([kept, []]);
+      for (const more of [{ toolCallName: 'g', parentMessageId: 'm' }, { parentMessageId: 'n' }, {}]) {
+        const store = await run(...first, ...between, ...call('c', '2', more), FINISHED);
+        expect([store.conversation(), store.warnings()], JSON.stringify(more)).toEqual([kept, ['reopened-otherwise:c']]);
+        expect(selectPendingToolCalls(store)).toMatchObject([{ id: 'c', args: 12, function: { name: 'f' } }]);
+      }
+    }
+  });
+
+  it('a call that is opened again after its answer does not wait for another', async () => {
+    const store = await run(...call('c', '1'), result('c'), FINISHED, STARTED, ...call('c', '2'), ...call('d', ''), FINISHED);
+    expect(selectPendingToolCalls(store).map(({ id }) => id)).toEqual(['d']);
   });
 });
 

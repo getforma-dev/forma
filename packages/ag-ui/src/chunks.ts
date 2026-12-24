@@ -29,6 +29,7 @@ interface Fields extends Readonly<Record<string, unknown>> {
   readonly type: EventType;
   readonly messageId?: string;
   readonly toolCallId?: string;
+  readonly parentMessageId?: string;
   readonly subagentRunId?: string;
 }
 
@@ -51,18 +52,19 @@ const write = ({ shorthand, id, lane }: ChunkStream, part: 0 | 1 | 2, more?: obj
  */
 export function createChunkExpander(): (event: AgUiEvent) => AgUiEvent[] {
   let open: readonly ChunkStream[] = [];
-  // Which subagent has an item, because an event that goes on with one need not say so.
+  // Which subagent has an item, because an event that goes on with one, and a call on its message, need not say so.
   const owners = new Map<string | undefined, string>();
 
   const expand = (event: Fields): Fields[] => {
-    const { type, messageId, toolCallId, subagentRunId: tag, delta, metadata, rawEvent } = event;
+    const { type, messageId, toolCallId, parentMessageId, subagentRunId: tag, delta, metadata, rawEvent } = event;
     if (ASIDE.test(type)) return [event];
 
     // A message and a call may share an id. A result belongs to its call. Some events have neither.
     const item = toolCallId === undefined ? messageId : `call ${toolCallId}`;
-    const lane = tag ?? owners.get(item);
+    // A call belongs to whoever has the message that holds it.
+    const lane = tag ?? owners.get(item) ?? owners.get(parentMessageId);
     const close = (): Fields[] => {
-      if (item !== undefined && lane !== undefined) owners.set(item, lane);
+      if (lane !== undefined) for (const each of [item, parentMessageId]) if (each !== undefined) owners.set(each, lane);
       const closing = open.filter(stream => stream.lane === lane || RUN_LEVEL.test(type));
       open = open.filter(stream => !closing.includes(stream));
       return closing.map(stream => write(stream, 2));

@@ -32,6 +32,8 @@ interface ToolsState {
   readonly calls: readonly RunCall[];
   /** Whether the last run ended in `RUN_FINISHED`, so that its calls without a result wait for the page. */
   readonly finished: boolean;
+  /** Whether that run is one of the response being read. A response may bring an error and no run. */
+  readonly begun: boolean;
   /** What was made of each call, so that arguments are read once, and a call that did not change is the same object again. */
   readonly views: WeakMap<ToolCall, ToolCallView>;
 }
@@ -42,6 +44,13 @@ const change = (calls: readonly RunCall[], id: string, changes: Partial<RunCall>
 /** The call, if `message` is the assistant message that holds it. */
 const callIn = (message: Message | undefined, id: string): ToolCall | undefined =>
   (message?.role === 'assistant' ? message.toolCalls?.find(call => call.id === id) : undefined);
+
+/** The message that holds the call, whichever run made it. */
+const holderOf = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => callIn(message, id));
+
+/** The message that answers the call. */
+const answerTo = (conversation: Conversation, id: string): Message | undefined =>
+  conversation.all().find(message => message.role === 'tool' && message.toolCallId === id);
 
 /** The end of a run closes its calls. That does not complete their arguments, so what there is of them is not to be used. */
 function closeAll(draft: Draft<ToolsState>): void {
@@ -67,7 +76,7 @@ function extend(conversation: Conversation, holder: string, id: string, delta: s
 const unanswered = ({ finished, calls }: ToolsState): RunCall[] => (finished ? calls.filter(call => !call.settled) : []);
 
 /** The assistant message with that id, or an empty one if there is none. Nothing if the id is another kind of message. */
-function holderOf(conversation: Conversation, id: string, subagentRunId: string | undefined): AssistantMessage | undefined {
+function assistantMessage(conversation: Conversation, id: string, subagentRunId: string | undefined): AssistantMessage | undefined {
   const message = conversation.get(id) ?? { id, role: 'assistant', ...(subagentRunId !== undefined && { subagentRunId }) };
   return message.role === 'assistant' ? message : undefined;
 }
@@ -75,7 +84,7 @@ function holderOf(conversation: Conversation, id: string, subagentRunId: string 
 const TOOLS: EventFamily<ToolsState> = {
   name: 'tools',
   types: ['TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'RUN_FINISHED', 'RUN_ERROR'],
-  init: () => ({ calls: [], finished: false, views: new WeakMap() }),
+  init: () => ({ calls: [], finished: false, begun: false, views: new WeakMap() }),
   check(event, { calls }) {
     const open = calls.filter(call => call.open).map(call => call.id);
     if (event.type === 'RUN_FINISHED') checkAllClosed(open, 'tool call');
@@ -88,14 +97,16 @@ const TOOLS: EventFamily<ToolsState> = {
     const { conversation, state } = draft;
     switch (event.type) {
       case 'TOOL_CALL_START': {
-        const { toolCallId: id, toolCallName: name, parentMessageId = id, subagentRunId } = event;
+        const { toolCallId: id, toolCallName, parentMessageId = id, subagentRunId } = event;
+        const before = holderOf(conversation, id);
+        const { name } = callIn(before, id)?.function ?? { name: toolCallName };
         // A call without a parent, or whose parent is no assistant message, gets a message of its own.
-        const message = holderOf(conversation, parentMessageId, subagentRunId) ?? holderOf(conversation, id, subagentRunId);
-        if (message?.id !== parentMessageId) draft.warn(`not-an-assistant-message:${parentMessageId}`);
-        // A closed call may be opened again. Its arguments go on where they stopped.
-        if (message && !extend(conversation, message.id, id, '')) conversation.put({ ...message, toolCalls: [...message.toolCalls ?? [], { id, type: 'function', function: { name, arguments: '' } }] });
+        const message = before ?? assistantMessage(conversation, parentMessageId, subagentRunId) ?? assistantMessage(conversation, id, subagentRunId);
+        if (message?.id !== parentMessageId || name !== toolCallName) draft.warn(before ? `reopened-otherwise:${id}` : `not-an-assistant-message:${parentMessageId}`);
+        // A closed call may be opened again. It keeps its name and its place, and its arguments go on where they stopped.
+        if (message?.role === 'assistant' && !extend(conversation, message.id, id, '')) conversation.put({ ...message, toolCalls: [...message.toolCalls ?? [], { id, type: 'function', function: { name, arguments: '' } }] });
         // A call that no message can hold is no part of the conversation, so nobody answers it.
-        const { settled = !message } = state.calls.find(call => call.id === id) ?? {};
+        const settled = !message || answerTo(conversation, id) !== undefined;
         draft.state = {
           ...state,
           calls: [...state.calls.filter(call => call.id !== id), { id, name, holder: message?.id ?? '', open: true, settled }],
@@ -113,11 +124,17 @@ const TOOLS: EventFamily<ToolsState> = {
         return;
       case 'TOOL_CALL_RESULT': {
         const { messageId: id, toolCallId, content, subagentRunId } = event;
-        const known = conversation.get(id);
-        // A result may not take the place of what somebody said, or of the answer to another call.
-        if (known && (known.role !== 'tool' || known.toolCallId !== toolCallId)) draft.warn(`not-the-result-of:${toolCallId}: ${id}`);
-        else conversation.put({ id, role: 'tool', toolCallId, content, ...(subagentRunId !== undefined && { subagentRunId }) });
-        draft.state = { ...state, calls: change(state.calls, toolCallId, { settled: true }) };
+        const answer = answerTo(conversation, toolCallId);
+        // Kept, because the page may not have the whole history.
+        if (!holderOf(conversation, toolCallId)) draft.warn(`result-without-a-call:${toolCallId}`);
+        // A call is answered once, by the page or by the agent, so the first answer stands.
+        if (answer && answer.id !== id) draft.warn(`already-answered:${toolCallId}`);
+        // Nor may a result take the place of what somebody said, or of the answer to another call. Then the call has none.
+        else if (!answer && conversation.get(id)) draft.warn(`not-the-result-of:${toolCallId}: ${id}`);
+        else {
+          conversation.put({ id, role: 'tool', toolCallId, content, ...(subagentRunId !== undefined && { subagentRunId }) });
+          draft.state = { ...state, calls: change(state.calls, toolCallId, { settled: true }) };
+        }
         return;
       }
       case 'RUN_FINISHED': {
@@ -128,13 +145,14 @@ const TOOLS: EventFamily<ToolsState> = {
       }
       case 'RUN_ERROR':
         closeAll(draft);
-        draft.state = { ...draft.state, finished: false };
+        // An error that comes before any run refuses the request, and the calls of the run before still wait.
+        draft.state = { ...draft.state, finished: draft.state.finished && !draft.state.begun };
     }
   },
   // The calls of a run wait for the page until the next run starts, not until the next request is tried.
   reset(draft, at) {
     closeAll(draft);
-    if (at === 'run') draft.state = { ...draft.state, calls: [], finished: false };
+    draft.state = { ...draft.state, begun: at === 'run', ...(at === 'run' && { calls: [], finished: false }) };
   },
 };
 
