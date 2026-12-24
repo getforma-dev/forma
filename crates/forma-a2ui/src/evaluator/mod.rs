@@ -28,7 +28,7 @@ pub(crate) const MAX_PROBLEMS: usize = 100;
 const MAX_OPEN: usize = 200;
 
 /// What is said of a property nothing describes.
-pub(crate) const NOT_DESCRIBED: &str = "is not a property of it";
+const NOT_DESCRIBED: &str = "is not a property of it";
 
 /// A set of JSON types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +202,8 @@ struct Issue<'a> {
     /// The rest of the path, inside a value the generated table checked.
     inside: String,
     says: String,
+    /// The name of the property is wrong, not its value.
+    names: bool,
 }
 
 /// The findings about one value. Past the cap they are only counted.
@@ -256,11 +258,21 @@ impl<'a> Described<'a> {
     }
 }
 
+/// One issue of a run, written out.
+#[derive(Debug)]
+pub(crate) struct Finding {
+    /// The JSON Pointer from the checked value.
+    pub(crate) path: String,
+    /// What is wrong there.
+    pub(crate) says: String,
+    /// The name of the property is wrong, not its value.
+    pub(crate) names: bool,
+}
+
 /// What one run found.
 #[derive(Debug, Default)]
 pub(crate) struct Outcome {
-    /// The JSON Pointer from the checked value, and what is wrong there.
-    pub(crate) issues: Vec<(String, String)>,
+    pub(crate) issues: Vec<Finding>,
     pub(crate) references: Vec<Reference>,
 }
 
@@ -307,15 +319,10 @@ impl Schemas {
                 run.report(&mut issues, Some(name), NOT_DESCRIBED);
             }
         }
-        let written = issues.kept.into_iter().map(|issue| {
-            let mut path = String::new();
-            for segment in issue.at {
-                match segment {
-                    Segment::Name(name) => pointer::push(&mut path, name),
-                    Segment::Index(index) => pointer::push(&mut path, &index.to_string()),
-                }
-            }
-            (path + &issue.inside, issue.says)
+        let written = issues.kept.into_iter().map(|issue| Finding {
+            path: written(&issue.at) + &issue.inside,
+            says: issue.says,
+            names: issue.names,
         });
         Outcome {
             issues: written.collect(),
@@ -339,10 +346,12 @@ impl<'a> Run<'a, '_> {
         if issues.kept.len() < MAX_PROBLEMS {
             let mut at = self.path.clone();
             at.extend(name.map(Segment::Name));
+            let says = says.into();
             issues.kept.push(Issue {
                 at,
                 inside: String::new(),
-                says: says.into(),
+                names: says == NOT_DESCRIBED,
+                says,
             });
         }
     }
@@ -658,6 +667,7 @@ impl<'a> Run<'a, '_> {
             .extend(found.into_iter().take(room).map(|issue| Issue {
                 at: self.path.clone(),
                 says: words(&issue),
+                names: about_a_name(&issue),
                 inside: issue.path,
             }));
         match SCHEMA.get(at) {
@@ -670,13 +680,7 @@ impl<'a> Run<'a, '_> {
     }
 
     fn refer(&mut self, at: usize, value: &Value) {
-        let mut path = String::new();
-        for segment in &self.path {
-            match segment {
-                Segment::Name(name) => pointer::push(&mut path, name),
-                Segment::Index(index) => pointer::push(&mut path, &index.to_string()),
-            }
-        }
+        let path = written(&self.path);
         let mut add = |path: String, id: &Value, template: Option<&Value>| {
             if let Value::String(id) = id {
                 self.references.push(Reference {
@@ -701,6 +705,17 @@ impl<'a> Run<'a, '_> {
             _ => {}
         }
     }
+}
+
+fn written(segments: &[Segment<'_>]) -> String {
+    let mut path = String::new();
+    for segment in segments {
+        match segment {
+            Segment::Name(name) => pointer::push(&mut path, name),
+            Segment::Index(index) => pointer::push(&mut path, &index.to_string()),
+        }
+    }
+    path
 }
 
 fn standard_fits(at: usize, object: &Map<String, Value>) -> bool {
@@ -737,6 +752,16 @@ fn standard_kinds(at: usize) -> Kinds {
     }
 }
 
+/// Whether an issue is about the name of a property. Of the values, only that of `@call` can break a
+/// pattern under a key with an `@`, and there the key is right.
+pub(crate) fn about_a_name(issue: &table::Issue) -> bool {
+    match issue.kind {
+        Kind::Unknown => true,
+        Kind::Pattern => !issue.path.ends_with("/@call"),
+        _ => false,
+    }
+}
+
 /// What an issue of the generated table says, in the words of this module.
 pub(crate) fn words(issue: &table::Issue) -> String {
     let expected = &issue.expected;
@@ -744,6 +769,7 @@ pub(crate) fn words(issue: &table::Issue) -> String {
         Kind::Unknown => NOT_DESCRIBED.to_owned(),
         Kind::Missing => "is required".to_owned(),
         Kind::Type => format!("must be {expected}"),
+        Kind::Value if !expected.contains(", ") => format!("must be {expected}"),
         Kind::Value => format!("must be one of {expected}"),
         Kind::Variant => format!("must be, or have, one of {expected}"),
         Kind::Conflict => format!("has more than one of {expected}"),

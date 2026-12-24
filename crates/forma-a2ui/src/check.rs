@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use crate::catalog::{is_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS};
-use crate::evaluator::{words, Outcome, Reference, Steps, MAX_PROBLEMS, NOT_DESCRIBED};
-use crate::generated::check::{check, Issue, Kind};
+use crate::evaluator::{about_a_name, words, Outcome, Reference, Steps, MAX_PROBLEMS};
+use crate::generated::check::{check, Issue};
 use crate::generated::schema::{AGENT_TO_RENDERER_MESSAGE, COMPONENT, FUNCTION_CALL, SCHEMA};
 use crate::pointer::{self, is_prototype_key, join, PointerError};
 use crate::types::{ErrorCode, FunctionDefinitionAllowedCallers};
@@ -20,8 +20,9 @@ use crate::types::{ErrorCode, FunctionDefinitionAllowedCallers};
 /// `RECURSION_LIMIT_EXCEEDED`.
 pub(crate) const MAX_DEPTH: usize = 50;
 
-/// The work one check may take. The largest message a page reads, 1 MiB, needs about a third of it.
-const MAX_STEPS: usize = 5_000_000;
+/// The work one check may take, in schemas visited and values read. 9,000 text fields with a call and a
+/// check each, 1.6 MB of JSON, take a fifth of it.
+const MAX_STEPS: usize = 2_000_000;
 
 const COMPONENT_ENVELOPE: [&str; 5] = [
     "id",
@@ -30,7 +31,7 @@ const COMPONENT_ENVELOPE: [&str; 5] = [
     "@accessibility",
     "@metadata",
 ];
-const CALL_ENVELOPE: [&str; 2] = ["@call", "catalogId"];
+const CALL_ENVELOPE: [&str; 3] = ["@call", "catalogId", "args"];
 const MESSAGE_KINDS: [&str; 6] = [
     "createSurface",
     "updateComponents",
@@ -384,6 +385,17 @@ fn of_body<'a>(path: &'a str, kind: Option<&str>) -> &'a str {
     }
 }
 
+/// A property whose name starts with one `@` and stands where the standard has no such key has a code
+/// of its own.
+fn code_of(path: &str, about_a_name: bool) -> ErrorCode {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    if about_a_name && name.starts_with('@') && !name.starts_with("@@") {
+        ErrorCode::InvalidReservedKey
+    } else {
+        ErrorCode::ValidationFailed
+    }
+}
+
 /// The problems of one check, at most one for each code and place.
 struct Found<'a> {
     problems: Vec<Problem>,
@@ -447,20 +459,7 @@ impl<'a> Found<'a> {
     }
 
     fn add_issue(&mut self, path: String, issue: &Issue) {
-        let named = path.rsplit('/').next().unwrap_or_default();
-        let reserved = named.starts_with('@') && !named.starts_with("@@");
-        let about_a_name = match issue.kind {
-            Kind::Unknown => true,
-            // The value of `@call` breaks a pattern too, but there the key itself is right.
-            Kind::Pattern => named != "@call",
-            _ => false,
-        };
-        let code = if reserved && about_a_name {
-            ErrorCode::InvalidReservedKey
-        } else {
-            ErrorCode::ValidationFailed
-        };
-        self.add(code, path, words(issue));
+        self.add(code_of(&path, about_a_name(issue)), path, words(issue));
     }
 
     fn table(&mut self, at: usize, value: &Value, prefix: &str) {
@@ -469,19 +468,11 @@ impl<'a> Found<'a> {
         }
     }
 
-    /// Adds what a catalog's schema found. A property nothing describes is a misplaced reserved key
-    /// when its name starts with `@`.
+    /// Adds what a catalog's schema found, and gives back the references.
     fn outcome(&mut self, outcome: Outcome, prefix: &str) -> Vec<Reference> {
-        for (path, says) in outcome.issues {
-            let reserved = ENVELOPE_KEYS
-                .iter()
-                .any(|(_, key)| path.strip_prefix('/') == Some(key));
-            let code = if reserved && says == NOT_DESCRIBED {
-                ErrorCode::InvalidReservedKey
-            } else {
-                ErrorCode::ValidationFailed
-            };
-            self.add(code, format!("{prefix}{path}"), says);
+        for finding in outcome.issues {
+            let path = format!("{prefix}{}", finding.path);
+            self.add(code_of(&path, finding.names), path, finding.says);
         }
         if self.steps.exhausted() {
             let says = "takes too much work to check";
@@ -645,7 +636,9 @@ impl<'a> Found<'a> {
                     let says = format!("calls the function {name:?}, which is agentOnly");
                     return self.add(ErrorCode::ValidationFailed, prefix.to_owned(), says);
                 }
-                let envelope = &CALL_ENVELOPE;
+                // `args` is a property like any other, unless the catalog does not describe the call at all.
+                let known = if function.undescribed { 3 } else { 2 };
+                let envelope = CALL_ENVELOPE.get(..known).unwrap_or_default();
                 let outcome =
                     catalog
                         .schemas

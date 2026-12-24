@@ -11,7 +11,7 @@ use crate::catalog::{is_identifier, CatalogError, ENVELOPE_KEYS};
 use crate::generated::schema::place;
 use crate::pointer::join;
 
-/// How many schemas one catalog may hold. The Basic Catalog has 239.
+/// How many schemas one catalog may hold. The Basic Catalog has 228.
 pub(crate) const MAX_SCHEMAS: usize = 10_000;
 
 /// How many schemas may apply to one value inside each other, through references and combinations.

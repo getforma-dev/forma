@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::evaluator::{words, Compiler, Place, Schemas};
 use crate::generated::check::{check, Issue, Kind};
@@ -89,6 +89,8 @@ pub struct FunctionEntry {
     /// Whether it runs only inside a person's gesture.
     pub requires_user_activation: bool,
     pub(crate) schema: usize,
+    /// The document gives no schema for a call, so its arguments cannot be judged.
+    pub(crate) undescribed: bool,
 }
 
 /// A catalog: the components and functions a surface may use, compiled from its JSON Schema document.
@@ -370,6 +372,7 @@ fn function(
         allowed_callers: allowed_callers.unwrap_or(FunctionDefinitionAllowedCallers::RendererOnly),
         requires_user_activation: schema["requiresUserActivation"] == true,
         schema: compiler.add(schema, path, Place::Function)?,
+        undescribed: schema.get("properties").is_none(),
     };
     let for_renderer = entry.allowed_callers == FunctionDefinitionAllowedCallers::RendererOnly;
     if entry.requires_user_activation && !for_renderer {
@@ -392,6 +395,11 @@ fn listed<T>(
     let Some(schema) = document.get("$defs").and_then(|defs| defs.get(union)) else {
         return Ok(());
     };
+    // A catalog without functions has to say so: the standard requires both unions.
+    if *schema == Value::Bool(false) || *schema == json!({ "not": {} }) {
+        entries.clear();
+        return Ok(());
+    }
     let path = join("/$defs", union);
     let Some(members) = schema.get("oneOf").and_then(Value::as_array) else {
         return Err(CatalogError::new(
