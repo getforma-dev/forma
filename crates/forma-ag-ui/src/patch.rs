@@ -346,6 +346,15 @@ mod tests {
     }
 
     #[test]
+    fn a_value_cannot_move_into_itself() {
+        // Once the first is out, the second has its place, so the path exists.
+        let document = json!([{"a": 1}, {"b": 2}]);
+        let patch = json!([{"op": "move", "from": "/0", "path": "/0/x"}]);
+        let refused = PatchError::Step(0, "a value cannot move into itself");
+        assert_eq!(patched(document.clone(), patch), Err((document, refused)));
+    }
+
+    #[test]
     fn copies_and_depth_are_bounded() {
         let mut doubling = vec![json!({"op": "add", "path": "/a", "value": ["x".repeat(1000)]})];
         doubling.extend((0..40).map(|_| json!({"op": "copy", "from": "/a", "path": "/a/-"})));

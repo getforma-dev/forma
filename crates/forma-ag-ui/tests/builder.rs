@@ -5,7 +5,7 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forma_ag_ui::types::{Event, RunFinishedOutcome};
+use forma_ag_ui::types::{Event, Message, RunFinishedOutcome, TokenUsage};
 use forma_ag_ui::{
     Run, RunError, RunIds, SequenceError, Sequencer, PROTOCOL_VERSION, RUN_ABANDONED,
 };
@@ -497,6 +497,29 @@ async fn an_event_that_names_another_owner_than_the_opener_is_refused() {
 }
 
 #[tokio::test]
+async fn a_call_and_the_message_that_carries_it_have_one_owner_in_either_order() {
+    let call = |event: Value| with(event, json!({"parentMessageId": "m"}));
+    for message in [text_start("m"), text_chunk("m")] {
+        for call in [
+            call(call_start("c", "search")),
+            call(call_chunk("c", "search")),
+        ] {
+            for (one, other) in [(&message, &call), (&call, &message)] {
+                let id = |event: &Value| {
+                    let own = event["toolCallId"].as_str();
+                    own.unwrap_or("m").to_owned()
+                };
+                let two = contradicts(&id(other), "subagentRunId");
+                let (tagged, named) = (by(other.clone(), "a"), by(one.clone(), "a"));
+                assert_eq!(refused([one.clone()], tagged.clone()).await, two);
+                assert_eq!(refused([named.clone()], other.clone()).await, two);
+                assert_eq!(answer(&[started(), named, tagged]), Ok(()));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_first_chunk_without_what_opening_needs_is_refused() {
     let missing = |missing| SequenceError::FirstChunk { missing };
     let text = json!({"type": "TEXT_MESSAGE_CHUNK", "delta": "d"});
@@ -593,6 +616,12 @@ async fn mixing_chunks_and_explicit_events_in_one_item_is_refused() {
     );
     let error = refused([call_start("c", "search")], call_chunk("c", "search")).await;
     assert_eq!(error, mixed("c"));
+    // A snapshot that restates the message does not change its form.
+    let restated = json!({"type": "MESSAGES_SNAPSHOT", "messages": [
+        {"role": "assistant", "id": "m", "content": "d"}
+    ]});
+    let error = refused([text_chunk("m"), restated], text_start("m")).await;
+    assert_eq!(error, mixed("m"));
     // Two items may each have their form.
     let (mut run, _page) = run().await;
     send(
@@ -626,7 +655,7 @@ async fn a_stopped_run_ends_cancelled() {
     // Stopped by the code that writes it.
     let (mut run, page) = run().await;
     send(&mut run, work()).await;
-    run.set_usage(usage());
+    run.set_usage(usage()).unwrap();
     run.set_result(json!("half an answer"));
     run.cancel().await.unwrap();
     assert_eq!(page.events()[5..], closed);
@@ -634,17 +663,35 @@ async fn a_stopped_run_ends_cancelled() {
     // Stopped from outside: the work is dropped where it stands.
     let (mut run, page) = support::run().await;
     send(&mut run, work()).await;
-    run.set_usage(usage());
+    run.set_usage(usage()).unwrap();
     page.stop();
     drop(run);
     assert_eq!(page.events()[5..], closed);
+
+    // Stopped while its ending waits for room: the page never had that ending.
+    for ending in [outcome(json!({"type": "success"})), interrupted()] {
+        let (mut run, page) = support::run().await;
+        run.set_result(json!("an answer"));
+        page.hold(true);
+        page.stop();
+        assert!(abandon(run.finish(ending)).await.is_none());
+        let end = with(finished(), json!({"outcome": {"type": "cancelled"}}));
+        assert_eq!(page.events()[1..], [end]);
+    }
+    // A failure stays a failure.
+    let (run, page) = support::run().await;
+    page.hold(true);
+    page.stop();
+    assert!(abandon(run.fail("It failed.", "FAILED")).await.is_none());
+    assert_eq!(page.types(), ["RUN_STARTED", "RUN_ERROR"]);
 }
 
 #[tokio::test]
 async fn a_run_that_is_dropped_still_ends_its_stream() {
     let (mut run, page) = run().await;
     send(&mut run, [text_start("m")]).await;
-    run.set_usage(serde_json::from_value(json!([{"outputTokens": 2}])).unwrap());
+    run.set_usage(serde_json::from_value(json!([{"outputTokens": 2}])).unwrap())
+        .unwrap();
     drop(run);
     let last = json!({
         "type": "RUN_ERROR",
@@ -660,15 +707,23 @@ async fn a_run_that_is_dropped_still_ends_its_stream() {
     assert_eq!(page.types(), ["RUN_STARTED", "RUN_FINISHED"]);
 }
 
+fn too_many() -> TokenUsage {
+    TokenUsage {
+        input_tokens: Some(u64::MAX),
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn usage_the_schema_refuses_does_not_reach_the_last_event_of_a_dropped_run() {
     for (stopped, end) in [(false, "RUN_ERROR"), (true, "RUN_FINISHED")] {
         let (mut run, page) = run().await;
         send(&mut run, [text_start("m")]).await;
-        run.set_usage(vec![forma_ag_ui::types::TokenUsage {
-            input_tokens: Some(u64::MAX),
-            ..Default::default()
-        }]);
+        let error = run.set_usage(vec![too_many()]);
+        assert!(
+            matches!(&error, Err(SequenceError::NotDescribed { path, .. }) if path == "/usage/0/inputTokens"),
+            "{error:?}"
+        );
         if stopped {
             page.stop();
         }
@@ -679,6 +734,37 @@ async fn usage_the_schema_refuses_does_not_reach_the_last_event_of_a_dropped_run
         }
         assert_eq!(page.types().last().unwrap(), end);
     }
+}
+
+#[tokio::test]
+async fn the_tokens_of_a_run_are_reported_however_it_ends() {
+    let usage = json!([{"inputTokens": 5}]);
+    let known = || serde_json::from_value(usage.clone()).unwrap();
+
+    // A refused ending is not the last event, so the one after it has them.
+    let (mut run, page) = run().await;
+    send(&mut run, [text_start("m")]).await;
+    run.set_usage(known()).unwrap();
+    let left_open = outcome(json!({"type": "success"}));
+    run.finish(left_open).await.expect_err("refused");
+    let last = page.events().pop().unwrap();
+    assert_eq!(
+        (&last["code"], &last["usage"]),
+        (&json!(RUN_ABANDONED), &usage)
+    );
+
+    // Usage that is refused costs neither what was known nor the ending.
+    let (mut run, page) = support::run().await;
+    run.set_usage(known()).unwrap();
+    run.set_usage(vec![too_many()]).expect_err("refused");
+    run.fail("The report failed.", "REPORT_FAILED")
+        .await
+        .unwrap();
+    let last = page.events().pop().unwrap();
+    assert_eq!(
+        (&last["code"], &last["usage"]),
+        (&json!("REPORT_FAILED"), &usage)
+    );
 }
 
 #[tokio::test]
@@ -721,11 +807,46 @@ async fn a_write_that_is_dropped_halfway_loses_nothing_and_breaks_nothing() {
 async fn usage_and_a_result_travel_on_the_last_event() {
     let usage = json!([{"model": "m", "inputTokens": 5}]);
     let (mut run, page) = run().await;
-    run.set_usage(serde_json::from_value(usage.clone()).unwrap());
+    run.set_usage(serde_json::from_value(usage.clone()).unwrap())
+        .unwrap();
     run.set_result(json!({"rows": 3}));
     run.complete().await.unwrap();
     let last = json!({"outcome": {"type": "success"}, "usage": usage, "result": {"rows": 3}});
     assert_eq!(page.events()[1..], [with(finished(), last)]);
+}
+
+#[tokio::test]
+async fn while_a_dropped_write_waits_another_dropped_one_is_not_taken() {
+    let (mut run, page) = run().await;
+    send(&mut run, [text_start("m")]).await;
+    page.hold(true);
+    assert!(abandon(run.text_content("m", "one ")).await.is_none());
+    assert!(abandon(run.text_content("m", "two ")).await.is_none());
+    page.hold(false);
+    run.text_content("m", "three").await.unwrap();
+    let events = page.events();
+    let text: Vec<_> = events.iter().filter_map(|e| e["delta"].as_str()).collect();
+    assert_eq!(text, ["one ", "three"]);
+}
+
+#[test]
+fn what_a_run_called_and_answered_ends_with_it() {
+    let call = [call_start("c", "search"), call_end("c")];
+    let none = json!({"outcome": {"type": "success", "pendingToolCallIds": []}});
+    // The first run leaves its call unanswered. The second has made none.
+    let first = [vec![started()], call.to_vec(), vec![finished(), started()]].concat();
+    let second = [first, vec![with(finished(), none.clone())]].concat();
+    assert_eq!(answer(&second), Ok(()));
+    // The first run's answer is not one to the second run's call.
+    let first = [vec![started()], call.to_vec(), vec![call_result("c")]].concat();
+    let again = [vec![finished(), started()], call.to_vec()].concat();
+    let second = [first, again, vec![with(finished(), none)]].concat();
+    assert_eq!(
+        answer(&second),
+        Err(SequenceError::PendingCalls {
+            expected: vec!["c".into()]
+        })
+    );
 }
 
 #[test]
@@ -836,6 +957,24 @@ async fn an_activity_delta_without_its_snapshot_is_refused() {
         activity_delta("a", found.clone()),
     )
     .await;
+    assert_eq!(error, missing("a"));
+    // Also when the role hides in `Unknown`, which passes the schema.
+    let mut hidden = event(only_b.clone());
+    if let Event::MessagesSnapshot(snapshot) = &mut hidden {
+        let message = serde_json::from_value(only_b["messages"][0].clone()).unwrap();
+        snapshot.messages = vec![Message::Unknown(message)];
+    }
+    let mut sequencer = Sequencer::new(&[], None).unwrap();
+    for taken in [event(started()), event(activity("a")), hidden] {
+        assert_eq!(sequencer.check(&taken), Ok(()));
+    }
+    let change = event(activity_delta("a", found.clone()));
+    assert_eq!(sequencer.check(&change), Err(missing("a")));
+    // Nor does an activity outlive a text message that takes its id.
+    let text = json!({"type": "MESSAGES_SNAPSHOT", "messages": [
+        {"role": "user", "id": "a", "content": "Hi"}
+    ]});
+    let error = refused([activity("a"), text], activity_delta("a", found.clone())).await;
     assert_eq!(error, missing("a"));
     let (mut run, _page) = run().await;
     send(

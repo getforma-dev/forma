@@ -104,6 +104,24 @@ async fn the_stop_button_ends_the_run_it_names() {
     );
 }
 
+/// This handler runs outside the runtime's worker threads, so one of them can
+/// end a short run while the handler still works. It is rare, so it takes many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_is_not_left_in_the_list() {
+    let app = server::app();
+    let input = |round| json!({"threadId": "t", "runId": format!("{round}"), "messages": []});
+    for round in 0..20_000 {
+        let response = post(&app, "/run/state", input(round).to_string()).await;
+        to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    }
+    // The response closes with the run, and its work a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    for round in 0..20_000 {
+        let stopped = post(&app, &format!("/stop/{round}"), String::new()).await;
+        assert_eq!(stopped.status(), StatusCode::NOT_FOUND, "run {round}");
+    }
+}
+
 #[tokio::test]
 async fn a_request_that_is_not_a_run_gets_an_http_error() {
     let app = server::app();

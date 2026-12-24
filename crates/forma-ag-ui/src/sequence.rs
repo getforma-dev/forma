@@ -10,7 +10,7 @@ use crate::patch::{self, PatchError};
 use crate::schema::{EVENT, SCHEMA};
 use crate::sse::write_json;
 use crate::types::{
-    Event, JsonPatchOperation, Message, RunFinishedEvent, RunFinishedOutcome, RunStartedEvent,
+    Event, JsonPatchOperation, RunFinishedEvent, RunFinishedOutcome, RunStartedEvent,
     StepFinishedEvent, TextMessageEndEvent, ToolCallEndEvent,
 };
 use crate::PROTOCOL_VERSION;
@@ -380,7 +380,7 @@ impl Sequencer {
                     .map_err(|error| refused_patch(error, id));
             }
             Event::Raw(_) => return Ok(()),
-            Event::MessagesSnapshot(event) => return self.restate(&event.messages, &value),
+            Event::MessagesSnapshot(_) => return self.restate(&value),
             Event::RunStarted(_) | Event::RunError(_) => {}
             Event::ReasoningStart(_)
             | Event::ReasoningMessageStart(_)
@@ -510,6 +510,17 @@ impl Sequencer {
             }
             known.agrees(id, &item)?;
         }
+        // A call and the message carrying it have one owner, whichever comes first.
+        if kind == Kind::Message {
+            let carried = |call: &&Item| call.fields[1].1.as_deref() == Some(id);
+            let mut calls = self.calls.values().filter(carried);
+            if calls.any(|call| call.owner != item.owner) {
+                return Err(SequenceError::Contradicts {
+                    id: id.to_owned(),
+                    field: "subagentRunId",
+                });
+            }
+        }
         if kind == Kind::Call {
             if let Some(message) = item.fields[1]
                 .1
@@ -610,7 +621,7 @@ impl Sequencer {
 
     /// `MESSAGES_SNAPSHOT`: the page now holds these messages, and of its
     /// activities only the ones listed here, if any is.
-    fn restate(&mut self, messages: &[Message], value: &Value) -> Result<(), SequenceError> {
+    fn restate(&mut self, value: &Value) -> Result<(), SequenceError> {
         let values = || value["messages"].as_array().into_iter().flatten();
         for message in values() {
             if field(message, "role").as_deref() == Some("tool") {
@@ -618,10 +629,7 @@ impl Sequencer {
             }
         }
         self.chunks.clear();
-        if messages
-            .iter()
-            .any(|message| matches!(message, Message::Activity(_)))
-        {
+        if values().any(|message| field(message, "role").as_deref() == Some("activity")) {
             self.activities.clear();
         }
         for message in values() {

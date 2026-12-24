@@ -11,9 +11,8 @@ use axum::body::{Body, Bytes};
 use axum::response::{IntoResponse, Response};
 use futures_core::Stream;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{interval_at, Instant};
+use tokio::time::{interval_at, timeout, Instant};
 
 use crate::run::{abandoned, Sink};
 use crate::sse::{frame, KEEP_ALIVE, RESPONSE_HEADERS};
@@ -31,6 +30,10 @@ const QUIET: Duration = Duration::from_secs(15);
 /// Return it from an Axum handler. It ends with a run's last event whatever
 /// happens to the work: if the work writes no ending of its own, the stream ends
 /// with the cancelled outcome or with `RUN_ERROR`.
+///
+/// The response closes when the work lets go of its [`ChannelSink`]. An ending
+/// gives the sink back, for a stream of several runs. Drop it, as below, and
+/// what the work does next, such as saving the thread, keeps no page waiting.
 ///
 /// ```
 /// use axum::response::IntoResponse;
@@ -72,11 +75,13 @@ enum Line {
 impl RunStream {
     /// Runs `work` on its own Tokio task and streams what it writes.
     ///
-    /// The work is dropped at its next `await` when the page goes away, when the
-    /// page reads nothing for 30 seconds while 64 events wait, and when a
-    /// [`Canceller`] says so. The runtime needs its timers, as `#[tokio::main]`
-    /// gives them. Outside a runtime the work does not run, and the stream is
-    /// one `RUN_ERROR`.
+    /// While a run is open, the work is dropped at its next `await` when the page
+    /// goes away, when the page reads nothing for 30 seconds while 64 events
+    /// wait, and when a [`Canceller`] says so. After the end of a run it goes on
+    /// without the page, and nothing here limits its time.
+    ///
+    /// The runtime needs its timers, as `#[tokio::main]` gives them. Outside a
+    /// runtime the work does not run, and the stream is one `RUN_ERROR`.
     pub fn spawn<W, F>(work: W) -> Self
     where
         W: FnOnce(ChannelSink) -> F + Send + 'static,
@@ -84,14 +89,16 @@ impl RunStream {
     {
         let (lines_in, lines) = mpsc::channel(CAPACITY);
         let (last_in, last) = oneshot::channel();
-        let canceller = Canceller(watch::Sender::new(false));
+        let canceller = Canceller(watch::Sender::new(Life::Open));
+        // Only the sink keeps the stream open.
+        let quiet = lines_in.downgrade();
         let sink = ChannelSink {
-            lines: lines_in.clone(),
+            lines: lines_in,
             last: Some(last_in),
             canceller: canceller.clone(),
         };
         if let Ok(runtime) = Handle::try_current() {
-            runtime.spawn(supervise(work, sink, lines_in, canceller.clone()));
+            runtime.spawn(supervise(work, sink, quiet, canceller.clone()));
         }
         Self {
             lines,
@@ -113,7 +120,7 @@ impl RunStream {
 async fn supervise<W, F>(
     work: W,
     sink: ChannelSink,
-    lines: mpsc::Sender<Line>,
+    lines: mpsc::WeakSender<Line>,
     canceller: Canceller,
 ) where
     W: FnOnce(ChannelSink) -> F,
@@ -128,7 +135,7 @@ async fn supervise<W, F>(
         }
         while quiet.poll_tick(cx).is_ready() {
             // A full channel needs no comment: events are waiting.
-            let _ = lines.try_send(Line::KeepAlive);
+            let _ = lines.upgrade().map(|lines| lines.try_send(Line::KeepAlive));
         }
         Poll::Pending
     })
@@ -183,26 +190,49 @@ fn ends(event: &Event) -> bool {
     matches!(event, Event::RunFinished(_) | Event::RunError(_))
 }
 
+/// Where the run of a stream is, for the ones who may stop it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Life {
+    Open,
+    /// The channel has the run's last event. There is nothing left to stop.
+    Over,
+    Stopped,
+}
+
 /// Stops a run on purpose. Clones stop the same run.
 #[derive(Debug, Clone)]
-pub struct Canceller(watch::Sender<bool>);
+pub struct Canceller(watch::Sender<Life>);
 
 impl Canceller {
     /// Stops the run. Its work is dropped and its stream ends as cancelled. A run
-    /// that is already over stays as it ended.
+    /// that is already over stays as it ended, and what its work still does goes on.
     pub fn cancel(&self) {
-        self.0.send_replace(true);
+        self.pass(Life::Open, Life::Stopped);
     }
 
     /// Whether the run was stopped, by this handle, by the page or by a stall.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        *self.0.borrow()
+        *self.0.borrow() == Life::Stopped
     }
 
     async fn cancelled(&self) {
         // It fails only when every sender is gone, and `self` is one.
-        let _ = self.0.subscribe().wait_for(|stopped| *stopped).await;
+        let _ = self
+            .0
+            .subscribe()
+            .wait_for(|life| *life == Life::Stopped)
+            .await;
+    }
+
+    fn pass(&self, from: Life, to: Life) {
+        self.0.send_if_modified(|life| {
+            let passes = *life == from;
+            if passes {
+                *life = to;
+            }
+            passes
+        });
     }
 }
 
@@ -252,17 +282,30 @@ impl Sink for ChannelSink {
             frame: frame(event).map_err(ChannelError::Encode)?.into(),
             ends: ends(event),
         };
-        let sent = self.lines.send_timeout(line, STALL).await;
-        sent.map_err(|error| {
-            self.canceller.cancel();
-            match error {
-                SendTimeoutError::Timeout(_) => ChannelError::Stalled,
-                SendTimeoutError::Closed(_) => ChannelError::Cancelled,
+        let error = match timeout(STALL, self.lines.reserve()).await {
+            Ok(Ok(room)) => {
+                // Before the page can read the event: it may leave at once.
+                if ends(event) {
+                    self.canceller.pass(Life::Open, Life::Over);
+                } else {
+                    self.canceller.pass(Life::Over, Life::Open);
+                }
+                if !self.canceller.is_cancelled() {
+                    room.send(line);
+                    return Ok(());
+                }
+                ChannelError::Cancelled
             }
-        })
+            Ok(Err(_)) => ChannelError::Cancelled,
+            Err(_) => ChannelError::Stalled,
+        };
+        // Also between two runs, where `cancel` finds nothing to stop.
+        self.canceller.0.send_replace(Life::Stopped);
+        Err(error)
     }
 
     fn end(&mut self, last: Vec<Event>) {
+        self.canceller.pass(Life::Open, Life::Over);
         if let Some(sender) = self.last.take() {
             // It fails only when the page is gone.
             let _ = sender.send(last);

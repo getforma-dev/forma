@@ -29,6 +29,8 @@ async fn answer(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
 - A run that is dropped, by `?`, a panic or a stop, still ends its stream.
 - The work stops when the page goes away, when it reads nothing for 30 seconds,
   and when a `Canceller` says so.
+- The response closes with the run. What the work does after that, such as saving
+  the thread, goes on without the page.
 
 The run types need only serde. `RunStream` is behind the `axum` feature.
 [`examples/run_server.rs`](examples/run_server.rs) has a route for each way a

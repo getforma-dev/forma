@@ -73,6 +73,8 @@ async fn run(
     };
     let run_id = input.run_id.clone();
     let done = Done(running.clone(), run_id.clone());
+    // Held until the run is listed: a short one could end before that.
+    let mut listed = lock(&running);
     let stream = RunStream::spawn(move |sink| async move {
         let _done = done;
         if let Err(error) = answer(&scenario, input, sink).await {
@@ -82,7 +84,7 @@ async fn run(
             }
         }
     });
-    lock(&running).insert(run_id, stream.canceller());
+    listed.insert(run_id, stream.canceller());
     stream.into_response()
 }
 

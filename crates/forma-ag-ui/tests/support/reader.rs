@@ -202,7 +202,16 @@ impl Reader {
             }
             "STEP_STARTED" => self.start(step, event)?,
             "STEP_FINISHED" => self.end(&step, event)?,
-            "TEXT_MESSAGE_START" => self.start(opened("text", "messageId"), event)?,
+            "TEXT_MESSAGE_START" => {
+                let carried = |(key, call): &(&String, &Value)| {
+                    key.starts_with("call/") && call["parentMessageId"] == event["messageId"]
+                };
+                let mut calls = self.seen.iter().filter(carried);
+                if calls.any(|(_, call)| call["subagentRunId"] != event["subagentRunId"]) {
+                    return Err("a message and its call have two owners".into());
+                }
+                self.start(opened("text", "messageId"), event)?;
+            }
             "TEXT_MESSAGE_CONTENT" => self.continued(&opened("text", "messageId"), event)?,
             "TEXT_MESSAGE_END" => self.end(&opened("text", "messageId"), event)?,
             "TOOL_CALL_START" => {

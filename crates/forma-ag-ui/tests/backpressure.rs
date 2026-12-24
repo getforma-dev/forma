@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use forma_ag_ui::{ChannelError, ChannelSink, Run, RunError, RunIds, RunStream};
+use forma_ag_ui::{Canceller, ChannelError, ChannelSink, Run, RunError, RunIds, RunStream};
 use futures_core::Stream;
 use serde_json::{json, Value};
 use support::reader::Reader;
@@ -207,6 +207,135 @@ async fn a_cancel_after_the_end_changes_nothing() {
     let events = rest(stream, reader()).await;
     assert_eq!(events.len(), 2);
     assert_eq!(events[1]["outcome"], json!({"type": "success"}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_just_before_the_end_is_not_a_success() {
+    let (give, given) = tokio::sync::oneshot::channel::<Canceller>();
+    let stream = RunStream::spawn(|sink| async move {
+        let mut run = start(sink).await;
+        let stop = given.await.unwrap();
+        run.text("m", "Everything is closed.").await.unwrap();
+        run.set_result(json!("an answer"));
+        stop.cancel();
+        let _ = run.complete().await;
+    });
+    give.send(stream.canceller()).unwrap();
+    let events = rest(stream, reader()).await;
+    let end = json!({
+        "type": "RUN_FINISHED", "threadId": "t", "runId": "r", "outcome": {"type": "cancelled"},
+    });
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[4], end);
+}
+
+/// The ways a run ends while its work still has something to do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum End {
+    Completed,
+    /// The work keeps the sink the ending gave back.
+    SinkHeld,
+    /// As a `?` drops it.
+    Dropped,
+}
+
+async fn finish_then_save(sink: ChannelSink, end: End, saved: Arc<AtomicUsize>) {
+    let run = start(sink).await;
+    let _held = match end {
+        End::Completed => {
+            run.complete().await.unwrap();
+            None
+        }
+        End::SinkHeld => Some(run.complete().await.unwrap()),
+        End::Dropped => {
+            drop(run);
+            None
+        }
+    };
+    sleep(Duration::from_secs(100)).await;
+    saved.fetch_add(1, Ordering::SeqCst);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_response_closes_with_the_run_and_not_with_the_work() {
+    for (end, seconds) in [
+        (End::Completed, 0),
+        (End::Dropped, 0),
+        // More runs may follow, until the sink is gone.
+        (End::SinkHeld, 100),
+    ] {
+        let saved = Arc::new(AtomicUsize::new(0));
+        let count = saved.clone();
+        let stream = RunStream::spawn(move |sink| finish_then_save(sink, end, count));
+        let begun = Instant::now();
+        let events = rest(stream, reader()).await;
+        assert_eq!(events.len(), 2);
+        assert_eq!(begun.elapsed().as_secs(), seconds, "{end:?}");
+        sleep(Duration::from_secs(101)).await;
+        assert_eq!(saved.load(Ordering::SeqCst), 1, "{end:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn work_after_the_end_of_a_run_goes_on_without_the_page() {
+    for end in [End::Completed, End::SinkHeld, End::Dropped] {
+        // The page reads all, nothing or only the start before it goes away.
+        for reads in [2, 0, 1] {
+            let saved = Arc::new(AtomicUsize::new(0));
+            let count = saved.clone();
+            let mut stream = RunStream::spawn(move |sink| finish_then_save(sink, end, count));
+            sleep(Duration::from_secs(1)).await;
+            for _ in 0..reads {
+                next(&mut stream).await.unwrap().unwrap();
+            }
+            stream.canceller().cancel();
+            drop(stream);
+            sleep(Duration::from_secs(100)).await;
+            assert_eq!(saved.load(Ordering::SeqCst), 1, "{end:?} after {reads}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_run_on_the_stream_is_open_like_the_first() {
+    let second = |sink| Run::start(sink, RunIds::new("t", "r2"), &[], None);
+
+    // The page read the end of the first run, and the start of the second waits.
+    let alive = Arc::new(AtomicUsize::new(0));
+    let held = Alive::new(&alive);
+    let mut stream = RunStream::spawn(move |sink| async move {
+        let _held = held;
+        let sink = start(sink).await.complete().await.unwrap();
+        let _run = second(sink).await.unwrap();
+        pending::<()>().await;
+    });
+    for expected in ["RUN_STARTED", "RUN_FINISHED"] {
+        let event = next(&mut stream).await.unwrap().unwrap();
+        assert_eq!(event["type"], expected);
+    }
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(alive.load(Ordering::SeqCst), 1);
+    drop(stream);
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(alive.load(Ordering::SeqCst), 0);
+
+    // The page went away between the two.
+    let (tell, told) = tokio::sync::oneshot::channel();
+    let stream = RunStream::spawn(move |sink| async move {
+        let sink = start(sink).await.complete().await.unwrap();
+        sleep(Duration::from_secs(5)).await;
+        let _ = tell.send(second(sink).await.map(drop));
+    });
+    let stop = stream.canceller();
+    sleep(Duration::from_secs(1)).await;
+    drop(stream);
+    assert!(!stop.is_cancelled());
+    let refused = told.await.unwrap();
+    assert!(matches!(
+        refused,
+        Err(RunError::Sink(ChannelError::Cancelled))
+    ));
+    assert!(stop.is_cancelled());
 }
 
 #[tokio::test(start_paused = true)]

@@ -212,6 +212,13 @@ impl<S: Sink> Run<S> {
     ///
     /// When the event breaks a rule, is one of the three run events, or is not
     /// taken by the sink.
+    ///
+    /// # Dropping a write
+    ///
+    /// Do not send an event again because its write was dropped, as a `select!`
+    /// or a timeout does. The run may have taken the event, and then sends it
+    /// before the next one. While it waits, an event whose own write is dropped
+    /// too is not taken, so let the next write after a dropped one finish.
     pub async fn emit(&mut self, event: Event) -> Result<(), RunError<S::Error>> {
         if matches!(
             event,
@@ -284,7 +291,7 @@ impl<S: Sink> Run<S> {
         let event = Event::RunError(RunErrorEvent {
             message: message.to_owned(),
             code: Some(code.to_owned()),
-            usage: self.usage.take(),
+            usage: self.usage.clone(),
             ..Default::default()
         });
         self.write(event).await?;
@@ -293,8 +300,15 @@ impl<S: Sink> Run<S> {
 
     /// Sets the tokens the run has used so far, one entry for each provider and
     /// model. The last event of the run carries them, however it ends.
-    pub fn set_usage(&mut self, usage: Vec<TokenUsage>) {
+    ///
+    /// # Errors
+    ///
+    /// When the schema does not describe the usage, as with a count above
+    /// 2^53 - 1. The run then keeps the usage it had.
+    pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError> {
+        described(&abandoned(Some(usage.clone())))?;
         self.usage = Some(usage);
+        Ok(())
     }
 
     /// Sets what the run returns. `RUN_FINISHED` carries it, unless the run is
@@ -335,7 +349,7 @@ impl<S: Sink> Run<S> {
             run_id: self.ids.run_id.clone(),
             result,
             outcome: Some(outcome),
-            usage: self.usage.take(),
+            usage: self.usage.clone(),
             timestamp: None,
             raw_event: None,
             metadata: None,
@@ -352,24 +366,20 @@ impl<S: Sink> Drop for Run<S> {
         let Some(mut sink) = self.sink.take() else {
             return;
         };
-        let mut last: Vec<Event> = self.unsent.take().into_iter().collect();
+        let stopped = sink.is_cancelled();
+        let mut unsent = self.unsent.take();
+        // The stop came before the page had this ending, so it is not the ending.
+        if let (true, Some(Event::RunFinished(end))) = (stopped, &mut unsent) {
+            end.outcome = Some(cancelled());
+            end.result = None;
+        }
+        let mut last: Vec<Event> = unsent.into_iter().collect();
         if !self.sequencer.is_over() {
-            let stopped = sink.is_cancelled();
             if stopped {
                 last.extend(self.sequencer.closings());
-            }
-            // The usage goes with the first try. If the schema refuses it, the
-            // second one ends the run without it.
-            for _ in 0..2 {
-                let end = if stopped {
-                    self.finished(cancelled())
-                } else {
-                    abandoned(self.usage.take())
-                };
-                if described(&end).is_ok() {
-                    last.push(end);
-                    break;
-                }
+                last.push(self.finished(cancelled()));
+            } else {
+                last.push(abandoned(self.usage.take()));
             }
         }
         if !last.is_empty() {
