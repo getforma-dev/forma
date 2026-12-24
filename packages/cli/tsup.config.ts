@@ -53,5 +53,10 @@ export default defineConfig({
   clean: true,
   sourcemap: false,
   splitting: true,
+  // The packed budget (tests/slow/pack-size.test.ts). Names stay whole and lines short, so that a stack trace still says where.
+  esbuildOptions(options) {
+    options.minifyWhitespace = true;
+    options.lineLimit = 200;
+  },
   esbuildPlugins: [notices],
 });
