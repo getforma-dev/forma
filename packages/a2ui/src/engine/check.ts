@@ -144,7 +144,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
       else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
         runTable(entry.table, component, path, `Component "${idOf(id)}"`, judge);
-        for (const { way, template } of references(entry.table, component as Component)) if (template !== undefined) checkPath(template, () => `${path}${pointerTo(way.slice(0, -1))}/path`);
+        for (const { way, template } of references(entry.table, component as Component)) if (template !== undefined && !full()) checkPath(template, () => `${path}${pointerTo(way.slice(0, -1))}/path`);
       }
     }
     checkDynamic(settings, path, true);
@@ -266,7 +266,7 @@ export function checkCall(call: { readonly '@call'?: unknown; readonly args?: un
   run(A2UI_SCHEMA, FUNCTION_CALL, call, path);
   if (typeof name !== 'string' || name.startsWith('@')) return undefined;
   const what = `Function "${name}"`;
-  if (isObject(args)) for (const key of ['@path', '@call']) if (Object.hasOwn(args, key)) say(`${path}/args/${key}`, `${what} must have an object of named arguments, not a binding.`, 'INVALID_RESERVED_KEY');
+  if (isObject(args)) for (const key of ['@path', '@call']) if (Object.hasOwn(args, key)) say(`${path}/args/${key}`, `${what} must have an object of named arguments, not a binding.`, key === '@path' ? 'INVALID_RESERVED_KEY' : undefined);
   run(A2UI_SCHEMA, EXTENSIONS, args, `${path}/args`);
   if (!isName(name)) return undefined;
   const catalog = catalogOf(catalogId, `function "${name}"`, path, judge);
