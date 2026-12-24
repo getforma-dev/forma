@@ -37,6 +37,16 @@ export type Lead =
   | { nowhere: 'file' | 'config' }
   | null;
 
+/** An import that esbuild drops in TypeScript, since the file uses none of its names as a value: one of them is not marked as a type ('value'), or none is left ('type'). */
+export type Unused = 'value' | 'type';
+
+export interface AppImports {
+  /** Where the import `specifier` of a file leads: `dir` is the real folder of the file. */
+  (dir: string, specifier: string): Lead;
+  /** Which of those the build keeps all the same in the files of a folder, by an option of tsconfig.json. */
+  unusedKept(dir: string): readonly Unused[];
+}
+
 type Table = Record<string, unknown>;
 const isTable = (value: unknown): value is Table => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** A string of a JSON text, to its end where it is not closed, so that a text is read through once. */
@@ -111,12 +121,16 @@ interface Aliases {
   /** The folder of the config that holds `paths`: they are relative to it where there is no baseUrl. */
   pathsIn?: string;
   baseUrl?: string;
+  /** The options that keep an unused import. */
+  verbatimModuleSyntax?: unknown;
+  importsNotUsedAsValues?: unknown;
+  preserveValueImports?: unknown;
   /** One of the configs was not read: it is outside the app root, not there, or not JSON. */
   partial: boolean;
 }
 
-/** Leads the imports of an app: `dir` is the real folder of the file that holds one. What was read is kept for the life of the function, one run of the layer. */
-export function appImports(root: string, packages: LinkedPackages): (dir: string, specifier: string) => Lead {
+/** Leads the imports of an app. What was read is kept for the life of the function, one run of the layer. */
+export function appImports(root: string, packages: LinkedPackages): AppImports {
   const isTop = (dir: string) => dir === root || path.dirname(dir) === dir;
 
   const tables = new Map<string, Table | null>();
@@ -186,6 +200,7 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     const options = isTable(own?.compilerOptions) ? own.compilerOptions : {};
     if (typeof options.baseUrl === 'string') found.baseUrl = path.resolve(dir, options.baseUrl);
     if (isTable(options.paths)) Object.assign(found, { paths: options.paths, pathsIn: dir });
+    for (const name of ['verbatimModuleSyntax', 'importsNotUsedAsValues', 'preserveValueImports'] as const) if (name in options) found[name] = options[name];
     return found;
   };
   /** The config that an `extends` names: by its path, or in a package. */
@@ -258,9 +273,16 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     return file === null ? { nowhere: 'file' } : to(file, true);
   };
   const leads = new Map<string, Lead>();
-  return (dir, specifier) => {
+  const known = (dir: string, specifier: string): Lead => {
     const key = `${dir}\0${specifier}`;
     if (!leads.has(key)) leads.set(key, lead(dir, specifier));
     return leads.get(key)!;
   };
+  return Object.assign(known, {
+    unusedKept(dir: string): Unused[] {
+      const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports } = aliasesFor(dir) ?? {};
+      if (verbatimModuleSyntax === true || importsNotUsedAsValues === 'preserve' || importsNotUsedAsValues === 'error') return ['value', 'type'];
+      return preserveValueImports === true ? ['value'] : [];
+    },
+  });
 }

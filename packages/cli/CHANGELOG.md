@@ -42,6 +42,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   that is imported by a `tsconfig.json` alias such as `@/w/c`, or by the name of
   a package that npm links from inside the app. Before, it followed relative
   imports only, and did not say so.
+- `forma check` no longer reads a module that the build drops, such as one from
+  which a file imports only a type. It gave `CHECK-001` or `CHECK-101` in such a
+  module, on an app that builds.
 
 ## [3.2.4]
 

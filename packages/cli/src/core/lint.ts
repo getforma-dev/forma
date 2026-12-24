@@ -21,10 +21,10 @@
 // name assigned anywhere in a file is never treated as constant.
 // It runs on every entry build.ts declares (SSR and ssr:false) and on every
 // module of the app that they import, however they name it: what the app's
-// build bundles from inside the app root (BB-243, app-imports.ts). When the
-// app's compiler already reports BUILD-304 (it exports
-// analyzeReactiveReadsFrom, 3.3+), CHECK-101 is skipped with one info line, so
-// nothing is reported twice.
+// build bundles from inside the app root (BB-243, app-imports.ts), so an import
+// that the build drops is not followed (BB-249). When the app's compiler
+// already reports BUILD-304 (it exports analyzeReactiveReadsFrom, 3.3+),
+// CHECK-101 is skipped with one info line, so nothing is reported twice.
 //
 // CHECK-102: an entry that calls core's mount(), built in SSR mode, missing
 // from an ssrEntryPoints table that lists the app's other server-rendered
@@ -47,7 +47,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { appImports, BUILD_EXTENSIONS, filesTried, isFile, RELATIVE, type Lead } from './app-imports.js';
+import { appImports, BUILD_EXTENSIONS, filesTried, isFile, RELATIVE, type AppImports, type Unused } from './app-imports.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { linkedPackages } from './linked-packages.js';
@@ -119,13 +119,15 @@ interface RequiredImport {
   column: number;
   /** It has import attributes (`with { type: 'text' }`), which choose how the build loads the file (BB-184). */
   attributes?: boolean;
+  /** The file uses none of its names as a value: the build drops it, unless tsconfig.json keeps it (BB-249). */
+  unused?: Unused;
 }
 
 interface FileAnalysis {
   findings: ReactiveReadFinding[];
-  /** What this file imports or re-exports at runtime: a relative specifier, or another that the build does not drop. */
+  /** What this file imports or re-exports at runtime: each specifier that the build does not drop. */
   imports: string[];
-  /** Those of them that the build must resolve, or it fails (BB-169); none of a file that was not read. */
+  /** Those of them that the build must resolve, or it fails (BB-169), and the unused ones; none of a file that was not read. */
   required?: RequiredImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
@@ -279,6 +281,9 @@ class FileScope {
       case 'SwitchStatement':
         for (const c of node.cases) for (const stmt of c.consequent) FileScope.declareStatement(stmt, map);
         break;
+      case 'TSEnumDeclaration':
+        for (const { id } of node.members) map.set(id.name ?? id.value, { kind: 'other', id });
+        break;
       case 'ForStatement':
         FileScope.declareStatement(node.init, map);
         break;
@@ -306,7 +311,9 @@ class FileScope {
 
   /** The declaration `name` refers to at `from`, or null (a global or unknown). */
   resolve(name: string, from: Node): Decl | null {
-    for (let cur = from; cur; cur = this.parents.get(cur)) {
+    for (let cur = from, inner: Node; cur; inner = cur, cur = this.parents.get(cur)) {
+      // A method's computed name, and what a switch tests, are outside the scope of the node.
+      if (inner && (cur.key === inner || cur.discriminant === inner)) continue;
       const decls = this.declarations(cur);
       const found = decls?.get(name);
       if (found) return found;
@@ -481,8 +488,14 @@ class FileScope {
 }
 
 const TYPE_KEYS = new Set(['typeAnnotation', 'typeParameters', 'typeArguments', 'superTypeParameters', 'superTypeArguments', 'returnType', 'implements']);
-/** What holds no use of an import, or may name something of its own as one: types, declarations with no code, and an enum's or a namespace's body. */
-const NO_VALUES = new Set(['ImportDeclaration', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSDeclareMethod', 'TSIndexSignature', 'TSEnumDeclaration', 'TSModuleDeclaration', 'TSImportEqualsDeclaration', 'PrivateName', 'JSXNamespacedName']);
+/** What holds no use of an import: types, and declarations with no code. */
+const NO_VALUES = new Set(['ImportDeclaration', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSDeclareMethod', 'TSIndexSignature', 'PrivateName', 'JSXNamespacedName']);
+
+/** The names that a node stands for: its own, and those that the build's JSX calls (`jsxFactory`, `jsxFragment`). */
+function namesOf(node: Node): string[] {
+  if (node.type === 'Identifier' || node.type === 'JSXIdentifier') return [node.name];
+  return node.type === 'JSXElement' ? ['h'] : node.type === 'JSXFragment' ? ['h', 'Fragment'] : [];
+}
 
 /** The import specifiers whose names a file uses as values: not in a type, not as a property's name, not a name of an inner scope. */
 function usedImports(program: Node, scope: FileScope): Set<Node> {
@@ -492,14 +505,18 @@ function usedImports(program: Node, scope: FileScope): Set<Node> {
     const node = stack.pop();
     if (Array.isArray(node)) for (const n of node) stack.push(n);
     if (typeof node?.type !== 'string' || NO_VALUES.has(node.type) || node.declare) continue;
-    if (node.exportKind === 'type' || (node.type === 'ExportNamedDeclaration' && node.source)) continue;
-    if ((node.type === 'Identifier' || node.type === 'JSXIdentifier') && scope.resolve(node.name, program)?.kind === 'import') {
-      const decl = scope.resolve(node.name, node);
+    if (node.exportKind === 'type' || node.importKind === 'type' || (node.type === 'ExportNamedDeclaration' && node.source)) continue;
+    for (const name of namesOf(node)) {
+      if (scope.resolve(name, program)?.kind !== 'import') continue;
+      const decl = scope.resolve(name, node);
       if (decl?.kind === 'import') used.add(decl.specifier);
     }
     const element = node.type === 'JSXOpeningElement' || node.type === 'JSXClosingElement';
     for (const key of Object.keys(node)) {
-      const label = !node.computed && (['property', 'key', 'label', 'exported'].includes(key) || (key === 'name' && (node.type === 'JSXAttribute' || (element && isIntrinsicJsxName(node.name)))));
+      const label =
+        (!node.computed && (['property', 'key', 'label', 'exported'].includes(key) || (key === 'name' && (node.type === 'JSXAttribute' || (element && isIntrinsicJsxName(node.name)))))) ||
+        (key === 'id' && (node.type === 'TSEnumMember' || node.type === 'TSModuleDeclaration')) ||
+        (key === 'right' && node.type === 'TSQualifiedName');
       if (!label && !SKIP_KEYS.has(key) && !TYPE_KEYS.has(key)) stack.push(node[key]);
     }
   }
@@ -547,24 +564,19 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
   const required: RequiredImport[] = [];
-  const follow = (value: unknown, kept: () => boolean = () => true) => {
-    if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/') || kept())) imports.push(value);
-  };
   /** The module of an import() or a require(), which the build looks for unless it drops the call or the code handles its failure. */
   const called = (call: Node, arg: Node) => {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     if (typeof value !== 'string') return;
-    follow(value);
+    imports.push(value);
     const attributes = (call.arguments?.length ?? 0) > 1 || !!call.options;
-    must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call), attributes);
+    if (!scope.failureHandled(call) && !scope.mayBeDropped(call)) must({ value, loc: arg.loc }, attributes);
   };
-  const must = (source: Node, kept: () => boolean = () => true, attributes = false) => {
-    if (source.loc && kept()) {
-      required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...(attributes ? { attributes } : {}) });
-    }
+  const must = (source: Node, attributes = false, unused?: Unused) => {
+    if (source.loc) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...(attributes ? { attributes } : {}), ...(unused ? { unused } : {}) });
   };
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
-  // In TypeScript, esbuild drops an import none of whose names is used as a value.
+  // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
   const script = /\.[cm]?jsx?$/i.test(filename);
   let used: Set<Node> | null = null;
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
@@ -572,16 +584,18 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     switch (node.type) {
       case 'ImportDeclaration': {
         if (node.importKind === 'type') break;
-        const kept = () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue);
-        follow(node.source.value, kept);
-        must(node.source, kept, declared(node));
+        // For its side effect, which `import {} from './x'` is not. In a declared module esbuild keeps each import.
+        const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
+        const kept = script || bare || scope.parents.get(node) !== ast.program || node.specifiers.some(usedAsValue);
+        if (kept) imports.push(node.source.value);
+        must(node.source, declared(node), kept ? undefined : node.specifiers.some((s: Node) => s.importKind !== 'type') ? 'value' : 'type');
         break;
       }
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
         if (!node.source || node.exportKind === 'type') break;
-        follow(node.source.value);
-        must(node.source, undefined, declared(node));
+        imports.push(node.source.value);
+        must(node.source, declared(node));
         break;
       case 'ImportExpression':
         called(node, node.source);
@@ -712,7 +726,7 @@ export function reactiveReadsFrom(
   root: string,
   hooks: WalkHooks = {},
   max: number = MAX_GRAPH_FILES,
-  leads: (dir: string, specifier: string) => Lead = appImports(root, linkedPackages({ root, npmDir: root })),
+  leads: AppImports = appImports(root, linkedPackages({ root, npmDir: root })),
 ): Array<{ file: string; findings: ReactiveReadFinding[] }> {
   const seen = new Set<string>();
   const modules = new Set<string>();
@@ -746,7 +760,9 @@ export function reactiveReadsFrom(
     }
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError, byName);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
-    for (const at of analysis.required ?? []) {
+    const kept = leads.unusedKept(dir);
+    const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));
+    for (const at of required) {
       if (!RELATIVE.test(at.specifier)) continue;
       if (hooks.onUnresolved && !buildResolves(dir, at.specifier)) hooks.onUnresolved(file, at);
       else if (hooks.onNoLoader && !at.attributes) {
@@ -754,13 +770,13 @@ export function reactiveReadsFrom(
         if (loaded) hooks.onNoLoader(file, at, loaded);
       }
     }
-    for (const specifier of analysis.imports) {
+    for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
       const lead = leads(dir, specifier);
       if (lead === null) continue;
       if ('linked' in lead) {
         if (!NO_CODE.test(specifier)) hooks.onPackage?.(lead.linked);
       } else if ('nowhere' in lead) {
-        if (analysis.required?.some((at) => at.specifier === specifier)) hooks.onNowhere?.(file, specifier, lead.nowhere);
+        if (required.some((at) => at.specifier === specifier)) hooks.onNowhere?.(file, specifier, lead.nowhere);
       } else if (!seen.has(lead.file) && SOURCE_EXTENSIONS.has(path.extname(lead.file).toLowerCase())) {
         queue.push({ file: lead.file, byName: byName || lead.byName });
       }
