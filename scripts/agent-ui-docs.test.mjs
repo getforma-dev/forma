@@ -1,38 +1,176 @@
-// The agent UI documents trace each rule to a test. A row that says its test exists must name a real one.
+// The agent UI documents trace each rule to a test. Once the tickets of a row have landed, its tests must be real.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { answerFor, suitesFor } from './agent-ui-profile.mjs';
+
+/** Tickets that are merged. Add a ticket here in the pull request that finishes it. One per line, sorted. */
+const LANDED = [
+  'FORMA-454',
+  'FORMA-455',
+  'FORMA-456',
+  'FORMA-457',
+  'FORMA-458',
+  'FORMA-459',
+  'FORMA-460',
+  'FORMA-461',
+  'FORMA-465',
+  'FORMA-469',
+  'FORMA-501',
+];
+
+/** Rows of landed tickets that name no test we can find: row id and its tickets, then the reason. */
+const EXCEPTIONS = {};
 
 const ROOT = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, ROOT), 'utf8');
+const isThere = path => existsSync(new URL(path, ROOT));
+const DOCUMENTS = ['acceptance-matrix.md', 'SECURITY.md'];
+const STREAMS = 'spec/1.0/conformance/streams';
+const ADAPTER = 'conformance/core/adapter_conformance.yaml';
 
-/** Citations in the matrix start with "**Exists:**". Rows of SECURITY.md end with the state "exists". */
-const citations = {
-  'acceptance-matrix.md': text => [...text.matchAll(/\*\*Exists:\*\* (.+?)(?=<br>| \|)/g)].map(match => match[1]),
-  'SECURITY.md': text => [...text.matchAll(/^\|.*\| (.+?) \| exists \|$/gm)].map(match => match[1]),
+/** Where each harness keeps the cases it does not pass yet: the table in CONFORMANCE.md. */
+const PENDING = {
+  engine: 'packages/a2ui/tests/conformance/pending.json',
+  renderer: 'packages/a2ui/tests/conformance/pending-renderer.json',
+  validator: 'crates/forma-a2ui/tests/conformance/pending.json',
+  reader: 'packages/ag-ui/tests/conformance/pending.json',
+  producer: 'crates/forma-ag-ui/tests/conformance/pending.json',
 };
+const pendingLists = Object.fromEntries(Object.entries(PENDING).filter(([, path]) => isThere(path)).map(([side, path]) => [side, JSON.parse(read(path))]));
+const pendingCases = (lists, side, suite) => Object.values(lists[side] ?? {}).flatMap(suites => suites[suite] ?? []);
 
-/** What a citation gets wrong: a file that is not there, or a quoted name that none of its files holds. */
-function problems(citation) {
-  const files = [...citation.matchAll(/`([^`]+\.(?:mjs|ts|rs))`/g)].map(match => match[1]);
-  const missing = files.filter(path => !existsSync(new URL(path, ROOT)));
-  if (files.length === 0 || missing.length > 0) return missing.length > 0 ? missing : [`no file in: ${citation}`];
-  // A name written with %s is a template literal in the test, so each part around it is looked for.
-  const sources = files.map(read);
-  const names = [...citation.matchAll(/"([^"]+)"/g)].map(match => match[1]);
-  return names.filter(name => !sources.some(source => name.split('%s').every(part => source.includes(part))));
+/** Every table row of a document, as an object from column heading to cell. */
+function rowsOf(text) {
+  const rows = [];
+  let headings;
+  let previous;
+  for (const line of text.split('\n')) {
+    const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map(cell => cell.trim()) : undefined;
+    if (!cells) headings = undefined;
+    else if (cells.every(cell => /^-+$/.test(cell))) headings = previous;
+    else if (headings) {
+      assert.equal(cells.length, headings.length, `as many cells as headings: ${line}`);
+      rows.push(Object.fromEntries(cells.map((cell, index) => [headings[index], cell])));
+    }
+    previous = cells;
+  }
+  return rows;
 }
 
-for (const [document, find] of Object.entries(citations)) {
-  test(`${document}: a test that is said to exist is in the file it names`, () => {
-    const found = find(read(`docs/design/agent-ui/${document}`));
-    assert.ok(found.length > 0, 'the document marks at least one test as existing');
-    assert.deepEqual(found.flatMap(problems), []);
+const ticketsOf = row => row.Ticket.match(/FORMA-\d+/g) ?? [];
+const quoted = text => [...text.matchAll(/`([^`]+)`/g)].map(match => match[1]);
+
+/** What is wrong with `file` > "name" pairs. Files named side by side share the names that follow them. */
+function fileProblems(citation) {
+  const problems = [];
+  let files = [];
+  let named = false;
+  for (const [, file, name] of citation.matchAll(/`([^`]+\.(?:mjs|ts|rs))`|"([^"]+)"/g)) {
+    if (file) {
+      files = named ? [file] : [...files, file];
+      named = false;
+      if (!isThere(file)) problems.push(`no file ${file}`);
+    } else {
+      named = true;
+      const there = files.filter(isThere);
+      // A name written with %s is a template literal in the test, so each part around it is looked for.
+      const holds = path => name.split('%s').every(part => read(path).includes(part));
+      if (there.length === files.length && !there.some(holds)) problems.push(`no test "${name}" in ${files.join(' or ')}`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with an official case: it must run on a side whose harness exists, and not be pending there. */
+function caseProblems(suiteName, name, lists) {
+  const runs = Object.keys(PENDING).flatMap(side => suitesFor(side)
+    .filter(({ path, cases }) => (path === suiteName || path.endsWith(`/${suiteName}`)) && cases.includes(name))
+    .filter(({ path }) => answerFor(side, path, name).answer === 'run')
+    .map(({ path }) => ({ side, path })));
+  if (runs.length === 0) return [`no case ${name} that runs in ${suiteName}`];
+  const passes = ({ side, path }) => side in lists && !pendingCases(lists, side, path).includes(name);
+  return runs.some(passes) ? [] : [`${suiteName} > ${name} is pending, or its harness has no pending list yet`];
+}
+
+/** What is wrong with one citation, which is the part of a cell up to a line break. */
+function citationProblems(citation, lists = pendingLists) {
+  const cases = [
+    ...[...citation.matchAll(/\bstreams? ((?:`[\w-]+`(?:, )?)+)/g)].flatMap(match => quoted(match[1]).map(name => [STREAMS, name])),
+    ...[...citation.matchAll(/\bcases? ((?:`[\w-]+`(?:, )?)+)/g)].flatMap(match => quoted(match[1]).map(name => [ADAPTER, name])),
+    ...[...citation.matchAll(/`([\w/-]+\.yaml)` > ((?:`[\w-]+`(?:, )?)+)/g)].flatMap(match => quoted(match[2]).map(name => [match[1], name])),
+  ];
+  const namesFile = /`[^`]+\.(?:mjs|ts|rs)`/.test(citation);
+  if (cases.length === 0 && !namesFile) return [`names no test: ${citation}`];
+  return [...fileProblems(citation), ...cases.flatMap(([suite, name]) => caseProblems(suite, name, lists))];
+}
+
+/** What is wrong with a row of the suites table: each side has a harness, and nothing of the suite is pending on it. */
+function suiteProblems(row, harnesses) {
+  const [suite] = quoted(row.Suite);
+  const letters = row.Harness.split('<br>');
+  return row.Side.split('<br>').flatMap((side, index) => {
+    const harness = harnesses.get(letters[index]);
+    if (!harness) return [`no harness ${letters[index]}`];
+    if (!suitesFor(side).some(({ path }) => path === suite)) return [`${suite} does not run on the ${side} side`];
+    return [
+      ...fileProblems(`${harness.File} > ${harness['Name of a test']}`),
+      ...pendingCases(pendingLists, side, suite).map(name => `${suite} > ${name} is pending on the ${side} side`),
+    ];
   });
 }
 
-test('red: a file that is not there, and a name its file does not hold', () => {
-  assert.deepEqual(problems('`scripts/agent-ui-absent.test.mjs` > "anything"'), ['scripts/agent-ui-absent.test.mjs']);
+function problemsOf(row, harnesses) {
+  if ('Harness' in row) return suiteProblems(row, harnesses);
+  return (row['Proved by'] ?? row.Test).split('<br>').flatMap(citation => citationProblems(citation));
+}
+
+test('LANDED is sorted and names each ticket once', () => {
+  assert.deepEqual(LANDED, [...new Set(LANDED)].sort());
+});
+
+test('every test that a row of landed tickets names is there', t => {
+  const wrong = [];
+  const unused = new Set(Object.keys(EXCEPTIONS));
+  let checked = 0;
+  let waiting = 0;
+  for (const document of DOCUMENTS) {
+    const all = rowsOf(read(`docs/design/agent-ui/${document}`));
+    const harnesses = new Map(all.filter(row => 'Name of a test' in row).map(row => [row.Harness, row]));
+    const rows = all.filter(row => 'Ticket' in row);
+    assert.ok(rows.length > 0, `${document} has rows with a ticket`);
+    for (const row of rows) {
+      const tickets = ticketsOf(row);
+      assert.ok(tickets.length > 0, `${document} ${row.Id} names a ticket`);
+      if (!tickets.every(ticket => LANDED.includes(ticket))) { waiting += 1; continue; }
+      checked += 1;
+      const problems = problemsOf(row, harnesses);
+      const key = `${row.Id} ${tickets.join(' ')}`;
+      if (problems.length > 0 && key in EXCEPTIONS) unused.delete(key);
+      else wrong.push(...problems.map(problem => `${document} ${key}: ${problem}`));
+    }
+  }
+  t.diagnostic(`${checked} rows checked, ${waiting} rows still waiting for a ticket`);
+  assert.deepEqual(wrong, []);
+  assert.deepEqual([...unused], [], 'an exception whose row is right, or gone, is removed');
+});
+
+test('red: a file that is not there, and a name its own file does not hold', () => {
+  assert.deepEqual(citationProblems('`scripts/agent-ui-absent.test.mjs` > "anything"'), ['no file scripts/agent-ui-absent.test.mjs']);
   const name = ['a name', 'nobody wrote'].join(' ');
-  assert.deepEqual(problems(`\`scripts/agent-ui-vendor.test.mjs\` > "${name}"`), [name]);
+  assert.deepEqual(citationProblems(`\`scripts/agent-ui-vendor.test.mjs\` > "${name}"`), [`no test "${name}" in scripts/agent-ui-vendor.test.mjs`]);
+  // The name is real, but in the file cited before it.
+  const real = 'one changed byte in a vendored file is reported';
+  assert.deepEqual(citationProblems(`\`scripts/agent-ui-vendor.test.mjs\` > "${real}"; \`scripts/agent-ui-size.mjs\` > "${real}"`), [`no test "${real}" in scripts/agent-ui-size.mjs`]);
+  assert.deepEqual(citationProblems('to be decided'), ['names no test: to be decided']);
+});
+
+test('red: an official case that is not there, is pending, or has no harness yet', () => {
+  const stream = 'unknown-event-dropped';
+  assert.deepEqual(citationProblems(`stream \`${stream}\``, { reader: {} }), []);
+  assert.deepEqual(citationProblems(`streams \`${stream}\`, \`no-such-stream\``, { reader: {} }), [`no case no-such-stream that runs in ${STREAMS}`]);
+  assert.deepEqual(citationProblems(`stream \`${stream}\``, { reader: { 'FORMA-1': { [STREAMS]: [stream] } } }), [`${STREAMS} > ${stream} is pending, or its harness has no pending list yet`]);
+  assert.deepEqual(citationProblems(`stream \`${stream}\``, {}), [`${STREAMS} > ${stream} is pending, or its harness has no pending list yet`]);
+  const upstream = 'upstream `expressions.yaml` > `test_expr_error_max_depth_nested_interpolations`';
+  assert.deepEqual(citationProblems(upstream, { engine: {} }), []);
 });
