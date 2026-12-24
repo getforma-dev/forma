@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::evaluator::{words, Compiler, Place, Schemas};
 use crate::generated::check::{check, Issue, Kind};
 use crate::generated::schema::{CATALOG_DEFINITION, SCHEMA};
-use crate::pointer::{is_prototype_key, join};
+use crate::pointer::{is_prototype_key, join, past_limit};
 use crate::types::{
     ErrorCode, FunctionDefinitionAllowedCallers, FunctionDefinitionReturnType, Metadata,
 };
@@ -117,7 +117,9 @@ impl Catalog {
     /// The first thing in the document that breaks the standard's rules for catalogs, or that a value
     /// could not be held to: an unknown reference, keyword or format.
     pub fn from_json(document: &Value) -> Result<Self, CatalogError> {
-        shallow(document, &mut String::new(), 0)?;
+        if let Some(limit) = past_limit(document, MAX_DEPTH) {
+            return Err(CatalogError::new(&limit.path, limit.says));
+        }
         conforms(document)?;
         version(document)?;
 
@@ -210,32 +212,6 @@ fn named(name: &str, path: &str) -> Result<(), CatalogError> {
 fn entries<'a>(document: &'a Value, group: &str) -> impl Iterator<Item = (&'a String, &'a Value)> {
     let group = document.get(group).and_then(Value::as_object);
     group.into_iter().flatten()
-}
-
-fn shallow(value: &Value, path: &mut String, depth: usize) -> Result<(), CatalogError> {
-    if depth > MAX_DEPTH {
-        return Err(CatalogError::new(
-            path,
-            format!("is nested deeper than {MAX_DEPTH}"),
-        ));
-    }
-    let length = path.len();
-    let mut inside = |name: &str, child: &Value| {
-        crate::pointer::push(path, name);
-        let found = shallow(child, path, depth + 1);
-        path.truncate(length);
-        found
-    };
-    match value {
-        Value::Array(items) => items
-            .iter()
-            .enumerate()
-            .try_for_each(|(index, item)| inside(&index.to_string(), item)),
-        Value::Object(object) => object
-            .iter()
-            .try_for_each(|(name, child)| inside(name, child)),
-        _ => Ok(()),
-    }
 }
 
 /// The rules of `catalog_definition.json` that the generated table holds.

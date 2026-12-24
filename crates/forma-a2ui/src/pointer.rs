@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use serde_json::Value;
+
 /// Names JavaScript objects inherit. As a path segment, a data key or an id they are refused.
 const PROTOTYPE_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
 
@@ -66,6 +68,57 @@ fn segments(text: &str) -> Result<Vec<String>, PointerError> {
             Ok(name)
         })
         .collect()
+}
+
+/// The longest path to a value, in bytes. Every problem, call and reference holds a copy of its path.
+pub(crate) const MAX_PATH: usize = 1_024;
+
+/// The first place in a value that is past one of the two limits every walk relies on.
+#[derive(Debug)]
+pub(crate) struct Limit {
+    /// Where. For a path that is too long, the value around it.
+    pub(crate) path: String,
+    /// The value is nested too deep, not its path too long.
+    pub(crate) deep: bool,
+    pub(crate) says: String,
+}
+
+/// Finds a value nested deeper than `most` levels, or with a path longer than [`MAX_PATH`].
+pub(crate) fn past_limit(value: &Value, most: usize) -> Option<Limit> {
+    first_past(value, most, &mut String::new(), 0)
+}
+
+fn first_past(value: &Value, most: usize, path: &mut String, depth: usize) -> Option<Limit> {
+    if depth > most {
+        return Some(Limit {
+            path: path.clone(),
+            deep: true,
+            says: format!("is nested deeper than {most}"),
+        });
+    }
+    let length = path.len();
+    let mut inside = |name: &str, child: &Value| {
+        push(path, name);
+        let found = if path.len() > MAX_PATH {
+            Some(Limit {
+                path: path.get(..length).unwrap_or_default().to_owned(),
+                deep: false,
+                says: format!("holds a value whose path is longer than {MAX_PATH} bytes"),
+            })
+        } else {
+            first_past(child, most, path, depth + 1)
+        };
+        path.truncate(length);
+        found
+    };
+    match value {
+        Value::Array(items) => {
+            let mut items = items.iter().enumerate();
+            items.find_map(|(index, item)| inside(&index.to_string(), item))
+        }
+        Value::Object(object) => object.iter().find_map(|(name, child)| inside(name, child)),
+        _ => None,
+    }
 }
 
 /// Adds one segment to a path, escaped.

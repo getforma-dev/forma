@@ -7,18 +7,20 @@
 
 mod compile;
 mod format;
+mod pattern;
 
 pub(crate) use compile::{Compiler, Place};
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
-use regex_lite::Regex;
 use serde_json::{Map, Value};
 
 use crate::generated::check::{self as table, JsonType, Kind};
 use crate::generated::schema::{CHILD, CHILD_LIST, SCHEMA};
 use crate::pointer;
 use format::Format;
+use pattern::Pattern;
 
 /// How many problems one check collects. More would not help the reader of a report, and a hostile
 /// value could hold a million.
@@ -26,6 +28,12 @@ pub(crate) const MAX_PROBLEMS: usize = 100;
 
 /// How many schemas may be open inside each other during a check. The real catalogs reach 5.
 const MAX_OPEN: usize = 200;
+
+/// How much of a list or a pattern a problem repeats, in bytes. The Basic Catalog's icon names fit.
+const MAX_LISTED: usize = 2_000;
+
+/// How many bytes of text are read in about the time of one visit to a schema.
+const BYTES_A_STEP: usize = 16;
 
 /// What is said of a property nothing describes.
 const NOT_DESCRIBED: &str = "is not a property of it";
@@ -120,6 +128,49 @@ struct Condition {
     otherwise: Option<usize>,
 }
 
+/// The values of an `enum` or a `const`.
+#[derive(Debug, Clone)]
+struct Allowed {
+    values: Vec<Value>,
+    /// The steps to compare a value with all of them.
+    cost: usize,
+    /// What any other value is told.
+    says: String,
+}
+
+impl Allowed {
+    fn new(values: Vec<Value>) -> Self {
+        let mut listed = String::new();
+        let (mut left, mut size) = (values.len(), 0);
+        for value in &values {
+            let value = value.to_string();
+            size += value.len();
+            if size <= MAX_LISTED {
+                if !listed.is_empty() {
+                    listed.push_str(", ");
+                }
+                listed.push_str(&value);
+                left -= 1;
+            }
+        }
+        let one_of = if values.len() == 1 { "" } else { "one of " };
+        Self {
+            // Few values are compared beyond their first bytes.
+            cost: 1 + size / 128,
+            says: match left {
+                0 => format!("must be {one_of}{listed}"),
+                _ if listed.is_empty() => "must be a value its catalog lists".to_owned(),
+                _ => format!("must be {one_of}{listed} and {left} more"),
+            },
+            values,
+        }
+    }
+
+    fn holds(&self, value: &Value) -> bool {
+        self.values.iter().any(|one| same(one, value))
+    }
+}
+
 /// One schema. A value must satisfy every field that is set. A number is the place of another schema.
 #[derive(Debug, Clone)]
 struct Node {
@@ -127,14 +178,14 @@ struct Node {
     kinds: Kinds,
     /// The types a value can have and still pass, counting what the schema refers to and combines.
     admits: Kinds,
-    allowed: Option<Vec<Value>>,
+    allowed: Option<Allowed>,
     minimum: Option<f64>,
     maximum: Option<f64>,
     above: Option<f64>,
     below: Option<f64>,
     min_length: usize,
     max_length: Option<usize>,
-    pattern: Option<Regex>,
+    pattern: Option<Pattern>,
     format: Option<Format>,
     items: Option<usize>,
     min_items: usize,
@@ -276,18 +327,23 @@ pub(crate) struct Outcome {
     pub(crate) references: Vec<Reference>,
 }
 
-/// The work left for a check. A schema can ask for far more of it than the value is long.
+/// The work left for a check, `None` when it asked for more. A schema can ask for far more of it
+/// than the value is long, so whatever grows with the catalog or the value is paid for first.
 #[derive(Debug)]
-pub(crate) struct Steps(pub(crate) usize);
+pub(crate) struct Steps(Option<usize>);
 
 impl Steps {
+    pub(crate) fn new(steps: usize) -> Self {
+        Self(Some(steps))
+    }
+
     fn spend(&mut self, steps: usize) -> bool {
-        self.0 = self.0.saturating_sub(steps);
-        self.0 > 0
+        self.0 = self.0.and_then(|left| left.checked_sub(steps));
+        self.0.is_some()
     }
 
     pub(crate) fn exhausted(&self) -> bool {
-        self.0 == 0
+        self.0.is_none()
     }
 }
 
@@ -316,7 +372,7 @@ impl Schemas {
         let described = run.visit(at, value, &mut issues);
         if let Value::Object(object) = value {
             for (name, _) in described.missing_from(object, envelope) {
-                run.report(&mut issues, Some(name), NOT_DESCRIBED);
+                run.report(&mut issues, Some(name), format_args!("{NOT_DESCRIBED}"));
             }
         }
         let written = issues.kept.into_iter().map(|issue| Finding {
@@ -341,12 +397,13 @@ struct Run<'a, 's> {
 }
 
 impl<'a> Run<'a, '_> {
-    fn report(&self, issues: &mut Issues<'a>, name: Option<&'a str>, says: impl Into<String>) {
+    /// Writes the sentence only when it is kept.
+    fn report(&self, issues: &mut Issues<'a>, name: Option<&'a str>, says: fmt::Arguments<'_>) {
         issues.found = true;
         if issues.kept.len() < MAX_PROBLEMS {
             let mut at = self.path.clone();
             at.extend(name.map(Segment::Name));
-            let says = says.into();
+            let says = says.to_string();
             issues.kept.push(Issue {
                 at,
                 inside: String::new(),
@@ -374,7 +431,7 @@ impl<'a> Run<'a, '_> {
             return Described::Every;
         };
         if self.open == MAX_OPEN {
-            self.steps.0 = 0;
+            self.steps.0 = None;
         }
         if !self.steps.spend(1) {
             return Described::Every;
@@ -387,16 +444,20 @@ impl<'a> Run<'a, '_> {
 
     fn node(&mut self, node: &'a Node, value: &'a Value, issues: &mut Issues<'a>) -> Described<'a> {
         if node.never {
-            self.report(issues, None, "is not allowed");
+            self.report(issues, None, format_args!("is not allowed"));
             return Described::Every;
         }
         if !node.kinds.admit(value) {
-            self.report(issues, None, format!("must be {}", node.kinds.words()));
+            let says = node.kinds.words();
+            self.report(issues, None, format_args!("must be {says}"));
             return Described::Every;
         }
         if let Some(allowed) = &node.allowed {
-            if !allowed.iter().any(|one| same(one, value)) {
-                self.report(issues, None, one_of(allowed));
+            if !self.steps.spend(allowed.cost) {
+                return Described::Every;
+            }
+            if !allowed.holds(value) {
+                self.report(issues, None, format_args!("{}", allowed.says));
                 return Described::Every;
             }
         }
@@ -426,7 +487,11 @@ impl<'a> Run<'a, '_> {
             .not
             .is_some_and(|not| self.passes(not, value).is_some())
         {
-            self.report(issues, None, "is a value the catalog rules out");
+            self.report(
+                issues,
+                None,
+                format_args!("is a value the catalog rules out"),
+            );
         }
         if let Some(condition) = node.condition {
             let next = match self.passes(condition.test, value) {
@@ -448,43 +513,48 @@ impl<'a> Run<'a, '_> {
 
     fn number(&self, node: &Node, number: f64, issues: &mut Issues<'a>) {
         if let Some(minimum) = node.minimum.filter(|minimum| number < *minimum) {
-            self.report(issues, None, format!("must be {minimum} or more"));
+            self.report(issues, None, format_args!("must be {minimum} or more"));
         }
         if let Some(maximum) = node.maximum.filter(|maximum| number > *maximum) {
-            self.report(issues, None, format!("must be {maximum} or less"));
+            self.report(issues, None, format_args!("must be {maximum} or less"));
         }
         if let Some(above) = node.above.filter(|above| number <= *above) {
-            self.report(issues, None, format!("must be more than {above}"));
+            self.report(issues, None, format_args!("must be more than {above}"));
         }
         if let Some(below) = node.below.filter(|below| number >= *below) {
-            self.report(issues, None, format!("must be less than {below}"));
+            self.report(issues, None, format_args!("must be less than {below}"));
         }
     }
 
     fn text(&mut self, node: &Node, text: &str, issues: &mut Issues<'a>) {
-        if node.min_length > 0 || node.max_length.is_some() {
-            self.steps.spend(text.len());
+        let read = 1 + text.len() / BYTES_A_STEP;
+        if (node.min_length > 0 || node.max_length.is_some()) && self.steps.spend(read) {
             let length = text.chars().count();
             if length < node.min_length {
-                let says = format!("must have {} characters or more", node.min_length);
-                self.report(issues, None, says);
+                let least = node.min_length;
+                self.report(
+                    issues,
+                    None,
+                    format_args!("must have {least} characters or more"),
+                );
             }
             if let Some(most) = node.max_length.filter(|most| length > *most) {
                 self.report(
                     issues,
                     None,
-                    format!("must have {most} characters or fewer"),
+                    format_args!("must have {most} characters or fewer"),
                 );
             }
         }
         if let Some(pattern) = &node.pattern {
-            // The time to match grows with the text, so it is paid for before it is spent.
-            if self.steps.spend(text.len()) && !pattern.is_match(text) {
-                self.report(issues, None, format!("must match {pattern}"));
+            if self.steps.spend(pattern.cost(text)) && !pattern.matches(text) {
+                self.report(issues, None, format_args!("{}", pattern.says));
             }
         }
-        if let Some(format) = node.format.filter(|format| !format.admits(text)) {
-            self.report(issues, None, format!("must be {}", format.words()));
+        if let Some(format) = node.format {
+            if self.steps.spend(read) && !format.admits(text) {
+                self.report(issues, None, format_args!("must be {}", format.words()));
+            }
         }
     }
 
@@ -493,11 +563,15 @@ impl<'a> Run<'a, '_> {
             self.report(
                 issues,
                 None,
-                format!("must have {} items or more", node.min_items),
+                format_args!("must have {} items or more", node.min_items),
             );
         }
         if let Some(most) = node.max_items.filter(|most| items.len() > *most) {
-            self.report(issues, None, format!("must have {most} items or fewer"));
+            self.report(
+                issues,
+                None,
+                format_args!("must have {most} items or fewer"),
+            );
         }
         if let Some(at) = node.items {
             for (index, item) in items.iter().enumerate() {
@@ -513,10 +587,12 @@ impl<'a> Run<'a, '_> {
         described: &mut Described<'a>,
         issues: &mut Issues<'a>,
     ) {
-        self.steps.spend(object.len());
+        if !self.steps.spend(object.len() + node.required.len()) {
+            return;
+        }
         for name in &node.required {
             if !object.contains_key(name) {
-                self.report(issues, Some(name), "is required");
+                self.report(issues, Some(name), format_args!("is required"));
             }
         }
         // The envelope belongs to the object at the root, not to what is inside it.
@@ -549,7 +625,7 @@ impl<'a> Run<'a, '_> {
     fn other(&mut self, rule: Others, name: &'a str, child: &'a Value, issues: &mut Issues<'a>) {
         match rule {
             Others::Open => {}
-            Others::Closed => self.report(issues, Some(name), NOT_DESCRIBED),
+            Others::Closed => self.report(issues, Some(name), format_args!("{NOT_DESCRIBED}")),
             Others::Each(at) => self.inside(Segment::Name(name), at, child, issues),
         }
     }
@@ -576,45 +652,43 @@ impl<'a> Run<'a, '_> {
         issues: &mut Issues<'a>,
     ) -> Described<'a> {
         let mut described = Described::none();
-        let mut failed = Vec::new();
-        let mut passed = 0;
+        // Of the members that fail, only the issues of the nearest are kept: there may be thousands.
+        let mut nearest = Issues::default();
+        let (mut passed, mut admitted, mut fitting) = (0, 0, 0);
         for member in members {
             let held = self.references.len();
             let mut own = Issues::default();
             let found = self.visit(*member, value, &mut own);
-            if own.found {
-                self.references.truncate(held);
-                failed.push((*member, own));
-            } else {
+            if !own.found {
                 passed += 1;
                 described.join(found);
+                continue;
+            }
+            self.references.truncate(held);
+            if passed > 0 || !self.admits(*member).admit(value) {
+                continue;
+            }
+            admitted += 1;
+            let fits = self.fits(*member, value);
+            fitting += usize::from(fits);
+            if admitted == 1 || (fits && fitting == 1) {
+                nearest = own;
             }
         }
-        if passed == 0 {
-            failed.retain(|(member, _)| self.admits(*member).admit(value));
-            if failed.is_empty() {
-                let kinds = members.iter().map(|member| self.admits(*member));
-                let words = kinds.fold(Kinds::NONE, Kinds::or).words();
-                self.report(issues, None, format!("must be {words}"));
-                return described;
-            }
-            if failed.len() > 1 {
-                failed.retain(|(member, _)| self.fits(*member, value));
-            }
-            match <[_; 1]>::try_from(failed) {
-                Ok([(_, own)]) => {
-                    let room = MAX_PROBLEMS.saturating_sub(issues.kept.len());
-                    issues.found = true;
-                    issues.kept.extend(own.kept.into_iter().take(room));
-                }
-                Err(_) => self.report(issues, None, "matches none of the forms the catalog allows"),
-            }
-        } else if one && passed > 1 {
-            self.report(
-                issues,
-                None,
-                "matches more than one form where the catalog allows one",
-            );
+        if passed > 1 && one {
+            let says = "matches more than one form where the catalog allows one";
+            self.report(issues, None, format_args!("{says}"));
+        } else if passed == 0 && admitted == 0 {
+            let kinds = members.iter().map(|member| self.admits(*member));
+            let words = kinds.fold(Kinds::NONE, Kinds::or).words();
+            self.report(issues, None, format_args!("must be {words}"));
+        } else if passed == 0 && (admitted == 1 || fitting == 1) {
+            let room = MAX_PROBLEMS.saturating_sub(issues.kept.len());
+            issues.found = true;
+            issues.kept.extend(nearest.kept.into_iter().take(room));
+        } else if passed == 0 {
+            let says = "matches none of the forms the catalog allows";
+            self.report(issues, None, format_args!("{says}"));
         }
         described
     }
@@ -625,18 +699,26 @@ impl<'a> Run<'a, '_> {
 
     /// Whether the required and the constant properties of a schema say that an object is meant for it.
     /// Schemas nest only so deep in place, which the compiler holds, so this ends.
-    fn fits(&self, at: usize, value: &Value) -> bool {
+    fn fits(&mut self, at: usize, value: &Value) -> bool {
         let Some(node) = self.nodes.get(at) else {
             return true;
         };
+        if !self
+            .steps
+            .spend(1 + node.required.len() + node.properties.len())
+        {
+            return true;
+        }
         let Value::Object(object) = value else {
             return node.admits.admit(value);
         };
         node.required.iter().all(|name| object.contains_key(name))
             && node.properties.iter().all(|(name, at)| {
-                let constant = self.nodes.get(*at).and_then(|node| node.allowed.as_deref());
-                match (constant, object.get(name)) {
-                    (Some([constant]), Some(value)) => same(constant, value),
+                let allowed = self.nodes.get(*at).and_then(|node| node.allowed.as_ref());
+                match (allowed, object.get(name)) {
+                    (Some(allowed), Some(value)) if allowed.values.len() == 1 => {
+                        !self.steps.spend(allowed.cost) || allowed.holds(value)
+                    }
                     _ => true,
                 }
             })
@@ -649,11 +731,9 @@ impl<'a> Run<'a, '_> {
     }
 
     fn standard(&mut self, at: usize, value: &'a Value, issues: &mut Issues<'a>) -> Described<'a> {
-        self.steps.spend(match value {
-            Value::Array(items) => items.len(),
-            Value::Object(object) => object.len(),
-            _ => 0,
-        });
+        if !self.steps.spend(weight(value)) {
+            return Described::Every;
+        }
         let found = table::check(SCHEMA, at, value);
         // A component's own `id` is no reference to a child.
         let own_id = matches!(self.path.as_slice(), [Segment::Name("id")]);
@@ -680,30 +760,47 @@ impl<'a> Run<'a, '_> {
     }
 
     fn refer(&mut self, at: usize, value: &Value) {
-        let path = written(&self.path);
-        let mut add = |path: String, id: &Value, template: Option<&Value>| {
-            if let Value::String(id) = id {
-                self.references.push(Reference {
-                    path,
-                    component_id: id.clone(),
-                    template: template.and_then(Value::as_str).map(str::to_owned),
-                });
-            }
-        };
+        let path = || written(&self.path);
         match value {
-            _ if at == CHILD => add(path, value, None),
+            _ if at == CHILD => self.add(path(), value, None),
             Value::Array(ids) if at == CHILD_LIST => {
+                let list = path();
                 for (index, id) in ids.iter().enumerate() {
-                    add(format!("{path}/{index}"), id, None);
+                    self.add(format!("{list}/{index}"), id, None);
                 }
             }
             Value::Object(template) if at == CHILD_LIST => {
                 if let Some(id) = template.get("componentId") {
-                    add(format!("{path}/componentId"), id, template.get("path"));
+                    self.add(path() + "/componentId", id, template.get("path"));
                 }
             }
             _ => {}
         }
+    }
+
+    fn add(&mut self, path: String, id: &Value, template: Option<&Value>) {
+        let Value::String(id) = id else { return };
+        // Each reference holds a copy of the way to it.
+        if self.steps.spend(path.len() / BYTES_A_STEP) {
+            self.references.push(Reference {
+                path,
+                component_id: id.clone(),
+                template: template.and_then(Value::as_str).map(str::to_owned),
+            });
+        }
+    }
+}
+
+/// The steps the generated table may take over a value: one for each value in it, and its text.
+fn weight(value: &Value) -> usize {
+    1 + match value {
+        Value::String(text) => text.len() / BYTES_A_STEP,
+        Value::Array(items) => items.iter().map(weight).sum(),
+        Value::Object(object) => object
+            .iter()
+            .map(|(name, child)| name.len() / BYTES_A_STEP + weight(child))
+            .sum(),
+        _ => 0,
     }
 }
 
@@ -797,13 +894,5 @@ fn same(one: &Value, other: &Value) -> bool {
                     .all(|(name, one)| other.get(name).is_some_and(|other| same(one, other)))
         }
         _ => one == other,
-    }
-}
-
-fn one_of(allowed: &[Value]) -> String {
-    let words: Vec<String> = allowed.iter().map(Value::to_string).collect();
-    match words.as_slice() {
-        [only] => format!("must be {only}"),
-        _ => format!("must be one of {}", words.join(", ")),
     }
 }

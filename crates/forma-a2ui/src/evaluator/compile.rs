@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use regex_lite::RegexBuilder;
 use serde_json::{Map, Value};
 
 use super::format::Format;
-use super::{same, standard_kinds, Condition, Kinds, Node, Others, Schemas, Target};
+use super::pattern::Pattern;
+use super::{same, standard_kinds, Allowed, Condition, Kinds, Node, Others, Schemas, Target};
 use crate::catalog::{is_identifier, CatalogError, ENVELOPE_KEYS};
 use crate::generated::schema::place;
 use crate::pointer::join;
@@ -18,8 +18,8 @@ pub(crate) const MAX_SCHEMAS: usize = 10_000;
 /// More is a reference that leads back to itself, or a document made to exhaust the stack.
 const MAX_IN_PLACE: usize = 16;
 
-/// The most memory one compiled pattern may take.
-const MAX_PATTERN_BYTES: usize = 256 * 1024;
+/// The most memory all the compiled patterns of a catalog may take: a thousand small ones.
+const MAX_PATTERNS: usize = 4 * 1024 * 1024;
 
 /// The file the standard's common types are in, by the name catalogs use and by its own `$id`.
 const COMMON_TYPES: [&str; 2] = [
@@ -99,6 +99,8 @@ pub(crate) struct Compiler {
     /// Where each node came from, for an error found later.
     paths: Vec<String>,
     leaves: BTreeMap<String, usize>,
+    /// The memory left for compiled patterns.
+    pattern_bytes: usize,
 }
 
 type Compiled<T> = Result<T, CatalogError>;
@@ -112,6 +114,7 @@ impl Compiler {
             nodes: Vec::new(),
             paths: Vec::new(),
             leaves: BTreeMap::new(),
+            pattern_bytes: MAX_PATTERNS,
         };
         let leaves: Vec<_> = leaves.into_iter().collect();
         for (name, _) in &leaves {
@@ -182,7 +185,8 @@ impl Compiler {
         let rest = condition.into_iter().flatten().flatten().chain(node.not);
         let mut admits = node.kinds;
         if let Some(allowed) = &node.allowed {
-            admits = admits.and(allowed.iter().map(Kinds::of).fold(Kinds::NONE, Kinds::or));
+            let kinds = allowed.values.iter().map(Kinds::of);
+            admits = admits.and(kinds.fold(Kinds::NONE, Kinds::or));
         }
         if let Some(Target::Standard(target)) = node.reference {
             admits = admits.and(standard_kinds(target));
@@ -266,13 +270,17 @@ impl Compiler {
             "minItems" => node.min_items = count(value, at)?,
             "maxItems" => node.max_items = Some(count(value, at)?),
             "pattern" => {
-                let pattern = RegexBuilder::new(text(value, at)?)
-                    .size_limit(MAX_PATTERN_BYTES)
-                    .build();
                 // The engine never goes back in the text, so there is nothing it could do these with.
-                node.pattern = Some(pattern.map_err(|_| {
-                    CatalogError::new(at, "is not a pattern this loader can run: it has no look-around, back-reference or \\p class, and a size limit")
-                })?);
+                let pattern = Pattern::new(text(value, at)?).ok_or_else(|| {
+                    CatalogError::new(at, "is not a pattern this loader can run: it is read as RegExp reads it with the u flag, without look-around, back-reference or \\p class, and it has a size limit")
+                })?;
+                let left = self.pattern_bytes.checked_sub(pattern.size);
+                self.pattern_bytes = left.ok_or_else(|| {
+                    let says =
+                        format!("is past the {MAX_PATTERNS} bytes for the patterns of a catalog");
+                    CatalogError::new(at, says)
+                })?;
+                node.pattern = Some(pattern);
             }
             "format" => {
                 node.format =
@@ -371,9 +379,9 @@ impl Compiler {
 fn narrow(node: &mut Node, allowed: &[Value]) {
     let kept = |one: &&Value| {
         let earlier = node.allowed.as_ref();
-        earlier.is_none_or(|earlier| earlier.iter().any(|other| same(one, other)))
+        earlier.is_none_or(|earlier| earlier.values.iter().any(|other| same(one, other)))
     };
-    node.allowed = Some(allowed.iter().filter(kept).cloned().collect());
+    node.allowed = Some(Allowed::new(allowed.iter().filter(kept).cloned().collect()));
 }
 
 fn kinds(value: &Value, at: &str) -> Compiled<Kinds> {

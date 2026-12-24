@@ -13,15 +13,15 @@ use crate::catalog::{is_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS};
 use crate::evaluator::{about_a_name, words, Outcome, Reference, Steps, MAX_PROBLEMS};
 use crate::generated::check::{check, Issue};
 use crate::generated::schema::{AGENT_TO_RENDERER_MESSAGE, COMPONENT, FUNCTION_CALL, SCHEMA};
-use crate::pointer::{self, is_prototype_key, join, PointerError};
+use crate::pointer::{self, is_prototype_key, join, past_limit, Limit, PointerError, MAX_PATH};
 use crate::types::{ErrorCode, FunctionDefinitionAllowedCallers};
 
 /// How deep a message may nest, counted from the message itself: `a2ui_protocol.md`,
 /// `RECURSION_LIMIT_EXCEEDED`.
 pub(crate) const MAX_DEPTH: usize = 50;
 
-/// The work one check may take, in schemas visited and values read. 9,000 text fields with a call and a
-/// check each, 1.6 MB of JSON, take a fifth of it.
+/// The work one check may take. A visit to a schema is one step. 9,000 text fields with a call and a check
+/// each, 1.7 MB of JSON, take a quarter of it.
 const MAX_STEPS: usize = 2_000_000;
 
 const COMPONENT_ENVELOPE: [&str; 5] = [
@@ -151,8 +151,8 @@ pub fn check_message(message: &Value, scope: &Scope<'_>) -> Vec<Problem> {
         .and_then(|kind| message.get(kind))
         .unwrap_or(&Value::Null);
     let mut found = Found::about(body);
-    if let Some(path) = too_deep(message, &mut String::new(), 0) {
-        found.add_too_deep(of_body(&path, kind));
+    if let Some(limit) = past_limit(message, MAX_DEPTH) {
+        found.add_limit(of_body(&limit.path, kind), &limit);
         return found.problems;
     }
     for issue in check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message) {
@@ -162,10 +162,7 @@ pub fn check_message(message: &Value, scope: &Scope<'_>) -> Vec<Problem> {
         return found.problems;
     };
 
-    if is_prototype_key(&found.surface_id) {
-        let code = ErrorCode::ValidationFailed;
-        found.add(code, "/surfaceId".to_owned(), "is a prototype key");
-    }
+    found.id(body.get("surfaceId"), "/surfaceId");
     match kind {
         "createSurface" => {
             let scope = scope.inside(kind, body);
@@ -202,8 +199,8 @@ pub fn check_component(component: &Value, scope: &Scope<'_>) -> Vec<Problem> {
 #[must_use]
 pub fn check_call(call: &Value, scope: &Scope<'_>) -> Vec<Problem> {
     let mut found = Found::about(&Value::Null);
-    if let Some(path) = too_deep(call, &mut String::new(), 0) {
-        found.add_too_deep(&path);
+    if let Some(limit) = past_limit(call, MAX_DEPTH) {
+        found.add_limit(&limit.path, &limit);
         return found.problems;
     }
     if call.get("@call").is_none() {
@@ -224,12 +221,9 @@ impl Catalog {
 
 fn one_component(component: &Value, catalogs: Catalogs<'_>) -> Vec<Problem> {
     let mut found = Found::about(&Value::Null);
-    found.component_id = component
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    if let Some(path) = too_deep(component, &mut String::new(), 0) {
-        found.add_too_deep(&path);
+    found.component_id = short(component.get("id"));
+    if let Some(limit) = past_limit(component, MAX_DEPTH) {
+        found.add_limit(&limit.path, &limit);
         return found.problems;
     }
     found.table(COMPONENT, component, "");
@@ -238,7 +232,8 @@ fn one_component(component: &Value, catalogs: Catalogs<'_>) -> Vec<Problem> {
 }
 
 /// The components this one names as its children, found by the types its catalog gives its properties.
-/// Empty when the catalog does not have the component.
+/// Empty when the catalog does not have the component, and for a component that is refused because it is
+/// past a limit.
 #[must_use]
 pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference> {
     let named = component.get("@catalogId");
@@ -246,16 +241,20 @@ pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference> {
     let Some(catalog) = id.and_then(|id| scope.find(id)) else {
         return Vec::new();
     };
-    if too_deep(component, &mut String::new(), 0).is_some() {
+    if past_limit(component, MAX_DEPTH).is_some() {
         return Vec::new();
     }
     match scope.entry(named, component) {
         Some(entry) => {
-            let mut steps = Steps(MAX_STEPS);
-            catalog
-                .schemas
-                .run(entry.schema, component, &COMPONENT_ENVELOPE, &mut steps)
-                .references
+            let mut steps = Steps::new(MAX_STEPS);
+            let outcome =
+                catalog
+                    .schemas
+                    .run(entry.schema, component, &COMPONENT_ENVELOPE, &mut steps);
+            if steps.exhausted() {
+                return Vec::new();
+            }
+            outcome.references
         }
         None => Vec::new(),
     }
@@ -266,7 +265,7 @@ pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference> {
 #[must_use]
 pub fn nested_calls(component: &Value) -> Vec<(String, &Value)> {
     let mut calls = Vec::new();
-    if too_deep(component, &mut String::new(), 0).is_none() {
+    if past_limit(component, MAX_DEPTH).is_none() {
         walk(component, &mut String::new(), &mut |path, object, value| {
             if object.contains_key("@call") {
                 calls.push((path.to_owned(), value));
@@ -322,31 +321,6 @@ pub fn read_older_keys(message: &mut Value, scope: &Scope<'_>) {
     }
 }
 
-/// The path of the first value past the depth limit.
-fn too_deep(value: &Value, path: &mut String, depth: usize) -> Option<String> {
-    if depth > MAX_DEPTH {
-        return Some(path.clone());
-    }
-    let length = path.len();
-    let mut inside = |name: &str, child: &Value| {
-        if !child.is_object() && !child.is_array() && depth < MAX_DEPTH {
-            return None;
-        }
-        pointer::push(path, name);
-        let found = too_deep(child, path, depth + 1);
-        path.truncate(length);
-        found
-    };
-    match value {
-        Value::Array(items) => {
-            let mut items = items.iter().enumerate();
-            items.find_map(|(index, item)| inside(&index.to_string(), item))
-        }
-        Value::Object(object) => object.iter().find_map(|(name, child)| inside(name, child)),
-        _ => None,
-    }
-}
-
 /// Visits every object of a component or a call, but not the metadata, which belongs to extensions.
 fn walk<'a>(
     value: &'a Value,
@@ -374,6 +348,12 @@ fn walk<'a>(
         }
         _ => {}
     }
+}
+
+/// An id to repeat in every problem. One past the limit is a problem itself.
+fn short(id: Option<&Value>) -> Option<String> {
+    let id = id?.as_str()?;
+    (id.len() <= MAX_PATH).then(|| id.to_owned())
 }
 
 /// The standard's paths start at the body of a message. What is wrong outside it keeps its own path.
@@ -408,13 +388,12 @@ struct Found<'a> {
 
 impl<'a> Found<'a> {
     fn about(body: &'a Value) -> Self {
-        let surface_id = body.get("surfaceId").and_then(Value::as_str);
         Self {
             problems: Vec::new(),
-            surface_id: surface_id.unwrap_or_default().to_owned(),
+            surface_id: short(body.get("surfaceId")).unwrap_or_default(),
             component_id: None,
             body,
-            steps: Steps(MAX_STEPS),
+            steps: Steps::new(MAX_STEPS),
         }
     }
 
@@ -442,12 +421,33 @@ impl<'a> Found<'a> {
             .body
             .get("components")?
             .get(index.parse::<usize>().ok()?)?;
-        component.get("id")?.as_str().map(str::to_owned)
+        short(component.get("id"))
     }
 
-    fn add_too_deep(&mut self, path: &str) {
-        let says = format!("is nested deeper than {MAX_DEPTH}");
-        self.add(ErrorCode::RecursionLimitExceeded, path.to_owned(), says);
+    fn add_limit(&mut self, path: &str, limit: &Limit) {
+        let code = if limit.deep {
+            ErrorCode::RecursionLimitExceeded
+        } else {
+            ErrorCode::ValidationFailed
+        };
+        self.add(code, path.to_owned(), &limit.says);
+    }
+
+    /// Whether more checking would add nothing: the report is full, or the work is used up.
+    fn done(&self) -> bool {
+        self.problems.len() >= MAX_PROBLEMS || self.steps.exhausted()
+    }
+
+    /// What the table does not hold an id to.
+    fn id(&mut self, id: Option<&Value>, path: &str) {
+        let Some(Value::String(id)) = id else { return };
+        let code = ErrorCode::ValidationFailed;
+        if is_prototype_key(id) {
+            self.add(code, path.to_owned(), "is a prototype key");
+        } else if id.len() > MAX_PATH {
+            let says = format!("is longer than {MAX_PATH} bytes");
+            self.add(code, path.to_owned(), says);
+        }
     }
 
     fn add_pointer(&mut self, path: String, error: PointerError) {
@@ -470,48 +470,40 @@ impl<'a> Found<'a> {
 
     /// Adds what a catalog's schema found, and gives back the references.
     fn outcome(&mut self, outcome: Outcome, prefix: &str) -> Vec<Reference> {
-        for finding in outcome.issues {
-            let path = format!("{prefix}{}", finding.path);
-            self.add(code_of(&path, finding.names), path, finding.says);
-        }
         if self.steps.exhausted() {
             let says = "takes too much work to check";
             self.add(ErrorCode::RecursionLimitExceeded, prefix.to_owned(), says);
+            return Vec::new();
+        }
+        for finding in outcome.issues {
+            let path = format!("{prefix}{}", finding.path);
+            self.add(code_of(&path, finding.names), path, finding.says);
         }
         outcome.references
     }
 
     fn data(&mut self, value: Option<&Value>, at: &str) {
-        let mut keys = Vec::new();
-        if let Some(value) = value {
-            walk(value, &mut at.to_owned(), &mut |path, object, _| {
-                for name in object.keys().filter(|name| is_prototype_key(name)) {
-                    keys.push(join(path, name));
-                }
-            });
-        }
-        for path in keys {
-            self.add_pointer(path, PointerError::PrototypeKey);
-        }
+        let Some(value) = value else { return };
+        walk(value, &mut at.to_owned(), &mut |path, object, _| {
+            for name in object.keys().filter(|name| is_prototype_key(name)) {
+                self.add_pointer(join(path, name), PointerError::PrototypeKey);
+            }
+        });
     }
 
     fn components(&mut self, body: &Value, catalogs: Catalogs<'_>) {
         let components = body.get("components").and_then(Value::as_array);
         for (index, component) in components.into_iter().flatten().enumerate() {
+            if self.done() {
+                return;
+            }
             self.component(component, &format!("/components/{index}"), catalogs);
         }
     }
 
     /// Holds a component to its catalog. The envelope has been held to the table before.
     fn component(&mut self, component: &Value, prefix: &str, catalogs: Catalogs<'_>) {
-        if component
-            .get("id")
-            .and_then(Value::as_str)
-            .is_some_and(is_prototype_key)
-        {
-            let says = "is a prototype key";
-            self.add(ErrorCode::ValidationFailed, format!("{prefix}/id"), says);
-        }
+        self.id(component.get("id"), &format!("{prefix}/id"));
         self.dynamic(component, prefix, catalogs);
 
         let named = component.get("@catalogId");
@@ -561,24 +553,19 @@ impl<'a> Found<'a> {
 
     /// Holds every call and every binding inside a value to the rules it can be judged by before it runs.
     fn dynamic(&mut self, value: &Value, prefix: &str, catalogs: Catalogs<'_>) {
-        let mut calls = Vec::new();
-        let mut bindings = Vec::new();
         walk(value, &mut String::new(), &mut |path, object, whole| {
+            if self.done() {
+                return;
+            }
             if object.contains_key("@call") {
-                calls.push((path.to_owned(), object, whole));
+                self.call(object, whole, &format!("{prefix}{path}"), catalogs);
             }
             if let Some(Value::String(bound)) = object.get("@path") {
-                bindings.push((path.to_owned(), bound));
+                if let Err(error) = pointer::check_binding(bound) {
+                    self.add_pointer(format!("{prefix}{path}/@path"), error);
+                }
             }
         });
-        for (path, call, whole) in calls {
-            self.call(call, whole, &format!("{prefix}{path}"), catalogs);
-        }
-        for (path, bound) in bindings {
-            if let Err(error) = pointer::check_binding(bound) {
-                self.add_pointer(format!("{prefix}{path}/@path"), error);
-            }
-        }
     }
 
     fn call(
