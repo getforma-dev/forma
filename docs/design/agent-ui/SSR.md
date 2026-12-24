@@ -94,7 +94,7 @@ The page compares the language, the time zone and the media list with its own: t
 | Functions | On the server | Why |
 |---|---|---|
 | `required`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString` | Computed | The answer depends on the arguments alone |
-| `regex` | Computed, by a port of `basic/regex.ts`. That file asks the browser's `RegExp` whether one character is in a class, so the port needs the same Unicode tables. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
+| `regex` | Computed, by a port of `basic/regex.ts`, whose check `src/regex.rs` has already. That file asks the browser's `RegExp` whether one character is in a class, so the port needs the same Unicode tables. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
 | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` | **Late** | They ask `Intl`, and its answer depends on the language data of each browser |
 | A function of an application's own catalog | **Late** | It is JavaScript |
 | `openUrl` | Fails on both sides while drawing: it needs a gesture (S) | |

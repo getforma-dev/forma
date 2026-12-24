@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D35, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D39, each with its reason.
 
 ## 1. Rules for builders
 
@@ -640,7 +640,24 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
-**`regex` does not match with the browser's `RegExp`.** The standard's safety check, as it was until 2026-12-23, lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class. The check is stricter since A2UI `c2e13e5a`, and refuses both examples. Ours is still the older one ([PROFILE.md](PROFILE.md), "Functions and expressions"). Such a pattern takes no longer here than any other, so nothing is unsafe, but a renderer that follows the newer text refuses it.
+**`regex` does not match with the browser's `RegExp`.** `basic/regex.ts` parses the dialect, applies the standard's safety check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class. The check is that of A2UI `c2e13e5a`. It bounds an estimate of the work, and the matcher bounds the work itself (D39).
+
+**D39. The safety check of `regex` is upstream's, and our matcher stays.** The text gives most numbers of the check and leaves the work budget to each implementation. Ours is that of upstream's `@a2ui/web_core`: 4 × 4,096² steps, by the same estimate. So an agent gets one answer from both. If we count otherwise, some patterns are refused here and drawn there.
+
+- **Page and server.** `basic/regex.ts` and `forma-a2ui`'s `check_pattern` (`src/regex.rs`) give the same answers. `packages/a2ui/tests/fixtures/regex.json` has the patterns of the text, and pairs just inside and just outside each rule. 25,000 generated patterns are compared with what `@a2ui/web_core` 0.19.1 said (`scripts/a2ui-upstream-verdicts.mjs`). One difference is known: V8 takes a count over 2,147,483,647 as that number, so only the page takes `a{2147483648,2147483647}`.
+- **Where the server asks.** The model kit does, for each pattern that a model writes into a `regex` call of a component. It sends a refused one back with `EXPRESSION_ERROR`. `Validator` and `check_message` let it pass, because a page takes such a message, and then only the rule with the call fails. A pattern inside a `${...}` template, or one that is bound, is checked only on the page.
+- **Where the text decides otherwise than upstream's package**, we follow the text. The package refuses all of these with `UNSUPPORTED_SYNTAX`:
+
+| Pattern | The words of the text that allow it |
+|---|---|
+| `[]`, `[^]`, `[a&&b]`, `[+--]`, `[(?<[]` | "a portable subset of ECMAScript `Pattern` syntax, evaluated in Unicode mode (`u`)"; "character classes with ranges and negation". None is in the list of what is not allowed |
+| `\ud83d\ude00`, `\ud83d` | "`\uHHHH`" |
+| `\u{d83d}` | "`\u{H...}`" |
+| `a{65536}` | "the quantifiers `* + ? {n} {n,} {n,m}`", without a largest count |
+
+- One word differs, and no verdict: where a choice is repeated zero times inside a repeat that is refused, the package says `OVERLAPPING_ALTERNATION` and we say `NESTED_QUANTIFIER`. Rule 3 multiplies the branches "across enclosing repeat bounds", and that bound is 0.
+- **The browser does not get the match.** The check estimates the work of an engine that goes back, and an estimate is no bound. Ours never goes back: it takes one character of the value at a time, for all starting places at once. So its time is bounded for every pattern that passes, and is under a millisecond for each of the dearest that a search has found, against 4,096 characters. Leaving the match to `RegExp` would save about 420 bytes.
+- The check costs the page 1,266 bytes gzip more than the older one.
 
 **`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
 
@@ -1158,6 +1175,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
 | `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the rest of what a page declares and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
+| `src/regex.rs` | `check_pattern`: the dialect and the safety check of `regex`, as `basic/regex.ts` has them (D39) | FORMA-573 |
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
@@ -1376,7 +1394,7 @@ What `Validator` gives for a refused message:
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
-| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `typed`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
+| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `typed`, `diff`, `action`, `capabilities`, `regex` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
@@ -1518,7 +1536,7 @@ This is the options paper that FORMA-493 asks for when the ceiling is crossed. *
 | 1. A report says its code and its place, without a sentence | 1,727 | The agent and the application are not told what was wrong. 69 official cases pass only on a development build |
 | 2. One checker for both packages | 830 | The independence of section 2: `@getforma/a2ui` depends on `@getforma/ag-ui`, or both on a third package |
 | 3. Only the renderer holds the cap on drawn nodes | 816 | A surface that is too large is cut off at 10,000 nodes instead of refused whole, and page and server no longer give one verdict. AS-3 and [SECURITY.md](SECURITY.md) section 6 change |
-| 4. The browser's `RegExp` matches after the standard's safety check | 418 | The bound on time. Patterns that pass the check can hold the page without end (A21, AS-20) |
+| 4. The browser's `RegExp` matches after the standard's safety check | 418 | The bound on time, which the check alone does not give (A21, AS-20, D39) |
 | 5. The sentences of failed runs and of calls written wrongly, only in development | 611 | In production nobody can read which event or which argument was wrong |
 | **All five, measured together** | **4,330** | The page still ends at 52,500 to 53,400 |
 

@@ -9,6 +9,7 @@
 - `check_message`, `check_component` and `check_call`: every reason a page would refuse a message, with the standard's code, a JSON Pointer and the component id. `references`, `nested_calls` and `read_older_keys` beside them.
 - The generated check table is `forma_a2ui::table`.
 - `Validator`: holds each surface of a page and checks every message against it before it is sent, with `ValidationConfig` and `complete` for the end of a run. `refusal_of` makes one report of several problems.
+- `check_pattern`: whether a page runs a pattern of the `regex` function, by the standard's dialect and safety check. The model kit asks it about each pattern that a model writes, and sends a refused one back.
 - `Surface`: components with their actions, and data, checked while they are added and written as one `createSurface`.
 - `diff`: the least that takes a page from one surface to the next, or a full paint. Its messages are applied to the old surface before it gives them back.
 - `IssuedActions`, `decode_action` and `take_once`: only an action that a surface of this thread offers now is taken, with the context it was offered with, and held to what the catalog declares in `dev_getforma_actions`.
