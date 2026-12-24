@@ -4,7 +4,7 @@ One corpus for two validators: the engine of `@getforma/a2ui` in the browser, an
 
 | File | What it is | Who writes it |
 |---|---|---|
-| `cases.json`, `tree.json`, `data.json`, `reports.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, and on the place a report names | People |
+| `cases.json`, `tree.json`, `data.json`, `reports.json`, `extensions.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, on the place a report names, and on metadata and the older names of a component's envelope | People |
 | `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
 
 ## A file of cases
@@ -17,6 +17,7 @@ Each case starts with no surface and all of these catalogs. Its `messages` come 
 | `forma`, `permissive`, `strict` | One verdict for each message, with that preset. `null` is taken. Otherwise it is the error that the message is refused with |
 | `code` | The standard's error code |
 | `path` | The place, from the body of the message's operation. When several things are wrong with a component, it is the place that holds them all. Absent when the place is open |
+| `olderKeys` | `true` when a message has an older name. The engine reads those itself. `Validator` does not, because our server never sends one: a server that passes on another agent's message calls `read_older_keys` first, and then the verdicts are these |
 | `complete` | With Forma's settings, after the last message: the components that the end of the run reports, each with `INTEGRITY_ERROR` |
 
 A message that is refused changes nothing, so the next one meets the surface of before.

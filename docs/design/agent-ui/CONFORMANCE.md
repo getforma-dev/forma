@@ -149,6 +149,9 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
 - Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
 - A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
+- Two cases of `multi_catalog.yaml` name a catalog `basic` that they do not declare. It is the Basic Catalog.
+- `initial_state_validation.json` refuses a component with the older bare `metadata`, and `message_processor_v1_0.yaml` reads one. Both hold: the harness asks the table about the message as it was sent, and the processor takes it.
+- `null` for a member of a component that is expected means that it is not there.
 - Each message of a `validate` case goes through `checkMessage` before the processor gets it, and the processor must refuse it with the same code, place and sentence.
 - A `from_json` case judges a component by one catalog alone. A call into another catalog is for that one to judge, so the harness puts a catalog in its place that takes any arguments.
 - A `select_catalog` case is about whose component it is, and its components leave settings out. So the harness gives every catalog of the case that type, with any settings.

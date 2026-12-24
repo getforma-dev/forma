@@ -30,9 +30,6 @@ beforeAll(() => { for (const [name, config] of Object.entries(PRESETS)) ours[nam
 
 const componentsOf = (message: Fields): Fields[] => [message.createSurface, message.updateComponents].flatMap(body => (isFields(body) && Array.isArray(body.components) ? body.components.filter(isFields) : []));
 
-/** FORMA-480 reads the older keys without "@" as upstream does. Then no message needs this any more, and the last test says so. */
-const hasOlderKey = (message: Fields): boolean => componentsOf(message).some(component => ['catalogId', 'metadata', 'accessibility', 'checks'].some(key => Object.hasOwn(component, key)));
-
 const refuse = rawSchemas() as (definition: string) => (value: unknown) => unknown;
 const raw = Object.fromEntries(['AgentToRendererMessage', 'BasicComponent', 'BasicFunctionCall', 'FunctionCall', 'DataBinding'].map(name => [name, refuse(name)])) as Record<string, (value: unknown) => unknown>;
 /** Whether the published schemas refuse a message, a component of the catalog, or a call or a binding in one. ajv is the judge, not our tables. */
@@ -56,7 +53,6 @@ const REASONS: Record<string, (message: Fields, ours: Verdict, strict: Verdict) 
   '`@index` outside a list template': (_, { error }) => error?.message.startsWith('@index function') === true,
   'A binding where the catalog asks for an object of settings': (_, { error }) => error?.message.includes('has a binding where its schema has none: ') === true,
   'A prototype key': (_, { error }) => error?.code === 'DATA_ERROR',
-  'The older keys, until FORMA-480': message => hasOlderKey(message),
 };
 
 const used = new Set<string>();
@@ -82,7 +78,7 @@ it('the recorded answers are for these messages', () => {
 
 it("every message upstream's permissive validator refuses, ours refuses", () => {
   // The one exception is the profile's last row, where a newer peer must still work: with these settings the property is ignored, with a warning.
-  const allowed = ['An unknown message kind, or an unknown property on a known message', 'The older keys, until FORMA-480'];
+  const allowed = ['An unknown message kind, or an unknown property on a known message'];
   expect(unexplained('permissive', 'permissive', 'x', allowed)).toEqual([]);
   expect(unexplained('forma', 'permissive', 'x', allowed)).toEqual([]);
 });

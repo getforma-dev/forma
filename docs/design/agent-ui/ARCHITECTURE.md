@@ -301,12 +301,12 @@ All paths are under `packages/a2ui/src/`.
 | `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476 |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
-| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document`; FORMA-480 adds the version check |
+| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document` |
 | `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476; FORMA-554 lets nothing be stored that the tree refuses |
-| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
+| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
-| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
+| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
@@ -314,7 +314,9 @@ All paths are under `packages/a2ui/src/`.
 | `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
 | `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
-| `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
+| `engine/capabilities.ts` | The capabilities report and the returned data model | FORMA-479 |
+| `engine/metadata.ts` | `metadataFor`: what a page attaches to an action. `formaExtension`: one of Forma's `dev_getforma_` extensions, by its version. FORMA-490 and FORMA-497 read their hints with it | FORMA-480 |
+| `engine/older-keys.ts` | `readOlderKeys`: `catalogId`, `metadata`, `accessibility` and `checks` on a component, as early drafts of 1.0 wrote them, become the keys with `@`. The one place that knows them | FORMA-480 |
 | `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
 | `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488 |
 | `build/published.ts` | Compares a document with the released one of its id in `published/`, and refuses any difference | FORMA-503 |
@@ -328,7 +330,7 @@ All paths are under `packages/a2ui/src/`.
 ```ts
 // engine/processor.ts
 export interface ProcessorOptions<I = unknown> {
-  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts
+  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts, and one for another protocol version is left out
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
   onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; only true opens it, so a promise refuses
@@ -380,7 +382,7 @@ export interface ComponentModel<I = unknown> {
 
 **D7. The unit is the message. Each one is checked against a candidate, then committed.**
 
-1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is copied, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
+1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. The wrapper holds nothing else, as its schema says; an object with more in it is read as a message. Each message is copied, `readOlderKeys` renames the older keys in the copy, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
 2. **Check.** `checkMessage` finds everything that is wrong with the message, its components and its calls, each against its own catalog. `refusalOf` says what the settings make of that: nothing, or the one error the message is refused with.
 3. **Tree.** The surface's `ComponentTree` lays the incoming components over the ones it knows and judges the result. It holds ids, types and references, never a component, and nothing the page can read. If a rule is broken it takes them out again. The caps are counted here.
 4. **Commit.** Only now is state written. A commit cannot fail on what the message holds.
@@ -441,7 +443,7 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 | No root yet | `allowMissingRoot` | true | true | false |
 | Still unresolved at `complete()` | `requireComplete` | true: reported | false | true |
 | An unknown message kind | `allowUnknownMessages` | true: ignored, with a warning | false | false |
-| An unknown property on a known message | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
+| An unknown property on a known message, but not in its `metadata` | `allowUnknownProperties` | true: ignored, with a warning | true: ignored, with a warning | false |
 | A message that breaks the protocol's schema; duplicate ids in one message; a parent or child the catalog does not allow | fixed | refused | refused | refused |
 | Depth or size beyond a cap | `maxDepth`, `engine/limits.ts` | refused | refused | refused |
 
@@ -480,6 +482,7 @@ export interface FunctionTable { readonly schema: Schema; readonly at: number } 
 export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
 export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
 export function references(table: ComponentTable, component: Component): Reference[];    // in order, each place once
+export function describes(table: ComponentTable, name: string): boolean;                 // whether the component has a setting of this name
 export function checkCall(call: { '@call'?: unknown; args?: unknown; catalogId?: unknown }, path: string, judge: Judge): { catalog: Catalog; entry: FunctionEntry } | undefined;
 export interface Judge {                     // a message collects what is said; a call that runs throws at the first
   readonly surfaceId: string; catalog(id: string | undefined): Catalog | undefined;    // without an id, the default
@@ -510,6 +513,10 @@ What every module may rely on about a table, and nothing more:
 `ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references, for `topology.ts` and for the renderer alike.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
+
+**Metadata is kept and never read.** What an extension adds stands under `metadata.extensions` of a surface and `@metadata.extensions` of a component. Its keys are Unicode identifiers, and `extensions` is the only key of metadata, with any settings. What a key holds is nobody's to judge: a `@path` in it is data, and so is a name such as `__proto__`. `SurfaceModel.metadata()` and `property('@metadata')` give it as it was sent. An update of a component replaces it whole. An action carries only the metadata that the page attaches (`resolveAction`): a component's own is not sent back, because the agent wrote it.
+
+**The older keys are read once, before the check.** Early drafts of 1.0 wrote the envelope of a component without `@`, and the standard asks a renderer to read both while agents change over (`a2ui_core.blueprint.md`, "Component Envelope Keys"). The surface's default catalog reads `catalogId`, and the catalog of the component reads the other three. A name that the component has a setting of is that setting. A component with both forms is refused. `forma-a2ui` never sends an older key, so `Validator` does not read one. `read_older_keys` is there for a server that passes on what another agent wrote, and gives the same result.
 
 **One judge for a call.** `checkCall` says what is wrong with a call as it is written: its shape, its catalog, whether the page may call it, and its arguments. `checkMessage` and `callFunction` both ask it, so the arguments of a call that a message brought never fail when it runs. Two things are asked only when a call runs: whether a person's gesture is there, and whether the function has an implementation. One answer differs on purpose. A name that the table does not have refuses a message, as an unknown setting does. When a call runs it is passed over, because there it could only cost the binding (`packages/a2ui/tests/validation/calls.test.ts`).
 
@@ -545,7 +552,7 @@ export interface Budget { steps: number; depth: number; text: number; output: nu
 export function newBudget(): Budget;                                        // full, from engine/limits.ts
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
-export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined;   // throws A2uiError
+export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation, metadata?: Metadata): UserAction | undefined;   // throws A2uiError
 
 // engine/catalog.ts
 export interface FunctionEntry {

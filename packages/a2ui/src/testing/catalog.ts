@@ -45,6 +45,22 @@ const isOnly = (schema: JsonSchema, ...keywords: string[]): boolean => Object.ke
 const asksForOne = (schema: JsonSchema): boolean => objects(schema.anyOf).length > 0 && objects(schema.anyOf).every(part => isOnly(part, 'required'));
 const literal = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 
+/**
+ * A component without the standard's `catalogId` and `metadata` that early 1.0 catalogs wrote out beside `id`: they are
+ * not settings of its own. With another type, or without `id`, they are.
+ */
+function ownSettings(schema: JsonSchema): JsonSchema {
+  const { properties, allOf } = schema;
+  const isCommon = (name: string, value: unknown): boolean => isObject(value) && (name === 'catalogId'
+    ? value.type === 'string'
+    : name === 'metadata' && value.type === 'object' && isObject(value.properties) && Object.keys(value.properties).join() === 'extensions');
+  return {
+    ...schema,
+    ...(isObject(properties) && Object.hasOwn(properties, 'id') && { properties: Object.fromEntries(Object.entries(properties).filter(([name, value]) => !isCommon(name, value))) }),
+    ...(Array.isArray(allOf) && { allOf: allOf.map(part => (isObject(part) ? ownSettings(part) : part)) }),
+  };
+}
+
 /** Compiles the schemas of one document into one table, which starts with the rows of the common types. */
 class Tables {
   readonly schema: SchemaNode[] = [...A2UI_SCHEMA];
@@ -246,7 +262,7 @@ export function catalogFromDocument(document: unknown): Catalog {
     components: entries(document.components, (name, definition): ComponentEntry => ({
       table: {
         schema,
-        at: tables.envelope(definition, { ...envelope, component: name }, ['id', 'component']),
+        at: tables.envelope(ownSettings(definition), { ...envelope, component: name }, ['id', 'component']),
         ...(Array.isArray(definition.allowedParents) && { allowedParents: names(definition.allowedParents) }),
         ...(Array.isArray(definition.allowedChildren) && { allowedChildren: names(definition.allowedChildren) }),
       },

@@ -219,7 +219,13 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
     for issue in issues {
         let path = of_body(&issue.path, kind);
         let passes = match issue.kind {
-            Kind::Unknown => newer.properties && !path.starts_with("/components/"),
+            // What this version does not know has its place in `extensions`, so nothing else goes into metadata.
+            Kind::Unknown => {
+                newer.properties
+                    && !["/components/", "/metadata/"]
+                        .iter()
+                        .any(|closed| path.starts_with(closed))
+            }
             Kind::Variant => newer.messages && path.is_empty() && holds_another_key(message),
             _ => false,
         };

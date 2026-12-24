@@ -125,7 +125,8 @@ function assertProperty(surface: SurfaceModel, { id, scope }: Place, name: strin
   const type = component.type();
   const sent = name === 'component' ? type : component.property(name);
   try {
-    assert.deepEqual(sent, expected);
+    // Upstream writes `null` for what is not there.
+    assert.deepEqual(sent ?? null, expected);
   } catch {
     const table = component.catalog()?.components[String(type)]?.table;
     assert(table, `${where}: component ${id}, ${name}: ${JSON.stringify(sent)} is not ${JSON.stringify(expected)}`);

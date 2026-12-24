@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use forma_a2ui::types::ErrorCode;
-use forma_a2ui::{refusal_of, Catalog, Problem, ValidationConfig, Validator};
+use forma_a2ui::{
+    read_older_keys, refusal_of, Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator,
+};
 use serde_json::{json, Value};
 
 fn repository() -> PathBuf {
@@ -65,6 +67,16 @@ fn verdict(result: Result<(), Vec<Problem>>, expected: &Value) -> Value {
     verdict
 }
 
+/// A page reads the older names of a component's envelope by itself. A server asks for it, before the check.
+fn with_present_names(message: &Value, catalogs: &[Arc<Catalog>], validator: &Validator) -> Value {
+    let id = message["updateComponents"]["surfaceId"].as_str();
+    let surface = id.and_then(|id| validator.surface(id));
+    let default = surface.and_then(SurfaceState::catalog_id);
+    let mut message = message.clone();
+    read_older_keys(&mut message, &Scope::new(catalogs, default));
+    message
+}
+
 /// What our own server is told: what a Forma page refuses, and what this version does not know. That the
 /// tree is incomplete is no refusal while the run is open.
 fn outgoing(forma: &Value, strict: &Value) -> Value {
@@ -109,7 +121,10 @@ fn every_message_gets_the_verdict_of_the_corpus() {
                 assert_eq!(messages.len(), expected.len(), "{name}: {preset}");
                 let mut validator = Validator::new(catalogs.clone(), config);
                 for (index, (message, expected)) in messages.iter().zip(&expected).enumerate() {
-                    let got = verdict(validator.check(message), expected);
+                    let read = with_present_names(message, &catalogs, &validator);
+                    let said = case["olderKeys"] == true;
+                    assert!(said || read == *message, "{name}: an older name, unsaid");
+                    let got = verdict(validator.check(&read), expected);
                     match expected["code"].as_str() {
                         Some(code) => _ = codes.insert(code.to_owned()),
                         None => taken += 1,

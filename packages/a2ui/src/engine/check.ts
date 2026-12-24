@@ -93,7 +93,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
 
   for (const issue of issues) {
     const path = `${issue.path}/`.startsWith(`/${operation}/`) ? issue.path.slice(operation.length + 1) : issue.path;
-    add(path, describeIssue(issue, path), codeOf(issue), issue.kind === 'unknown' && !path.startsWith('/components/') ? 'allowUnknownProperties' : undefined);
+    add(path, describeIssue(issue, path), codeOf(issue), issue.kind === 'unknown' && !/^\/(components|metadata)\//.test(path) ? 'allowUnknownProperties' : undefined);
   }
   if (typeof surfaceId === 'string' && isPrototypeKey(surfaceId)) add('/surfaceId', 'surfaceId is not valid.');
   if (operation === 'updateDataModel' && typeof body.path === 'string' && !isPointer(body.path)) add('/path', `Invalid path syntax: "${body.path}".`);
@@ -198,6 +198,9 @@ export function indexCallIn(value: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** Whether a component's table has a setting of this name. */
+export const describes = ({ schema, at }: ComponentTable, name: string): boolean => Object.hasOwn(schema[at]?.p ?? {}, name);
 
 /** The children that a component names, in order. This is the only place that knows which settings hold children. */
 export function references({ schema, at }: ComponentTable, component: Component): Reference[] {
