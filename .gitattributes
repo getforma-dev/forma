@@ -318,6 +318,8 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 /packages/ag-ui/** text eol=lf
 /packages/a2ui/** text eol=lf
 /crates/forma-ag-ui/** text eol=lf
+# The pictures that the gallery's tests compare are no text: a rule that rewrote a line ending in one would break it.
+/packages/a2ui/e2e/pixels/** binary
 
 # The AG-UI frames are compared with the encoder's output byte for byte
 # (crates/forma-ag-ui/tests/sse.rs), and an event stream ends its lines in LF.
