@@ -215,7 +215,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 |---|---|---|
 | AS-1 | FORMA-489 | `packages/a2ui/tests/security/text-sinks.test.ts` > "hostile markup in every string setting of %s stays text" (all 18 components) |
 | AS-1 | FORMA-459 | `scripts/agent-ui-source-guard.test.mjs` > "the production bundle of every page entry is free of the same constructs, and of console calls" |
-| AS-2 | FORMA-554 | `packages/a2ui/tests/validation/catalog-boundary.test.ts` > "a component type outside the surface's catalogs refuses the whole message"; "a catalog id the page was not built with is refused and nothing is fetched" |
+| AS-2 | FORMA-554 | `packages/a2ui/tests/validation/catalog-boundary.test.ts` > "a component type outside the surface's catalogs refuses the whole message"; "a catalog id the page was not built with is refused and nothing is fetched"; `packages/a2ui/tests/validation/calls.test.ts` > "%s is refused"; "is refused, whatever the settings let through: %s" |
 | AS-2 | FORMA-555 | `crates/forma-a2ui/tests/validator.rs` > "a_component_outside_the_catalog_is_never_sent" |
 | AS-3 | FORMA-554 | `packages/a2ui/tests/validation/atomic.test.ts` > "a message with one invalid component leaves the surface exactly as it was" |
 | AS-3 | FORMA-554 | `packages/a2ui/tests/validation/differential.test.ts` > "every message upstream's permissive validator refuses, ours refuses" |

@@ -39,7 +39,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 `define.ts` imports nothing. `build/` imports `define.ts` and holds the generator: the reader of a schema, the check table and the TypeScript writer. `scripts/agent-ui-codegen/` imports those three from it, so there is one generator. The vendored schemas it reads are bundled into the entry, so an application's build needs neither them nor the script. No page entry imports either of the two, and a test on the built files holds that (FORMA-488).
 
-`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465).
+`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465). Whoever needs more than the issues passes `look`, which is shown each value with its node: the engine finds the children of a component that way.
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
@@ -304,7 +304,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
-| `engine/check.ts` | The one reader of a table: `checkMessage` for messages, properties and calls, `refusalOf`, `references` | FORMA-477 |
+| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
@@ -396,7 +396,7 @@ export interface ComponentModel<I = unknown> {
 
 That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap: about 1.5 ms a write on a surface of 9,801 nodes in nested lists. A write that brings no list costs nothing here.
 
-**Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too.
+**Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
 
 The unit is the message because the standard validates one message against one candidate graph (`a2ui_core.blueprint.md`, "Graph Validation Runs Before Mutation, Against a Candidate Graph"), and it requires the data before the components ("`createSurface` operation ordering"). It also asks for one write per top-level key, so that no subscriber hears of a replaced root. Here nobody can subscribe before the data is in place, so there is nobody to tell and the data is laid down at once. A call is not one transaction: undoing data writes and deletions across messages would be a second mechanism, and after any refused message the bridge already asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
 
@@ -467,13 +467,20 @@ export interface FunctionTable { readonly schema: Schema; readonly at: number } 
 export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
 export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
 export function references(table: ComponentTable, component: Component): Reference[];    // in order
+export function checkCall(call: { '@call'?: unknown; args?: unknown; catalogId?: unknown }, path: string, judge: Judge): { catalog: Catalog; entry: FunctionEntry } | undefined;
+export interface Judge {                     // a message collects what is said; a call that runs throws at the first
+  readonly surfaceId: string; catalog(id: string | undefined): Catalog | undefined;    // without an id, the default
+  say(path: string, message: string, code?: ReportCode, rule?: Problem['rule']): void;
+  run(schema: Schema, at: number, value: unknown, path: string, look?: Look): void;    // says what `check` finds
+}
+export function isBinding(value: Record<string, unknown>): boolean;                      // it has a `@path` or a `@call`
 export function indexCallIn(value: unknown): string | undefined;                         // the path of a call of `@index`
 export interface CheckScope { catalog(id: string): Catalog | undefined; surface(id: string): { catalogId: string | undefined } | undefined }
 export interface Problem {
   code: ReportCode; message: string; path?: string; componentId?: string;
   rule?: 'allowUnknownElements' | 'allowUnknownMessages' | 'allowUnknownProperties';    // the setting that lets it through, if there is one
 }
-export interface Reference { path: string; componentId: string; template?: string }      // path: from the component, such as /tabs/0/child
+export interface Reference { way: (string | number)[]; componentId: string; template?: string }   // way: from the component, such as ['tabs', 0, 'child']
 ```
 
 **D9. One small checker reads compact tables. No validator is generated per component.** A custom catalog needs the same checks at run time as the Basic Catalog, and a table per component costs far fewer bytes than a function per component.
@@ -490,6 +497,11 @@ What every module may rely on about a table, and nothing more:
 `ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references, for `topology.ts` and for the renderer alike.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
+
+**One judge for a call.** `checkCall` says what is wrong with a call as it is written: its shape, its catalog, whether the page may call it, and its arguments. `checkMessage` and `callFunction` both ask it, so the arguments of a call that a message brought never fail when it runs. Two things are asked only when a call runs: whether a person's gesture is there, and whether the function has an implementation. One answer differs on purpose. A name that the table does not have refuses a message, as an unknown setting does. When a call runs it is passed over, because there it could only cost the binding (`packages/a2ui/tests/validation/calls.test.ts`).
+
+**A binding stands only where the table has one.** An open object of settings lets `@path` or `@call` through as one more name, and then data that nobody checked would take the place of settings that were. So a binding there is refused with `INVALID_RESERVED_KEY`, in a component and in the arguments of a call alike. It may stand where the table says nothing, `{}`.
+
 Two upstream `validate` cases expect the step itself to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error: `EXPRESSION_ERROR` and `RECURSION_LIMIT_EXCEEDED` count as `ValidationError`. In every other case that expects an error, the error must come from `processMessages`.
 
 **D23. The document is the centre of a catalog. An application writes it in TypeScript, and one generator writes the rest from it.** [DEFINITION.md](DEFINITION.md) has the comparison, the API and every output.
@@ -566,7 +578,7 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | The budget runs out, in steps or in depth | `callFunction`, `expression.ts` | `RECURSION_LIMIT_EXCEEDED` |
 | The catalog resolves but does not declare the function, or the function has no `execute` | `callFunction` | `EXPRESSION_ERROR`, until FORMA-523 sends such a call to the agent |
 | `openUrl` with an address that AS-6 refuses, or that `onOpenUrl` refuses | `basic/functions.ts` | `EXPRESSION_ERROR` |
-| An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over | `callFunction` | `EXPRESSION_ERROR` |
+| An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over, if it is an identifier | `checkCall`, asked by `callFunction` | `EXPRESSION_ERROR` |
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
 **The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
@@ -981,7 +993,8 @@ What `Validator` gives for a refused message:
   | A fault of the tree with more than one culprit: who may sit in whom, a cycle, `@index` outside a template, the depth, the number of nodes | The component that is named, and with it the place. This crate goes through the parents by sorted id, the browser in the order they arrived |
   | A `createSurface` with a fault in its data and another one | This crate reports the `DATA_ERROR`. The browser reports the fault of the component, or that the surface already exists |
 
-- **The verdict differs in one point: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- **The verdict differs in one point on purpose: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- **It differs in a second point, and there the server has to follow.** The browser refuses a `@path` or a `@call` where a catalog asks for an open object of settings (4.6). `Validator` still lets it through, so a page can refuse what a server sent. The shared corpus gets its cases together with the rule here (FORMA-555).
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
 - A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
@@ -1029,11 +1042,11 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,625, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600 |
-| Dynamic values, expressions, `functions.ts`, actions | 1,988 | 3,400 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |
+| Dynamic values, expressions, `functions.ts`, actions | 1,988 | 3,400. Built, without the expressions, which come with `basic/`: 1,640 |
 | Reports, capabilities, metadata | 304 | 1,200 |
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
