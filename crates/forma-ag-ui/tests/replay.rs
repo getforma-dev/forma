@@ -173,6 +173,39 @@ async fn a_replay_has_all_that_the_page_was_shown_at_its_place() {
     }
 }
 
+/// Why the README says to change the state before the last words of a run.
+#[tokio::test]
+async fn a_change_of_the_state_is_missed_only_if_words_come_after_it() {
+    let change = || vec![state(json!({"n": 3}))];
+    let words = || text("a3", "Jam").to_vec();
+    let runs = [
+        ("before the words", [change(), words()].concat(), 3),
+        ("after the words", [words(), change()].concat(), 2),
+        ("without words", change(), 2),
+    ];
+    for (when, events, starts_from) in runs {
+        let store = Arc::new(MemoryThreadStore::new());
+        let (server, tell, mut page) = two_tabs(&store).await;
+        page.push(user("q3", "Jam"));
+        // The page loses this response where the change begins.
+        let read = events.iter().take_while(|it| **it != change()[0]);
+        let has_words = read.count() > 0;
+        tell(json!(events));
+        server.run("ada", &sends(json!(page))).await;
+        let kept = store.load("ada", "t").await.unwrap().unwrap().thread;
+        assert_eq!(kept.state(), Some(&json!({"n": 3})), "{when}");
+
+        page.extend(has_words.then(|| said("a3", "Jam")));
+        page.push(user("q4", "Eggs"));
+        let request = with(sends(json!(page)), json!({"state": {"n": 2}}));
+        let events = server.run("ada", &request).await;
+        let is_told = types(&events).contains(&"STATE_SNAPSHOT");
+        assert_eq!(is_told, starts_from == 3, "{when}");
+        let input = server.last_input();
+        assert_eq!(input.state(), &json!({"n": starts_from}), "{when}");
+    }
+}
+
 /// Counts who asks, and lets everybody.
 #[derive(Clone, Default)]
 struct Counted(Arc<Mutex<usize>>);

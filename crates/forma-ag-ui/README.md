@@ -226,6 +226,9 @@ Any AG-UI client reads that. A page that lost a response, or a second tab, gets 
 run: its messages show what it is missing. That run starts from the state of the thread, and not from the older one in the
 request. A page that sends none of its earlier messages is not caught up. It has to ask.
 
+**Change the state before the last words of a run.** A page that has all the messages counts as up to date. If it lost a change
+that came after them, or in a run that said nothing, nobody notices, and its older state replaces the thread's.
+
 **Two tabs that both opened an empty thread** are such pages. When one has spoken, the first words of the other name nothing of
 the thread, and its empty state replaces what the first one made. If your page can be open twice on a new thread, have it ask
 once more before its first words.
@@ -236,7 +239,7 @@ once more before its first words.
 - While a run is open, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
   tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
   [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
-- It costs no budget, so it counts as one of the owner's 4 open runs until the page has read it.
+- It costs no budget, so it counts as one of the owner's 4 open runs until its last event is handed to the connection.
 - If a run was cut between the state and what is drawn from it, and the next one only asked a question, the replay ends with the
   question. What is drawn may then be older than the state, until the next run.
 - **A tool the page never answered** stays open, because a slow tab may still answer it, and no other page runs it.

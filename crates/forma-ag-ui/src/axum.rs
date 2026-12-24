@@ -372,7 +372,7 @@ impl WebOrigin {
 /// run, no budget is asked and nothing is saved. The answer ends as the last run
 /// did: with its questions, as cancelled if it was stopped, or as a success. A
 /// thread that is not there gives an empty conversation. The response counts as an
-/// open run of its owner until the page has read it.
+/// open run of its owner until its last event is handed to the connection.
 #[derive(Debug)]
 pub struct RunRequest<O> {
     /// Who is asking, as the application's extractor made it.
@@ -387,7 +387,8 @@ pub struct RunRequest<O> {
     store: Arc<dyn ThreadStore>,
     /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
     lease: Option<Lease>,
-    /// For a response that asked no budget: it counts as a run until the page has read it.
+    /// For a response that asked no budget: it counts as a run until its last event is
+    /// handed to the connection.
     slot: Option<Arc<Slot>>,
     key: String,
 }
