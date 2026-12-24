@@ -7,7 +7,7 @@ generated and tested against the exact upstream text, offline.
 | Folder | Standard | Source | License |
 |---|---|---|---|
 | [`a2ui/`](a2ui/PROVENANCE.json) | A2UI 1.0: what a screen made by an agent looks like as data | [a2ui-project/a2ui](https://github.com/a2ui-project/a2ui) | Apache-2.0, in [`a2ui/upstream/LICENSE`](a2ui/upstream/LICENSE) |
-| [`ag-ui/`](ag-ui/PROVENANCE.json) | AG-UI 1.0: the event stream between an agent and a page, and the sources of the middleware that defines how A2UI travels inside it | [ag-ui-protocol/ag-ui](https://github.com/ag-ui-protocol/ag-ui) | MIT, in [`ag-ui/upstream/LICENSE`](ag-ui/upstream/LICENSE) |
+| [`ag-ui/`](ag-ui/PROVENANCE.json) | AG-UI 1.0: the event stream between an agent and a page, and the sources of the middleware that defines how A2UI travels inside it | [ag-ui-protocol/ag-ui](https://github.com/ag-ui-protocol/ag-ui) | MIT, in [`ag-ui/upstream/LICENSE`](ag-ui/upstream/LICENSE), with the notices of the specification pages in [`docs/LICENSE`](ag-ui/upstream/docs/LICENSE) and of the middleware in [`middlewares/a2ui-middleware/LICENSE`](ag-ui/upstream/middlewares/a2ui-middleware/LICENSE) |
 
 Each folder holds:
 
@@ -28,6 +28,10 @@ Each folder holds:
    its 1.0 schemas after the stable label. When a 1.0 schema changed, or a newer
    version folder appeared, the pin does not move until a decision on the report
    is recorded. A change of formatting alone does not count.
+6. **Generated code keeps the upstream license.** An npm package or crate that
+   ships files generated from these sources also ships the license text and
+   copyright notices of those sources, and each generated file names its source.
+   FORMA-537 checks the packed files before the first release.
 
 ## Commands
 

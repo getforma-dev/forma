@@ -12,6 +12,7 @@
   },
   "include": [
     "LICENSE",
+    "docs/LICENSE",
     "docs/spec/1.0/",
     "middlewares/a2ui-middleware/",
     "spec/1.0/"

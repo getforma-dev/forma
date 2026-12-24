@@ -1,6 +1,6 @@
 # Agent UI: threat model and security requirements
 
-Status: draft for independent review (FORMA-460). FORMA-536 and FORMA-540 check it again before each release.
+FORMA-460. FORMA-536 and FORMA-540 check this file again before each release.
 
 This file covers `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`. It adds to the repository's [security policy](../../../SECURITY.md) and changes none of it.
 AG-UI 1.0 is the event stream between an agent and a page. A2UI 1.0 is the description of a screen that travels on it.
@@ -152,8 +152,6 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 A cap changes only together with its test, in one pull request. FORMA-533 puts the memory and log bounds in CI.
 
 ## 7. Requirements
-
-AS-1 to AS-17 are the ticket's seventeen, in its order. AS-18 to AS-27 are what it missed.
 
 ### Server to browser (B2)
 
