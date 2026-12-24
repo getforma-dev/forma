@@ -12,6 +12,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
 | `@getforma/a2ui/basic` | The standard's 18 basic components and its 14 functions | Works |
 | `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
+| `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |

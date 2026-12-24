@@ -5,6 +5,7 @@ import { BUILD_WRITER_VERSION } from './compatibility.js';
 import type { AssetManifest, AssetMetadata, BuildConfig, RouteManifest } from './types.js';
 import type { EntryProducts } from './entry-products.js';
 import type { RouteClass } from './route-size.js';
+import type { ServerViews } from './views.js';
 
 export function generateManifest(
   config: BuildConfig,
@@ -16,6 +17,8 @@ export function generateManifest(
   retained: ReadonlySet<string> = new Set(),
   /** Catalog documents, by their path under outputDir: the only files that are not directly in it. */
   documents: Iterable<string> = [],
+  /** The compiled views of the catalogs, whose files are in outputDir. */
+  views?: ServerViews,
 ): { manifest: AssetManifest; warnings: string[]; classes: Record<string, RouteClass> } {
   const distDir = config.outputDir;
   const BUDGET_THRESHOLD = config.budgetThreshold ?? 200_000;
@@ -135,7 +138,7 @@ export function generateManifest(
 
   // Metadata is based on the build graph/hash operation, never a filename guess.
   const immutable = new Set(Object.entries(assets).filter(([logical, file]) => logical !== file).map(([, file]) => file));
-  if (!config.watch) for (const file of graphFiles) immutable.add(file);
+  if (!config.watch) for (const file of [...graphFiles, ...(views?.files.keys() ?? [])]) immutable.add(file);
   const metadata: Record<string, AssetMetadata> = {};
   for (const file of [...readdirSync(distDir), ...documents].sort()) {
     if (file === 'manifest.json' || file === 'size-report.json' || file === 'sw.js' || /\.(?:br|gz)$/.test(file)) continue;
@@ -165,6 +168,7 @@ export function generateManifest(
     aliases,
     assets: metadata,
     routes,
+    ...(views ? { catalogs: views.catalogs } : {}),
   };
   return { manifest, warnings, classes };
 }

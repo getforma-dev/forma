@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D39, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D42, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -43,7 +43,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
 
 ## 3. `@getforma/ag-ui`
 
@@ -568,6 +568,26 @@ Two upstream `validate` cases expect the step itself to refuse a bad template: `
 | `writeCatalog` writes `generated/` beside it: the document, the types, `page.ts`, `server.json`, the instructions | `build/` | Node: the Forma build, the CLI, or a script |
 | `page.ts` calls `createCatalog`, which makes a `Catalog<ComponentImplementation>`: a table and an adapter per component, and `document` as a lazy import | `renderer/compiled.ts` | The page |
 | `forma-a2ui` reads the document and `server.json`. Neither holds code | `src/catalog.rs`, `src/ssr.rs` | The server |
+| With `ssr`, the build compiles each view to a module of its own (D42) | `packages/build/src/views.ts` | Node: the Forma build, and the build of `@getforma/a2ui` for the Basic Catalog |
+
+**D42. The manifest names what a server draws a catalog with, and nothing else does (FORMA-570).** Its member `catalogs` has an entry for each catalog, under the catalog's id:
+
+```json
+"catalogs": {
+  "https://example.com/catalogs/reports/v1/catalog.json": {
+    "views": { "SummaryTable": "SummaryTable.aa0aef99.ir" },
+    "server": { "SummaryTable": { "keys": { "rows": "id" } }, "Trend": { "browserOnly": true } }
+  }
+}
+```
+
+- **`views` names files, and `assets` has the digest of each**, as for the module of a page. The files stand beside the pages' modules, and `forma-server` serves no `.ir` file.
+- **`server` is `server.json` itself.** A file of its own would be one that a server can forget to embed, that needs a digest, and that `forma-server` would serve to anyone who asks. Cost if wrong: a manifest that is a few kilobytes longer, which only the server reads.
+- **The Basic Catalog is there too, whenever an application has a catalog**, because a surface may hold components of both. Its modules are copied out of `@getforma/a2ui` and not compiled again. An application that declares the Basic Catalog itself has its own views under that id. An application with no catalog of its own gets no modules yet, so its server cannot draw a surface: FORMA-512 decides how it asks for them. A module that a later minor release of the compiler wrote is refused at start by an older `forma-ir` (`LOAD-108`), as any module is.
+- **Only with `ssr`.** A place for a surface is in a page that the server draws, so a build without one has no use for the modules, and needs no compiler. Cost if wrong: one condition in the build.
+- **No server refuses the new member.** The manifest stays schema 2. Every `forma-server` since 3.0 ignores a member that it does not know, and takes a file in `assets` that no route names.
+- **In watch mode, a refused view holds back its own catalog and no other.** That catalog keeps its last good modules and notes, and the message says so. One that never had any is not in the manifest, and the message says that too.
+- **A change in one view changes one module.** A change in `catalog.ts` can change more: a module holds the line of `types.ts` where each setting is declared, for the messages of the server, and those lines move.
 
 ### 4.7 Dynamic values and functions
 
@@ -1625,6 +1645,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files: `gallery.json`, the one file of data, with its shape in the README beside it; `page.ts`, which shows each entry as its messages, its surface and its data; `files.mjs`, which answers the page and its media under the policy of a `forma-server` page | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
+| FORMA-570 | The modules of the views, in the manifest (D42). FORMA-512 reads them with `forma-server`'s `AssetManifest`, which has to get the member `catalogs` first | The format of FMIR, the routes |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |

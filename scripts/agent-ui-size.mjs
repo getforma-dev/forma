@@ -32,18 +32,26 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
 export const ADDED_ENTRIES = Object.freeze({ './approvals': 4_600 });
 /** Of the development entries, the ones a build runs in Node. A page that reaches one must not bundle. */
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
+/** What a build reads and hands to a server. No page may download it, so it has no size here. */
+export const SERVER_ENTRIES = Object.freeze(['./views.json']);
 const MEASURES = ['raw', 'gzip', 'brotli'];
 
-/** Every public entry, from the packages' own exports maps. `style` is the built file of an entry that is a stylesheet. */
+/** Every public entry that is code or a stylesheet, from the packages' own exports maps. `style` is the built file of a stylesheet. */
 export function publicEntries(root = ROOT) {
   return EXPERIMENTAL_NPM_PACKAGES.flatMap(name => {
     const manifest = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
-    return Object.entries(manifest.exports).map(([entry, target]) => {
+    return Object.entries(manifest.exports).filter(([entry]) => !SERVER_ENTRIES.includes(entry)).map(([entry, target]) => {
       const style = entry.endsWith('.css') ? resolve(root, `packages/${name}`, target) : undefined;
       return { specifier: manifest.name + entry.slice(1), page: !style && !DEVELOPMENT_ENTRIES.includes(entry) && !(entry in ADDED_ENTRIES), adds: ADDED_ENTRIES[entry], node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
     });
   });
 }
+
+/** The entries of SERVER_ENTRIES that the packages have, each with its built file. */
+export const serverEntries = (root = ROOT) => EXPERIMENTAL_NPM_PACKAGES.flatMap(name => {
+  const { name: scoped, exports } = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
+  return SERVER_ENTRIES.filter(entry => entry in exports).map(entry => ({ specifier: scoped + entry.slice(1), file: resolve(root, `packages/${name}`, exports[entry]) }));
+});
 
 /**
  * The production bundle of `source`, whose imports resolve as an application's would. For a page, unless it is for Node.
