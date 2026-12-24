@@ -59,13 +59,14 @@ const plain = (text: string): string => text.normalize('NFKC').toLowerCase();
  */
 const MARKS = /([\p{M}\uff9e\uff9f]{1,30})[\p{M}\uff9e\uff9f]*/gu;
 /**
- * Whether two names have the same letters and digits, and any. It reads on only while they agree, because every row may
- * have a long name of its own, and one character may stand for eighteen.
+ * Whether two names have the same letters and digits, and any. What is not seen is taken out of the agent's first: some of
+ * it counts as letters, and some keeps a letter and its accent apart. It reads on only while they agree, because every
+ * row may have a long name of its own, and one character may stand for eighteen.
  */
 function isAlike(text: string, name: string): boolean {
   const wanted = plain(name).replace(/[^\p{L}\p{N}]/gu, '');
   let at = 0;
-  if (wanted !== '') for (const [sign] of plain(text.replace(MARKS, '$1')).matchAll(/[\p{L}\p{N}]/gu)) {
+  if (wanted !== '') for (const [sign] of plain(text.replace(/\p{DI}/gu, '').replace(MARKS, '$1')).matchAll(/[\p{L}\p{N}]/gu)) {
     if (!wanted.startsWith(sign, at)) return false;
     at += sign.length;
   }

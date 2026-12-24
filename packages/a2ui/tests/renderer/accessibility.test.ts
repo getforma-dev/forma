@@ -100,7 +100,10 @@ describe('on a component', () => {
 
 describe('what an agent cannot do with it', () => {
   it('nothing in a surface has the name of the frame, however it is written', () => {
-    for (const [label, name] of [['Assistant', 'assistant'], ['Trip helper', ' Trip\u200b  Helper. '], ['Trip helper', 'Ｔｒｉｐ helper']] as const) {
+    for (const [label, name] of [['Assistant', 'assistant'], ['Trip helper', ' Trip\u200b  Helper. '], ['Trip helper', 'Ｔｒｉｐ helper'],
+      // Characters that are not seen. Some count as letters, and one keeps a letter and its accent apart.
+      ['Assistant', 'Assistant\u3164'], ['Assistant', 'Assis\u115ftant'], ['Assistant', 'Assistant\uffa0'], ['André', 'Andre\u034f\u0301'],
+    ] as const) {
       const { find } = draw([{ id: 'root', component: 'Card', child: 'a', ...said({ label: name }) }, text('a', 'Session expired')], {}, label);
       expect(spoken(find('.a2ui-card')), name).toEqual({});
       document.body.replaceChildren();
@@ -251,15 +254,16 @@ describe('what an agent cannot do with it', () => {
 
   it('a long run of marks is cut before a name is written plainly, and does not make the name of the frame another one', () => {
     const plainly = vi.spyOn(String.prototype, 'normalize');
-    const longest = (): number => Math.max(...plainly.mock.contexts.flatMap(text => String(text).match(/[\p{M}\uff9e\uff9f]+/gu) ?? []).map(run => run.length));
-    // None of them makes another letter of a "t". The last one is no mark before it is written plainly.
-    for (const marks of ['\u0300\u0316', '\u034f\ufe0f', '\u0316\uff9e']) {
+    const longest = (): number => Math.max(0, ...plainly.mock.contexts.flatMap(text => String(text).match(/[\p{M}\uff9e\uff9f]+/gu) ?? []).map(run => run.length));
+    // None of them makes another letter of a "t". The third is no mark before it is written plainly. The second is not
+    // seen, so none of it is left. The filler of the last is not seen either: without it the marks are one long run.
+    for (const [marks, seen] of [['\u0300\u0316', 30], ['\u034f\ufe0f', 0], ['\u0316\uff9e', 30], ['\u0316\u115f', 30]] as const) {
       const run = marks.repeat(5_000);
       plainly.mockClear();
       // What is kept is kept as it came.
       expect([run, `Assist${run}ed`, `Assist${run}ant${run}`].map(label => settingsOf({ label }, 'Assistant').label === label)).toEqual([true, true, false]);
       expect(settingsOf({ label: `Assist${run}ant${run}` }, 'Assistant').label === undefined).toBe(true);
-      expect(longest()).toBe(30);
+      expect(longest()).toBe(seen);
     }
     plainly.mockRestore();
     // Each mark is looked at once, so many short runs cost about what one long run does, and not thirty times that.
