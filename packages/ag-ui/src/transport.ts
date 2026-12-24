@@ -45,8 +45,11 @@ export function buildInput(request: RunRequest, offers: readonly Partial<RunAgen
   const { messages: own } = request;
   const input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
   const members = input as unknown as Record<string, unknown>;
+  // A call is answered once, so the caller's answer to one stands and an offered one is left out.
+  const answered = new Set(input.messages.flatMap(message => (message.role === 'tool' ? message.toolCallId : [])));
+  const isWanted = (message: Message) => isSent(message) && !(message.role === 'tool' && answered.has(message.toolCallId));
   for (const { messages = [], ...offer } of offers) {
-    input.messages = placeMissing(input.messages, messages.filter(isSent));
+    input.messages = placeMissing(input.messages, messages.filter(isWanted));
     for (const [name, value] of Object.entries(offer)) members[name] ??= value;
   }
   return enforce(input);

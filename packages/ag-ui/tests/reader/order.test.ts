@@ -10,11 +10,14 @@ const END = { type: 'TEXT_MESSAGE_END', messageId: 'm' };
 const STEP = { type: 'STEP_STARTED', stepName: 's' };
 const STEP_END = { type: 'STEP_FINISHED', stepName: 's' };
 
+/** What the chunk that opens an item needs. The schema leaves it out, so upstream's smallest chunk opens nothing. */
+const OPENER: Record<string, object> = { TEXT_MESSAGE_CHUNK: { messageId: 'c' }, TOOL_CALL_CHUNK: { toolCallId: 'c', toolCallName: 'f' } };
 /** One valid event of every type, from upstream's schema fixtures. */
 const FIXTURES = new URL('../../../../spec/vendor/ag-ui/upstream/spec/1.0/fixtures/', import.meta.url);
 const EVERY_EVENT = readdirSync(FIXTURES).filter(name => name.endsWith('Event') && existsSync(new URL(`${name}/valid/`, FIXTURES))).map(name => {
   const file = readdirSync(new URL(`${name}/valid/`, FIXTURES)).sort()[0];
-  return JSON.parse(readFileSync(new URL(`${name}/valid/${file}`, FIXTURES), 'utf8')) as { type: string };
+  const event = JSON.parse(readFileSync(new URL(`${name}/valid/${file}`, FIXTURES), 'utf8')) as { type: string };
+  return { ...event, ...OPENER[event.type] };
 });
 
 const run = (...events: unknown[]) => respond([frame(...events)], { families: [text(), steps()] });
