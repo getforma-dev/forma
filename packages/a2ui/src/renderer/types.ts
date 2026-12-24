@@ -31,6 +31,13 @@ export interface RenderContext {
   /** Keeps a child list drawn: ids in order, or a template with one instance for each row of a list in the data. */
   children(name: string): Node;
   /**
+   * The same rows, for a `createList` of the component's own. Give it a tracked getter that answers with the same list
+   * while the rows are the same. A row that comes later then lives as long as the list. Without this it would belong to
+   * whichever effect sent the message, and stop when that effect runs again (FORMA-336). An effect that writes a signal
+   * reads the getter you gave, not this one, or the new rows belong to that effect.
+   */
+  rows<T>(source: () => readonly T[]): () => readonly T[];
+  /**
    * A handler that runs the action a property holds: at once, and never throwing. Give it to an element, or call it in
    * the handler of the person's gesture, with the event. It does nothing when the agent left the property out.
    */

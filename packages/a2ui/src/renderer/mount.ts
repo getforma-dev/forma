@@ -21,6 +21,7 @@ export interface SurfaceView {
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = 'Assistant', idPrefix = `a2ui-${surface.id}` }: MountOptions = {}): SurfaceView {
   return createRoot(end => untrack(() => {
     const view = createView(surface, idPrefix);
+    let gone = false;
     const { element, content } = frame(surface.id, label);
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
@@ -30,13 +31,13 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
     const forget = surface.onDisposed(dispose);
     // Also for an owner that ends without calling dispose. onCleanup does nothing directly under a root (FORMA-560).
     createEffect(() => () => {
-      view.gone = true;
+      gone = true;
       element.remove();
       forget();
     });
     const { node, instances } = drawRoot(view);
     content.append(node);
-    if (!view.gone) host.append(element);
+    if (!gone) host.append(element);
     return { element, instances, dispose };
   }));
 }
@@ -51,8 +52,8 @@ export function renderSurfaces(
   options?: MountOptions,
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
-  /** What stood behind each surface that was deleted in this turn. */
-  const places = new Map<string, Node | null>();
+  /** For each surface that was deleted in this turn, a comment where it stood. */
+  const places = new Map<string, Comment>();
 
   const draw = (surface: SurfaceModel<ComponentImplementation>): void => {
     const { id } = surface;
@@ -63,15 +64,20 @@ export function renderSurfaces(
     const forget = surface.onDisposed(() => {
       // A full paint deletes a surface and creates it again in one go, and it must come back in the same place.
       // FORMA-495 remembers here which component had the focus.
-      places.set(id, view?.element.nextSibling ?? null);
-      queueMicrotask(() => places.delete(id));
+      const place = document.createComment('');
+      view?.element.before(place);
+      places.set(id, place);
+      queueMicrotask(() => {
+        place.remove();
+        places.delete(id);
+      });
       views.delete(id);
     });
     // Whoever sends the message must not own what it draws.
     view = createUnownedRoot(() => mountSurface(surface, into, options));
     views.set(id, { view, forget });
-    const behind = places.get(id);
-    if (behind?.parentNode === into) into.insertBefore(view.element, behind);
+    const place = places.get(id);
+    if (place?.parentNode === into) place.replaceWith(view.element);
   };
 
   for (const id of processor.surfaceIds()) draw(processor.surface(id) as SurfaceModel<ComponentImplementation>);
@@ -83,6 +89,7 @@ export function renderSurfaces(
       view.dispose();
     }
     views.clear();
+    for (const place of places.values()) place.remove();
   };
   createEffect(() => dispose);
   return { view: id => views.get(id)?.view, dispose };

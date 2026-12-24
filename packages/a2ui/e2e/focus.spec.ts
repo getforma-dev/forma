@@ -34,6 +34,23 @@ test('focus, caret and typed text stay while the surface changes around the fiel
   expect(await state()).toEqual([true, 'AXYZda', 4, 4, 'title,name,other']);
 });
 
+test('a selection keeps its direction when the field moves', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const set = rig.draw({ components: [{ id: 'root', component: 'Column', children: ['a', 'b', 'c'] }, { id: 'a', component: 'Text', text: 'a' }, { id: 'b', component: 'Field', label: 'b', value: 'long text' }, { id: 'c', component: 'Text', text: 'c' }] });
+    const field = set.find('input') as HTMLInputElement;
+    field.focus();
+    // Whichever of the rows core moves, one of the two orders moves the field.
+    return (['backward', 'forward'] as const).flatMap(direction => {
+      field.setSelectionRange(1, 4, direction);
+      return [['b', 'c', 'a'], ['c', 'a', 'b'], ['a', 'b', 'c']].map(children => {
+        set.send(rig.messages.components([{ id: 'root', component: 'Column', children }]));
+        return [document.activeElement === field, field.selectionStart, field.selectionEnd, field.selectionDirection].join();
+      });
+    });
+  });
+  expect(seen).toEqual(['backward', 'backward', 'backward', 'forward', 'forward', 'forward'].map(direction => `true,1,4,${direction}`));
+});
+
 test('the focus is not taken from wherever it went', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const set = rig.draw({ components: [{ id: 'root', component: 'Column', children: ['a', 'b'] }, { id: 'a', component: 'Field', label: 'a', value: '' }, { id: 'b', component: 'Field', label: 'b', value: '' }] });

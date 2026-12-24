@@ -1,7 +1,7 @@
 import { createShow, createSignal, h } from '@getforma/core';
 import { expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, type ComponentImplementation } from '../../src/index.js';
+import { MessageProcessor, mountSurface, type ComponentImplementation, type Instance } from '../../src/index.js';
 import { catalogFromDocument, describeView, type ViewNode } from '../../src/testing.js';
 import { optionsFor } from '../renderer/options.js';
 
@@ -44,6 +44,24 @@ it('leaves out what stood in a part that its component took down', () => {
   expect(plain(describeView(view))).toEqual({ ...shown, children: [] });
   setOpen(true);
   expect(plain(describeView(view))).toEqual(shown);
+});
+
+it('gives a page the instances to read and not to write', () => {
+  const view = draw({ id: 'root', component: 'Row', children: ['a'] }, text('a'));
+  const root = view.instances()[0] as Instance;
+  // The type check is the test: it fails when one of these is allowed.
+  const writes = [
+    // @ts-expect-error -- only the kernel says what became of an instance
+    () => { root.state = 'failed'; },
+    // @ts-expect-error
+    () => { root.released = true; },
+    // @ts-expect-error
+    () => root.positions.clear(),
+    // @ts-expect-error -- the kernel's own
+    () => root.releases,
+  ];
+  expect(writes).toHaveLength(4);
+  expect([root.key, root.state, [...root.positions.keys()], root.positions.get('children')?.()[0]?.parent === root]).toEqual(['Row:root', 'resolved', ['children'], true]);
 });
 
 it('throws when the page shows something else', () => {

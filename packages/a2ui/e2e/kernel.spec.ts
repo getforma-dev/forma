@@ -171,6 +171,36 @@ test.describe('what cannot be drawn', () => {
     expect(seen).toEqual({ drawn: 10_000, reports: ['RECURSION_LIMIT_EXCEEDED'] });
   });
 
+  test('rows that make room for others do not count against the ten thousand', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const rows = (name: string): object[] => Array.from({ length: 6000 }, (_, index) => ({ t: `${name}${index}` }));
+      const list = (path: string): object => ({ id: 'root', component: 'List', children: { path, componentId: 'row' } });
+      const set = rig.draw({ dataModel: { a: rows('a'), b: rows('b') }, components: [list('/a'), { id: 'row', component: 'Text', text: { '@path': 't' } }] });
+      set.count.stop();
+      const steps: unknown[] = [];
+      const step = async (...sent: Parameters<typeof set.send>): Promise<void> => {
+        set.send(...sent);
+        await null;
+        const drawn = set.findAll('.a2ui-list > *');
+        steps.push([drawn.length, drawn.at(-1)!.textContent, set.codes()]);
+      };
+      await step(messages.components([list('/b')]));
+      await step(messages.components([{ id: 'row', component: 'Card', child: 'none' }]));
+      await step(messages.components([{ id: 'row', component: 'Text', text: { '@path': 't' } }]));
+      await step(messages.data('/b', rows('c').slice(0, 3)));
+      // What was counted is given back exactly once, so there is room for as many as before and for no more.
+      set.surface.dataModel.set('/b', Array.from({ length: 10_000 }, (_, index) => ({ t: String(index) })));
+      await step();
+      set.surface.dataModel.set('/b', []);
+      set.surface.dataModel.set('/b', Array.from({ length: 10_000 }, () => ({ t: 'again' })));
+      await step();
+      return steps;
+    });
+    // The root is the ten thousandth. Core makes new rows from the end, so the one left out is the first of them.
+    expect(seen).toEqual([[6000, 'b5999', []], [6000, '', []], [6000, 'b5999', []], [3, 'c2', []], [9999, '9999', ['RECURSION_LIMIT_EXCEEDED row']], [9999, 'again', ['RECURSION_LIMIT_EXCEEDED row']]]);
+  });
+
   for (const [type, about] of [['ThrowsInBody', 'in its body'], ['ThrowsInBinding', 'in the first run of a binding'], ['ReturnsNothing', 'by returning nothing'], ['ReturnsTwo', 'by returning two elements']] as const) {
     test(`a component that fails ${about} is reported once, leaves nothing alive, and is drawn when the agent mends it`, async ({ page }) => {
       const seen = await page.evaluate(async type => {
@@ -281,6 +311,44 @@ test('a component may take its own surface away while it is being drawn', async 
   expect(seen).toEqual({ ends: [[0, 0], [0, 0], [0, 0]], reports: [], errors: [] });
 });
 
+test('nothing more is drawn, or waits to be drawn, once a component took its view away', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { hook, messages, mountSurface, runs, stage } = rig;
+    const set = stage();
+    set.send(messages.create({ components: [{ id: 'root', component: 'Column', children: [] }, { id: 'calls', component: 'Calls' }, { id: 'after', component: 'Probe', text: '' }] }));
+    const surface = set.processor.surface('s')!;
+    const model = surface.component('calls');
+    const { definition } = model;
+    let looks = 0;
+    model.definition = () => { looks += 1; return definition.call(model); };
+    const view = mountSurface(surface, set.host);
+    hook.call = () => { view.dispose(); throw new Error('and it fails too'); };
+    set.send(messages.components([{ id: 'root', component: 'Column', children: ['calls', 'after'] }]));
+    const steps = [looks];
+    hook.call = () => {};
+    set.send(messages.components([{ id: 'calls', component: 'Text', text: 'mended' }]));
+    steps.push(looks);
+    return { steps, runs: [...runs], nodes: set.host.childNodes.length };
+  });
+  // It is looked at once, to hear when it is sent again, and that ends at once.
+  expect(seen).toEqual({ steps: [1, 1], runs: [], nodes: 0 });
+});
+
+test('a component may change the list it stands in while it is being drawn for the first time', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { hook, messages, mountSurface, describeView, stage } = rig;
+    const set = stage();
+    const column = (...children: string[]): object => ({ id: 'root', component: 'Column', children });
+    set.send(messages.create({ dataModel: { t: 't' }, components: [column('calls', 'gone') as { id: string }, { id: 'calls', component: 'Calls' }, { id: 'gone', component: 'Text', text: { '@path': '/t' } }, { id: 'new', component: 'Text', text: 'new' }] }));
+    hook.call = () => set.send(messages.components([column('new', 'calls') as { id: string }]));
+    const view = mountSurface(set.processor.surface('s')!, set.host);
+    hook.call = () => {};
+    describeView(view);
+    return [set.host.querySelector('.a2ui-column')!.innerHTML.replaceAll(/<!--.*?-->/g, ''), set.processor.activeSubscriptions(), rig.errors];
+  });
+  expect(seen).toEqual(['<span class="a2ui-text" data-a2ui-id="new">new</span><i data-a2ui-id="calls"></i>', 0, []]);
+});
+
 test('every value is brought to its declared type', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { messages } = rig;
@@ -321,4 +389,111 @@ test('messages sent from an effect make rows that outlive its next run', async (
     return [set.findAll('td:nth-child(2)').map(cell => cell.textContent), set.findAll('.a2ui-list > *').map(item => item.textContent)];
   });
   expect(seen).toEqual([['0!', '1!', '2!'], ['0!', '1!', '2!']]);
+});
+
+// Each row has a child position of its own, and one message changes them all.
+test.describe('three thousand positions that change in one message', () => {
+  const ROWS = 3000;
+  const text = (id: string, text: unknown): object => ({ id, component: 'Text', text });
+  const list = { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } };
+  const card = { id: 'row', component: 'Card', child: 'x' };
+  const row = (...children: string[]): object => ({ id: 'row', component: 'Row', children });
+  const table = { id: 'row', component: 'SummaryTable', title: '', rows: { '@path': '/shared' } };
+  const shared = (id: string): object => ({ id, label: id, value: '', delta: '' });
+  const cases: [name: string, before: object[], message: { components: object[] } | { path: string; value: unknown }, selector: string, texts: string[]][] = [
+    ['a child that arrives late', [list, card], { components: [text('x', 'late')] }, '.a2ui-card', ['late']],
+    ['a child more', [list, row('x'), text('x', 'x'), text('y', 'y')], { components: [row('y', 'x')] }, '.a2ui-row', ['yx']],
+    ['another type of child', [list, card, text('x', 'x'), text('y', 'inside')], { components: [{ id: 'x', component: 'Button', child: 'y', action: { event: { name: 'go' } } }] }, '.a2ui-card > button', ['inside']],
+    ['a component that is mended', [list, card, { id: 'x', component: 'ThrowsInBody', text: 'bad' }], { components: [{ id: 'x', component: 'ThrowsInBody', text: 'good' }] }, '.a2ui-card', ['good']],
+    ['a row more in a table', [list, table], { path: '/shared/1', value: shared('b') }, 'tbody', ['ab']],
+  ];
+  for (const [name, before, message, selector, texts] of cases) test(name, async ({ page }) => {
+    const seen = await page.evaluate(async ([ROWS, before, message, selector, first]) => {
+      const { messages, errors, describeView } = rig;
+      const set = rig.draw({ dataModel: { rows: Array.from({ length: ROWS }, () => 0), shared: [first] }, components: before as Record<string, unknown>[] });
+      set.count.stop();
+      set.send('path' in message ? messages.data(message.path, message.value) : messages.components(message.components as Record<string, unknown>[]));
+      await null;
+      const drawn = set.findAll(selector);
+      return { rows: drawn.length, texts: [...new Set(drawn.map(({ textContent }) => textContent))], errors, instances: describeView(set.view)?.children?.length };
+    }, [ROWS, before, message, selector, shared('a')] as const);
+    expect(seen).toEqual({ rows: ROWS, texts, errors: [], instances: ROWS });
+  });
+});
+
+test.describe('a row belongs to its list, whichever effect it was made in', () => {
+  test('when a component beside it is mended in the same message', async ({ page }) => {
+    const seen = await page.evaluate(() => {
+      const { messages, describeView, outline } = rig;
+      const set = rig.draw({ dataModel: { t: 'one' }, components: [{ id: 'root', component: 'Column', children: ['c', 'a'] }, { id: 'c', component: 'ThrowsInBody', text: 'bad' }] });
+      set.send(messages.components([{ id: 'a', component: 'Text', text: 'A' }, { id: 'c', component: 'Text', text: { '@path': '/t' } }]));
+      const steps = [set.find('.a2ui-column').textContent];
+      set.send(messages.data('/t', 'two')); steps.push(set.find('.a2ui-column').textContent);
+      set.send(messages.components([{ id: 'c', component: 'Text', text: 'three' }])); steps.push(set.find('.a2ui-column').textContent);
+      return { steps, tree: outline(describeView(set.view)) };
+    });
+    expect(seen.steps).toEqual(['oneA', 'twoA', 'threeA']);
+    expect(seen.tree).toMatchObject({ children: [{ id: 'c', state: 'resolved', text: 'three' }, { id: 'a', state: 'resolved', text: 'A' }] });
+  });
+
+  // An effect of a component runs in the same flush and writes a signal, before the list is written or after.
+  for (const children of [['echo', 'list'], ['list', 'echo'], ['echo', 'table'], ['table', 'echo'], ['list', 'table', 'echo']]) test(`when a component keeps a state in step: ${children.join()}`, async ({ page }) => {
+    const seen = await page.evaluate(children => {
+      const { messages, describeView, errors } = rig;
+      const row = (id: string): object => ({ id, label: id, value: '0', delta: '' });
+      const set = rig.draw({ dataModel: { e: 'e1', v: '1', rows: [row('p')] }, components: [
+        { id: 'root', component: 'Column', children }, { id: 'echo', component: 'Echo', text: { '@path': '/e' } }, { id: 'list', component: 'Column', children: ['a'] },
+        { id: 'table', component: 'SummaryTable', title: '', rows: { '@path': '/rows' } }, { id: 'a', component: 'Text', text: 'a' }, { id: 'b', component: 'Text', text: { '@path': '/v' } }] });
+      const read = (): string => children.map(id => set.find(id === 'table' ? 'tbody' : `[data-a2ui-id=${id}]`).textContent).join(' ');
+      set.send(messages.components([{ id: 'list', component: 'Column', children: ['a', 'b'] }]), messages.data('/rows/1', row('q')), messages.data('/e', 'e2'));
+      const steps = [read()];
+      // The effect runs again.
+      set.send(messages.data('/e', 'e3'));
+      set.send(messages.data('/v', '9'), messages.data('/rows/1/value', '9')); steps.push(read());
+      describeView(set.view);
+      return { steps, errors };
+    }, children);
+    const shows = (texts: Record<string, string>): string => children.map(id => texts[id]).join(' ');
+    expect(seen).toEqual({ steps: [shows({ echo: 'e2', list: 'a1', table: 'p0q0' }), shows({ echo: 'e3', list: 'a9', table: 'p0q9' })], errors: [] });
+  });
+
+  test('when the message is sent from an effect, and a component adds to the list while it is being drawn', async ({ page }) => {
+    const seen = await page.evaluate(() => {
+      const { core, hook, messages, describeView, renderSurfaces, stage } = rig;
+      const set = stage();
+      const text = (id: string): { id: string } => ({ id, component: 'Text', text: { '@path': '/t' } }) as { id: string };
+      const column = (...children: string[]): { id: string } => ({ id: 'root', component: 'Column', children }) as { id: string };
+      const drawn = renderSurfaces(set.processor, set.host);
+      hook.call = () => set.send(messages.components([column('calls', 'a', 'bad'), text('a'), { id: 'bad', component: 'ThrowsInBody', text: 'bad' }]));
+      const [sent, setSent] = core.createSignal(1);
+      core.createRoot(() => core.createEffect(() => { set.send(sent() === 1 ? messages.create({ dataModel: { t: '1' }, components: [column('calls'), { id: 'calls', component: 'Calls' }] }) : messages.data('/t', '2')); }));
+      hook.call = () => {};
+      const read = (): string => set.host.querySelector('.a2ui-column')!.textContent;
+      const steps = [read()];
+      // The effect runs again, and everything goes on.
+      setSent(2); steps.push(read());
+      set.send(messages.data('/t', '3')); steps.push(read());
+      set.send(messages.components([{ id: 'bad', component: 'ThrowsInBody', text: 'good' }])); steps.push(read());
+      describeView(drawn.view('s')!);
+      return steps;
+    });
+    expect(seen).toEqual(['1', '2', '3', '3good']);
+  });
+
+  test('when it is taken away and put back in one batch, and somebody looks in between', async ({ page }) => {
+    const seen = await page.evaluate(() => {
+      const { core, messages, describeView } = rig;
+      const column = (...children: string[]): object => ({ id: 'root', component: 'Column', children });
+      const set = rig.draw({ dataModel: { t: '1' }, components: [column('a', 'b') as { id: string }, { id: 'a', component: 'Text', text: { '@path': '/t' } }, { id: 'b', component: 'Text', text: 'b' }] });
+      core.batch(() => {
+        set.send(messages.components([column('b') as { id: string }]));
+        set.view.instances()[0]!.positions.get('children')!();
+        set.send(messages.components([column('a', 'b') as { id: string }]));
+      });
+      set.send(messages.data('/t', '2'));
+      describeView(set.view);
+      return [set.find('.a2ui-column').textContent, set.processor.activeSubscriptions()];
+    });
+    expect(seen).toEqual(['2b', 1]);
+  });
 });

@@ -2,7 +2,7 @@
 import { isObject } from '../engine/json.js';
 import { MAX_NODES } from '../engine/limits.js';
 import { resolvePath } from '../engine/pointer.js';
-import type { Instance, Reference, View } from './kernel.js';
+import type { Held, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
 
 /** One component for each row of the list at `path`. */
@@ -12,14 +12,14 @@ interface Template {
   readonly rows: number;
 }
 
-export function childOf({ surface }: View, { componentId, scope }: Instance, name: string): () => Reference[] {
+export function childOf({ surface }: View, { componentId, scope }: Held, name: string): () => Reference[] {
   return () => {
     const id = surface.component(componentId).property(name);
     return typeof id === 'string' ? [{ id, scope, suffix: '' }] : [];
   };
 }
 
-export function childrenOf(view: View, instance: Instance, name: string): () => Reference[] {
+export function childrenOf(view: View, instance: Held, name: string): () => Reference[] {
   const { componentId, scope } = instance;
   // A change inside a row does not change which rows there are.
   const list = tracked<readonly unknown[] | Template>(view, instance, read => {

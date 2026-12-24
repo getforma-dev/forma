@@ -565,6 +565,7 @@ export interface RenderContext {
   bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => readonly ValidationResult[];   // every failed result, in rule order (FORMA-491, FORMA-492)
   child(name: string): Node;                           // keeps one referenced component drawn. A setting. FORMA-490 adds a place in a list: tabs/0/child
   children(name: string): Node;                        // keeps a child list drawn
+  rows<T>(source: () => readonly T[]): () => readonly T[];   // the same rows, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
   metadata(): () => Metadata | undefined;              // (FORMA-480)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it (FORMA-489)
@@ -582,7 +583,7 @@ export function renderSurfaces(
   host: Element | ((surfaceId: string) => Element | undefined),
   options?: MountOptions,
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void };
-export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root
+export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root, to read only
 export interface MountOptions {
   label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: Assistant
   mediaOrigins?: readonly string[];                 // origins, each with an optional path prefix; default: the page's own (AS-11)
@@ -607,7 +608,7 @@ The tree is made only of what core can describe while it takes over a server's H
 |---|---|
 | **Key** | `<type>:<id>`, and in a template also `:<path>/<index>`. A type from another catalog than the surface's default is `<type>@<catalog id>`. The second reference to one id in one list ends in `#1`. A server writes the key as `data-forma-key` |
 | **Instance** | One per component reference, and in a template one per row. It is built again only when its key changes. Every other change reaches it through its getters. When its type changes, its bindings may run once more before it leaves, so a getter reads the component only while the component still has the instance's type and catalog |
-| **Instance tree** | Each instance knows the instances in its child positions, drawn or not, and `SurfaceView.instances` gives the first. `describeView`, focus and the inspector read it. Only `kernel.ts` writes it |
+| **Instance tree** | Each instance knows the instances in its child positions, drawn or not, and `SurfaceView.instances` gives the first. `describeView`, focus and the inspector read it. Only `kernel.ts` writes it: the published `Instance` is read-only, and the kernel's own record, `Held`, stays inside `renderer/` |
 | **Instance mark** | The kernel writes `data-a2ui-id`, the component id, on each instance's element, and the server writes the same. An adapter uses it to tell its own markup from a nested component's |
 | **Values** | A component gets every value in its declared type, whatever the agent bound it to. In a list of objects each field of a row is a getter of its own, because core draws a row once for a key |
 | **Child lists** | A list of ids is matched by id: a reorder moves nodes. An id listed twice is two instances |
@@ -617,11 +618,13 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. An instance with a fallback gets a row. The default draws nothing. A fallback never reports: the engine or the kernel already has |
 | **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
 | **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
-| **Owners** | A view belongs to the root or effect it was mounted in, and one that `renderSurfaces` makes to nobody else. A row that is made later belongs to its list alone: core would give it to the effect that caused the change, and take it down when that effect runs again |
+| **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
+| **Owners** | A view belongs to the root or effect it was mounted in, and one that `renderSurfaces` makes to nobody else. What is made for an instance belongs to the instance, in a root that no other effect owns: core would give it to the effect that its list happened to run in, and take it down when that effect runs again (FORMA-336). The position ends its instances when they leave and when it ends itself. A `createList` of a component's own reads its rows through `rows` |
+| **The cap on drawn components** | An instance stops counting when it is about to leave, before its replacement is made. So a surface that never holds more than the cap is drawn whole |
 | **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
-| **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` puts the new frame where the old one stood |
-| **Focus** | A field that keeps its instance keeps focus, caret and text, also when its row moves. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
+| **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
+| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
 | **A field being edited** | While `editing(true)`, an incoming value for the bound path is held. It is applied at `editing(false)` |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |

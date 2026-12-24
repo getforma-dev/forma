@@ -2,7 +2,7 @@
 import { createComputed, createEffect, createSignal, runWithOwner } from '@getforma/core';
 import type { Subscription } from '../engine/data-model.js';
 import type { Read } from '../engine/dynamic.js';
-import type { Instance, View } from './kernel.js';
+import type { Held, View } from './kernel.js';
 
 /** Only a value that cannot change in place can say that nothing changed: data is written in place. */
 const unchanged = (before: unknown, now: unknown): boolean => Object.is(before, now) && (now === null || typeof now !== 'object');
@@ -11,7 +11,7 @@ const unchanged = (before: unknown, now: unknown): boolean => Object.is(before, 
  * Whether the component still is what the instance was drawn for. When its type changes, the bindings of the instance
  * may run once more before it leaves, and they must not read the properties of what comes next.
  */
-export function isOwn({ surface }: View, { componentId, type, catalog }: Instance): boolean {
+export function isOwn({ surface }: View, { componentId, type, catalog }: Held): boolean {
   const model = surface.component(componentId);
   return model.type() === type && model.catalog() === catalog;
 }
@@ -23,7 +23,7 @@ export function isOwn({ surface }: View, { componentId, type, catalog }: Instanc
  *
  * It holds its data subscriptions itself: a cleanup inside a computed would go to whatever reads it (FORMA-560).
  */
-export function tracked<T>(view: View, instance: Instance, compute: (read: Read) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
+export function tracked<T>(view: View, instance: Held, compute: (read: Read) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
   let held: Map<string, Subscription> | undefined;
   let version: ReturnType<typeof createSignal<number>> | undefined;
   const cell = createComputed<{ readonly value: T | undefined }>(before => {

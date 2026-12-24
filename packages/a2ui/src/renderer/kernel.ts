@@ -7,7 +7,7 @@
 // The tree is made only of what core can describe while it takes over a server's HTML, so the tree that is mounted here
 // is also the one that FORMA-511 adopts.
 // Verified by: packages/a2ui/e2e/adoption.spec.ts > "the same tree adopts server HTML without making or writing a node, and then keeps it in step"
-import { createComputed, createEffect, createList, createRoot, createSignal, on, runWithOwner } from '@getforma/core';
+import { createComputed, createEffect, createList, createSignal, createUnownedRoot, on, runWithOwner, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import type { Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
@@ -37,14 +37,24 @@ export type Position = () => readonly Instance[];
 export interface Instance {
   /** The type, the id, and in a template the row. The server writes it on the element, as the key of a list's row. */
   readonly key: string;
-  /** How often it was drawn anew because it had failed. */
-  readonly attempt: number;
   readonly componentId: string;
   readonly type: string | undefined;
-  readonly catalog: Catalog<ComponentImplementation> | undefined;
   readonly scope: Scope;
-  readonly suffix: string;
   readonly parent: Instance | undefined;
+  readonly state: InstanceState;
+  /** Nothing in it follows the data any more: it has left the page, is about to, or has failed. */
+  readonly released: boolean;
+  /** Its child positions by the property that fills them, in the order in which the component asked for them. */
+  readonly positions: ReadonlyMap<string, Position>;
+}
+
+/** The kernel's own record of an instance. Only this file writes it. */
+export interface Held extends Instance {
+  /** Which run of its position made it. A list knows its rows by key, so one that comes later never gets the row of an earlier one. */
+  readonly round: number;
+  readonly catalog: Catalog<ComponentImplementation> | undefined;
+  readonly suffix: string;
+  readonly parent: Held | undefined;
   /** The property of the parent that names it. */
   readonly property: string;
   /** Levels below the root. */
@@ -52,25 +62,27 @@ export interface Instance {
   state: InstanceState;
   /** It failed, and the agent has sent its component again since. */
   mended: boolean;
-  /** It has left the page, or is about to. */
   released: boolean;
-  /** Its child positions by the property that fills them, in the order in which the component asked for them. */
-  readonly positions: Map<string, Position>;
-  /** What to run when it leaves. */
+  readonly positions: Map<string, () => readonly Held[]>;
+  /** What to run when it ends. */
   readonly releases: (() => void)[];
+  /** Ends everything that was made for it. There once it is in a row. */
+  end?: () => void;
 }
 
 /** One drawing of a surface. */
 export interface View {
   readonly surface: SurfaceModel<ComponentImplementation>;
   readonly idPrefix: string;
-  /** How many instances are on the page. */
+  /** How many instances are on the page and stay there. */
   drawn: number;
-  /** The surface was taken off the page. */
-  gone: boolean;
-  /** Tracked: another number each time a component that failed is sent again. */
-  readonly mendings: () => number;
-  mend(): void;
+  /**
+   * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
+   * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
+   * positions that each write for themselves overflow the stack, and what a list makes belongs to whichever effect
+   * it happened to run in.
+   */
+  commit(write: () => void): void;
   /**
    * Reports what went wrong with an instance, once the drawing is done. Whoever listens may answer with a message, and
    * a list that is being drawn would not hear of the change.
@@ -79,10 +91,30 @@ export interface View {
 }
 
 export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string): View {
-  const [mendings, setMendings] = createSignal(0);
+  const waiting = new Set<() => void>();
+  let busy = false;
+  const [turn, setTurn] = createSignal(0);
+  createEffect(() => { turn(); });
   return {
-    surface, idPrefix, drawn: 0, gone: false, mendings,
-    mend: () => setMendings(count => count + 1),
+    surface, idPrefix, drawn: 0,
+    commit(write) {
+      waiting.add(write);
+      if (busy) return;
+      busy = true;
+      try {
+        runWithOwner(null, () => {
+          // A write that nothing depends on, but it makes core run every effect that waits. So the positions among them
+          // add their writes, and no effect is left that a list could run in.
+          setTurn(count => count + 1);
+          for (const next of waiting) {
+            waiting.delete(next);
+            next();
+          }
+        });
+      } finally {
+        busy = false;
+      }
+    },
     report: (error, { componentId }) => queueMicrotask(() => surface.report(reportOf(error, componentId))),
   };
 }
@@ -93,43 +125,84 @@ export function drawRoot(view: View): { node: Node; instances: Position } {
 }
 
 /** Keeps the components of one child position drawn: those that the `property` of the parent names. */
-function drawPosition(view: View, parent: Instance | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: Position } {
-  const instances = createComputed<readonly Instance[]>((before = []) => {
-    view.mendings();
+function drawPosition(view: View, parent: Held | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: () => readonly Held[] } {
+  const [retries, setRetries] = createSignal(0);
+  const retry = (): void => setRetries(count => count + 1);
+  let round = -1;
+  const instances = createComputed<readonly Held[]>((before = []) => {
     if (parent !== undefined && (parent.released || !isOwn(view, parent))) return before;
+    retries();
+    round += 1;
     const known = before.length > 0 ? new Map(before.map(instance => [instance.key, instance])) : undefined;
-    const now = references().map(reference => instanceOf(view, parent, property, reference, known));
+    const now = references().map(reference => instanceOf(view, parent, property, reference, known, round));
     return now.length === before.length && now.every((instance, index) => instance === before[index]) ? before : now;
   });
 
-  const [rows, setRows] = createSignal(drawable(view, instances()));
+  /** What the list shows, or will show after its next write. */
+  let placed = instances();
+  /** What it showed before and has yet to let go of. */
+  let gone: Held[] = [];
+  let over = false;
+  const endGone = (): void => {
+    const ending = gone;
+    gone = [];
+    for (const { end } of ending) end?.();
+  };
+  // Before the list, so that it also holds for a component that ends all this while it is being drawn.
+  createEffect(() => () => {
+    over = true;
+    for (const instance of placed) {
+      leave(view, instance);
+      gone.push(instance);
+    }
+    placed = [];
+    endGone();
+  });
+
+  const [rows, setRows] = createSignal(drawable(view, placed));
   const node = createList(
-    rows as () => Instance[],
-    ({ key, attempt }) => (attempt === 0 ? key : `${key}~${attempt}`),
-    // Core's type asks for an element, which a server needs to write the key on. A row made here may be any one node.
-    instance => draw(view, instance) as HTMLElement,
+    rows as () => Held[],
+    ({ key, round }) => (round === 0 ? key : `${round}~${key}`),
+    instance => {
+      const drawn = draw(view, instance, () => view.commit(retry));
+      if (over) instance.end?.();
+      // Core's type asks for an element, which a server needs to write the key on. A row made here may be any one node.
+      return drawn as HTMLElement;
+    },
   );
   const start = node.firstChild;
-  createEffect(on(instances, (now, before = []) => {
-    const staying = new Set(now);
-    for (const instance of before) if (!staying.has(instance)) leave(instance);
+  const write = (): void => {
     const restoreFocus = start?.parentNode && focusIn(start.parentNode);
-    // Core gives a row that it makes later to whoever caused the change, and that owner takes it down again when it runs
-    // the next time. A page may well send its messages from an effect, so nobody owns these rows but their list.
-    runWithOwner(null, () => setRows(drawable(view, now)));
+    setRows(drawable(view, placed));
     restoreFocus?.();
-  }, { defer: true }));
+    endGone();
+  };
+  createEffect(on(instances, now => {
+    if (now === placed) return;
+    const staying = new Set(now);
+    for (const instance of placed) if (!staying.has(instance)) {
+      leave(view, instance);
+      gone.push(instance);
+    }
+    placed = now;
+    view.commit(write);
+  }));
   return { node, instances };
 }
 
-/** From here on nothing in the instance follows the data, so what is about to go is not written once more first. */
-function leave(instance: Instance): void {
+/**
+ * From here on nothing in the instance follows the data, so what is about to go is not written once more first. It no
+ * longer counts either: core takes old rows down only when it has made the new ones.
+ */
+function leave(view: View, instance: Held): void {
+  if (instance.released) return;
   instance.released = true;
-  for (const position of instance.positions.values()) position().forEach(leave);
+  if (instance.end !== undefined) view.drawn -= 1;
+  for (const position of instance.positions.values()) for (const inner of untrack(position)) leave(view, inner);
 }
 
 /** The instances that have a row. Of the others it reports why they cannot be drawn. */
-function drawable(view: View, instances: readonly Instance[]): readonly Instance[] {
+function drawable(view: View, instances: readonly Held[]): readonly Held[] {
   return instances.filter(instance => {
     // FORMA-497 gives an instance that is not drawn a row too, when the application has a fallback for it.
     if (instance.state !== 'resolved' && instance.state !== 'failed') diagnose(view, instance);
@@ -138,7 +211,7 @@ function drawable(view: View, instances: readonly Instance[]): readonly Instance
 }
 
 /** The instance that stands for a reference: the one that was there, unless something else must be drawn. */
-function instanceOf({ surface }: View, parent: Instance | undefined, property: string, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Instance> | undefined): Instance {
+function instanceOf({ surface }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Held> | undefined, round: number): Held {
   const model = surface.component(id);
   const type = model.type();
   const catalog = model.catalog();
@@ -153,7 +226,7 @@ function instanceOf({ surface }: View, parent: Instance | undefined, property: s
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
   return {
-    key, attempt: before === undefined ? 0 : before.attempt + 1, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
+    key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
     mended: false, released: false, positions: new Map(), releases: [],
   };
 }
@@ -182,34 +255,44 @@ const place: Place = (view, parent, property, references) => {
   return node;
 };
 
-/** Draws an instance into its row. A component that throws leaves an empty place, and everything around it stands. */
-function draw(view: View, instance: Instance): Node {
+/**
+ * Draws an instance into its row. A component that throws leaves an empty place, and everything around it stands.
+ * `retry` is called when its component is sent again.
+ *
+ * What is made belongs to the instance and to nobody else (FORMA-336). Core gives a row to whichever effect the list
+ * happened to run in, and that effect would take it down when it runs the next time.
+ */
+function draw(view: View, instance: Held, retry: () => void): Node {
   const { surface } = view;
   const { componentId, catalog, type } = instance;
   const nothing = (): Node => document.createComment(`a2ui:failed:${componentId}`);
-  // Something that a component did took the surface away while this list was being drawn.
-  if (view.gone) return nothing();
+  // Something that a component did took this one away again while the list was being drawn.
+  if (instance.released) return nothing();
   try {
     if (view.drawn >= MAX_NODES) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Surface "${surface.id}" draws more than ${MAX_NODES} components. The others are left out.`);
-    // A root of its own: when the component throws, core disposes what it had made so far.
-    return createRoot(() => {
+    // When the component throws, core disposes what it had made so far.
+    return createUnownedRoot(end => {
+      instance.end = end;
       view.drawn += 1;
       // onCleanup does nothing directly under a root (FORMA-560), so the end of an effect stands for it.
       createEffect(() => () => {
-        view.drawn -= 1;
-        instance.released = true;
+        leave(view, instance);
         for (const release of instance.releases) release();
       });
       return dress(implementationOf(catalog, type)?.render(new Context(view, instance, place)), { [ID]: componentId });
     });
   } catch (error) {
     instance.state = 'failed';
+    instance.released = true;
     view.report(error, instance);
     // The report asks the agent for a better component. When it comes, the instance is drawn anew.
-    createEffect(on(() => surface.component(componentId).definition(), () => {
-      instance.mended = true;
-      view.mend();
-    }, { defer: true }));
+    createUnownedRoot(end => {
+      instance.end = end;
+      createEffect(on(() => surface.component(componentId).definition(), () => {
+        instance.mended = true;
+        retry();
+      }, { defer: true }));
+    });
     return nothing();
   }
 }
@@ -222,11 +305,11 @@ function focusIn(parent: Node): (() => void) | undefined {
   const root = parent.getRootNode() as Document | ShadowRoot;
   const field = root.activeElement;
   if (!(field instanceof HTMLElement) || !parent.contains(field)) return undefined;
-  const { selectionStart, selectionEnd } = field as Partial<HTMLInputElement>;
+  const { selectionStart, selectionEnd, selectionDirection } = field as Partial<HTMLInputElement>;
   return () => {
     // Whatever has the focus now was given it on purpose.
     if (!field.isConnected || (root.activeElement !== null && root.activeElement !== document.body)) return;
     field.focus({ preventScroll: true });
-    if (typeof selectionStart === 'number') (field as HTMLInputElement).setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
+    if (typeof selectionStart === 'number') (field as HTMLInputElement).setSelectionRange(selectionStart, selectionEnd ?? selectionStart, selectionDirection ?? undefined);
   };
 }

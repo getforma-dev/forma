@@ -70,6 +70,37 @@ test('surfaces are drawn as they are created, where the page says, and in the pl
   ]);
 });
 
+test('surfaces that are painted again together keep their places, whatever stands around them', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages, renderSurfaces, stage } = rig;
+    const text = (id: string, text: string): Record<string, unknown> => messages.create({ components: [{ id: 'root', component: 'Text', text }] }, id);
+    const set = stage();
+    set.host.append(document.createElement('hr'));
+    const drawn = renderSurfaces(set.processor, set.host);
+    const ids = ['1', '2', '3', '4'];
+    set.send(...ids.map(id => text(id, id)));
+    set.host.append(document.createElement('hr'));
+    const shows = (): string => [...set.host.children].map(each => each.querySelector('.a2ui-text')?.textContent ?? '-').join('');
+    const steps = [shows()];
+    // Taken away in the order of the page, and against it, with one more that does not come back.
+    set.send(messages.remove('1'), messages.remove('2'), text('1', 'a'), text('2', 'b')); steps.push(shows());
+    await null;
+    set.send(messages.remove('3'), messages.remove('2'), messages.remove('1'), text('1', 'A'), text('3', 'C')); steps.push(shows());
+    // Twice in one go.
+    set.send(messages.remove('1'), text('1', 'x'), messages.remove('1'), text('1', 'y')); steps.push(shows());
+    await null;
+    const nodes = set.host.childNodes.length;
+    // One that comes back later is a new one.
+    set.send(messages.remove('1'));
+    await null;
+    set.send(text('1', 'late')); steps.push(shows());
+    set.send(messages.remove('1'));
+    drawn.dispose();
+    return { steps, nodes, left: set.host.childNodes.length };
+  });
+  expect(seen).toEqual({ steps: ['-1234-', '-ab34-', '-AC4-', '-yC4-', '-C4-late'], nodes: 5, left: 2 });
+});
+
 test('a view belongs to the page that drew the surfaces, and not to the effect that sent the message', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { core, messages, renderSurfaces, stage } = rig;

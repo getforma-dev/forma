@@ -1,7 +1,7 @@
 // The adapter between the kernel and a compiled component. Such a component holds markup and bindings and no guard, so
 // each property is handed over under its own name, resolved, and always in the type that its catalog declares. FORMA-488
 // builds the definition API on this.
-import { createComputed, createEffect, createSignal, on, runWithOwner } from '@getforma/core';
+import { createComputed } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { ComponentTable } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
@@ -100,6 +100,9 @@ type Row = Readonly<Record<string, unknown>>;
  *
  * Core draws a row once for a key and never looks at the item again. So a row here is a view: each field is a getter of
  * its own, which answers with what the data holds now for that key and wakes nobody while that is the same.
+ *
+ * A change of one cell writes one text, but it costs a look at every row and at every field that is shown. FORMA-493
+ * measures a large table whose cells change one message at a time.
  */
 function rowsOf(context: RenderContext, name: string, fields: readonly Setting[], key: string | undefined): () => readonly object[] {
   const data = context.prop(name, value => {
@@ -133,16 +136,5 @@ function rowsOf(context: RenderContext, name: string, fields: readonly Setting[]
     // The rows are the same: only what is in them may have changed.
     return now.length === before.length && now.every((row, index) => row === before[index]) ? before : now;
   });
-  return unowned(current);
-}
-
-/**
- * The same getter, for a list to read. Core gives a row that it makes later to whoever caused the change, and that owner
- * takes it down when it runs the next time. A page may well send its messages from an effect, so here nobody owns a
- * change, and a row belongs to its list alone.
- */
-function unowned<T>(source: () => T): () => T {
-  const [value, setValue] = createSignal(source());
-  createEffect(on(source, now => { runWithOwner(null, () => setValue(() => now)); }, { defer: true }));
-  return value;
+  return context.rows(current);
 }

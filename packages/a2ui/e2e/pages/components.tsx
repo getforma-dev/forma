@@ -1,5 +1,5 @@
 // An application's own components for the tests: compiled ones, and some written by hand that go wrong.
-import { createEffect, createList, h } from '@getforma/core';
+import { createEffect, createList, createSignal, h } from '@getforma/core';
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
 import { compiled } from '../../src/renderer/compiled.js';
@@ -59,6 +59,15 @@ const byHand: Record<string, ComponentImplementation> = {
       const value = context.prop('text');
       createEffect(() => { value(); count(context.componentId); });
       return h('i', null, h('b', null, 'made before it threw'), () => (value() === 'bad' ? broken('binding') : String(value())));
+    },
+  },
+  /** It keeps a state of its own in step, in an effect. */
+  Echo: {
+    render(context) {
+      const value = context.prop('text');
+      const [echo, setEcho] = createSignal<unknown>('');
+      createEffect(() => setEcho(value()));
+      return h('i', null, () => String(echo()));
     },
   },
   Calls: { render: () => { hook.call(); return h('i', null); } },
