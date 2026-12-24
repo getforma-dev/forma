@@ -7,6 +7,9 @@ const MAX_PATTERN = 256;
 const WRITTEN = /^(\d{4}-\d\d)(-\d\d)?(?:[T ](\d\d:\d\d)(:\d\d)?(?:\.(\d+))?)?(Z|[+-]\d\d:\d\d)?$/;
 const FIELD = /'((?:[^']|'')*)'|([a-z])\2*|[^]/gi;
 
+/** What a field of a pattern costs, in the characters a function could read in the same time. */
+const FIELD_WORK = 200;
+
 /** `wall` is what the clock says, in its UTC fields. `instant` is the moment, when the value says which one it is. */
 interface Moment { readonly wall: Date; readonly instant?: Date }
 
@@ -39,8 +42,9 @@ function read(value: unknown): Moment | undefined {
  * Years, months and days are those of the Gregorian calendar, because the pattern names them. Digits and names are the
  * locale's. The pattern "ISO" gives the ISO 8601 text.
  */
-export function formatDate(value: unknown, pattern: string, { locale, timeZone, once }: FunctionContext): string {
+export function formatDate(value: unknown, pattern: string, { locale, timeZone, once, spend }: FunctionContext): string {
   if (pattern.length > MAX_PATTERN) throw new A2uiError('EXPRESSION_ERROR', `The format of a date may have ${MAX_PATTERN} characters.`);
+  spend('input', pattern.length * FIELD_WORK);
   const moment = read(value);
   if (moment === undefined) return '';
   const { instant } = moment;
@@ -53,8 +57,13 @@ export function formatDate(value: unknown, pattern: string, { locale, timeZone, 
   };
   let { wall } = moment;
   if (instant !== undefined && timeZone !== undefined) {
-    const now = parts('en-US', instant, { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-    wall = new Date(Date.UTC(Number(now.year), Number(now.month) - 1, Number(now.day), Number(now.hour), Number(now.minute), Number(now.second)));
+    const now = parts('en-US', instant, { timeZone, hourCycle: 'h23', era: 'short', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    // Not Date.UTC, which takes the years 0 to 99 for 1900 to 1999. The year before 1 AD is 1 BC, and 0 in a date.
+    wall = new Date(0);
+    wall.setUTCFullYear(now.era === 'BC' ? 1 - Number(now.year) : Number(now.year), Number(now.month) - 1, Number(now.day));
+    wall.setUTCHours(Number(now.hour), Number(now.minute), Number(now.second));
+    // The last hours a date can have, in a zone where it is later.
+    if (!isDate(wall)) return '';
   }
 
   const numbers: Readonly<Record<string, number>> = {
@@ -67,7 +76,7 @@ export function formatDate(value: unknown, pattern: string, { locale, timeZone, 
     if (letter === 'E') return parts(locale, wall, { weekday: style }).text;
     if (letter === 'M' && width > 2) {
       // Many languages have another form of the name beside a day: "16 января", and "январь" alone. Some write a number there.
-      const { month = '' } = /d/.test(pattern) ? parts(locale, wall, { month: style, day: 'numeric' }) : {};
+      const { month = '' } = /d/.test(pattern.replace(/'[^']*'/g, '')) ? parts(locale, wall, { month: style, day: 'numeric' }) : {};
       return /\P{Nd}/u.test(month) ? month : parts(locale, wall, { month: style }).text;
     }
     const number = Object.hasOwn(numbers, letter) ? numbers[letter] : undefined;

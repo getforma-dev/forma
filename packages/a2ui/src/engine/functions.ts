@@ -49,10 +49,13 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
   budget.steps -= 1;
   budget.depth -= 1;
   try {
-    const issue = check(entry.table.schema, entry.table.at, { ...call, args }).find(({ kind }) => kind !== 'unknown');
+    // An object with a `@path` or a `@call` is a binding, whatever else is in it. Where the table has none, the value
+    // that was checked would give way to one that was not, so there it is wrong and not just unknown.
+    if (isObject(args) && (Object.hasOwn(args, '@path') || Object.hasOwn(args, '@call'))) throw failure('must have an object of named arguments, not a binding.');
+    const issue = check(entry.table.schema, entry.table.at, { ...call, args }).find(({ kind, path }) => kind !== 'unknown' || /\/@(?:path|call)$/.test(path));
     if (issue !== undefined) throw failure(`has a wrong argument: ${describeIssue(issue, issue.path)}`);
 
-    const resolved = coerce(entry.table, { args: resolveDynamic(args, evaluation) }).args as Record<string, unknown>;
+    const resolved = coerce(entry.table, { args: resolveDynamic(args, evaluation) }, characters => spend(budget, 'input', characters)).args as Record<string, unknown>;
     const { dataModel, kept } = surface;
     const place = (path: string): string => resolvePath(path, evaluation.scope.path);
     const context: FunctionContext = {
@@ -67,12 +70,14 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
       resolve: part => resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id }),
       spend: (what, amount) => spend(budget, what, amount),
       once<T>(key: string, make: () => T): T {
-        if (!kept.has(key)) {
+        // A key is the function's own: another function may use the same one, or build one from an agent's text.
+        const place = `${catalog.id} ${name} ${key}`;
+        if (!kept.has(place)) {
           const made = make();
           if (kept.size >= MAX_KEPT) kept.clear();
-          kept.set(key, made);
+          kept.set(place, made);
         }
-        return kept.get(key) as T;
+        return kept.get(place) as T;
       },
     };
     return entry.execute(resolved, context);

@@ -274,7 +274,7 @@ export interface ProcessorOptions<I = unknown> {
   catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
-  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; false refuses it
+  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; only true opens it, so a promise refuses
 }
 export interface ExecutionContext { validationConfig?: Partial<ValidationConfig> }   // one call only; a rule left out is strict
 export class MessageProcessor<I = unknown> {
@@ -448,7 +448,7 @@ export interface Evaluation {
   readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one
   readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
-export interface Budget { steps: number; depth: number; text: number; output: number }
+export interface Budget { steps: number; depth: number; text: number; output: number; input: number }
 export function newBudget(): Budget;                                        // full, from engine/limits.ts
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
@@ -464,8 +464,8 @@ export interface FunctionEntry {
 export interface FunctionContext extends Environment {
   readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
   resolve(part: unknown): unknown;           // one part of a template: a literal, `@path` or `@call`, in this call's scope and catalog
-  spend(what: 'steps' | 'text' | 'output', amount: number): void;   // from the budget of the whole evaluation; throws when it is used up
-  once<T>(key: string, make: () => T): T;    // something slow to make, such as an Intl formatter, kept with the surface
+  spend(what: 'steps' | 'text' | 'output' | 'input', amount: number): void;   // from the budget of the whole evaluation; throws when it is used up
+  once<T>(key: string, make: () => T): T;    // something slow to make, such as an Intl formatter, kept with the surface for this function
 }
 
 // engine/functions.ts
@@ -478,7 +478,7 @@ export interface CheckResults {              // upstream's names
 }
 
 // engine/coerce.ts — `value` may hold some of the members: coerce(table, { text }).text
-export function coerce(table: FunctionTable, value: Readonly<Record<string, unknown>>): Record<string, unknown>;
+export function coerce(table: FunctionTable, value: Readonly<Record<string, unknown>>, read?: (characters: number) => void): Record<string, unknown>;   // `read` hears the length of each text
 
 // engine/address.ts
 export function checkAddress(address: unknown, use: 'navigation' | 'media'): address is string;
@@ -498,10 +498,10 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | The budget runs out, in steps or in depth | `callFunction`, `expression.ts` | `RECURSION_LIMIT_EXCEEDED` |
 | The catalog resolves but does not declare the function, or the function has no `execute` | `callFunction` | `EXPRESSION_ERROR`, until FORMA-523 sends such a call to the agent |
 | `openUrl` with an address that AS-6 refuses, or that `onOpenUrl` refuses | `basic/functions.ts` | `EXPRESSION_ERROR` |
-| An argument that the function's table does not allow, as it is written | `callFunction` | `EXPRESSION_ERROR` |
+| An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table has no binding, as in `args` itself: what was checked would give way to what was not. Any other name the table does not have is passed over | `callFunction` | `EXPRESSION_ERROR` |
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
-**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text and 100,000 characters written by templates. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
+**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on calls `coerce` with the table: `callFunction` for arguments, and the renderer for a property. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 

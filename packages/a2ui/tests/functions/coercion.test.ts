@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { A2UI_BASIC_SCHEMA, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, TEXT_COMPONENT } from '../../src/generated/basic-schema.js';
 import { DYNAMIC_BOOLEAN } from '../../src/generated/schema.js';
 import { coerce } from '../../src/engine.js';
@@ -23,6 +23,17 @@ describe('where a boolean is asked for', () => {
     expect(evaluate(call('not', { value: { '@path': '/flag' } }))).toBe(!expected);
     expect(evaluate(call('or', { values: [{ '@path': '/flag' }, false] }))).toBe(expected);
   });
+});
+
+it('a long text is not read to find out that it is not "true"', () => {
+  const { evaluate } = page({ long: 'true'.repeat(1000) });
+  const lower = vi.spyOn(String.prototype, 'toLowerCase');
+  try {
+    expect(evaluate(call('or', { values: [{ '@path': '/long' }, false] }))).toBe(false);
+    expect(lower.mock.contexts.filter(text => String(text).length > 4)).toEqual([]);
+  } finally {
+    lower.mockRestore();
+  }
 });
 
 describe('where text is asked for', () => {

@@ -37,6 +37,12 @@ describe('in the locale of the page', () => {
     expect([date('2026-01-16', 'd MMMM'), date('2026-01-16', 'MMMM yyyy')].map(value => inLocale('ru', value))).toEqual(['16 января', 'январь 2026']);
     // Czech writes a number for a short month beside a day. A name was asked for.
     expect(inLocale('cs', date('2026-01-16', 'd MMM'))).toBe('16 led');
+    // A "d" in quoted text is no day.
+    expect([date('2026-03-06', "MMMM 'del' yyyy"), date('2026-03-06', 'd MMMM')].map(value => inLocale('ca', value))).toEqual(['març del 2026', '6 de març']);
+  });
+
+  it('the months are those of the Gregorian calendar, where the language has another one', () => {
+    expect([date('2026-03-06', 'MMMM'), date('2026-03-06', 'd MMMM yyyy')].map(value => inLocale('fa', value))).toEqual(['مارس', '۶ مارس ۲۰۲۶']);
   });
 
   it('a plural has the forms of its language', () => {
@@ -61,7 +67,15 @@ describe('a date', () => {
     expect(shown({})).toEqual(['2026-01-06 23:30', '2026-01-06 23:30', '2026-01-06 23:30']);
     expect(shown({ timeZone: 'Asia/Tokyo' })).toEqual(['2026-01-07 08:30', '2026-01-07 13:30', '2026-01-07 08:30']);
     // Summer and winter time are those of the date.
-    expect(['2026-01-06T12:00:00Z', '2026-07-06T12:00:00Z', '2026-01-06T05:00:00Z'].map(value => inLocale('en-US', date(value, 'HH:mm'), { timeZone: 'America/New_York' }))).toEqual(['07:00', '08:00', '00:00']);
+    expect(['2026-01-06T12:00:00Z', '2026-07-06T12:00:00Z', '2026-01-06T05:00:00Z'].map(value => inLocale('en-US', date(value, 'yyyy-MM-dd HH:mm'), { timeZone: 'America/New_York' }))).toEqual(['2026-01-06 07:00', '2026-07-06 08:00', '2026-01-06 00:00']);
+  });
+
+  it('of any year is the same day in a zone, up to the last moment there is', () => {
+    const shown = (value: unknown, timeZone: string): unknown => inLocale('en-US', date(value, 'yyyy-MM-dd HH:mm'), { timeZone });
+    const values = ['0001-01-01T00:00:00Z', '0050-06-01T00:00:00Z', '0099-12-31T23:59:59Z', '0000-02-29T12:00:00Z', Date.UTC(-44, 2, 15)];
+    expect(values.map(value => shown(value, 'UTC'))).toEqual(['0001-01-01 00:00', '0050-06-01 00:00', '0099-12-31 23:59', '0000-02-29 12:00', '-0044-03-15 00:00']);
+    expect(values.map(value => shown(value, 'UTC'))).toEqual(values.map(value => inLocale('en-US', date(value, 'yyyy-MM-dd HH:mm'))));
+    expect([shown(8.64e15, 'UTC'), shown(8.64e15, 'Asia/Tokyo'), shown(8.64e15, 'Europe/London')]).toEqual(['275760-09-13 00:00', '', '']);
   });
 
   it('is written by its pattern', () => {
@@ -81,14 +95,14 @@ describe('a date', () => {
 });
 
 it('a number that is none, or a currency that is not there yet, is no text; a wrong option fails', () => {
-  const { evaluate } = page({ half: '1.5', two: '2' });
+  const { evaluate } = page({ half: 1.5, two: '2', digits: 2 });
   expect(['x', '', null, '1e999', ' 7 ', '+.5'].map(value => page({ value }).evaluate(call('formatNumber', { value: { '@path': '/value' } })))).toEqual(['', '', '', '', '7', '0.5']);
   expect(evaluate(call('formatCurrency', { value: 1, currency: { '@path': '/not/yet' } }))).toBe('');
-  expect(evaluate(call('formatNumber', { value: 1, decimals: { '@path': '/two' } }))).toBe('1.00');
+  expect(evaluate(call('formatNumber', { value: 1, decimals: { '@path': '/digits' } }))).toBe('1.00');
   expect(evaluate(call('formatNumber', { value: 1, decimals: { '@path': '/not/yet' } }))).toBe('1');
   // An argument the schema does not have changes nothing.
   expect(evaluate(call('formatNumber', { value: 1, currency: 'USD' }))).toBe('1');
-  for (const decimals of [-1, 21, 1.5, { '@path': '/half' }]) expect(failureOf(() => evaluate(call('formatNumber', { value: 1, decimals })))).toMatch(/^EXPRESSION_ERROR: The decimals/);
+  for (const decimals of [-1, 21, 1.5, { '@path': '/half' }, { '@path': '/two' }]) expect(failureOf(() => evaluate(call('formatNumber', { value: 1, decimals })))).toMatch(/^EXPRESSION_ERROR: The decimals/);
   for (const currency of ['US', 'DOLLAR', '$', 'U1D']) expect(failureOf(() => evaluate(call('formatCurrency', { value: 1, currency })))).toMatch(/^EXPRESSION_ERROR: A currency/);
 });
 
@@ -105,8 +119,8 @@ it('a formatter is made once for a surface, however many texts use it', () => {
 });
 
 it('length and email count what a person sees as characters, and take a text of any size', () => {
-  const { evaluate } = page({ faces: '\u{1F600}\u{1F600}', empty: null, long: `a@${'.a'.repeat(100_000)}` });
+  const { evaluate } = page({ faces: '\u{1F600}\u{1F600}', empty: null, long: `a@${'.a'.repeat(100_000)}`, valid: `a@${'b'.repeat(100_000)}.com` });
   expect([['/faces', 2], ['/faces', 1], ['/empty', 0]].map(([path, max]) => evaluate(call('length', { value: { '@path': path }, max })))).toEqual([{ valid: true }, { valid: false }, { valid: true }]);
   const email = (value: unknown): boolean => (evaluate(call('email', { value })) as { valid: boolean }).valid;
-  expect(['a@b.co', 'ada.l@mail.example.com', 'a@b', 'a b@c.de', 'a@@b.co', 'a@b.co.', '@b.co', { '@path': '/long' }].map(email)).toEqual([true, true, false, false, false, false, false, false]);
+  expect(['a@b.co', 'ada.l@mail.example.com', 'a@b', 'a b@c.de', 'a@@b.co', 'a@b.co.', '@b.co', { '@path': '/long' }, { '@path': '/valid' }].map(email)).toEqual([true, true, false, false, false, false, false, false, true]);
 });

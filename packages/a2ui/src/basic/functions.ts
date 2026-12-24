@@ -4,19 +4,31 @@ import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
 import { toBoolean, toText } from '../engine/coerce.js';
 import { A2uiError } from '../engine/errors.js';
 import { NUMBER, parseTemplate } from '../engine/expression.js';
-import {
-  A2UI_BASIC_SCHEMA, AND_CALL, EMAIL_CALL, FORMAT_CURRENCY_CALL, FORMAT_DATE_CALL, FORMAT_NUMBER_CALL, FORMAT_STRING_CALL, LENGTH_CALL,
-  NOT_CALL, NUMERIC_CALL, OPEN_URL_CALL, OR_CALL, PLURALIZE_CALL, REGEX_CALL, REQUIRED_CALL,
-} from '../generated/basic-schema.js';
+import { MAX_EXPRESSION_PARTS } from '../engine/limits.js';
+import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
 import { formatDate } from './date.js';
 import { parsePattern } from './regex.js';
 
-const define = (at: number, returnType: FunctionEntry['returnType'], execute: NonNullable<FunctionEntry['execute']>): FunctionEntry =>
-  ({ returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, execute });
+type Execute = NonNullable<FunctionEntry['execute']>;
+type Args = Readonly<Record<string, unknown>>;
 
-const check = (at: number, passes: (args: Readonly<Record<string, unknown>>, context: FunctionContext) => boolean, failed?: Partial<ValidationResult>): FunctionEntry =>
-  define(at, 'validationResult', (args, context): ValidationResult => (passes(args, context) ? { valid: true } : { ...failed, valid: false }));
+const check = (passes: (args: Args, context: FunctionContext) => boolean, failed?: Partial<ValidationResult>): Execute =>
+  (args, context): ValidationResult => (passes(args, context) ? { valid: true } : { ...failed, valid: false });
+
+/** The text of an argument that may be anything. A text was counted when it was handed over, and one made from an object is counted here. */
+function textOf(value: unknown, { spend }: FunctionContext): string {
+  const text = toText(value);
+  if (typeof value === 'object') spend('input', text.length);
+  return text;
+}
+
+/** How many characters a person counts: a character outside the first 65,536 is one, though it is two in a string. */
+function countCharacters(text: string): number {
+  let count = 0;
+  for (const _ of text) count += 1;
+  return count;
+}
 
 /** A number, or a text that is a decimal number, as a text field leaves it in the data. Anything else is NaN. */
 function toNumber(value: unknown): number {
@@ -27,24 +39,25 @@ function toNumber(value: unknown): number {
 /** Whether a number is inside the bounds that are given. NaN is not. */
 const isWithin = (number: number, { min = -Infinity, max = Infinity }: { min?: number; max?: number }): boolean => number >= min && number <= max;
 
-const values = (args: Readonly<Record<string, unknown>>): readonly unknown[] => args.values as readonly unknown[];
+const values = (args: Args): readonly unknown[] => args.values as readonly unknown[];
 
 /** Work on a pattern for one step of the evaluation's budget. So an evaluation spends some ten milliseconds on patterns at the most. */
 const PATTERN_WORK = 128;
 
-function matches({ value, pattern }: Readonly<Record<string, unknown>>, context: FunctionContext): boolean {
+function matches({ value, pattern }: Args, context: FunctionContext): boolean {
   const work = (amount: number): void => context.spend('steps', amount / PATTERN_WORK);
   const text = String(pattern);
   const parsed = context.once(`pattern ${text}`, () => {
     work(Math.min(text.length, 512) * 16);
     return parsePattern(text);
   });
-  return parsed.matches(toText(value), work);
+  return parsed.matches(textOf(value, context), work);
 }
 
-function formatNumber({ value, decimals, grouping }: Readonly<Record<string, unknown>>, context: FunctionContext, currency?: string): string {
-  const digits = decimals === undefined || decimals === null ? undefined : toNumber(decimals);
-  if (digits !== undefined && !(Number.isInteger(digits) && isWithin(digits, { min: 0, max: 20 }))) throw new A2uiError('EXPRESSION_ERROR', 'The decimals of a number must be a whole number from 0 to 20.');
+function formatNumber({ value, decimals, grouping }: Args, context: FunctionContext, currency?: string): string {
+  // Only the value itself may be a number written as text.
+  const digits = decimals ?? undefined;
+  if (digits !== undefined && !(typeof digits === 'number' && Number.isInteger(digits) && isWithin(digits, { min: 0, max: 20 }))) throw new A2uiError('EXPRESSION_ERROR', 'The decimals of a number must be a whole number from 0 to 20.');
   if (currency !== undefined && !/^[a-z]{3}$/i.test(currency)) throw new A2uiError('EXPRESSION_ERROR', 'A currency must be a code of three letters.');
   const number = toNumber(value);
   if (Number.isNaN(number)) return '';
@@ -56,7 +69,7 @@ function formatNumber({ value, decimals, grouping }: Readonly<Record<string, unk
   return context.once(`number ${JSON.stringify(options)}`, () => new Intl.NumberFormat(context.locale, options)).format(number);
 }
 
-function pluralize({ value, other, ...forms }: Readonly<Record<string, unknown>>, context: FunctionContext): unknown {
+function pluralize({ value, other, ...forms }: Args, context: FunctionContext): unknown {
   const number = toNumber(value);
   const exact = ['zero', 'one', 'two'][number];
   // An empty text is a form too. A form that is not there yet is not.
@@ -65,24 +78,28 @@ function pluralize({ value, other, ...forms }: Readonly<Record<string, unknown>>
     ?? other;
 }
 
-function openUrl({ url }: Readonly<Record<string, unknown>>, { onOpenUrl }: FunctionContext): void {
+/** More than half of the calls an evaluation may make, so that one press opens one window and asks the application once. */
+const OPENING = MAX_EXPRESSION_PARTS / 2 + 1;
+
+function openUrl({ url }: Args, { onOpenUrl, spend }: FunctionContext): void {
   // The address itself stays out of the report, which goes to the agent.
   if (!checkAddress(url, 'navigation')) throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address.');
-  if (onOpenUrl !== undefined && !onOpenUrl(url)) throw new A2uiError('EXPRESSION_ERROR', 'openUrl was refused by the application.');
+  spend('steps', OPENING);
+  // Nothing but true agrees: the promise of an async hook does not.
+  if (onOpenUrl !== undefined && onOpenUrl(url) !== true) throw new A2uiError('EXPRESSION_ERROR', 'openUrl was refused by the application.');
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-export const functions: Readonly<Record<string, FunctionEntry>> = {
-  required: check(REQUIRED_CALL, ({ value }) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0)),
-  regex: check(REGEX_CALL, matches),
-  length: check(LENGTH_CALL, ({ value, ...bounds }) => isWithin(Array.isArray(value) ? value.length : [...toText(value)].length, bounds)),
-  numeric: check(NUMERIC_CALL, ({ value, ...bounds }) => isWithin(toNumber(value), bounds)),
-  // No address is longer than 320 characters, and the pattern takes time with the square of the length.
-  email: check(EMAIL_CALL, ({ value }) => toText(value).length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(toText(value)), {
+const EXECUTE: Readonly<Record<string, Execute>> = {
+  required: check(({ value }) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0)),
+  regex: check(matches),
+  length: check(({ value, ...bounds }, context) => isWithin(Array.isArray(value) ? value.length : countCharacters(textOf(value, context)), bounds)),
+  numeric: check(({ value, ...bounds }) => isWithin(toNumber(value), bounds)),
+  email: check(({ value }, context) => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(textOf(value, context)), {
     code: 'INVALID_EMAIL', message: 'Please enter a valid email address (e.g. user@example.com).', severity: 'error',
   }),
 
-  formatString: define(FORMAT_STRING_CALL, 'string', ({ value }, context) => {
+  formatString: ({ value }, context) => {
     const template = toText(value);
     context.spend('text', template.length);
     return parseTemplate(template).map(part => {
@@ -90,16 +107,20 @@ export const functions: Readonly<Record<string, FunctionEntry>> = {
       context.spend('output', text.length);
       return text;
     }).join('');
-  }),
-  formatNumber: define(FORMAT_NUMBER_CALL, 'string', (args, context) => formatNumber(args, context)),
+  },
+  formatNumber: (args, context) => formatNumber(args, context),
   // While the data has no currency yet, there is nothing to show.
-  formatCurrency: define(FORMAT_CURRENCY_CALL, 'string', (args, context) => (toText(args.currency) === '' ? '' : formatNumber(args, context, toText(args.currency)))),
-  formatDate: define(FORMAT_DATE_CALL, 'string', ({ value, format }, context) => formatDate(value, toText(format), context)),
-  pluralize: define(PLURALIZE_CALL, 'string', pluralize),
+  formatCurrency: (args, context) => (toText(args.currency) === '' ? '' : formatNumber(args, context, toText(args.currency))),
+  formatDate: ({ value, format }, context) => formatDate(value, toText(format), context),
+  pluralize,
 
-  and: define(AND_CALL, 'boolean', args => values(args).every(toBoolean)),
-  or: define(OR_CALL, 'boolean', args => values(args).some(toBoolean)),
-  not: define(NOT_CALL, 'boolean', ({ value }) => !toBoolean(value)),
+  and: args => values(args).every(toBoolean),
+  or: args => values(args).some(toBoolean),
+  not: ({ value }) => !toBoolean(value),
 
-  openUrl: { ...define(OPEN_URL_CALL, 'void', openUrl), requiresUserActivation: true },
+  openUrl,
 };
+
+/** What each function takes and returns, and which one needs a gesture, is the standard's own catalog. */
+export const functions: Readonly<Record<string, FunctionEntry>> = Object.fromEntries(Object.entries(BASIC_FUNCTIONS).map(([name, [at, returnType, gesture]]) =>
+  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }) }]));

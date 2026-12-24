@@ -3,7 +3,7 @@ import type { FunctionCall } from '../generated/types.js';
 import { A2uiError } from './errors.js';
 import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
-import { MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from './limits.js';
+import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from './limits.js';
 import { resolvePath } from './pointer.js';
 import type { SurfaceModel } from './surface.js';
 
@@ -28,6 +28,8 @@ export interface Budget {
   text: number;
   /** Characters for templates to write. */
   output: number;
+  /** Characters of the texts that functions work on. */
+  input: number;
 }
 
 /** One resolution: every binding and every call in the value shares it. */
@@ -49,7 +51,7 @@ export interface Evaluation {
   readonly failed?: ((error: unknown) => void) | undefined;
 }
 
-export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT });
+export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".

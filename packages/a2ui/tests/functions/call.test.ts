@@ -1,8 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { functions } from '../../src/basic/functions.js';
 import { reportOf, resolveAction, resolveDynamic, type Catalog, type FunctionContext } from '../../src/engine.js';
 import { CATALOG, bind, components, evaluationOf, startSurface } from '../engine/support.js';
 import { call, failureOf, format, local, page, withFunctions } from './support.js';
+
+it('the standard functions are those of its catalog, each with its return type and its gesture', () => {
+  const catalog = JSON.parse(readFileSync(resolve(__dirname, '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'), 'utf8')) as { functions: Record<string, { returnType: string; requiresUserActivation?: boolean }> };
+  const said = Object.entries(catalog.functions).map(([name, { returnType, requiresUserActivation = false }]) => [name, returnType, requiresUserActivation, 'function']);
+  expect(said).toHaveLength(14);
+  expect(Object.entries(functions).map(([name, { returnType, requiresUserActivation, execute }]) => [name, returnType, requiresUserActivation, typeof execute]).sort()).toEqual(said.sort());
+});
 
 const OTHER = 'urn:test:other';
 const named = (name: string, catalogId: string, args: Record<string, unknown> = {}): Record<string, unknown> => ({ '@call': name, catalogId, args });
@@ -54,10 +63,25 @@ describe('a call is refused', () => {
     ['when an argument is written wrong', call('checked', { value: 'yes' }), /^EXPRESSION_ERROR: .*args\/value must be a boolean or an object/],
     ['when an argument is missing', call('checked'), /^EXPRESSION_ERROR: .*args\/value is required/],
     ['when a template writes an argument wrong', format("${checked(value: 'yes')}"), /^EXPRESSION_ERROR: .*args\/value must be/],
+    ['when the whole of its arguments is a binding, beside them or alone', { '@call': 'either', args: { '@path': '/no', value: true } }, /^EXPRESSION_ERROR: .*not a binding/],
+    ['when the whole of its arguments is a call', { '@call': 'either', args: call('either') }, /^EXPRESSION_ERROR: .*not a binding/],
     ['when its catalog is no string', { '@call': 'either', catalogId: 3 }, /^EXPRESSION_ERROR: .*catalog/],
   ])('%s', (_, value, failure) => {
     expect(failureOf(() => evaluate(value, { isUserActivated: true, inAction: true }))).toMatch(failure);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('for a binding hidden among checked settings, which would take their place', () => {
+    // `page` and `options.mode` allow two fixed words and no binding.
+    const words = { v: ['home', 'help'] };
+    const schema = [{ p: { '@call': 'go', args: 1 }, q: 1 }, { p: { page: 2, options: 3 }, c: 1 }, words, { p: { mode: 2 }, c: 1 }] as const;
+    const go = vi.fn(() => 'went');
+    const { evaluate: run } = page({ x: { page: 'admin', mode: 'admin' } }, { catalogs: [withFunctions({ go: local(go, { table: { schema, at: 0 } }) })] });
+    const x = { '@path': '/x' };
+    for (const args of [{ page: 'admin' }, { page: x }, { page: 'home', ...x }, { options: { mode: 'home', ...x } }, { options: { mode: 'home', ...call('go') } }]) expect(failureOf(() => run(call('go', args))), JSON.stringify(args)).toMatch(/^EXPRESSION_ERROR: Function "go"/);
+    expect(go).not.toHaveBeenCalled();
+    // What is only unknown is still passed over.
+    expect(run(call('go', { page: 'home', options: { mode: 'help', newer: 1 } }))).toBe('went');
   });
 
   it('for want of a gesture, where it runs', () => {
@@ -124,6 +148,13 @@ describe('a function', () => {
   });
 });
 
+it('what a function keeps is its own: another one with the same key, or with a key an agent wrote, does not touch it', () => {
+  const mine = local(({ key }, { once }) => once(String(key), () => 'mine'));
+  const { evaluate } = page({}, { catalogs: [withFunctions({ mine, other: local((_, { once }) => once('plural', () => 'other')) }), withFunctions({ mine: local((_, { once }) => once('plural', () => 'elsewhere')) }, OTHER)] });
+  expect([call('mine', { key: 'plural' }), call('other'), named('mine', OTHER), call('mine', { key: 'plural' })].map(value => evaluate(value))).toEqual(['mine', 'other', 'elsewhere', 'mine']);
+  expect(evaluate(call('pluralize', { value: 1, one: 'file', other: 'files' }))).toBe('file');
+});
+
 describe('one evaluation', () => {
   const recursion = /^RECURSION_LIMIT_EXCEEDED: /;
   it('may make 1,000 calls inside its outermost one', () => {
@@ -158,6 +189,43 @@ describe('one evaluation', () => {
     const { evaluate } = page({ ten: 'x'.repeat(10_000) });
     expect(evaluate(format('${/ten}'.repeat(10)))).toHaveLength(100_000);
     expect(failureOf(() => evaluate(format(`${'${/ten}'.repeat(10)}!`)))).toMatch(recursion);
+  });
+
+  it('may give its functions 10,000,000 characters to work on, and what is made from an object counts', () => {
+    const text = 'x'.repeat(1_000_000);
+    // As JSON, 1,000,000 characters too.
+    const { evaluate } = page({ text, object: { a: text.slice(8) }, digits: '1'.repeat(1_000_000) });
+    const and = (count: number, name: string, args: Record<string, unknown>): unknown => call('and', { values: Array.from({ length: count }, () => call(name, args)) });
+    for (const path of ['/text', '/object']) {
+      const value = { '@path': path };
+      expect(evaluate(and(10, 'length', { value, min: 1_000_000, max: 1_000_000 }))).toBe(true);
+      expect(failureOf(() => evaluate(and(11, 'length', { value, min: 1 })))).toMatch(/^RECURSION_LIMIT_EXCEEDED: .*input/);
+      // One evaluation of a thousand calls, each inside every other limit.
+      for (const [name, args] of [['length', { value, min: 1 }], ['email', { value }], ['regex', { value, pattern: 'x' }], ['pluralize', { value: 1, other: value }]] as const) {
+        expect(failureOf(() => evaluate(and(1000, name, args))), `${name} ${path}`).toMatch(recursion);
+      }
+    }
+    expect(failureOf(() => evaluate(and(1000, 'numeric', { value: { '@path': '/digits' }, min: 1 })))).toMatch(recursion);
+    // Each field of a date costs a formatter's time. A pattern of ordinary length never reaches the limit.
+    expect(failureOf(() => evaluate(and(1000, 'formatDate', { value: '2026-01-06', format: 'aE'.repeat(128) })))).toMatch(recursion);
+    expect(evaluate(and(1000, 'formatDate', { value: '2026-01-06', format: 'EEEE, d MMMM yyyy HH:mm:ss' }))).toBe(false);
+  }, 30_000);
+
+  it('counts each text of a list before the next one is made', () => {
+    // An application's function with a list of texts, and one object in the data for all of them.
+    const schema = [{ p: { '@call': 'join', args: 1 }, q: 1 }, { p: { texts: 2 }, c: 1 }, { t: 'array', i: 3 }, { r: 'value', u: [4, 5] }, { t: 'string' }, { t: 'object' }] as const;
+    const join = vi.fn(() => 'joined');
+    const { evaluate } = page({ object: { a: 'x'.repeat(1_000_000) } }, { catalogs: [withFunctions({ join: local(join, { table: { schema, at: 0 } }) })] });
+    const texts = (length: number): unknown => call('join', { texts: Array.from({ length }, () => ({ '@path': '/object' })) });
+    expect(evaluate(texts(3))).toBe('joined');
+    const made = vi.spyOn(JSON, 'stringify');
+    try {
+      expect(failureOf(() => evaluate(texts(500)))).toMatch(recursion);
+      expect(made.mock.calls.length).toBeLessThan(20);
+    } finally {
+      made.mockRestore();
+    }
+    expect(join).toHaveBeenCalledTimes(1);
   });
 
   it('costs its own binding only, and the next one starts with a full budget', () => {

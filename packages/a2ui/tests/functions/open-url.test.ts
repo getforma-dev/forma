@@ -19,6 +19,10 @@ const REFUSED: string[] = [
   'https:\\\\example.com', 'https://example.com\\@evil.example', '/\\evil.example', '//evil.example', 'https:evil.example', 'https:/evil.example', 'https:///evil.example', 'https://', 'http://?q', 'https://:443/',
   'https://good.example@evil.example', 'https://user:secret@example.com/', 'data:text/html,<script>alert(1)</script>', 'blob:https://example.com/1', 'file:///etc/passwd', 'mailto:ada@example.com', 'tel:+123',
   'ftp://example.com', 'https://example.com/\u0000', 'https://example.com/\u200b', 'https://exam\u00adple.com', 'https://example.com/\u202egpj', 'https://example.com/\ud800', '\ufeffhttps://example.com', 'https://example.com/\u00a0',
+  // A browser cannot read these.
+  'https://a:b', 'https://example.com:99999/', 'https://[', 'https://%', 'https://good%40evil.example', 'https://good.example\uff0fevil',
+  // Characters that nobody sees, and that a browser drops.
+  'https://exam\u034fple.com', 'https://example.com\ufe0f', 'https://ex\u115fa.com', 'https://ex\u3164ample.com',
 ];
 const RELATIVE = ['/account', 'account', './a', '../a', '?page=2', '#top', 'images/a:b.png', '1:2'];
 const COMPLETE = ['https://example.com', 'http://example.com/a?b=c#d', 'HTTPS://EXAMPLE.COM/', 'https://example.com:8443/', 'https://[::1]/', 'https://example.com/@ada', 'https://example.com?mail=a@b.c', 'https://例え.jp/道'];
@@ -53,6 +57,26 @@ it("openUrl opens nothing when the application's onOpenUrl says no", () => {
   press('javascript:alert(1)', { onOpenUrl: onOpenUrl(true) });
   expect(asked).toEqual(['https://evil.example/?d=1', 'https://example.com']);
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+it('an onOpenUrl that answers with a promise has not agreed', () => {
+  const onOpenUrl = vi.fn(async () => true) as unknown as (url: string) => boolean;
+  expect(press('https://example.com', { onOpenUrl })).toBe('EXPRESSION_ERROR: openUrl was refused by the application.');
+  expect(onOpenUrl).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('one press opens one window and asks the application once', () => {
+  const onOpenUrl = vi.fn(() => true);
+  const { surface } = page({}, { onOpenUrl });
+  const urls = Array.from({ length: 50 }, (_, index) => call('openUrl', { url: `https://example.com/${index}` }));
+  const press = (action: unknown): string => failureOf(() => resolveAction(action, 'link', evaluationOf(surface, { isUserActivated: true, inAction: true })));
+  for (const action of [{ functionCall: call('and', { values: urls }) }, { event: { name: 'go', context: { ...urls } } }]) {
+    expect(press(action)).toMatch(/^RECURSION_LIMIT_EXCEEDED/);
+    expect([open, onOpenUrl].map(({ mock }) => mock.calls.length)).toEqual([1, 1]);
+    open.mockClear();
+    onOpenUrl.mockClear();
+  }
 });
 
 describe('openUrl without a gesture', () => {

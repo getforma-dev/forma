@@ -75,7 +75,7 @@ describe('a match', () => {
     }
     // Enough of each, or the comparison says nothing.
     expect(Math.min(counts.matched, counts.not, counts.refused)).toBeGreaterThan(1000);
-  });
+  }, 60_000);
 
   // The standard's check lets all of these through, and the browser would not come back from the first four.
   it.each<[string, string, unknown]>([

@@ -13,7 +13,7 @@ export interface Environment {
   readonly locale: string;
   readonly timeZone: string | undefined;
   now(): Date;
-  /** Asked before `openUrl` opens an address that passed the engine's own check. False refuses it. */
+  /** Asked before `openUrl` opens an address that passed the engine's own check. Only `true` opens it, so the answer cannot wait: a promise refuses. */
   onOpenUrl?(url: string): boolean;
 }
 
