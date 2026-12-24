@@ -4,6 +4,7 @@
 //! What the generator writes from the vendored AG-UI 1.0 schema.
 
 pub mod check;
+mod pattern;
 /// The schema as a table of check nodes for [`check::check`], and the place of each definition in it.
 #[rustfmt::skip]
 pub mod schema;

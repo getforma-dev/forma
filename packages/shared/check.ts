@@ -16,6 +16,19 @@
 export type JsonType = 'boolean' | 'string' | 'integer' | 'number' | 'array' | 'object';
 
 /**
+ * The part a component's setting plays.
+ *
+ * | Role | The setting |
+ * |---|---|
+ * | `value` | may be bound: a literal, a `@path` or a `@call` |
+ * | `child` | holds the id of one component |
+ * | `children` | holds a list of ids, or a template: one component id repeated over a list in the data |
+ * | `action` | is an event for the agent or a function to run |
+ * | `checks` | holds the check rules |
+ */
+export type Role = 'value' | 'child' | 'children' | 'action' | 'checks';
+
+/**
  * One node of a table. Every key is optional, and a value must satisfy all that are present.
  *
  * | Key | Meaning |
@@ -24,13 +37,25 @@ export type JsonType = 'boolean' | 'string' | 'integer' | 'number' | 'array' | '
  * | `n` | 1: any value but null |
  * | `v` | the allowed values |
  * | `l`, `h` | the lowest and the highest number |
- * | `x` | the pattern a string matches, with no `g` or `y` flag |
+ * | `x` | the pattern a string matches, or the name of every property that `p` does not describe, with no `g` or `y` flag |
  * | `i`, `j` | the node of every array item, and the fewest items |
  * | `p` | the described properties of an object, the required ones first, each with its node or with the one string it must equal |
  * | `q` | how many of the first names in `p` are required |
+ * | `o` | names of which at least one must be there |
  * | `c` | 1: a property that `p` does not describe is unknown |
+ * | `a` | the node of every property that `p` does not describe |
  * | `d`, `m` | a union chosen by the string property `d`: `m` gives the node for each value |
+ * | `m` | without `d`, a union chosen by which one of the properties in `m` is there |
+ * | `e` | the node of a union with `m` when nothing in `m` is chosen |
  * | `u` | a union chosen by JSON type: the nodes, each with a different `t` |
+ *
+ * Two keys are marks the checker does not read. They tell a reader that walks a
+ * component's settings what a setting is, without knowing the component.
+ *
+ * | Mark | Meaning |
+ * |---|---|
+ * | `r` | the part a setting plays, a `Role` |
+ * | `w` | the string is a URL, used in this context |
  *
  * A name in `p` or `m` must not be a whole number, because those change the order of an object's keys.
  */
@@ -45,10 +70,15 @@ export interface SchemaNode {
   readonly j?: number;
   readonly p?: Readonly<Record<string, number | string>>;
   readonly q?: number;
+  readonly o?: readonly string[];
   readonly c?: 1;
+  readonly a?: number;
   readonly d?: string;
   readonly m?: Readonly<Record<string, number>>;
+  readonly e?: number;
   readonly u?: readonly number[];
+  readonly r?: Role;
+  readonly w?: string;
 }
 
 /** A table of nodes. A node names another by its position. */
@@ -60,16 +90,17 @@ export type Schema = readonly SchemaNode[];
  * | Kind | Path points at | Expected |
  * |---|---|---|
  * | `unknown` | a property the object does not describe | |
- * | `missing` | a required property that is absent | |
+ * | `missing` | a required property that is absent | nothing, or the names of which one would do |
  * | `type` | a value of the wrong JSON type | the type, or `not null` |
  * | `value` | a value that is not one of the allowed | the allowed values |
- * | `variant` | the property that chooses a union member, holding a value no member has | the values that have one |
+ * | `variant` | the property that chooses a union member, holding a value no member has. Or the object, when a property that chooses is not there | the values, or the names, that have one |
+ * | `conflict` | an object with more than one of the properties that choose | the names it has |
  * | `minimum`, `maximum` | a number out of range | the bound |
  * | `minItems` | an array that is too short | the fewest items |
- * | `pattern` | a string that does not match | the pattern |
+ * | `pattern` | a string that does not match, or a property whose name does not | the pattern |
  * | `depth` | a value nested deeper than MAX_DEPTH, which is not read | MAX_DEPTH |
  */
-export type IssueKind = 'unknown' | 'missing' | 'type' | 'value' | 'variant' | 'minimum' | 'maximum' | 'minItems' | 'pattern' | 'depth';
+export type IssueKind = 'unknown' | 'missing' | 'type' | 'value' | 'variant' | 'conflict' | 'minimum' | 'maximum' | 'minItems' | 'pattern' | 'depth';
 
 /** One finding: where (a JSON Pointer into the checked value), what, and what was expected there. */
 export interface Issue {
@@ -108,26 +139,37 @@ export function check(schema: Schema, at: number, value: unknown): Issue[] {
       const member = node.u.find(member => is(schema[member]?.t));
       return member === undefined ? report('type', node.u.map(member => schema[member]?.t)) : visit(member, value);
     }
-    if (node.d !== undefined || node.p || node.c) {
+    if (node.m || node.p || node.c || node.a !== undefined || node.t === 'object') {
       if (type !== 'object') return report('type', 'object');
       const object = value as Record<string, unknown>;
-      if (node.d !== undefined) {
-        const members = node.m ?? {};
-        if (!Object.hasOwn(object, node.d)) return report('missing', undefined, node.d);
-        const tag = object[node.d];
-        if (typeof tag !== 'string') return report('type', 'string', node.d);
-        const member = Object.hasOwn(members, tag) ? members[tag] : undefined;
-        return member === undefined ? report('variant', Object.keys(members), node.d) : visit(member, value);
+      const has = (name: string): boolean => Object.hasOwn(object, name);
+      if (node.m) {
+        let chosen: string | undefined;
+        if (node.d === undefined) {
+          const present = Object.keys(node.m).filter(has);
+          if (present.length > 1) return report('conflict', present);
+          chosen = present[0];
+        } else {
+          if (!has(node.d)) return report('missing', undefined, node.d);
+          const tag = object[node.d];
+          if (typeof tag !== 'string') return report('type', 'string', node.d);
+          chosen = tag;
+        }
+        const member = chosen !== undefined && Object.hasOwn(node.m, chosen) ? node.m[chosen] : node.e;
+        return member === undefined ? report('variant', Object.keys(node.m), node.d) : visit(member, value);
       }
       const described = node.p ?? {};
       for (const name of Object.keys(described).slice(0, node.q ?? 0)) {
-        if (!Object.hasOwn(object, name)) report('missing', undefined, name);
+        if (!has(name)) report('missing', undefined, name);
       }
+      if (node.o && !node.o.some(has)) report('missing', node.o, node.o[0]);
       for (const name of Object.keys(object)) {
-        const child = Object.hasOwn(described, name) ? described[name] : undefined;
-        if (typeof child === 'number') inside(name, child, object[name]);
-        else if (child === undefined) node.c && report('unknown', undefined, name);
-        else if (child !== object[name]) report('value', [child], name);
+        const known = Object.hasOwn(described, name);
+        const child = known ? described[name] : node.a;
+        if (!known && node.c) report('unknown', undefined, name);
+        else if (!known && node.x && !node.x.test(name)) report('pattern', node.x.source, name);
+        else if (typeof child === 'number') inside(name, child, object[name]);
+        else if (known && child !== object[name]) report('value', [child], name);
       }
       return;
     }
