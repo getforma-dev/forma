@@ -2,7 +2,8 @@
 import { createEffect, createRoot } from '@getforma/core';
 import { describe, expect, it } from 'vitest';
 import { STRICT_VALIDATION, type SurfaceModel } from '../../src/engine.js';
-import { box, contentsOf, create, data, page, rowsOf, text, update } from './support.js';
+import { checkMessage } from '../../src/engine/check.js';
+import { box, CATALOG, contentsOf, create, data, page, rowsOf, text, update } from './support.js';
 
 const FIRST = [box('root', 'a', 'grid'), text('a', { '@path': '/n' }), { id: 'grid', component: 'Grid', children: ['cell'] }, { id: 'cell', component: 'Cell', child: 'a' }];
 
@@ -100,10 +101,13 @@ describe('one report for one message', () => {
     expect(reports[0]!.message).toBe('components/1 has 3 problems. The first: components/1/text is required.');
   });
 
-  it('and is short, whatever the message holds', () => {
+  it('and reading stops soon, whatever the message holds', () => {
     const { reports, send } = page();
-    send(create([text('root')]), update(...Array.from({ length: 5_000 }, (_, index) => ({ id: `c${index}`, component: 'Text', ...Object.fromEntries(Array.from({ length: 50 }, (_, key) => [`k${key}`, 1])) }))));
+    const wrong = update(...Array.from({ length: 5_000 }, (_, index) => ({ id: `c${index}`, component: 'Text', ...Object.fromEntries(Array.from({ length: 50 }, (_, key) => [`k${key}`, { '@if': 1 }])) })));
+    send(create([text('root')]), wrong);
     expect(reports).toHaveLength(1);
     expect(reports[0]!.message.length).toBeLessThan(200);
+    const problems = checkMessage(wrong, { catalog: () => CATALOG, surface: () => ({ catalogId: CATALOG.id }) });
+    expect([problems.length > 1, problems.length < 200]).toEqual([true, true]);
   });
 });

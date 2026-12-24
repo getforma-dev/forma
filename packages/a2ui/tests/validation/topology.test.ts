@@ -135,8 +135,8 @@ it('a message gets the answer that a look at the whole surface gives', () => {
 it('what a component once drew is not counted for ever', () => {
   const { errors, send } = page();
   send(create([box('root', 'a', 'list'), text('a'), rowsOf('list', 'row', '/rows'), text('row')], { dataModel: { rows: [1, 2, 3] } }));
-  // Each round draws less than the one before it, or more by the same. Counted wrongly, 12,000 rounds pass the cap.
-  for (let round = 0; round < 12_000; round += 1) send(update(round % 2 === 0 ? box('a', 'list') : text('a')));
+  // Each round draws less than the one before it, or more by the same. Counted wrongly, these rounds pass the cap.
+  for (let round = 0; round < 24_000; round += 1) send(update(round % 2 === 0 ? box('a', 'list') : text('a')));
   expect(errors()).toEqual([]);
 });
 

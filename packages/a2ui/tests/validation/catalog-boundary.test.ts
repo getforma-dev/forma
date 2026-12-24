@@ -6,7 +6,7 @@ import { box, CATALOG, create, page, text, update } from './support.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('a component type outside the surface\'s catalogs refuses the whole message', () => {
+it("a component type outside the surface's catalogs refuses the whole message", () => {
   const { processor, reports, send } = page();
   send(create([text('root')]), update(box('root', 'a'), { id: 'a', component: 'Script', src: 'https://example.com/x.js' }));
   expect(reports).toEqual([{ code: 'VALIDATION_FAILED', level: 'error', origin: 'message', message: "Unknown component type 'Script': catalog urn:test:tree does not have it.", path: '/components/1/component', componentId: 'a', surfaceId: 's' }]);

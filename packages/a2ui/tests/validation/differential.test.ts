@@ -79,7 +79,7 @@ it('the recorded answers are for these messages', () => {
   }
 });
 
-it('every message upstream\'s permissive validator refuses, ours refuses', () => {
+it("every message upstream's permissive validator refuses, ours refuses", () => {
   // The one exception is the profile's last row, where a newer peer must still work: with these settings the property is dropped, with a warning.
   const allowed = ['An unknown message kind, or an unknown property on a known message', 'The older keys, until FORMA-480'];
   expect(unexplained('permissive', 'permissive', 'x', allowed)).toEqual([]);

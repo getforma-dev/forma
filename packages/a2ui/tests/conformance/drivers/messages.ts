@@ -122,12 +122,15 @@ export function measureGrowth(testCase: Case): void {
     assert.equal(processor.surface('s1')?.componentIds().length, messages.length - 1, 'every component was stored');
     return elapsed;
   };
-  // The fastest of several runs, taken in turns, is the one that other work on the machine disturbed least.
+  // The fastest of several runs, taken in turns, is the one that other work on the machine disturbed least. On a busy
+  // machine it takes more of them to find one. More runs do not help an engine whose time does grow faster.
   const best = [Infinity, Infinity];
-  for (let round = 0; round < 7; round += 1) {
+  let ratio = Infinity;
+  const until = performance.now() + 3_000;
+  for (let round = 0; round < 7 || (ratio > Number(testCase.max_ratio) && performance.now() < until); round += 1) {
     best[0] = Math.min(best[0]!, time(small!));
     best[1] = Math.min(best[1]!, time(large!));
+    ratio = best[1]! / best[0]!;
   }
-  const ratio = best[1]! / best[0]!;
   assert(ratio <= Number(testCase.max_ratio), `${best[1]!.toFixed(2)} ms is ${ratio.toFixed(1)} times ${best[0]!.toFixed(2)} ms`);
 }

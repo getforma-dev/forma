@@ -128,7 +128,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Expression text and parts | 10,000 characters, 1,000 parts | Engine | Upstream | `conformance_harness_implementation_guide.md`, expression parsers |
 | `regex` pattern and value | 256 and 4,096 code points | Engine | Upstream | `a2ui_protocol.md`, "`regex` safety check" |
 | List index in a data path | 10,000 | Engine | Upstream | `data_model.yaml` accepts 10,000 and refuses 10,001 |
-| Expanded nodes in one surface | 10,000 | Engine | Upstream's renderer | Upstream's reference renderer uses 10,000; FORMA-554 confirms that against its source. The vendored text and suites do not fix it, so our own test does |
+| Expanded nodes in one surface | 10,000 | Engine | Chosen, after upstream | Upstream's `web_core` 0.18.0 draws at most 10,000 rows of one list. The commit we pin adds a cap on all nodes, whose number the vendored text and suites do not give, so our own test fixes ours |
 | Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory, and so does a child id that is named and never sent: both count. Same number as expanded nodes |
 | Live surfaces in one engine | 32 | Engine | Chosen | The reference dashboard has 1. Stops a thread that creates surfaces and never deletes them |
 | Operations in one patch | 1,000 | Reader | Chosen | The largest measured change has 2. Past 1,000 a snapshot is cheaper |
