@@ -5,13 +5,14 @@ import { own } from '../engine/json.js';
 import { A2UI_BASIC_SCHEMA as schema, BASIC_COMPONENT } from '../generated/basic-schema.js';
 import { compiled, type CompiledParts } from '../renderer/compiled.js';
 import type { ComponentImplementation } from '../renderer/types.js';
-import { Button } from './Button.js';
-import { Card } from './Card.js';
-import { Column } from './Column.js';
 import { functions } from './functions.js';
-import { List } from './List.js';
-import { Row } from './Row.js';
-import { Text } from './Text.js';
+// Not beside this file yet: the generator refuses a view whose component `catalog.ts` still lists as pending. FORMA-488 moves them up.
+import { Button } from './simple/Button.js';
+import { Card } from './simple/Card.js';
+import { Column } from './simple/Column.js';
+import { List } from './simple/List.js';
+import { Row } from './simple/Row.js';
+import { Text } from './simple/Text.js';
 
 export const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
