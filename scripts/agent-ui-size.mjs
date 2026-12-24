@@ -3,7 +3,8 @@
 // leaving out @getforma/core and alien-signals, which a page has already.
 //
 //   node scripts/agent-ui-size.mjs            compare with the ratchets; fail on growth
-//   node scripts/agent-ui-size.mjs --write    move the ratchets and print each change
+//   node scripts/agent-ui-size.mjs --write    move the ratchets and print each change, unless the
+//                                             ceiling is exceeded
 //
 // The ratchets are scripts/agent-ui-size.json, one line per entry so that two branches
 // that change different entries merge. The total has no ratchet, only the ceiling.
@@ -87,7 +88,8 @@ async function main(args) {
   console.log('Agent UI sizes (minified ESM, production, without @getforma/core and alien-signals)');
   for (const [entry, size] of Object.entries(measured.entries)) console.log(`  ${entry}: ${show(size)}`);
   console.log(`  both packages, all components: ${show(measured.total)}; ceiling ${CEILING_GZIP.toLocaleString('en-US')} B gzip`);
-  if (args.length) {
+  // Against themselves the sizes can only fail on the ceiling, which --write does not accept.
+  if (args.length && sizeFailures(measured, measured.entries).length === 0) {
     for (const entry of new Set([...Object.keys(ratchets), ...Object.keys(measured.entries)])) {
       const before = ratchets[entry], after = measured.entries[entry];
       if (!before || !after || MEASURES.some(name => before[name] !== after[name])) console.log(`moved ${entry}: ${before ? show(before) : 'none'} -> ${after ? show(after) : 'none'}`);
