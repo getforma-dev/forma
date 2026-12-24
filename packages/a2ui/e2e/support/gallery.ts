@@ -1,4 +1,6 @@
 // The gallery in a browser test: its page, answered here from gallery/files.mjs, under the policy that file names.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 // @ts-expect-error The gallery's files are plain modules for Node, without types.
 import { fileAt } from '../../gallery/files.mjs';
@@ -12,6 +14,12 @@ export const COMPONENTS = {
   CheckBox: 'a2ui-checkbox', ChoicePicker: 'a2ui-choice', Slider: 'a2ui-slider', DateTimeInput: 'a2ui-date-time-input',
 } as const;
 export const SURFACES = ['Form', 'Results', 'Dashboard', 'Booking', 'Approval'] as const;
+/** What the renderer adds around the components: what an agent says of them, a surface that arrives, and one that is not there. */
+export const RENDERER = ['Accessibility', 'Arriving', 'Status'] as const;
+
+export interface Entry { id: string; group: string; page: string; state: string; name: string; direction?: string; opened?: boolean; filter?: string; ended?: boolean; statuses?: object[] }
+/** Every entry of the gallery's own file, in its order. */
+export const ENTRIES = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../gallery/gallery.json'), 'utf8')) as { entries: Entry[] }).entries;
 
 /** `TextField` is the page `text-field`. */
 export const pageOf = (name: string): string => name.replace(/[A-Z]/g, (letter, at: number) => (at ? '-' : '') + letter.toLowerCase());
@@ -49,6 +57,15 @@ export async function openGallery(page: Page, name: string, settings = '', answe
   return { problems };
 }
 
+/**
+ * Waits until everything that is on its way has arrived, but for what is meant never to: the icons, the pictures, the
+ * players, and the number of options that a filter leaves, which comes a moment after the page typed.
+ */
+export const arrived = (page: Page): Promise<unknown> => page.waitForFunction(() =>
+  [...document.querySelectorAll('.a2ui-icon')].every(icon => [...icon.querySelectorAll('path')].some(path => path.getAttribute('d')))
+  && [...document.querySelectorAll<HTMLElement>('.a2ui-surface [data-state=loading]')].every(media => /slow-/.test((media.querySelector('audio, video') ?? media).getAttribute('src') ?? ''))
+  && [...document.querySelectorAll<HTMLInputElement>('.a2ui-choice > input')].every(field => field.value === '' || field.parentElement!.querySelector('.a2ui-count')!.textContent !== ''));
+
 /** Draws other components in place of those of an entry, as an agent would. */
 export const send = (page: Page, surfaceId: string, components: object[]): Promise<void> => page.evaluate(({ surfaceId, components }) =>
   (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get(surfaceId)!.send({ version: '1.0', updateComponents: { surfaceId, components } }), { surfaceId, components });
@@ -63,9 +80,10 @@ export const reports = (page: Page): Promise<string[]> => page.evaluate(() => {
 });
 
 /**
- * Runs in the page. Every piece of text in a surface, an icon, a field's own text, its placeholder and its edge (named
- * `... edge`), each with the contrast between its colour and what is behind it, as WCAG counts it. Colours are read as the browser paints them, on a canvas,
- * so a mix or a transparent one is what a person sees. What is behind an open dialog is left out: it is dimmed on purpose.
+ * Runs in the page. Every piece of text in a surface or in the status beside surfaces, an icon, a field's own text, its
+ * placeholder and its edge (named `... edge`), each with the contrast between its colour and what is behind it, as WCAG
+ * counts it. Colours are read as the browser paints them, on a canvas, so a mix or a transparent one is what a person
+ * sees. What is behind an open dialog is left out: it is dimmed on purpose. What an agent hid is not: a person reads it.
  */
 export function contrasts(): { what: string; ratio: number }[] {
   const canvas = document.createElement('canvas');
@@ -95,9 +113,9 @@ export function contrasts(): { what: string; ratio: number }[] {
   };
   const found: { what: string; ratio: number }[] = [];
   const name = (element: Element): string => `${element.closest('.g-entry')?.id} ${element.tagName.toLowerCase()}.${element.className} "${(element.textContent ?? '').trim().slice(0, 24)}"`;
-  for (const surface of document.querySelectorAll('.a2ui-surface')) {
+  for (const surface of document.querySelectorAll('.a2ui-surface, .a2ui-status')) {
     for (const element of surface.querySelectorAll('*')) {
-      if (element.closest('[inert]') || element.closest('svg') && element.tagName !== 'svg') continue;
+      if (element.closest('[inert]:not([aria-hidden=true])') || element.closest('svg') && element.tagName !== 'svg') continue;
       const { width, height } = element.getBoundingClientRect();
       if (width === 0 || height === 0) continue;
       const style = getComputedStyle(element);

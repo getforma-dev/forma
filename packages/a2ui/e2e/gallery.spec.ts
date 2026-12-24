@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { COMPONENTS, SURFACES, contrasts, openGallery, pageOf, refused, reports, send } from './support/gallery.js';
+import { COMPONENTS, RENDERER, SURFACES, arrived, contrasts, openGallery, pageOf, refused, reports, send } from './support/gallery.js';
 
 interface Entry { id: string; group: string; page: string; state: string; direction?: string; opened?: boolean }
 const { entries } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../gallery/gallery.json'), 'utf8')) as { entries: Entry[] };
@@ -40,10 +40,18 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
     expect(Math.round(failed.height)).toBe(Math.round(there.height));
     expect(await page.locator(`#${id} .a2ui-video`).evaluate(box => getComputedStyle(box).outlineStyle)).toBe('dashed');
   },
-  'video-absent': (page, { id }) => expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'absent'),
+  // The run of this entry is over, so the address will not come, and the sentence stands.
+  'video-absent': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-video`)).toHaveAttribute('data-state', 'absent');
+    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
+    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This video is not available.');
+  },
   'audio-player-default': (page, { id }) => expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'ready'),
   'audio-player-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.'),
-  'audio-player-absent': (page, { id }) => expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'absent'),
+  'audio-player-absent': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'absent');
+    await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.');
+  },
   'button-disabled': async (page, { id }) => {
     await expect(page.locator(`#${id} .a2ui-button[aria-disabled=true]`)).toHaveCount(3);
     await expect(page.locator(`#${id} .a2ui-button .a2ui-error`).first()).toBeVisible();
@@ -52,11 +60,16 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
     await expect(page.locator(`#${id} input`)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator(`#${id} .a2ui-error`)).toBeVisible();
   },
-  'text-field-hint': (page, { id }) => expect(page.locator(`#${id} .a2ui-hint`).first()).toBeVisible(),
   'check-box-checked': (page, { id }) => expect(page.locator(`#${id} input`)).toBeChecked(),
   'check-box-invalid': (page, { id }) => expect(page.locator(`#${id} .a2ui-error`)).toBeVisible(),
   'choice-picker-invalid': (page, { id }) => expect(page.locator(`#${id} .a2ui-error`)).toBeVisible(),
   'choice-picker-chips': (page, { id }) => expect(page.locator(`#${id} .a2ui-choice`)).toHaveAttribute('data-style', 'chips'),
+  // The page typed "an", as a person would.
+  'choice-picker-filtered': async (page, { id }) => {
+    await expect(page.locator(`#${id} .a2ui-options label:visible`)).toHaveText(['Canada', 'Finland', 'Ghana']);
+    await expect(page.locator(`#${id} .a2ui-count`)).toHaveText('3 of 7');
+  },
+  hint: (page, { id }) => expect(page.locator(`#${id} .a2ui-hint`).first()).toBeVisible(),
   'slider-empty': (page, { id }) => expect(page.locator(`#${id} .a2ui-slider`)).toHaveAttribute('data-empty', 'true'),
   'slider-invalid': (page, { id }) => expect(page.locator(`#${id} .a2ui-error`)).toBeVisible(),
   'date-time-input-invalid': (page, { id }) => expect(page.locator(`#${id} input`)).toHaveAttribute('aria-invalid', 'true'),
@@ -123,11 +136,59 @@ for (const [name, own] of Object.entries(COMPONENTS)) {
   });
 }
 
-test('the gallery has every component of the catalog and five surfaces of an agent, each with a state of its own name', () => {
+test('the gallery has every component of the catalog, five surfaces of an agent and what the renderer adds, each with a state of its own name', () => {
   expect([...new Set(entries.filter(entry => entry.group === 'components').map(entry => entry.page))].sort()).toEqual(Object.keys(COMPONENTS).sort());
   expect([...new Set(entries.filter(entry => entry.group === 'surfaces').map(entry => entry.page))]).toEqual([...SURFACES]);
+  expect([...new Set(entries.filter(entry => entry.group === 'renderer').map(entry => entry.page))]).toEqual([...RENDERER]);
+  expect(entries.filter(entry => !['components', 'surfaces', 'renderer'].includes(entry.group))).toEqual([]);
   expect(new Set(entries.map(entry => entry.id)).size).toBe(entries.length);
-  for (const state of ['disabled', 'invalid', 'loading', 'failed', 'empty', 'long', 'rtl']) expect(entries.some(entry => entry.state === state), state).toBe(true);
+  for (const state of ['disabled', 'invalid', 'loading', 'failed', 'empty', 'long', 'rtl', 'hint', 'filtered', 'hidden', 'arriving', 'incomplete', 'building']) expect(entries.some(entry => entry.state === state), state).toBe(true);
+});
+
+test('what the renderer adds draws in every state: what an agent says of a component, a surface that arrives, and one that is not there', async ({ page }) => {
+  for (const name of RENDERER) {
+    const { problems } = await openGallery(page, pageOf(name));
+    for (const { id } of of(name)) await expect(page.locator(`#${id} .a2ui-surface > .a2ui-surface-label`), id).toHaveText('Assistant');
+    expect(await spills(page)).toEqual([]);
+    expect(await refused(page)).toEqual([]);
+    expect(problems).toEqual([]);
+    // Only a run that is over is held against the agent, and only for what never came.
+    expect(await reports(page)).toEqual(name === 'Arriving' ? ['arriving-ended: INTEGRITY_ERROR root', 'arriving-failed: INTEGRITY_ERROR root'] : []);
+  }
+  // Still on the last page: under the surface, one sentence for the surface that is not there, and room only while it is made.
+  await expect(page.locator('#status-building .a2ui-status-text')).toHaveText('This is being prepared.');
+  await expect(page.locator('#status-building .a2ui-status > .a2ui-placeholder')).toHaveCount(1);
+  await expect(page.locator('#status-failed .a2ui-status-text')).toHaveText('This could not be shown.');
+  await expect(page.locator('#status-failed .a2ui-placeholder')).toHaveCount(0);
+  expect(await page.locator('#status-building').evaluate(entry => entry.querySelector('.a2ui-status')!.getBoundingClientRect().top >= entry.querySelector('.a2ui-surface')!.getBoundingClientRect().bottom)).toBe(true);
+});
+
+test('an entry whose run is over shows what is left when nothing more comes, and the same messages with an open run keep the room', async ({ page }) => {
+  await openGallery(page, 'arriving');
+  const rooms = (id: string): Promise<number[]> => page.locator(`#${id} .a2ui-placeholder`).evaluateAll(boxes => boxes.map(box => Math.round(box.getBoundingClientRect().height / parseFloat(getComputedStyle(box).lineHeight))));
+  // Two parts have a height from the agent, three lines and eight. A third has none, and no room.
+  expect(await rooms('arriving-open')).toEqual([3, 8]);
+  await expect(page.locator('#arriving-open .a2ui-surface-notice')).toHaveText('');
+  await expect(page.locator('#arriving-open .a2ui-column > *')).toHaveCount(4);
+  // The same surface, one part later and with its run over: the room is gone, and one sentence says that something is missing.
+  expect(await rooms('arriving-ended')).toEqual([]);
+  await expect(page.locator('#arriving-ended .a2ui-surface-notice')).toHaveText('Part of this could not be shown.');
+  await expect(page.locator('#arriving-ended .a2ui-column > *')).toHaveCount(3);
+  await expect(page.locator('#arriving-failed .a2ui-surface-notice')).toHaveText('This could not be shown.');
+  await expect(page.locator('#arriving-failed .a2ui-surface-content > *')).toHaveCount(0);
+
+  // The run ends with the last message and not before: until then the entry is as the open one.
+  const entry = page.locator('#arriving-ended');
+  await entry.getByRole('button', { name: 'Start again' }).click();
+  await entry.getByRole('button', { name: 'Next message' }).click();
+  await entry.getByRole('button', { name: 'Next message' }).click();
+  await expect(entry.locator('.g-position')).toHaveText('2 of 3');
+  expect(await rooms('arriving-ended')).toEqual([3, 8]);
+  await expect(entry.locator('.a2ui-surface-notice')).toHaveText('');
+  await entry.getByRole('button', { name: 'Next message' }).click();
+  expect(await rooms('arriving-ended')).toEqual([]);
+  await expect(entry.locator('.a2ui-text', { hasText: 'Tickets fell by a fifth' })).toBeVisible();
+  await expect(entry.locator('.a2ui-surface-notice')).toHaveText('Part of this could not be shown.');
 });
 
 /** The children of the first row or column of an entry, as boxes. */
@@ -333,7 +394,7 @@ test('the switches of the gallery change the theme, the direction, the text size
   expect(await accent()).toBe('#7ee2a8');
 });
 
-const WHOLE = [...Object.keys(COMPONENTS), ...SURFACES].map(pageOf);
+const WHOLE = [...Object.keys(COMPONENTS), ...SURFACES, ...RENDERER].map(pageOf);
 
 test('nothing leaves its frame at 280 pixels, at twice the text size, or from right to left', async ({ page }) => {
   test.setTimeout(120_000);
@@ -347,11 +408,13 @@ test('nothing leaves its frame at 280 pixels, at twice the text size, or from ri
       expect(frame, name).toBeLessThanOrEqual(width === 358 ? 282 : 564);
       expect(await spills(page), `${name} ${settings}`).toEqual([]);
       expect(await brokenWords(page), `${name} ${settings}`).toEqual([]);
-      // Nothing of a surface is under another part of it by accident: the label is above the content.
+      // Nothing of a surface is under another part of it by accident: the label is above the content, and what is said of
+      // the surface below it. The status beside surfaces is as wide as a surface, and no wider.
       expect(await page.evaluate(() => [...document.querySelectorAll('.a2ui-surface')].filter(surface => {
-        const [label, content] = [surface.children[0]!.getBoundingClientRect(), surface.children[1]!.getBoundingClientRect()];
-        return label.height < 10 || label.bottom > content.top + 0.5;
+        const [label, content, notice] = ['label', 'content', 'notice'].map(part => surface.querySelector(`:scope > .a2ui-surface-${part}`)?.getBoundingClientRect());
+        return label!.height < 10 || label!.bottom > content!.top + 0.5 || (notice !== undefined && notice.top < content!.bottom - 0.5);
       }).length), name).toBe(0);
+      expect(await page.evaluate(() => [...document.querySelectorAll('.a2ui-status')].filter(status => status.scrollWidth > status.clientWidth || status.getBoundingClientRect().width > status.parentElement!.getBoundingClientRect().width + 0.5).length), name).toBe(0);
     }
   }
 });
@@ -488,6 +551,7 @@ test('whatever stands in a Row, nothing in it is narrower than its longest word'
     TextField: id => [{ id, component: 'TextField', label: 'Satisfied customers', value: '' }],
     Slider: id => [{ id, component: 'Slider', label: 'Satisfied customers', min: 0, max: 100, value: 100 }],
     ChoicePicker: id => [{ id, component: 'ChoicePicker', label: 'Satisfied customers', options: [{ label: 'Neighbourhoods', value: 'a' }], value: ['a'] }],
+    'ChoicePicker with a filter': id => [{ id, component: 'ChoicePicker', label: 'Satisfied customers', options: [{ label: 'Neighbourhoods', value: 'a' }], value: ['a'], filterable: true }],
     AudioPlayer: id => [{ id, component: 'AudioPlayer', url: '/media/tone.wav', description: 'Satisfied customers' }],
   };
   for (const [kind, make] of Object.entries(kinds)) {
@@ -512,9 +576,11 @@ test('text, icons and what stands in a field contrast with what is behind them, 
     ['light', 'theme=light&tokens=themed'], ['light', 'theme=dark&tokens=themed'],
   ] as const) {
     await page.emulateMedia({ colorScheme });
-    const names = settings.includes('tokens') ? ['form', 'button', 'approval', 'choice-picker', 'text-field'] : WHOLE;
+    const names = settings.includes('tokens') ? ['form', 'button', 'approval', 'choice-picker', 'text-field', 'accessibility', 'arriving', 'status'] : WHOLE;
     for (const name of names) {
       await openGallery(page, name, `view=sheet&${settings}`);
+      // With the number that a filter leaves, which is a text too.
+      await arrived(page);
       const measured = await page.evaluate(contrasts);
       expect(measured.length, name).toBeGreaterThan(0);
       // 3 to 1 for the edge of a field, which is no text.
@@ -525,7 +591,7 @@ test('text, icons and what stands in a field contrast with what is behind them, 
 
 // The size and the height of a line are the page's. Without a stylesheet a line is as high as the font wants it.
 for (const [kind, css] of Object.entries({ "on the gallery's own page": undefined, 'on a page with no stylesheet of its own': '', 'on a page of small text': 'body { font-size: 12px; line-height: 1.2; }' })) test(`what a person presses is at least 24 pixels each way ${kind}`, async ({ page }) => {
-  for (const name of ['button', 'check-box', 'choice-picker', 'slider', 'tabs', 'text-field', 'date-time-input', 'modal', 'form']) {
+  for (const name of ['button', 'check-box', 'choice-picker', 'slider', 'tabs', 'text-field', 'date-time-input', 'modal', 'form', 'accessibility', 'arriving']) {
     await openGallery(page, name, 'view=sheet', pathname => (pathname === '/gallery.css' && css !== undefined ? { type: 'text/css', body: css } : undefined));
     const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.a2ui-surface :is(button, [role=button], input:not([type=checkbox], [type=radio]), textarea, label:has(input[type=checkbox], input[type=radio]))')].filter(control => {
       const { width, height } = control.getBoundingClientRect();

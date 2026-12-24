@@ -1,16 +1,19 @@
 // The gallery: every component of the Basic Catalog in each of its states, and whole surfaces, each with the messages
 // that made it and the data it holds. What it shows is gallery.json. Nothing here is in the published package.
 import { basicCatalog, createBasicCatalog, richText } from '../src/basic.js';
-import { MessageProcessor, renderSurfaces, type A2uiReport, type UserAction } from '../src/index.js';
+import { MessageProcessor, renderStatuses, renderSurfaces, type A2uiReport, type UserAction } from '../src/index.js';
 
 interface Entry {
   id: string;
-  group: 'components' | 'surfaces' | 'upstream';
+  group: 'components' | 'surfaces' | 'renderer' | 'upstream';
   page: string;
   state: string;
   name: string;
   direction?: 'rtl';
   opened?: boolean;
+  filter?: string;
+  ended?: boolean;
+  statuses?: ReturnType<Parameters<typeof renderStatuses>[0]>;
   messages: Record<string, unknown>[];
 }
 
@@ -82,7 +85,7 @@ const pageId = (name: string): string => name.replace(/\s+/g, '-').replace(/[A-Z
 
 function navigation(entries: Entry[], current: string): HTMLElement {
   const nav = el('nav', { class: 'g-nav', 'aria-label': 'Pages' });
-  const titles: Record<Entry['group'], string> = { components: 'Components', surfaces: 'Surfaces', upstream: 'From the standard' };
+  const titles: Record<Entry['group'], string> = { components: 'Components', surfaces: 'Surfaces', renderer: 'Around the components', upstream: 'From the standard' };
   for (const group of Object.keys(titles) as Entry['group'][]) {
     const pages = [...new Set(entries.filter(entry => entry.group === group).map(entry => entry.page))];
     const list = el('ul');
@@ -104,18 +107,23 @@ const json = (value: unknown): string => JSON.stringify(value, null, 2) ?? '';
 /** One entry: its messages, the surface they draw, and what the surface holds and sends. */
 function show(entry: Entry, shown: Map<string, Shown>): HTMLElement {
   const host = el('div', { class: 'g-host' });
-  if (entry.direction) Object.assign(host, { dir: entry.direction, lang: 'ar' });
+  // Surfaces that are not there yet have a place of their own, under those that are.
+  const beside = entry.statuses && el('div', { class: 'g-host' });
+  for (const place of [host, beside]) if (place && entry.direction) Object.assign(place, { dir: entry.direction, lang: 'ar' });
   const sent = el('ol', { class: 'g-sent' }, ...entry.messages.map(message => el('li', {}, el('pre', { class: 'g-code', tabindex: '0' }, json(message)))));
   const data = el('pre', { class: 'g-code', tabindex: '0' });
   const log = el('ol', { class: 'g-log' });
   const position = el('span', { class: 'g-position' });
   let stop = (): void => {};
   let feed = (_message: Record<string, unknown>): void => {};
+  let end = (): void => {};
   let step = 0;
 
   const advance = (count: number): void => {
     for (const message of entry.messages.slice(step, step + count)) feed(message);
     step = Math.min(entry.messages.length, step + count);
+    // The run of the entry is over after its last message. Without `ended` it stays open, and more may come.
+    if (entry.ended && count > 0 && step === entry.messages.length) end();
     position.textContent = `${step} of ${entry.messages.length}`;
     for (const [index, item] of [...sent.children].entries()) item.classList.toggle('g-waiting', index >= step);
   };
@@ -134,8 +142,10 @@ function show(entry: Entry, shown: Map<string, Shown>): HTMLElement {
       data.textContent = json(watch.value);
     });
     const views = renderSurfaces(processor, host, { label: 'Assistant' });
-    stop = () => views.dispose();
+    const statuses = beside && renderStatuses(() => entry.statuses ?? [], beside);
+    stop = () => { statuses?.(); views.dispose(); };
     feed = message => processor.processMessages([message]);
+    end = () => processor.complete();
     shown.set(entry.id, { reports, actions, host, send: feed });
     step = 0;
     advance(count);
@@ -151,12 +161,20 @@ function show(entry: Entry, shown: Map<string, Shown>): HTMLElement {
     const trigger = [...host.querySelectorAll<HTMLElement>('.a2ui-modal-trigger')].at(-1);
     (trigger?.querySelector<HTMLElement>('button') ?? trigger)?.click();
   }
+  // What a person types over the options of an entry that is shown filtered.
+  if (entry.filter !== undefined) {
+    const field = host.querySelector<HTMLInputElement>('.a2ui-choice > input');
+    if (field) {
+      field.value = entry.filter;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
 
   return el('article', { class: 'g-entry', id: entry.id, 'data-state': entry.state },
     el('header', {}, el('h3', {}, entry.name), el('code', {}, entry.id), el('span', { class: 'g-steps' }, position, again, next)),
     el('div', { class: 'g-columns' },
       el('section', { class: 'g-messages', 'aria-label': 'Messages' }, el('h4', {}, 'Messages'), sent),
-      el('section', { class: 'g-stage', 'aria-label': 'Surface' }, el('h4', {}, 'Surface'), host),
+      el('section', { class: 'g-stage', 'aria-label': 'Surface' }, el('h4', {}, 'Surface'), host, ...(beside ? [beside] : [])),
       el('section', { class: 'g-data', 'aria-label': 'Data and actions' }, el('h4', {}, 'Data model'), data, el('h4', {}, 'Actions and reports'), log)));
 }
 

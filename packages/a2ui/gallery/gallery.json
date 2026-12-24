@@ -417,6 +417,7 @@
       "page": "Video",
       "state": "absent",
       "name": "No address",
+      "ended": true,
       "messages": [
         {"version":"1.0","createSurface":{"surfaceId":"video-absent","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
         {"version":"1.0","updateComponents":{"surfaceId":"video-absent","components":[
@@ -484,6 +485,7 @@
       "page": "AudioPlayer",
       "state": "absent",
       "name": "No address and no description",
+      "ended": true,
       "messages": [
         {"version":"1.0","createSurface":{"surfaceId":"audio-player-absent","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
         {"version":"1.0","updateComponents":{"surfaceId":"audio-player-absent","components":[
@@ -1699,6 +1701,20 @@
       ]
     },
     {
+      "id": "check-box-hint",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-hint","components":[
+          {"id":"root","component":"CheckBox","label":"Remember this device","value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-hint","value":{"value":true,"advice":{"valid":false,"severity":"warning","message":"Do not use this on a shared computer"}}}}
+      ]
+    },
+    {
       "id": "choice-picker-default",
       "group": "components",
       "page": "ChoicePicker",
@@ -1856,6 +1872,35 @@
       ]
     },
     {
+      "id": "choice-picker-hint",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-hint","components":[
+          {"id":"root","component":"ChoicePicker","label":"Toppings","options":[{"label":"Mushrooms","value":"mushrooms"},{"label":"Olives","value":"olives"},{"label":"Peppers","value":"peppers"},{"label":"Onions","value":"onions"}],"value":{"@path":"/value"},"variant":"multipleSelection","@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-hint","value":{"value":["mushrooms","olives","peppers","onions"],"advice":{"valid":false,"severity":"warning","message":"More than three toppings cost extra"}}}}
+      ]
+    },
+    {
+      "id": "choice-picker-filtered",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "filtered",
+      "name": "Filtered: a line under the options says how many are left",
+      "filter": "an",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-filtered","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-filtered","components":[
+          {"id":"root","component":"ChoicePicker","label":"Country","options":[{"label":"Argentina","value":"argentina"},{"label":"Belgium","value":"belgium"},{"label":"Canada","value":"canada"},{"label":"Denmark","value":"denmark"},{"label":"Egypt","value":"egypt"},{"label":"Finland","value":"finland"},{"label":"Ghana","value":"ghana"}],"value":{"@path":"/value"},"filterable":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-filtered","value":{"value":["canada"]}}}
+      ]
+    },
+    {
       "id": "slider-default",
       "group": "components",
       "page": "Slider",
@@ -1952,6 +1997,20 @@
           {"id":"root","component":"Slider","label":"مستوى الصوت","min":0,"max":100,"value":{"@path":"/value"}}
         ]}},
         {"version":"1.0","updateDataModel":{"surfaceId":"slider-rtl","value":{"value":40}}}
+      ]
+    },
+    {
+      "id": "slider-hint",
+      "group": "components",
+      "page": "Slider",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-hint","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":10,"value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-hint","value":{"value":9,"advice":{"valid":false,"severity":"warning","message":"This is loud for headphones"}}}}
       ]
     },
     {
@@ -2065,6 +2124,20 @@
           {"id":"root","component":"DateTimeInput","label":"تاريخ الوصول","value":{"@path":"/value"},"enableDate":true}
         ]}},
         {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-rtl","value":{"value":"2027-03-14"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-hint",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-hint","components":[
+          {"id":"root","component":"DateTimeInput","label":"Delivery day","enableDate":true,"value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-hint","value":{"value":"2026-12-25","advice":{"valid":false,"severity":"warning","message":"This is a public holiday"}}}}
       ]
     },
     {
@@ -2290,6 +2363,368 @@
           {"id":"approve_t","component":"Text","text":"Publish"}
         ]}},
         {"version":"1.0","updateDataModel":{"surfaceId":"approval-default","value":{"seen":false}}}
+      ]
+    },
+    {
+      "id": "accessibility-text-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-label",
+      "name": "A label on a text: a group with that name",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-label","components":[
+          {"id":"root","component":"Text","text":"Some words","@accessibility":{"label":"Note"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-text-live",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-live",
+      "name": "A live region: what changes in it is read out",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-live","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-live","components":[
+          {"id":"root","component":"Text","text":{"@path":"/progress"},"@accessibility":{"live":"polite"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-text-live","value":{"progress":"3 of 5 done"}}}
+      ]
+    },
+    {
+      "id": "accessibility-hidden",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "hidden",
+      "name": "Hidden from a screen reader: drawn, and nobody can use it",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-hidden","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-hidden","components":[
+          {"id":"root","component":"Row","children":["hidden","shown"]},
+          {"id":"hidden","component":"Column","children":["hidden_title","hidden_button","hidden_field","hidden_check","hidden_size","hidden_line"],"weight":1},
+          {"id":"hidden_title","component":"Text","text":"Hidden from a screen reader","variant":"caption"},
+          {"id":"hidden_button","component":"Button","child":"hidden_word","action":{"event":{"name":"save"}},"variant":"primary","@accessibility":{"hidden":true}},
+          {"id":"hidden_word","component":"Text","text":"Save changes"},
+          {"id":"hidden_field","component":"TextField","label":"Name","value":"Ada Lovelace","@accessibility":{"hidden":true}},
+          {"id":"hidden_check","component":"CheckBox","label":"I agree","value":true,"@accessibility":{"hidden":true}},
+          {"id":"hidden_size","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":["m"],"displayStyle":"chips","@accessibility":{"hidden":true}},
+          {"id":"hidden_line","component":"Row","children":["hidden_icon","hidden_text"],"align":"center"},
+          {"id":"hidden_icon","component":"Icon","name":"star","@accessibility":{"hidden":true}},
+          {"id":"hidden_text","component":"Text","text":"Favourite"},
+          {"id":"shown","component":"Column","children":["shown_title","shown_button","shown_field","shown_check","shown_size","shown_line"],"weight":1},
+          {"id":"shown_title","component":"Text","text":"As always","variant":"caption"},
+          {"id":"shown_button","component":"Button","child":"shown_word","action":{"event":{"name":"save"}},"variant":"primary"},
+          {"id":"shown_word","component":"Text","text":"Save changes"},
+          {"id":"shown_field","component":"TextField","label":"Name","value":"Ada Lovelace"},
+          {"id":"shown_check","component":"CheckBox","label":"I agree","value":true},
+          {"id":"shown_size","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":["m"],"displayStyle":"chips"},
+          {"id":"shown_line","component":"Row","children":["shown_icon","shown_text"],"align":"center"},
+          {"id":"shown_icon","component":"Icon","name":"star"},
+          {"id":"shown_text","component":"Text","text":"Favourite"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-image-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "image-label",
+      "name": "A label on a picture, in place of its description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-image-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-image-label","components":[
+          {"id":"root","component":"Image","url":"/media/picture-600x400-200.svg","description":"Hills under a pale sun","@accessibility":{"label":"Logo"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-icon-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "icon-label",
+      "name": "A label on an icon, which is decoration without one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-icon-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-icon-label","components":[
+          {"id":"root","component":"Icon","name":"star","@accessibility":{"label":"Favourite"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-video",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "video",
+      "name": "A label and a description on a film",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-video","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-video","components":[
+          {"id":"root","component":"Video","url":"/media/tone.wav","posterUrl":"/media/picture-1280x720-250.svg","@accessibility":{"label":"How it works","description":"Two minutes."}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-audio-player-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "audio-player-label",
+      "name": "A label on a player, over its description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-audio-player-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-audio-player-label","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/tone.wav","description":"The call","@accessibility":{"label":"Call of Monday"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-card-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "card-label",
+      "name": "A label and a description on a card: a group",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-card-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-card-label","components":[
+          {"id":"root","component":"Card","child":"a","@accessibility":{"label":"Your trip","description":"Two days."}},
+          {"id":"a","component":"Text","text":"Lisbon"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-icon-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-icon-label",
+      "name": "A label on a button with an icon alone",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-icon-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-icon-label","components":[
+          {"id":"root","component":"Button","child":"icon","action":{"event":{"name":"save"}},"@accessibility":{"label":"Your cart"}},
+          {"id":"icon","component":"Icon","name":"shoppingCart"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-more",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-more",
+      "name": "A label that says more than the words on the button",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-more","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-more","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@accessibility":{"label":"Save changes to the trip"}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-other",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-other",
+      "name": "A label that says something else: the words on the button are read after it",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-other","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-other","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@accessibility":{"label":"Cancel"}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-disabled",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-disabled",
+      "name": "A label and a description on a button that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-disabled","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-disabled","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@checks":[{"condition":{"@path":"/ok"},"message":"Accept the terms first."}],"@accessibility":{"label":"Save changes now","description":"Agent description."}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-button-label-disabled","value":{"ok":false}}}
+      ]
+    },
+    {
+      "id": "accessibility-text-field-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-field-wrong",
+      "name": "A label and a description on a field that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-field-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-field-wrong","components":[
+          {"id":"root","component":"TextField","label":"Name","value":{"@path":"/name"},"placeholder":"Ada","@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-text-field-wrong","value":{"ok":false,"name":"Bob"}}}
+      ]
+    },
+    {
+      "id": "accessibility-check-box-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "check-box-wrong",
+      "name": "A label and a description on a checkbox that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-check-box-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-check-box-wrong","components":[
+          {"id":"root","component":"CheckBox","label":"I agree","value":{"@path":"/yes"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-check-box-wrong","value":{"ok":false,"yes":true}}}
+      ]
+    },
+    {
+      "id": "accessibility-choice-picker-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "choice-picker-wrong",
+      "name": "A label and a description on choices that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-choice-picker-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-choice-picker-wrong","components":[
+          {"id":"root","component":"ChoicePicker","label":"Fruit","options":[{"label":"Apple","value":"apple"},{"label":"Pear","value":"pear"},{"label":"Plum","value":"plum"}],"value":{"@path":"/fruit"},"variant":"mutuallyExclusive","@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-choice-picker-wrong","value":{"ok":false,"fruit":["pear"]}}}
+      ]
+    },
+    {
+      "id": "accessibility-choice-picker-filter",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "choice-picker-filter",
+      "name": "A label on choices without one: the field over them has it too",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-choice-picker-filter","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-choice-picker-filter","components":[
+          {"id":"root","component":"ChoicePicker","options":[{"label":"Apple","value":"apple"},{"label":"Pear","value":"pear"},{"label":"Plum","value":"plum"}],"value":{"@path":"/fruit"},"filterable":true,"@accessibility":{"label":"Your fruit"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-choice-picker-filter","value":{"fruit":[]}}}
+      ]
+    },
+    {
+      "id": "accessibility-slider-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "slider-wrong",
+      "name": "A label and a description on a slider that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-slider-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-slider-wrong","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":10,"steps":10,"value":{"@path":"/level"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-slider-wrong","value":{"ok":false,"level":4}}}
+      ]
+    },
+    {
+      "id": "accessibility-date-time-input-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "date-time-input-wrong",
+      "name": "A label and a description on a date that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-date-time-input-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-date-time-input-wrong","components":[
+          {"id":"root","component":"DateTimeInput","label":"Day","enableDate":true,"enableTime":false,"value":{"@path":"/day"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-date-time-input-wrong","value":{"ok":false,"day":"2026-12-24"}}}
+      ]
+    },
+    {
+      "id": "accessibility-tabs-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "tabs-label",
+      "name": "A label on tabs",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-tabs-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-tabs-label","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"Trip","child":"a"},{"title":"Cost","child":"b"}],"@accessibility":{"label":"Your plan"}},
+          {"id":"a","component":"Text","text":"Lisbon"},
+          {"id":"b","component":"Text","text":"300"}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-open",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "arriving",
+      "name": "Arriving: room is kept for two parts that the agent gave a height, and none for a third",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-open","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-open","components":[
+          {"id":"root","component":"Column","children":["title","summary","figures","sources","actions"],"@metadata":{"extensions":{"dev_getforma_placeholder":{"version":1,"lines":{"summary":3,"figures":8}}}}},
+          {"id":"title","component":"Text","text":"## Support in week 51"},
+          {"id":"actions","component":"Row","children":["open"]},
+          {"id":"open","component":"Button","child":"open_word","action":{"event":{"name":"open"}}},
+          {"id":"open_word","component":"Text","text":"Open the report"}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-ended",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "incomplete",
+      "name": "The run is over, and two parts never came",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-ended","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-ended","components":[
+          {"id":"root","component":"Column","children":["title","summary","figures","sources","actions"],"@metadata":{"extensions":{"dev_getforma_placeholder":{"version":1,"lines":{"summary":3,"figures":8}}}}},
+          {"id":"title","component":"Text","text":"## Support in week 51"},
+          {"id":"actions","component":"Row","children":["open"]},
+          {"id":"open","component":"Button","child":"open_word","action":{"event":{"name":"open"}}},
+          {"id":"open_word","component":"Text","text":"Open the report"}
+        ]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-ended","components":[
+          {"id":"summary","component":"Text","text":"Tickets fell by a fifth. Most of them were about the new invoices, and nine in ten were answered within a day."}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-failed",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "failed",
+      "name": "The run is over, and the root never came",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-failed","components":[
+          {"id":"title","component":"Text","text":"## Support in week 51"}
+        ]}}
+      ]
+    },
+    {
+      "id": "status-building",
+      "group": "renderer",
+      "page": "Status",
+      "state": "building",
+      "name": "After a surface, another one is being made",
+      "statuses": [{"messageId":"chart","status":"building"}],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"status-building","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"status-building","components":[
+          {"id":"root","component":"Text","text":"The plan for Thursday is ready. A chart of the costs comes next."}
+        ]}}
+      ]
+    },
+    {
+      "id": "status-failed",
+      "group": "renderer",
+      "page": "Status",
+      "state": "failed",
+      "name": "After a surface, another one could not be made",
+      "statuses": [{"messageId":"chart","status":"failed"}],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"status-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"status-failed","components":[
+          {"id":"root","component":"Text","text":"The plan for Thursday is ready. A chart of the costs comes next."}
+        ]}}
       ]
     }
   ]

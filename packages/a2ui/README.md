@@ -59,7 +59,20 @@ cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles
 ```
 
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
-that is in no layer wins, without `!important`. No rule in it matches anything outside a surface.
+that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
+surface, and the status that `renderStatuses` puts beside surfaces.
+
+What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
+look of its own can:
+
+| Class | What it is |
+|---|---|
+| `a2ui-placeholder` | The room that is kept for a component that has not come, and for a surface that is being made. Its height is set in code |
+| `a2ui-surface-notice` | The sentence in the frame, under what the agent drew, when a part of a surface is missing. It is there and empty before |
+| `a2ui-status`, `a2ui-status-text` | What `renderStatuses` draws, and its sentence. It holds an `a2ui-placeholder` while a surface is being made, and is there and empty when it has nothing to say |
+| `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
+| `[inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
+| `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
 
 **If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
 sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before

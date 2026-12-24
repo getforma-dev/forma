@@ -57,6 +57,11 @@ body {
 
 .g-nav {
   grid-area: nav;
+  /* As high as the page beside it, and it scrolls in itself: a long list of pages makes no short page longer. */
+  block-size: 0;
+  min-block-size: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 1rem 0.75rem;
   border-inline-end: 1px solid var(--g-line);
   font-size: 0.875rem;
@@ -86,6 +91,8 @@ body {
 .g-columns > section > h4 { margin: 0 0 0.5rem; color: var(--g-muted); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .g-data > h4:not(:first-child) { margin-block-start: 1rem; }
 .g-stage { background: var(--g-bg); }
+/* Under the surfaces of an entry, the place for those that are not there yet. */
+.g-host + .g-host { margin-block-start: 0.75rem; }
 .g-sent, .g-log { margin: 0; padding: 0; list-style: none; }
 .g-sent > li + li, .g-log > li + li { margin-block-start: 0.4rem; }
 .g-code { max-block-size: 16rem; margin: 0; padding: 0.5rem 0.6rem; overflow: auto; border-radius: 0.4rem; background: var(--g-bg); color: var(--g-fg); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; text-align: left; }
@@ -136,7 +143,7 @@ body {
 
 @media (max-width: 60rem) {
   body { grid-template: "top" auto "nav" auto "main" 1fr / minmax(0, 1fr); }
-  .g-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; border-inline-end: 0; border-block-end: 1px solid var(--g-line); }
+  .g-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; block-size: auto; min-block-size: 0; overflow-y: visible; border-inline-end: 0; border-block-end: 1px solid var(--g-line); }
   .g-nav h2 { margin: 0 0.5rem; }
   .g-nav ul { display: flex; flex-wrap: wrap; }
   .g-columns { grid-template-columns: minmax(0, 1fr); }

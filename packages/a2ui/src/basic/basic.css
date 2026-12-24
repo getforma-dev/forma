@@ -4,17 +4,19 @@
  * - Everything is in the cascade layer `a2ui`, so a rule of the application that is in no layer wins, whatever its
  *   selector. A page with layers of its own names this one after its reset and before its own components:
  *   `@layer reset, a2ui, app;`.
- * - No rule matches an element outside `.a2ui-surface`.
+ * - No rule matches an element outside of what the package draws: a surface, and the status that `renderStatuses` puts
+ *   beside surfaces.
  * - Colours, space, type and lines come from the `--a2ui-*` custom properties of the standard's web renderers, read from
  *   the page by name. Where the page sets none, from `--bg`, `--fg`, `--muted`, `--accent` and `--border` of a Forma
  *   page, and else from the values below.
  * - `.a2ui-dark` and `.a2ui-light` on the surface or on anything around it fix the colour scheme. Without them the
- *   surface has the scheme of the page.
+ *   surface has the scheme of the page. The status follows them as a surface does.
  * - Space and direction are logical, so a surface in a right-to-left text needs no second file.
  * - No `url()`, no `@import`, no `!important`.
  */
 @layer a2ui {
-  :where(.a2ui-surface) {
+  /* The names of the sheet. The status stands in no surface, so it has them too. */
+  :where(.a2ui-surface, .a2ui-status) {
     /* A pair: a text colour is only readable on the background it was chosen for. */
     --_a2ui-bg: var(--a2ui-color-background, var(--bg, Canvas));
     --_a2ui-fg: var(--a2ui-color-on-background, var(--fg, CanvasText));
@@ -75,6 +77,51 @@
       --_a2ui-primary: var(--a2ui-color-primary, light-dark(#2f55c8, #a9bcff));
     }
 
+    /*
+     * The room that is kept for a component that has not come, and for a surface that is being made. It looks like a
+     * picture that is loading and never like a card with nothing in it: a fill and no edge. Its height is set in code. It
+     * is as wide as its place, because nobody knows yet how wide the component will be.
+     */
+    .a2ui-placeholder {
+      align-self: stretch;
+      border-radius: var(--_a2ui-radius);
+      background: var(--_a2ui-secondary);
+
+      @media (prefers-reduced-motion: no-preference) { animation: a2ui-wait 1.6s ease-in-out infinite alternate; }
+    }
+
+    /*
+     * A sentence of the page about what is not there: in a player, under a surface, and where a surface would be. Each
+     * stays on the page for a screen reader, and only its words come and go. It weighs nothing, so each place can set it.
+     */
+    :where(.a2ui-notice > span:not([hidden]), .a2ui-surface-notice:not(:empty), .a2ui-status-text:only-child:not(:empty)) {
+      display: flex;
+      align-items: center;
+      gap: var(--_a2ui-m);
+      padding: var(--_a2ui-m) calc(var(--_a2ui-m) * 1.5);
+      color: var(--_a2ui-muted);
+      font-size: var(--_a2ui-small);
+      overflow-wrap: break-word;
+
+      /* A circle with a line through it. */
+      &::before {
+        content: "";
+        flex: none;
+        box-sizing: border-box;
+        inline-size: 1.25em;
+        block-size: 1.25em;
+        border: 1.5px solid;
+        border-radius: 50%;
+        background: linear-gradient(to top right, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+      }
+      /* In a forced palette the circle would be one to choose, without the line through it. The sentence is enough. */
+      @media (forced-colors: active) {
+        &::before { display: none; }
+      }
+    }
+  }
+
+  :where(.a2ui-surface) {
     /* The frame is the application's: it says that what is inside was drawn by an agent. */
     display: block;
     box-sizing: border-box;
@@ -113,6 +160,17 @@
     }
 
     > .a2ui-surface-content { padding: var(--_a2ui-l); }
+
+    /*
+     * That a part is missing, under what the agent drew and on the application's side of a line, as the label is. The
+     * sentence is the application's, or English: it reads in its own direction, whatever that of the page is.
+     */
+    > .a2ui-surface-notice:not(:empty) {
+      padding: var(--_a2ui-s) var(--_a2ui-l);
+      border-block-start: var(--_a2ui-stroke) solid var(--_a2ui-line);
+      background: var(--_a2ui-surface);
+      unicode-bidi: plaintext;
+    }
 
     /* Over the rest of the surface while a dialog is open. What is behind it is dimmed and cannot be used. */
     .a2ui-surface-layer {
@@ -286,32 +344,10 @@
         border-radius: var(--_a2ui-radius);
       }
     }
-    /* The line stays in the page for a screen reader. Only its sentence comes and goes. */
+    /* The line of a player. Its sentence is drawn as every sentence about what is not there. */
     .a2ui-notice {
       margin: 0;
       min-inline-size: 0;
-
-      > span:not([hidden]) {
-        display: flex;
-        align-items: center;
-        gap: var(--_a2ui-m);
-        padding: var(--_a2ui-m) calc(var(--_a2ui-m) * 1.5);
-        color: var(--_a2ui-muted);
-        font-size: var(--_a2ui-small);
-        overflow-wrap: break-word;
-
-        /* A circle with a line through it. */
-        &::before {
-          content: "";
-          flex: none;
-          box-sizing: border-box;
-          inline-size: 1.25em;
-          block-size: 1.25em;
-          border: 1.5px solid;
-          border-radius: 50%;
-          background: linear-gradient(to top right, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
-        }
-      }
     }
 
     /* Boxes. They add no room around themselves, so one inside another changes nothing. */
@@ -355,6 +391,8 @@
      * row scrolls.
      */
     .a2ui-row > [style*="flex-grow"] { flex-basis: 0; }
+    /* Along a line the room that is kept has a width to start from, and takes what is left. */
+    :is(.a2ui-row, .a2ui-list[data-direction="horizontal"]) > .a2ui-placeholder { flex: 1 1 8rem; }
     /* These scroll, so a browser would let a row squeeze them to nothing. */
     .a2ui-row > :is(.a2ui-row, .a2ui-list) { min-inline-size: min-content; }
     .a2ui-row > .a2ui-list[data-direction="horizontal"] { min-inline-size: min(10rem, 100%); }
@@ -701,6 +739,21 @@
         display: grid;
         gap: var(--_a2ui-xs);
       }
+      /*
+       * How many options the filter leaves, under them, so nothing above it moves when it comes and goes. It is on the
+       * page before it says something, for a screen reader, and takes no room then.
+       */
+      > .a2ui-count {
+        display: flex;
+        margin: 0;
+        color: var(--_a2ui-muted);
+        font-size: var(--_a2ui-small);
+        font-variant-numeric: tabular-nums;
+        /* "3 of 7" in a text that runs the other way too. */
+        unicode-bidi: plaintext;
+
+        &:not(:empty) { margin-block-start: var(--_a2ui-s); }
+      }
       /* A line beside the choices that a rule refuses. */
       &[aria-invalid="true"] > .a2ui-options {
         padding-inline-start: var(--_a2ui-m);
@@ -789,6 +842,28 @@
       }
     }
 
+    /*
+     * What an agent hides from a screen reader is drawn, and nobody can use it (`@accessibility.hidden`). So a control in
+     * it does not look as if one could: it has the grey of a button that does nothing, and its broken edge where it has an
+     * edge. A text or a picture looks as always: an agent hides what is said twice. What is behind an open dialog is inert
+     * too, without `aria-hidden`, and the layer over it dims it.
+     */
+    :is([inert][aria-hidden="true"], [inert][aria-hidden="true"] *) {
+      &:is(.a2ui-button, .a2ui-tab, input, textarea, .a2ui-checkbox > label, .a2ui-options > label) {
+        color: var(--_a2ui-muted);
+        accent-color: var(--_a2ui-edge);
+
+        @media (forced-colors: active) { color: GrayText; }
+      }
+      &:is(.a2ui-button, .a2ui-tab[aria-selected="true"], input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .a2ui-choice[data-style="chips"] .a2ui-options > label) {
+        border-style: dashed;
+        border-color: var(--_a2ui-edge);
+        background-color: transparent;
+
+        @media (forced-colors: active) { border-color: GrayText; }
+      }
+    }
+
     @media (prefers-reduced-motion: no-preference) {
       .a2ui-button, .a2ui-tab, .a2ui-modal-close, .a2ui-options > label { transition: background-color 0.12s, color 0.12s, border-color 0.12s; }
       .a2ui-image[data-state="loading"], .a2ui-video[data-state="loading"] { animation: a2ui-wait 1.6s ease-in-out infinite alternate; }
@@ -804,15 +879,55 @@
       /* A forced palette draws a transparent line too. Only the open tab has one that is seen. */
       .a2ui-tab:not([aria-selected="true"]) { border-block-end-color: Canvas; }
       .a2ui-choice[aria-invalid="true"] > .a2ui-options { border-inline-start-color: CanvasText; }
-      /* Without the line through it, the circle would be one to choose. The sentence is enough. */
-      .a2ui-notice > span::before { display: none; }
     }
   }
 
+  /*
+   * Beside the surfaces, for those that are not there yet. While it says nothing it has no edge and is out of the flow,
+   * so that a gap of the place it stands in does not count it. It stays on the page, where a screen reader finds what it
+   * says next.
+   */
+  :where(.a2ui-status) {
+    position: absolute;
+
+    /* The frame that will be there. */
+    &:has(> .a2ui-status-text:not(:empty)) {
+      position: static;
+      box-sizing: border-box;
+      min-inline-size: 0;
+      overflow: clip;
+      border: var(--_a2ui-stroke) solid var(--_a2ui-line);
+      border-radius: var(--_a2ui-radius);
+      background: var(--_a2ui-bg);
+      color: var(--_a2ui-fg);
+      font-size: var(--a2ui-font-size-m, var(--a2ui-font-size, inherit));
+      line-height: var(--a2ui-line-height-body, inherit);
+      text-align: start;
+    }
+    /* Its words start where those of a surface do, and read in their own direction, whatever that of the page is. */
+    > .a2ui-status-text:not(:empty) {
+      display: flex;
+      padding-inline: var(--_a2ui-l);
+      unicode-bidi: plaintext;
+    }
+    /* While a surface is being made, the sentence stands where its label will be, over the room that is kept. */
+    > .a2ui-status-text:not(:only-child) {
+      padding-block: var(--_a2ui-s);
+      border-block-end: var(--_a2ui-stroke) solid var(--_a2ui-line);
+      background: var(--_a2ui-surface);
+      font-size: var(--_a2ui-small);
+      line-height: 1.5;
+      overflow-wrap: break-word;
+    }
+    > .a2ui-placeholder { margin: var(--_a2ui-l); }
+    /* None could be drawn: one line, in the broken edge of everything that is missing. */
+    &:has(> .a2ui-status-text:only-child:not(:empty)) { border: var(--_a2ui-stroke) dashed var(--_a2ui-edge); }
+  }
+
   /* Of two classes, one inside the other, the one nearer to the surface wins. */
-  :where(.a2ui-light .a2ui-surface, .a2ui-surface.a2ui-light) { color-scheme: light; }
-  :where(.a2ui-dark .a2ui-surface, .a2ui-surface.a2ui-dark) { color-scheme: dark; }
-  :where(.a2ui-dark .a2ui-light .a2ui-surface, .a2ui-dark .a2ui-surface.a2ui-light) { color-scheme: light; }
+  :where(.a2ui-light :is(.a2ui-surface, .a2ui-status), :is(.a2ui-surface, .a2ui-status).a2ui-light) { color-scheme: light; }
+  :where(.a2ui-dark :is(.a2ui-surface, .a2ui-status), :is(.a2ui-surface, .a2ui-status).a2ui-dark) { color-scheme: dark; }
+  :where(.a2ui-dark .a2ui-light :is(.a2ui-surface, .a2ui-status), .a2ui-dark :is(.a2ui-surface, .a2ui-status).a2ui-light) { color-scheme: light; }
 
   @keyframes a2ui-wait {
     to { opacity: 0.55; }

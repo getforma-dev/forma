@@ -44,12 +44,16 @@ it('the gallery is served under the style policy of forma-server', () => {
   expect(policy('N')).toBe(`${directives.join('; ')}; media-src 'self'`);
 });
 
-it('the sheet is one cascade layer, and every rule in it starts at a surface', () => {
+it('the sheet is one cascade layer, and every rule in it starts at what the package draws: a surface, or the status beside surfaces', () => {
   expect(preludes(0)).toEqual(['@layer a2ui']);
   const top = preludes(1);
-  expect(top.length).toBeGreaterThan(3);
-  for (const prelude of top) expect(prelude).toMatch(/^(:where\(\.a2ui-surface\)|:where\((\.a2ui-(dark|light) )+\.a2ui-surface, (\.a2ui-(dark|light) )*\.a2ui-surface\.a2ui-(dark|light)\)|@keyframes a2ui-[a-z]+)$/);
-  // Inside the surface no rule climbs out again: nothing is written from the root or the body.
+  // The names for both, then each of the two, the three rules for a scheme, and the one movement.
+  expect(top.slice(0, 2)).toEqual([':where(.a2ui-surface, .a2ui-status)', ':where(.a2ui-surface)']);
+  expect(top).toHaveLength(7);
+  const drawn = String.raw`:is\(\.a2ui-surface, \.a2ui-status\)`;
+  const starts = new RegExp(String.raw`^(:where\(\.a2ui-surface(, \.a2ui-status)?\)|:where\(\.a2ui-status\)|:where\((\.a2ui-(dark|light) )+${drawn}, (\.a2ui-(dark|light) )*${drawn}\.a2ui-(dark|light)\)|@keyframes a2ui-[a-z]+)$`);
+  for (const prelude of top) expect(prelude).toMatch(starts);
+  // Inside them no rule climbs out again: nothing is written from the root or the body.
   expect(RULES).not.toMatch(/(^|[\s,{}>+~])(:root|html|body|:host)\b|@property|@font-face/m);
 });
 
