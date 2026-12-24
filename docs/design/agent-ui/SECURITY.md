@@ -64,7 +64,7 @@ These come from `crates/forma-server/src/csp.rs` (`strict_directives`) and `type
 
 | Policy | Value | What it means for agent UI |
 |---|---|---|
-| `default-src` | `'none'` | Anything not named below is refused. There is no `media-src`, so audio and video load from nowhere |
+| `default-src` | `'none'` | Anything not named below is refused. There is no `media-src`, so audio and video load from nowhere unless the route names a source with `PolicyExtensions::media_src` |
 | `connect-src` | `'self'` | The run endpoint is same-origin. A page cannot reach a remote agent |
 | `img-src` | `'self' data:` | An image on another origin is refused unless the route adds that origin with `PolicyExtensions::img_src` |
 | `script-src` | nonce, `'strict-dynamic'`, `'self'` | No inline script and no `eval` |
@@ -74,7 +74,19 @@ These come from `crates/forma-server/src/csp.rs` (`strict_directives`) and `type
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | A link out carries the origin, never the path or query |
 | `Cross-Origin-Opener-Policy` | `same-origin` | A window opened by `openUrl` has no handle on the page |
 
-**Open point for FORMA-489.** `PolicyExtensions` has `img_src`, `frame_src` and `form_action`, and nothing for media. Video and AudioPlayer therefore draw their controls and load nothing on a forma-server page, also from the application's own origin. Either forma-server gains a typed `media_src` extension, or the two components document that limit. The default policy stays as it is in both cases.
+**Media needs two lists.** Video and AudioPlayer draw their controls and load nothing on a forma-server page until the route names a source, also for files on the application's own origin (`'self'`). What the page lets a surface load is said once more in `mediaOrigins`, and an address must pass both:
+
+```rust
+// The route. The poster of a video is an image.
+PolicyExtensions::new()
+    .media_src("'self'").media_src("https://media.example")
+    .img_src("https://media.example")
+```
+
+```ts
+// The page. A list replaces the default, so it names the page's own origin too.
+renderSurfaces(processor, host, { mediaOrigins: [location.origin, 'https://media.example'] });
+```
 
 ## 5. Abuse cases
 
