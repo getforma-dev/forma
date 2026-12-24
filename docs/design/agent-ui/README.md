@@ -15,6 +15,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
+| [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
 Sources. The two standards are vendored, pinned by commit and checksummed, under `spec/vendor/a2ui/` and `spec/vendor/ag-ui/` (FORMA-454); a claim about a standard cites a file there.
