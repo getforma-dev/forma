@@ -17,6 +17,21 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages |
 | `@getforma/a2ui/testing` | Helpers for an application's tests |
 
+```ts
+import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+processor.onAction(action => { /* send it to the agent */ });
+processor.onReport(report => { /* what went wrong, for you and for the agent */ });
+processor.processMessages(messages);   // as they arrive
+```
+
+Each surface stands in a frame with your label, which no message can change or cover.
+What a component throws in a binding after its first run reaches only `onError` of
+`@getforma/core`, and a production build prints nothing about it. Register that handler.
+
 ## Versions of a catalog
 
 Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in

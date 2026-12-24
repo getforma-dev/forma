@@ -1,3 +1,4 @@
+import { formaClientPlugin } from '@getforma/compiler';
 import { defineConfig } from 'tsup';
 
 // ESM only, like @getforma/build and @getforma/compiler: one copy of the module state,
@@ -17,4 +18,9 @@ export default defineConfig({
   // `node:fs` stays `node:fs`, so a page that reaches ./build fails to bundle instead of finding some `fs` package.
   removeNodeProtocol: false,
   external: [/^@getforma\/core/, /^@getforma\/ag-ui/],
+  // The components are TSX. The compiler's transform makes of them what it makes of an application's own.
+  esbuildPlugins: [formaClientPlugin()],
+  esbuildOptions(options) {
+    Object.assign(options, { jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment' });
+  },
 });

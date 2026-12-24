@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { suitesFor } from '../../../../scripts/agent-ui-profile.mjs';
 
-const UPSTREAM = resolve(__dirname, '../../../../spec/vendor/a2ui/upstream');
+const UPSTREAM = resolve(import.meta.dirname, '../../../../spec/vendor/a2ui/upstream');
 
 export type Fields = Record<string, unknown>;
 export interface Case extends Fields { name: string; action: string }

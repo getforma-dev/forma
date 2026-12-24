@@ -10,6 +10,8 @@ export const MAX_LIST_INDEX = 10_000;
 export const MAX_COMPONENTS = 10_000;
 /** Nodes one surface draws, with every row of every template counted. */
 export const MAX_NODES = 10_000;
+/** Characters of text in everything one surface draws: ten of the largest event. */
+export const MAX_TEXT = 10_000_000;
 /** Surfaces that are live at once. */
 export const MAX_SURFACES = 32;
 /** Levels of nested calls and arguments in an expression. */

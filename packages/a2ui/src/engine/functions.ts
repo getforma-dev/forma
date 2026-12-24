@@ -4,7 +4,7 @@ import type { FunctionCall, ValidationResult } from '../generated/types.js';
 import type { FunctionContext } from './catalog.js';
 import { checkCall } from './check.js';
 import { coerce, toBoolean } from './coerce.js';
-import { newBudget, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
+import { oneOfMany, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
 import { A2uiError, describeIssue, reportOf } from './errors.js';
 import { isObject } from './json.js';
 import { resolvePath } from './pointer.js';
@@ -12,7 +12,8 @@ import { resolvePath } from './pointer.js';
 /** How many things a surface keeps for its functions. A page needs a few; an agent that asks for more only makes it slower. */
 const MAX_KEPT = 100;
 
-function spend(budget: Budget, what: keyof Budget, amount: number): void {
+/** Takes work from a budget. Throws RECURSION_LIMIT_EXCEEDED when that is used up. */
+export function spend(budget: Budget, what: keyof Budget, amount: number): void {
   budget[what] -= amount;
   if (budget[what] < 0) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `One evaluation may not use more ${what}: its limit is reached.`);
 }
@@ -90,7 +91,7 @@ export interface CheckResults {
 
 /**
  * Runs the check rules of a component. A rule whose condition cannot be resolved has failed, and its failure goes to
- * `evaluation.failed` when that is there. Each rule has a budget of its own.
+ * `evaluation.failed` when that is there. Each rule is one binding of many (`oneOfMany`).
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
   const validationResults = (Array.isArray(rules) ? rules : []).flatMap((rule: unknown) => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
@@ -103,7 +104,7 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
   const said = typeof message === 'string' ? message : undefined;
   let value: unknown;
   try {
-    value = resolveDynamic(condition, { ...evaluation, failed: undefined, budget: newBudget() });
+    value = oneOfMany(evaluation, one => resolveDynamic(condition, one));
   } catch (error) {
     evaluation.failed?.(error);
     return { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
