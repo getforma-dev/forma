@@ -57,7 +57,7 @@ describe('createCatalog', () => {
     expect(props!.select).toBe(true);
   });
 
-  it('a setting with an object form gives a view its fields by name, and is then absent itself', () => {
+  it('a setting with an object form gives a view its fields by name, and is then absent itself', async () => {
     let props: IconProps | undefined;
     const Icon = component<IconProps>({ at: ICON_COMPONENT, draw: given => { props = given; return h('i', null); }, inside: { svgPath: 'name' }, first: { path: '' }, later: { path: ({ name, svgPath }: IconProps) => svgPath ?? `icon ${name}` } });
     const { surface, send, reports } = draw(createCatalog({ ...parts, id: 'icons', schema: A2UI_BASIC_SCHEMA, components: { Icon } }), [{ id: 'root', component: 'Icon', name: { svgPath: { '@path': '/p' } } }], { p: 'M0 0' });
@@ -65,12 +65,30 @@ describe('createCatalog', () => {
     expect(now()).toEqual([undefined, 'M0 0', 'M0 0']);
     surface.dataModel.set('/p', 5);
     expect(now()).toEqual([undefined, '5', '5']);
+    // A warning comes when the drawing is done.
+    await null;
+    expect(reports).toEqual([]);
     send({ id: 'root', component: 'Icon', name: { '@path': '/p' } });
     expect(now()).toEqual([undefined, undefined, 'icon undefined']);
     surface.dataModel.set('/p', 'check');
     expect(now()).toEqual(['check', undefined, 'icon check']);
     surface.dataModel.set('/p', { svgPath: 'M1 1' });
-    expect([now(), reports]).toEqual([[undefined, 'M1 1', 'M1 1'], []]);
+    expect(now()).toEqual([undefined, 'M1 1', 'M1 1']);
+    // "5" is the name of no icon.
+    await null;
+    expect(reports.map(({ path }) => path)).toEqual(['/name']);
+  });
+
+  it('also when its other form is any text, and when a field of the object can be one word only', async () => {
+    let props: { mark?: string; shape?: string } | undefined;
+    const Mark = component<{ mark?: string; shape?: string }>({ at: 0, draw: given => { props = given; return h('i', null); }, inside: { shape: 'mark' } });
+    const schema = [{ p: { id: 2, component: 'Mark', mark: 1 }, q: 2, c: 1 }, { u: [2, 3] }, { t: 'string' }, { t: 'object', p: { shape: 'round' } }] as const;
+    const { send, reports } = draw(createCatalog({ ...parts, id: 'marks', schema, components: { Mark } }), [{ id: 'root', component: 'Mark', mark: { shape: 'round' } }]);
+    expect([props!.mark, props!.shape]).toEqual([undefined, 'round']);
+    send({ id: 'root', component: 'Mark', mark: 'plain' });
+    expect([props!.mark, props!.shape]).toEqual(['plain', undefined]);
+    await null;
+    expect(reports).toEqual([]);
   });
 });
 

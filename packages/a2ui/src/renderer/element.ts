@@ -25,3 +25,13 @@ export function dress(node: unknown, attributes: Readonly<Record<string, string>
   }
   throw new TypeError('A component must return one element.');
 }
+
+/**
+ * Keeps each slider inside an element at the number it was given last. A browser moves a slider that is outside its
+ * range, and nothing moves it back when the range changes: core writes the number again only when it is another one.
+ */
+export function keepSliders(element: Element): void {
+  new MutationObserver(changes => {
+    for (const { target } of changes) if (target instanceof HTMLInputElement && target.type === 'range') target.value = target.getAttribute('value') ?? '';
+  }).observe(element, { subtree: true, attributeFilter: ['min', 'max', 'step'] });
+}

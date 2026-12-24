@@ -13,6 +13,24 @@
       }
     }
   },
+  "Level": {
+    "derive": {
+      "step": {
+        "inPage": "any"
+      }
+    }
+  },
+  "Player": {
+    "derive": {
+      "stop": {
+        "when": "skipped",
+        "cases": {
+          "true": -1,
+          "false": 0
+        }
+      }
+    }
+  },
   "Sections": {
     "keys": {
       "sections": "@index"

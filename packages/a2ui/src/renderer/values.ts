@@ -1,7 +1,7 @@
 // What the check table says of a component's values, put to work: each is brought to its declared type, and kept as a
 // view sees it. DEFINITION.md section 7 is the law here.
 import { createComputed } from '@getforma/core';
-import type { Schema } from '../../../shared/check.js';
+import type { Schema, SchemaNode } from '../../../shared/check.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { isObject, own } from '../engine/json.js';
 import type { Parts } from './parts.js';
@@ -70,11 +70,15 @@ export function formsOf(schema: Schema, at: number): number[] {
   return [...Object.entries(m).flatMap(([key, member]) => (key.startsWith('@') ? [] : [member])), ...(e === undefined ? [] : [e])];
 }
 
-/** Reads the types of one component out of its table. `path` is the name of a setting, with a dot before each field inside it. */
-export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<never>, rules: readonly Rule[]): (at: number, path: string) => Kind {
-  const kindOf = (at: number, path: string): Kind => {
-    const place = formsOf(schema, at)[0] ?? at;
-    const { t, i, p } = schema[place] ?? {};
+/**
+ * Reads the types of one component out of its table. `at` is the place of a type there, or the one word that a value can
+ * be. `path` is the name of a setting, with a dot before each field inside it.
+ */
+export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<never>, rules: readonly Rule[]): (at: number | string, path: string) => Kind {
+  const kindOf = (at: number | string, path: string): Kind => {
+    if (typeof at === 'string') return single({ v: [at] }, path);
+    const node = schema[formsOf(schema, at)[0] ?? at] ?? {};
+    const { i, p } = node;
     const role = schema[at]?.r;
     // A plain list of ids is a list of children too.
     if (role === 'child' || role === 'children') return childKind(role);
@@ -84,15 +88,14 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
       const { p: members } = schema[item] ?? {};
       return members === undefined ? listOf(kindOf(i, path), path) : rowsOf(fieldsOf(members, path), path);
     }
-    return p === undefined ? single(at, place, t, path) : objectOf(fieldsOf(p, path), path);
+    return p === undefined ? single(node, path, schema[at]?.w) : objectOf(fieldsOf(p, path), path);
   };
 
   const fieldsOf = (members: Readonly<Record<string, number | string>>, path: string): Fields =>
-    Object.entries(members).flatMap(([name, at]) => (typeof at === 'number' ? [[name, kindOf(at, `${path}.${name}`)] as const] : []));
+    Object.entries(members).map(([name, at]) => [name, kindOf(at, `${path}.${name}`)]);
 
-  /** One text, number, boolean or word. */
-  const single = (at: number, place: number, t: string | undefined, path: string): Kind => {
-    const { v, x, w = schema[at]?.w } = schema[place] ?? {};
+  /** One text, number, boolean or word. An address may be marked on it, or around it as `mark`. */
+  const single = ({ t, v, x, w }: SchemaNode, path: string, mark = w): Kind => {
     const fallback = own(defaults, path) ?? (t === 'boolean' ? false : undefined);
     const read = (value: unknown, { context, count }: Reading): unknown => {
       if (v !== undefined) return v.find(each => each === value);
@@ -101,7 +104,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
         const text = toText(value);
         count(text.length);
         // A table may hold a choice of words as a pattern.
-        return (x?.test(text) ?? true) ? (w === undefined ? text : context.media(text)) : undefined;
+        return (x?.test(text) ?? true) ? (mark === undefined ? text : context.media(text)) : undefined;
       }
       // Each row may read the same long text, to find that it is no number.
       if (typeof value === 'string') count(value.length);
@@ -113,7 +116,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
         // The fallback here, so that whoever reads a value does not run again when it is sent in so many words.
         if (value === null || value === undefined) return fallback;
         const fitted = read(value, reading);
-        if (fitted === undefined) misfit(reading, path, () => w !== undefined ? 'an address that this page allows' : v !== undefined ? `one of ${v.join(', ')}` : t === 'string' ? 'another text' : t === 'integer' ? 'a whole number' : 'a number');
+        if (fitted === undefined) misfit(reading, path, () => mark !== undefined ? 'an address that this page allows' : v !== undefined ? `one of ${v.join(', ')}` : t === 'string' ? 'another text' : t === 'integer' ? 'a whole number' : 'a number');
         return fitted ?? fallback;
       },
       show: now => () => now() ?? fallback,
@@ -128,9 +131,9 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
 
   const objectOf = (fields: Fields, path: string): Kind => ({
     fit(value, reading) {
-      if (isObject(value)) return fitted(fields, value, reading);
-      if (value !== null && value !== undefined) misfit(reading, path, () => 'an object');
-      return undefined;
+      if (!isObject(value) && value !== null && value !== undefined) misfit(reading, path, () => 'an object');
+      // Without an object its fields have what they have when left out. So none of them changes when only the object comes.
+      return fitted(fields, isObject(value) ? value : {}, reading);
     },
     show(now, shown, way) {
       const view = {};

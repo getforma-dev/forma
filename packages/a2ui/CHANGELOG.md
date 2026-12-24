@@ -11,8 +11,8 @@
 - A `@path` or a `@call` where a catalog asks for an object of settings is refused, in a component and in the arguments of a call, also when the catalog leaves that object open.
 - Caps that no setting moves: 50 levels, 10,000 components, 10,000 drawn nodes with every row of every list, 32 surfaces.
 - `@getforma/a2ui/define` and `@getforma/a2ui/build`: declare a catalog of your own components in TypeScript, or take a document that someone else wrote, and `writeCatalog` writes its document, its types, its page, its notes for the server and its text for a model. A mistake is reported in words, with its file, line and column.
-- `createCatalog` and `component` in `@getforma/a2ui`: what a generated page calls. Each setting reaches a view in its declared type, whatever the agent bound it to, and a change runs only what reads it. In development a value that does not fit is reported once, as a warning.
-- Two-way binding: a handler's `set` writes to the path that the agent bound. What a person is typing is never overwritten. What arrives meanwhile is shown when they leave the field.
+- `createCatalog` and `component` in `@getforma/a2ui`: what a generated page calls. Each setting reaches a view in its declared type, whatever the agent bound it to, and a change runs only what reads it. In development a value that does not fit is reported once, as a warning. A function in a view's `derive` that throws is reported too, and gives its first value.
+- Two-way binding: a handler's `set` writes to the path that the agent bound. What a person is typing is never overwritten. The field shows what the data holds when they leave it. A slider, a checkbox and a list to pick from follow the data at once, and a slider keeps its value when its range changes.
 - `@checks` reach a view as `invalid`, `error` and `hint`.
 - A component may stand in a row of a list setting, as in a tab. When the row moves, the component moves with it.
 - `mediaOrigins`, an option of `mountSurface` and `renderSurfaces`: where pictures, sound and films may come from. The default is the page's own origin.

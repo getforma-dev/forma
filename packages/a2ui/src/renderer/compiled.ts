@@ -1,10 +1,10 @@
 // The adapter between the kernel and a compiled view. A view holds markup and bindings and no guard, so each setting is
 // handed over under its own name, resolved, and always in the type that its catalog declares.
 import { createComputed, createSignal, untrack } from '@getforma/core';
-import type { Schema } from '../../../shared/check.js';
+import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
-import { dress } from './element.js';
+import { dress, keepSliders } from './element.js';
 import { listen } from './gestures.js';
 import type { CatalogParts, Parts } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
@@ -47,10 +47,24 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
     const dot = target.lastIndexOf('.');
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
-      work: ({ context, props }, row) => (Object.hasOwn(first, target) && context.adopting() ? first[target] : work(props, row)),
+      work({ context, props }, row) {
+        if (!Object.hasOwn(first, target)) return work(props, row);
+        if (context.adopting()) return first[target];
+        try {
+          return work(props, row);
+        } catch (detail) {
+          // Thrown on, it would take the row off the page and keep it off.
+          context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${target.replaceAll('.', '/')}`, detail, message: `Component "${context.componentId}": "${target}" could not be worked out, and has its first value.` });
+          return first[target];
+        }
+      },
     };
   });
   const kindOf = kindsOf(schema, parts, rules);
+  const nodeOf = (name: string): SchemaNode | undefined => {
+    const place = settings[name];
+    return typeof place === 'number' ? schema[place] : undefined;
+  };
 
   // The props of all instances share one prototype, whose getters find the instance.
   const prototype = {};
@@ -65,7 +79,7 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
   /** One setting. `held` is the property it is in, and `pick` finds it there. */
   const giveValue = (name: string, held: string, kind: Kind, pick: (value: unknown) => unknown): void => {
     // Only a component with handlers writes, and what it writes and what it reads is then one binding.
-    const bound = on !== undefined && name === held && schema[settings[name] as number]?.r === 'value';
+    const bound = on !== undefined && name === held && nodeOf(name)?.r === 'value';
     if (kind.rows) lists.push(name);
     give(name, self => {
       const { context, bindings } = self;
@@ -78,16 +92,16 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
 
   const holders = Object.values(inside);
   for (const [name, place] of Object.entries(settings)) {
-    if (typeof place === 'string' || name === 'id' || name.startsWith('@')) continue;
+    if (name === 'component' || name === 'id' || name.startsWith('@')) continue;
     const kind = kindOf(place, name);
     const { child } = kind;
-    if (schema[place]?.r === 'action') give(name, ({ context }) => context.has(name));
+    if (nodeOf(name)?.r === 'action') give(name, ({ context }) => context.has(name));
     else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
     // The object form of a setting is handed over field by field, and the setting itself is then absent.
     else giveValue(name, name, kind, value => (holders.includes(name) && isObject(value) ? undefined : value));
   }
   for (const [name, held] of Object.entries(inside)) {
-    const place = formsOf(schema, settings[held] as number).map(form => own(schema[form]?.p ?? {}, name)).find(each => typeof each === 'number');
+    const place = formsOf(schema, settings[held] as number).map(form => own(schema[form]?.p ?? {}, name)).find(each => each !== undefined);
     if (place !== undefined) giveValue(name, held, kindOf(place, name), value => (isObject(value) ? own(value, name) : undefined));
   }
   for (const name of Object.keys(state)) give(name, ({ bindings }) => (bindings.get(name) as WritableBinding<unknown>).value);
@@ -102,6 +116,8 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
     give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
   }
 
+  /** A number that a person changes may be on a slider. */
+  const slides = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer)$/.test(schema[form]?.t ?? '')));
   return {
     render(context) {
       const props = Object.create(prototype) as Self['props'];
@@ -109,7 +125,10 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
       Object.defineProperty(props, SELF, { value: self });
       for (const name of lists) untrack(() => props[name]);
       const element = draw(props as never);
-      return on === undefined ? element : dress(element, {}, listen(on, self));
+      return on === undefined ? element : dress(element, {}, element => {
+        listen(on, self)(element);
+        if (slides) keepSliders(element);
+      });
     },
   };
 }

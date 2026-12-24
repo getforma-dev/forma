@@ -6,6 +6,9 @@ import type { Gesture, Handlers } from './parts.js';
 
 type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => void;
 
+/** What a person picks rather than types. It has no half-written text to spare, and follows the data at once. */
+const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
+
 /** Listens on the element of an instance to the events that its handlers name. */
 export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
   /** The settings that a person is typing in. */
@@ -17,7 +20,7 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
     const binding = bindings.get(name);
     if (binding === undefined) return;
     const field = event.target as HTMLInputElement;
-    const typed = event.type === 'input' && hasFocus(field);
+    const typed = event.type === 'input' && hasFocus(field) && !PICKED.test(field.type);
     if (typed && !typing.has(name)) {
       typing.add(name);
       binding.editing(true);
@@ -26,8 +29,8 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
         binding.editing(false);
       });
     }
-    // A number says less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
-    if (binding.set(value) && typed && (typeof value !== 'number' || String(value) === field.value)) binding.editing(true);
+    // What was written may say less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
+    if (binding.set(value) && typed) binding.editing(true, field.value);
   };
 
   return element => {

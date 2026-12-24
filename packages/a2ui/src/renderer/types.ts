@@ -31,9 +31,11 @@ export interface WritableBinding<T> {
   set(value: T): boolean;
   /**
    * From `true` on, `value` stays what it is at that moment, whatever arrives. With `false` it follows the data again.
-   * For a field that a person is typing in. Called with `true` again after a `set`, it holds what was written.
+   * For a field that a person is typing in. Called with `true` again after a `set`, it holds what was written, unless
+   * that would read other than `text`, which is what the field says: then `value` stays as it was until the person is
+   * done, and is absent for a moment before it follows, so that the field is written even if the data ends where it was.
    */
-  editing(on: boolean): void;
+  editing(on: boolean, text?: string): void;
 }
 
 /** What one instance draws with. It is good for as long as the instance is on the page. */
@@ -97,8 +99,8 @@ export interface RenderContext {
    * what the server drew until it turns false.
    */
   adopting(): boolean;
-  /** Tells the application what is wrong with what the component was given. `path` names the property. */
-  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;
+  /** Tells the application what is wrong with what the component was given. `path` names the property, and `detail` is what was thrown. */
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;
 }
 
 export interface MountOptions {

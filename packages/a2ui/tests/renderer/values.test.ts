@@ -72,6 +72,15 @@ describe('one value', () => {
     expect([props.tone, props.open]).toEqual(['plain', true]);
   });
 
+  it('a choice of one word is there when it was sent, as a setting and in a row, and has its default', () => {
+    const { props, set, send } = sheet({ kind: 'order', lines: at('/v') }, { v: [{ id: 'a', amount: 1, seal: 'sealed' }, { id: 'b', amount: 1, seal: 'open' }] });
+    expect([props.kind, props.unit, props.lines.map(({ seal }) => seal)]).toEqual(['order', 'kg', ['sealed', undefined]]);
+    set('/v/1/seal', 'sealed');
+    expect(props.lines[1]!.seal).toBe('sealed');
+    send({ title: 'T' });
+    expect([props.kind, props.unit]).toEqual([undefined, 'kg']);
+  });
+
   it('a boolean is there without being sent', () => {
     const { props, set } = sheet({ paid: at('/v') });
     expect(props.paid).toBe(false);
@@ -130,6 +139,18 @@ describe('lists and objects', () => {
     expect([buyer.age, names(), ages(), whole()]).toEqual([37, 1, 2, 0]);
     set('/v', 'nobody');
     expect([buyer.name, buyer.age]).toEqual([undefined, undefined]);
+  });
+
+  it('a field of an object that is the same with and without the object wakes nobody when that comes or goes', () => {
+    const { props, set } = sheet({ lines: at('/v') }, { v: [{ id: 'a', amount: 1 }] });
+    const { by } = props.lines[0]!;
+    const count = runs(() => by.tone);
+    set('/v/0/by', { name: 'Bo' });
+    set('/v/0/by', { tone: 'good' });
+    set('/v/0/by', null);
+    expect([by.tone, count()]).toEqual(['good', 0]);
+    set('/v/0/by', { tone: 'bad' });
+    expect([by.tone, count()]).toEqual(['bad', 1]);
   });
 
   it('a row has what is declared of it: text of another type, defaults, an object, a list and rows of its own', () => {
@@ -197,6 +218,34 @@ describe('what is worked out', () => {
     expect(props.length).toBe(5);
     const long = sheet({ lines: at('/v') }, { v: [{ id: 'a', amount: 1, text: 'x'.repeat(81) }, { id: 'b', amount: 1 }] });
     expect(long.props.lines.map(line => line.long)).toEqual([true, false]);
+  });
+});
+
+describe('a function of the view file that throws', () => {
+  const change = { later: { 'lines.long': (_: SheetProps, line: SheetProps['lines'][number]) => line.text!.toUpperCase() === 'LONG' } };
+  const said = 'warning DATA_ERROR /lines/long Component "root": "lines.long" could not be worked out, and has its first value.';
+
+  it('gives its first value, is reported with what it threw, and is asked again when the data is mended', async () => {
+    const { props, set, warnings, reports } = drawn<SheetProps>('Sheet', { title: 'T', lines: at('/v') }, { v: [{ id: 'a', amount: 1, text: 'long' }, { id: 'b', amount: 2 }] }, undefined, change);
+    const now = (): unknown => props.lines.map(({ id, long }) => [id, long]);
+    expect(now()).toEqual([['a', true], ['b', false]]);
+    expect(await warnings()).toEqual([said]);
+    expect(reports[0]!.detail).toBeInstanceOf(TypeError);
+    set('/v/1/text', 'Long');
+    expect(now()).toEqual([['a', true], ['b', true]]);
+  });
+
+  it('a row that comes with it is drawn, and so is what the agent mends', async () => {
+    const Sheet = { ...parts.components.Sheet as Parts<never>, ...change };
+    const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [createCatalog({ ...parts, components: { Sheet } })], ...optionsFor('permissive') });
+    const set = (path: string, value: unknown): void => processor.processMessages({ version: '1.0', updateDataModel: { surfaceId: 's', path, value } });
+    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: parts.id, dataModel: { v: [{ id: 'a', amount: 1, text: 'a' }] }, components: [{ id: 'root', component: 'Sheet', title: 'T', lines: at('/v') }] } });
+    mountSurface(processor.surface('s')!, document.body);
+    const shown = (): unknown => [...document.querySelectorAll<HTMLElement>('ol > li')].map(row => [row.querySelector('span')!.textContent, row.hidden]);
+    set('/v/1', { id: 'b', amount: 2 });
+    expect(shown()).toEqual([['1', false], ['2', false]]);
+    set('/v/1/text', 'long');
+    expect(shown()).toEqual([['1', false], ['2', true]]);
   });
 });
 

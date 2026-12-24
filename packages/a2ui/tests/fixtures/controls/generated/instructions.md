@@ -39,6 +39,30 @@ Amount {
   value: DynamicNumber  // What was entered. Bind it: typing writes it.
 }
 
+// A number that a person picks on a scale.
+Level {
+  label: DynamicString  // What to pick.
+  value: DynamicNumber  // What was picked. Bind it: moving the slider writes it.
+  min?: number = 0  // Where the scale starts.
+  max?: number = 100  // Where it ends.
+  steps?: number /* whole */  // How many steps it has. Without it, any number can be picked.
+}
+
+// Where something was read. What is typed is put in order before it is written.
+Reference {
+  name: DynamicString  // What was read. Bind it: typing writes it, without the blanks around it.
+  link?: DynamicString  // Where it is. Bind it: typing writes it.
+  named?: DynamicBoolean  // Whether there is a name. Bind it: typing writes it.
+}
+
+// A film and a sound.
+Player {
+  film: DynamicString  // Where the film is.
+  still?: DynamicString  // A picture to show before it starts.
+  sound: DynamicString  // Where the sound is.
+  skipped?: boolean  // Whether the Tab key passes them by.
+}
+
 // Parts of a form, one shown at a time.
 Sections {
   sections: {
@@ -77,6 +101,8 @@ Photo {
 // Everything about one order.
 Sheet {
   title: DynamicString  // What was ordered.
+  kind?: "order"  // What it is.
+  unit?: "kg" = "kg"  // What it is weighed in.
   count?: number /* whole */ | DataBinding | FunctionCall  // How many.
   price?: DynamicNumber  // What it costs.
   size?: "small" | "large" | DataBinding | FunctionCall  // How big it is.
@@ -98,6 +124,7 @@ Sheet {
       name: string  // Who.
       tone?: "good" | "bad" = "good"  // How to colour it.
     }  // Who packed it.
+    seal?: "sealed"  // Whether it is still closed.
     marks?: number[]  // What was measured.
     steps?: {
       text: string  // What was done.

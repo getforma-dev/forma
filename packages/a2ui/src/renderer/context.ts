@@ -43,6 +43,11 @@ export class Context implements RenderContext {
   bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs): WritableBinding<T> {
     const { view: { surface }, instance, model } = this;
     const [held, hold] = createSignal<{ readonly value: unknown } | undefined>(undefined);
+    /** Whether something was written that `held` does not show. */
+    let behind = false;
+    const inData = (): unknown => untrack(() => this.resolve(model.property(name), path => surface.dataModel.get(path), () => {}));
+    /** What the view gets for a value of the data. */
+    const shown = (value: unknown): unknown => untrack(() => as(value, () => {}));
     return {
       value: this.property(name, as, held),
       set: value => untrack(() => {
@@ -55,14 +60,29 @@ export class Context implements RenderContext {
         try {
           // Data is JSON, which has no NaN. That is what an empty or a half typed number field gives.
           surface.dataModel.set(resolvePath(property['@path'], this.scope.path), typeof value === 'number' && !Number.isFinite(value) ? null : value as Json);
+          behind = true;
           return true;
         } catch (error) {
           this.view.report(error, instance);
           return false;
         }
       }),
-      // A copy, because the data is changed in place.
-      editing: on => hold(on ? { value: copyJson(untrack(() => this.resolve(model.property(name), path => surface.dataModel.get(path), () => {}))) } : undefined),
+      editing(on, text) {
+        const value = inData();
+        if (on) {
+          if (text !== undefined && !reads(shown(value), text)) return;
+          behind = false;
+          // A copy, because the data is changed in place.
+          hold({ value: copyJson(value) });
+          return;
+        }
+        if (behind) {
+          // The view may have this very value since before the person typed, and would then not write the field again.
+          hold({ value: undefined });
+          if (shown(value) === undefined) hold({ value: 0 });
+        }
+        hold(undefined);
+      },
     };
   }
 
@@ -175,6 +195,9 @@ export class Context implements RenderContext {
 }
 
 declare const process: { readonly env: { readonly NODE_ENV?: string } };
+
+/** Whether a field that shows this says `text`. A field never shows a yes or no as a text, so that one is no matter. */
+const reads = (shown: unknown, text: string): boolean => typeof shown === 'boolean' || ((typeof shown === 'string' || typeof shown === 'number') && String(shown) === text);
 
 const UNCHECKED: readonly ValidationResult[] = [{ valid: false, severity: 'error' }];
 

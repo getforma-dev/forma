@@ -37,6 +37,63 @@ export type AmountComponent = {
   value: DynamicNumber;
 };
 
+/** A number that a person picks on a scale. */
+export type LevelComponent = {
+  id: ComponentId;
+  /** The catalog ID for this component, overriding any surface-level default catalogId. */
+  '@catalogId'?: string;
+  '@accessibility'?: AccessibilityAttributes;
+  /** Optional component-level metadata for vendor extensions. */
+  '@metadata'?: Metadata;
+  component: 'Level';
+  /** What to pick. */
+  label: DynamicString;
+  /** What was picked. */
+  value: DynamicNumber;
+  /** Where the scale starts. */
+  min?: number;
+  /** Where it ends. */
+  max?: number;
+  /** How many steps it has. */
+  steps?: number;
+};
+
+/** Where something was read. */
+export type ReferenceComponent = {
+  id: ComponentId;
+  /** The catalog ID for this component, overriding any surface-level default catalogId. */
+  '@catalogId'?: string;
+  '@accessibility'?: AccessibilityAttributes;
+  /** Optional component-level metadata for vendor extensions. */
+  '@metadata'?: Metadata;
+  component: 'Reference';
+  /** What was read. */
+  name: DynamicString;
+  /** Where it is. */
+  link?: DynamicString;
+  /** Whether there is a name. */
+  named?: DynamicBoolean;
+};
+
+/** A film and a sound. */
+export type PlayerComponent = {
+  id: ComponentId;
+  /** The catalog ID for this component, overriding any surface-level default catalogId. */
+  '@catalogId'?: string;
+  '@accessibility'?: AccessibilityAttributes;
+  /** Optional component-level metadata for vendor extensions. */
+  '@metadata'?: Metadata;
+  component: 'Player';
+  /** Where the film is. */
+  film: DynamicString;
+  /** A picture to show before it starts. */
+  still?: DynamicString;
+  /** Where the sound is. */
+  sound: DynamicString;
+  /** Whether the Tab key passes them by. */
+  skipped?: boolean;
+};
+
 /** Parts of a form, one shown at a time. */
 export type SectionsComponent = {
   id: ComponentId;
@@ -108,6 +165,10 @@ export type SheetComponent = {
   component: 'Sheet';
   /** What was ordered. */
   title: DynamicString;
+  /** What it is. */
+  kind?: 'order';
+  /** What it is weighed in. */
+  unit?: 'kg';
   /** How many. */
   count?: number | DataBinding | FunctionCall;
   /** What it costs. */
@@ -125,7 +186,7 @@ export type SheetComponent = {
   /** Who bought it. */
   buyer?: { name: string; age?: number } | DataBinding | FunctionCall;
   /** What is in it. */
-  lines?: { id: string; text?: string; amount: number; tone?: 'good' | 'bad' | 'plain'; sent?: boolean; by?: { name: string; tone?: 'good' | 'bad' }; marks?: number[]; steps?: { text: string }[] }[] | DataBinding | FunctionCall;
+  lines?: { id: string; text?: string; amount: number; tone?: 'good' | 'bad' | 'plain'; sent?: boolean; by?: { name: string; tone?: 'good' | 'bad' }; seal?: 'sealed'; marks?: number[]; steps?: { text: string }[] }[] | DataBinding | FunctionCall;
 };
 
 /** A line of text that a person can change. */
@@ -159,6 +220,55 @@ export interface AmountProps {
   domId: string;
 }
 export type AmountHandlers = Handlers<AmountProps, { label: string; value: number }, never>;
+
+/** A number that a person picks on a scale. */
+export interface LevelProps {
+  /** What to pick. */
+  label?: string;
+  /** What was picked. */
+  value?: number;
+  /** Where the scale starts. */
+  min: number;
+  /** Where it ends. */
+  max: number;
+  /** How many steps it has. */
+  steps?: number;
+  /** Worked out from the others. */
+  step: string;
+  domId: string;
+}
+export type LevelHandlers = Handlers<LevelProps, { label: string; value: number }, never>;
+export interface LevelDerive {
+  step: (props: LevelProps) => string;
+}
+
+/** Where something was read. */
+export interface ReferenceProps {
+  /** What was read. */
+  name?: string;
+  /** Where it is. */
+  link?: string;
+  /** Whether there is a name. */
+  named: boolean;
+  domId: string;
+}
+export type ReferenceHandlers = Handlers<ReferenceProps, { name: string; link: string; named: boolean }, never>;
+
+/** A film and a sound. */
+export interface PlayerProps {
+  /** Where the film is. */
+  film?: string;
+  /** A picture to show before it starts. */
+  still?: string;
+  /** Where the sound is. */
+  sound?: string;
+  /** Whether the Tab key passes them by. */
+  skipped: boolean;
+  /** Worked out from the others. */
+  stop: number;
+  domId: string;
+}
+export type PlayerHandlers = Handlers<PlayerProps, { film: string; still: string; sound: string }, never>;
 
 /** Parts of a form, one shown at a time. */
 export interface SectionsProps {
@@ -208,6 +318,10 @@ export type PhotoHandlers = Handlers<PhotoProps, { source: string; words: string
 export interface SheetProps {
   /** What was ordered. */
   title?: string;
+  /** What it is. */
+  kind?: 'order';
+  /** What it is weighed in. */
+  unit: 'kg';
   /** How many. */
   count?: number;
   /** What it costs. */
@@ -225,10 +339,10 @@ export interface SheetProps {
   /** Who bought it. */
   buyer: { name?: string; age?: number };
   /** What is in it. */
-  lines: { id: string; text?: string; amount?: number; tone: 'good' | 'bad' | 'plain'; sent: boolean; by: { name?: string; tone: 'good' | 'bad' }; marks: number[]; steps: { key: string; text?: string }[]; tagged: boolean; shade: number; long: boolean }[];
+  lines: { id: string; text?: string; amount?: number; tone: 'good' | 'bad' | 'plain'; sent: boolean; by: { name?: string; tone: 'good' | 'bad' }; seal?: 'sealed'; marks: number[]; steps: { key: string; text?: string }[]; tagged: boolean; shade: number; long: boolean }[];
   domId: string;
 }
-export type SheetHandlers = Handlers<SheetProps, { title: string; count: number; price: number; size: 'small' | 'large'; paid: boolean; tags: string[]; buyer: { name?: string; age?: number }; lines: { id: string; text?: string; amount?: number; tone: 'good' | 'bad' | 'plain'; sent: boolean; by: { name?: string; tone: 'good' | 'bad' }; marks: number[]; steps: { key: string; text?: string }[] }[] }, never>;
+export type SheetHandlers = Handlers<SheetProps, { title: string; count: number; price: number; size: 'small' | 'large'; paid: boolean; tags: string[]; buyer: { name?: string; age?: number }; lines: { id: string; text?: string; amount?: number; tone: 'good' | 'bad' | 'plain'; sent: boolean; by: { name?: string; tone: 'good' | 'bad' }; seal?: 'sealed'; marks: number[]; steps: { key: string; text?: string }[] }[] }, never>;
 export interface SheetDerive {
   'lines.long': (props: SheetProps, row: SheetProps['lines'][number]) => boolean;
 }

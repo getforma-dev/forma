@@ -62,6 +62,101 @@
         "value"
       ]
     },
+    "Level": {
+      "type": "object",
+      "description": "A number that a person picks on a scale.",
+      "properties": {
+        "component": {
+          "const": "Level"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What to pick."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "What was picked. Bind it: moving the slider writes it."
+        },
+        "min": {
+          "type": "number",
+          "default": 0,
+          "description": "Where the scale starts."
+        },
+        "max": {
+          "type": "number",
+          "default": 100,
+          "description": "Where it ends."
+        },
+        "steps": {
+          "type": "integer",
+          "description": "How many steps it has. Without it, any number can be picked."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "Reference": {
+      "type": "object",
+      "description": "Where something was read. What is typed is put in order before it is written.",
+      "properties": {
+        "component": {
+          "const": "Reference"
+        },
+        "name": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What was read. Bind it: typing writes it, without the blanks around it."
+        },
+        "link": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "x-a2ui-url-context": "media",
+          "description": "Where it is. Bind it: typing writes it."
+        },
+        "named": {
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
+          "description": "Whether there is a name. Bind it: typing writes it."
+        }
+      },
+      "required": [
+        "component",
+        "name"
+      ]
+    },
+    "Player": {
+      "type": "object",
+      "description": "A film and a sound.",
+      "properties": {
+        "component": {
+          "const": "Player"
+        },
+        "film": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "x-a2ui-url-context": "media",
+          "description": "Where the film is."
+        },
+        "still": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "x-a2ui-url-context": "media",
+          "description": "A picture to show before it starts."
+        },
+        "sound": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "x-a2ui-url-context": "media",
+          "description": "Where the sound is."
+        },
+        "skipped": {
+          "type": "boolean",
+          "description": "Whether the Tab key passes them by."
+        }
+      },
+      "required": [
+        "component",
+        "film",
+        "sound"
+      ]
+    },
     "Sections": {
       "type": "object",
       "description": "Parts of a form, one shown at a time.",
@@ -236,6 +331,21 @@
           "$ref": "common_types.json#/$defs/DynamicString",
           "description": "What was ordered."
         },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "order"
+          ],
+          "description": "What it is."
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "kg"
+          ],
+          "default": "kg",
+          "description": "What it is weighed in."
+        },
         "count": {
           "oneOf": [
             {
@@ -379,6 +489,13 @@
                     "additionalProperties": false,
                     "description": "Who packed it."
                   },
+                  "seal": {
+                    "type": "string",
+                    "enum": [
+                      "sealed"
+                    ],
+                    "description": "Whether it is still closed."
+                  },
                   "marks": {
                     "type": "array",
                     "items": {
@@ -435,6 +552,15 @@
         },
         {
           "$ref": "#/components/Amount"
+        },
+        {
+          "$ref": "#/components/Level"
+        },
+        {
+          "$ref": "#/components/Reference"
+        },
+        {
+          "$ref": "#/components/Player"
         },
         {
           "$ref": "#/components/Sections"

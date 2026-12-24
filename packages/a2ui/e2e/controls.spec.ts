@@ -173,6 +173,71 @@ test.describe('a field that a person is typing in', () => {
     await expect(input).toHaveValue('3');
   });
 
+  for (const type of ['text', 'number']) test(`shows what the data holds once they leave, also when that is the number from before they typed: type="${type}"`, async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Column', children: ['n', 'other'] }, { id: 'n', component: 'Amount', label: 'N', value: at('/n') }, { id: 'other', component: 'Entry', label: 'Other', value: at('/other') }], { n: 2 });
+    const input = page.locator('.amount input');
+    await input.evaluate((element, type) => { (element as HTMLInputElement).type = type; }, type);
+    const shown = async (): Promise<unknown> => [await input.inputValue(), await page.locator('.amount output').textContent(), await model(page)];
+    // The person clears it, and the agent puts the same number back.
+    await input.fill('');
+    await data(page, '/n', 2);
+    expect(await input.inputValue()).toBe('');
+    await page.getByLabel('Other').click();
+    expect(await shown()).toEqual(['2', '2', { n: 2 }]);
+    // 1 on the way to 1e3, which the agent answers with 1.
+    await input.fill('1');
+    await input.press('End');
+    await page.keyboard.type('e3');
+    expect(await model(page)).toEqual({ n: 1000 });
+    await data(page, '/n', 1);
+    expect(await input.inputValue()).toBe('1e3');
+    await page.getByLabel('Other').click();
+    expect(await shown()).toEqual(['1', '1', { n: 1 }]);
+    // What is no number is not in the data, so it does not stay in the field either.
+    await data(page, '/n', null);
+    await input.click();
+    await page.keyboard.type('-');
+    await page.getByLabel('Other').click();
+    expect([await shown(), await input.evaluate(element => (element as HTMLInputElement).validity.badInput)]).toEqual([['', '', {}], false]);
+    expect(await reports(page)).toEqual([]);
+  });
+
+  test('keeps the text that a handler or the page makes less of, and shows what was written when they leave', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Reference', name: at('/name'), link: at('/link'), named: at('/named') }], { name: 'ab' });
+    const [name, link] = [page.getByLabel('Name'), page.getByLabel('Link')];
+    await name.click();
+    await page.evaluate(() => (document.activeElement as HTMLInputElement).setSelectionRange(0, 0));
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.imeSetComposition', { text: ' に', selectionStart: 2, selectionEnd: 2 });
+    await session.send('Input.imeSetComposition', { text: ' にほ', selectionStart: 3, selectionEnd: 3 });
+    await session.send('Input.insertText', { text: ' 日本' });
+    expect([await field(page), await model(page)]).toEqual([[' 日本ab', 3], { name: '日本ab', named: true }]);
+    await link.click();
+    await expect(name).toHaveValue('日本ab');
+    // Each step on the way to an address that the page allows: some are none, and those are absent for the view.
+    await page.keyboard.type('https://page.test/a');
+    await expect(link).toHaveValue('https://page.test/a');
+    await link.fill('https://evil.example/');
+    await expect(link).toHaveValue('https://evil.example/');
+    await name.click();
+    await expect(link).toHaveValue('');
+    // A yes or no is never the text of a field, and follows at once.
+    await name.fill(' ');
+    await expect(name).toHaveValue(' ');
+    await expect(page.locator('.reference')).not.toHaveAttribute('data-named');
+    expect(await model(page)).toEqual({ name: '', named: false, link: 'https://evil.example/' });
+  });
+
+  test('holds only its own cell in a list, so the agent can change the others meanwhile', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'cell' } }, { id: 'cell', component: 'Entry', label: 'Cell', value: at('text') }], { rows: [{ text: 'one', note: 'kept' }, { text: 'two' }] });
+    await page.getByLabel('Cell').first().click();
+    await page.keyboard.type('X');
+    await data(page, '/rows/1/text', 'from the agent');
+    await page.keyboard.type('Y');
+    await expect(page.getByLabel('Cell').nth(1)).toHaveValue('from the agent');
+    expect(await model(page)).toEqual({ rows: [{ text: 'oneXY', note: 'kept' }, { text: 'from the agent' }] });
+  });
+
   test('leaves nothing behind when its component goes while it is typed in', async ({ page }) => {
     await start(page);
     await data(page, '/one', 'waits');
@@ -182,6 +247,44 @@ test.describe('a field that a person is typing in', () => {
     expect(await model(page)).toEqual({ one: 'waits', two: 'x' });
     await page.evaluate(() => globalThis.stage.view.dispose());
     expect(await page.evaluate(() => globalThis.stage.processor.activeSubscriptions())).toBe(0);
+  });
+});
+
+test.describe('a slider', () => {
+  const level = (more: Body = {}): Body => ({ id: 'root', component: 'Level', label: 'L', value: at('/v'), ...more });
+  const shown = async (page: Page): Promise<unknown> => [await page.getByLabel('L').inputValue(), await page.locator('output').textContent()];
+
+  test('follows the data also while it has the focus, because nobody types in it', async ({ page }) => {
+    await draw(page, [level({ steps: 100 })], { v: 40 });
+    await page.getByLabel('L').click();
+    await page.keyboard.press('ArrowRight');
+    expect([await shown(page), await model(page)]).toEqual([['51', '51'], { v: 51 }]);
+    await data(page, '/v', 90);
+    expect(await shown(page)).toEqual(['90', '90']);
+    await page.keyboard.press('ArrowLeft');
+    expect(await model(page)).toEqual({ v: 89 });
+  });
+
+  test('is where the data says when its range or its steps change after the value', async ({ page }) => {
+    await draw(page, [level({ steps: 100 })], { v: 150 });
+    expect(await shown(page)).toEqual(['100', '150']);
+    await send(page, level({ max: 200, steps: 200 }));
+    expect(await shown(page)).toEqual(['150', '150']);
+    // The value and the range in one turn, the value first.
+    await page.evaluate(root => globalThis.stage.send(rig.messages.data('/v', 350), rig.messages.components([root])), level({ max: 400, steps: 400 }));
+    expect(await shown(page)).toEqual(['350', '350']);
+    await page.getByLabel('L').focus();
+    await page.keyboard.press('ArrowRight');
+    expect(await model(page)).toEqual({ v: 351 });
+    await send(page, level({ min: 390, max: 400 }));
+    expect(await shown(page)).toEqual(['390', '351']);
+    await send(page, level({ max: 400 }));
+    expect(await shown(page)).toEqual(['351', '351']);
+    // Steps of 100 have no 351, and then there are none.
+    await send(page, level({ max: 400, steps: 4 }));
+    expect(await shown(page)).toEqual(['400', '351']);
+    await send(page, level({ max: 400 }));
+    expect([await shown(page), await model(page)]).toEqual([['351', '351'], { v: 351 }]);
   });
 });
 

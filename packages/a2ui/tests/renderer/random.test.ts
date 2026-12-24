@@ -19,14 +19,14 @@ function randomOf(seed: number) {
 }
 type Random = ReturnType<typeof randomOf>;
 
-const WORDS = ['a', 'b', 'c', 'small', 'large', 'good', 'bad', 'plain', 'true', 'FALSE', '', '7', ' 2.5 ', '1e3', 'x y'];
+const WORDS = ['a', 'b', 'c', 'small', 'large', 'good', 'bad', 'plain', 'sealed', 'true', 'FALSE', '', '7', ' 2.5 ', '1e3', 'x y'];
 const scalar = ({ one, next }: Random): unknown => one<() => unknown>([() => one(WORDS), () => next(4), () => next(9) / 2, () => next(2) === 0, () => null, () => ({ valid: next(2) === 0 }), () => [1], () => one(WORDS), () => one(WORDS)])();
 const list = (random: Random, item: () => unknown): unknown => (random.next(8) === 0 ? scalar(random) : Array.from({ length: random.next(5) }, item));
 function line(random: Random): unknown {
   if (random.next(10) === 0) return scalar(random);
   const row: Record<string, unknown> = { id: random.one(['a', 'b', 'c', 'd', 3, null]) };
   const fields: Record<string, () => unknown> = {
-    text: () => scalar(random), amount: () => scalar(random), tone: () => scalar(random), sent: () => scalar(random), marks: () => list(random, () => scalar(random)),
+    text: () => scalar(random), amount: () => scalar(random), tone: () => scalar(random), sent: () => scalar(random), seal: () => scalar(random), marks: () => list(random, () => scalar(random)),
     by: () => (random.next(4) === 0 ? scalar(random) : { name: scalar(random), tone: scalar(random) }), steps: () => list(random, () => (random.next(4) === 0 ? scalar(random) : { text: scalar(random) })),
   };
   for (const [name, make] of Object.entries(fields)) if (random.next(3) > 0) row[name] = make();
@@ -53,7 +53,7 @@ function expected(data: Record<string, unknown>): unknown {
   const tags = all(data.tags, text);
   const seen = new Set<string>();
   return {
-    title: text(data.title), count: whole(data.count), price: number(data.price), size: word(data.size, ['small', 'large']), tone: 'plain', paid: truth(data.paid), open: true, tags,
+    title: text(data.title), count: whole(data.count), price: number(data.price), size: word(data.size, ['small', 'large']), tone: 'plain', paid: truth(data.paid), open: true, kind: 'order', unit: 'kg', tags,
     buyer: { name: text(record(data.buyer).name), age: whole(record(data.buyer).age) },
     lines: all(data.lines, each => {
       const id = isRecord(each) ? text(each.id) : undefined;
@@ -61,16 +61,16 @@ function expected(data: Record<string, unknown>): unknown {
       seen.add(id);
       const tone = word(each.tone, TONES, 'plain')!;
       return {
-        id, text: text(each.text), amount: number(each.amount), tone, sent: truth(each.sent), by: { name: text(record(each.by).name), tone: word(record(each.by).tone, ['good', 'bad'], 'good') },
+        id, text: text(each.text), amount: number(each.amount), tone, sent: truth(each.sent), seal: word(each.seal, ['sealed']), by: { name: text(record(each.by).name), tone: word(record(each.by).tone, ['good', 'bad'], 'good') },
         marks: all(each.marks, number), steps: Array.isArray(each.steps) ? each.steps.flatMap((step, index) => (isRecord(step) ? [{ key: String(index), text: text(step.text) }] : [])) : [],
         tagged: tags.includes(id), shade: { good: 1, bad: 2, plain: 0 }[tone], long: (text(each.text) ?? '').length > 80,
       };
     }),
   };
 }
-const read = ({ title, count, price, size, tone, paid, open, tags, buyer, lines }: SheetProps): unknown => ({
-  title, count, price, size, tone, paid, open, tags, buyer: { name: buyer.name, age: buyer.age },
-  lines: lines.map(({ id, text, amount, tone, sent, by, marks, steps, tagged, shade, long }) => ({ id, text, amount, tone, sent, by: { name: by.name, tone: by.tone }, marks, steps: steps.map(({ key, text }) => ({ key, text })), tagged, shade, long })),
+const read = ({ title, count, price, size, tone, paid, open, kind, unit, tags, buyer, lines }: SheetProps): unknown => ({
+  title, count, price, size, tone, paid, open, kind, unit, tags, buyer: { name: buyer.name, age: buyer.age },
+  lines: lines.map(({ id, text, amount, tone, sent, seal, by, marks, steps, tagged, shade, long }) => ({ id, text, amount, tone, sent, seal, by: { name: by.name, tone: by.tone }, marks, steps: steps.map(({ key, text }) => ({ key, text })), tagged, shade, long })),
 });
 
 // ---- the walk
@@ -83,7 +83,7 @@ it('whatever the data becomes, a view has what section 7 says, and only the read
     const catalog = createCatalog({ ...parts, components: { Sheet } });
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
     const settings = Object.fromEntries(Object.keys(DATA).map(name => [name, { '@path': `/${name}` }]));
-    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: {}, components: [{ id: 'root', component: 'Sheet', ...settings }] } });
+    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: {}, components: [{ id: 'root', component: 'Sheet', kind: 'order', ...settings }] } });
     const surface = processor.surface('s')!;
     mountSurface(surface, document.body);
 
@@ -103,8 +103,9 @@ it('whatever the data becomes, a view has what section 7 says, and only the read
       watch('buyer.age', () => props.buyer.age);
       for (const row of props.lines) {
         if (!lines.has(row)) lines.set(row, `line ${row.id} ${views++}`);
-        for (const name of ['text', 'amount', 'tone', 'sent', 'marks', 'steps', 'tagged', 'shade'] as const) watch(`${lines.get(row)}.${name}`, () => row[name]);
+        for (const name of ['text', 'amount', 'tone', 'sent', 'seal', 'marks', 'steps', 'tagged', 'shade'] as const) watch(`${lines.get(row)}.${name}`, () => row[name]);
         watch(`${lines.get(row)}.by.name`, () => row.by.name);
+        watch(`${lines.get(row)}.by.tone`, () => row.by.tone);
       }
     };
     watchAll();
