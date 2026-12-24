@@ -6,6 +6,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+## [3.2.4]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.4) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.4/packages/cli)
+
 - Install only the packages that the CLI needs to run. With npm 11 and
   older, versions 3.2.1 to 3.2.3 also brought the CLI's own build and test
   tools, through both `npm install` and `npx`. That was over 400 MB with
