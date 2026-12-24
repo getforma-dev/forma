@@ -4,7 +4,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CatalogError, type Json, type Trace } from '../define.ts';
+import { CatalogError, type JsonSchema, type Trace } from '../define.ts';
 
 const FOLDER = 'published';
 /** How many changes a message names. */
@@ -17,7 +17,7 @@ function versionOf(id: string): { readonly version: string; readonly at: number 
 }
 
 /** Throws when `document`, a catalog that is about to be written in `folder`, has other content than one published under its id. */
-export function keepPublished(document: Json, folder: string, at: Trace): void {
+export function keepPublished(document: JsonSchema, folder: string, at: Trace): void {
   const id = String(document.catalogId);
   const found = versionOf(id);
   if (found === undefined) throw new CatalogError(`the id "${id}" has no version of the form v1 or v1_0. A published catalog never changes, so a new version needs an address of its own. Use one such as "https://example.com/catalogs/reports/v1/catalog.json"`, at);
@@ -43,13 +43,13 @@ export function keepPublished(document: Json, folder: string, at: Trace): void {
 }
 
 /** The documents in `published/`, by version. A file under another version's name would protect nothing. */
-function publishedIn(folder: string, at: Trace): Map<string, Json> {
-  const found = new Map<string, Json>();
+function publishedIn(folder: string, at: Trace): Map<string, JsonSchema> {
+  const found = new Map<string, JsonSchema>();
   for (const file of namesIn(join(folder, FOLDER)).filter(name => name.endsWith('.json')).sort()) {
     const text = readFileSync(join(folder, FOLDER, file), 'utf8');
-    let document: Json | null;
+    let document: JsonSchema | null;
     try {
-      document = JSON.parse(text) as Json | null;
+      document = JSON.parse(text) as JsonSchema | null;
     } catch (error) {
       throw new CatalogError(`${FOLDER}/${file} is not JSON: ${(error as Error).message}. Copy the released document there again`, at);
     }
@@ -104,7 +104,7 @@ function withoutShared(before: unknown, after: unknown): readonly [unknown, unkn
   return left[0].length === left[1].length ? left : [before, after];
 }
 
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
 function shown(value: unknown): string {
   const text = JSON.stringify(value);
   return text.length > 80 ? `${text.slice(0, 80)}...` : text;

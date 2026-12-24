@@ -7,7 +7,7 @@
  * vocabulary cannot write down. Everything that needs the whole catalog is refused by the generator, which also reads
  * documents that someone else wrote.
  */
-export type Json = { readonly [name: string]: unknown };
+export type JsonSchema = { readonly [name: string]: unknown };
 
 /** Where a call stands in the author's file. Each call whose words can be wrong keeps its own. */
 export interface Trace { readonly stack?: string }
@@ -37,7 +37,7 @@ export class CatalogError extends Error {
 
 /** What a setting holds. `T` is the type of a fixed value and is there for the editor only. */
 export interface Node<T = unknown> {
-  readonly schema: Json;
+  readonly schema: JsonSchema;
   /** The standard's own type for the value when it may be bound. */
   readonly dynamic?: string;
   /** The field that tells the rows apart, for each list of objects inside, by dotted path. "" is the node itself. */
@@ -45,7 +45,7 @@ export interface Node<T = unknown> {
   readonly optional?: true;
   readonly bound?: true;
   /** The shared definitions it refers to. */
-  readonly defs?: { readonly [name: string]: Json };
+  readonly defs?: { readonly [name: string]: JsonSchema };
   readonly raises?: { readonly event: string; readonly context: Context; readonly at: Trace };
   readonly '~'?: T;
 }
@@ -56,7 +56,7 @@ export type Fields = { readonly [name: string]: Field };
 /** What an action tells the agent, by name: the setting whose value it carries, or a value the agent fills in. */
 export type Context = { readonly [name: string]: string | Field };
 
-const common = (name: string): Json => ({ $ref: `common_types.json#/$defs/${name}` });
+const common = (name: string): JsonSchema => ({ $ref: `common_types.json#/$defs/${name}` });
 const list = (names: readonly unknown[]): string => names.join(', ');
 
 export const string: Node<string> = { schema: { type: 'string' }, dynamic: 'DynamicString' };
@@ -81,10 +81,10 @@ export function choice<const V extends string>(...values: readonly V[]): Node<V>
   return { schema: { type: 'string', enum: values } };
 }
 
-type Definitions = Readonly<Record<string, Json>>;
+type Definitions = Readonly<Record<string, JsonSchema>>;
 /** The definitions of all parts together. One name has one meaning in a document. */
 function together(parts: readonly (Definitions | undefined)[], at: Trace): Definitions {
-  const all: Record<string, Json> = {};
+  const all: Record<string, JsonSchema> = {};
   for (const [name, schema] of parts.flatMap(part => Object.entries(part ?? {}))) {
     if (Object.hasOwn(all, name) && JSON.stringify(all[name]) !== JSON.stringify(schema)) throw new CatalogError(`named("${name}") is used for two different things. Give one of them another name`, at);
     all[name] = schema;
@@ -94,7 +94,7 @@ function together(parts: readonly (Definitions | undefined)[], at: Trace): Defin
 
 const nodeOf = (field: Field): Node => ('name' in field ? field : field[0]);
 /** The schema of a node, through the shared names it goes by. */
-function meant({ schema, defs = {} }: Node): Json {
+function meant({ schema, defs = {} }: Node): JsonSchema {
   let found = schema;
   while (typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/')) found = defs[found.$ref.slice('#/$defs/'.length)] ?? {};
   return found;
@@ -107,10 +107,10 @@ function noAction({ raises }: Node, at: Trace): void {
 function noDefault({ schema }: Node, at: Trace): void {
   if (schema.default !== undefined) throw new CatalogError('a default belongs to a setting or a field, not to a shared type or to the items of a list. Give it where the type is used, as in optional(Tone, "plain")', at);
 }
-interface Recorded { readonly schema: Json & { readonly properties: Readonly<Record<string, Json>> }; readonly keys: Readonly<Record<string, string>>; readonly defs: Definitions }
+interface Recorded { readonly schema: JsonSchema & { readonly properties: Readonly<Record<string, JsonSchema>> }; readonly keys: Readonly<Record<string, string>>; readonly defs: Definitions }
 /** The object schema of some fields, and what the nodes inside it know beside their schemas. */
 function record(fields: Fields, at: Trace): Recorded {
-  const properties: Record<string, Json> = {};
+  const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
   const keys: Record<string, string> = {};
   for (const [name, field] of Object.entries(fields)) {
@@ -232,7 +232,7 @@ export interface Drawing {
   /** The file exports a `ComponentImplementation` and not a view. The server leaves its place empty. */
   readonly browserOnly?: true;
 }
-export interface Component { readonly schema: Json; readonly drawing: Drawing; readonly defs: Definitions; readonly at: Trace }
+export interface Component { readonly schema: JsonSchema; readonly drawing: Drawing; readonly defs: Definitions; readonly at: Trace }
 
 /** One component. Its name is its key in `defineCatalog`, and the name of the file that draws it. */
 export function defineComponent<const F extends Fields, const S extends { readonly [name: string]: Value } = {}>(declared: {
@@ -282,7 +282,7 @@ export function defineComponent<const F extends Fields, const S extends { readon
 
 /** A catalog, however it was declared: its document, and what drawing it needs beside that. `writeCatalog` reads it. */
 export interface DeclaredCatalog {
-  readonly document: Json;
+  readonly document: JsonSchema;
   readonly drawing: { readonly [component: string]: Drawing };
   /** The components that have no view yet, each with the ticket that brings it. They are checked, and drawn as the fallback. */
   readonly pending: { readonly [component: string]: string };
@@ -315,13 +315,13 @@ export function defineCatalog(declared: {
   };
 }
 /** Adds the setting `component`, first and required, beside the component's own settings, as in upstream's document. */
-function ofType(schema: Json, name: string): Json {
-  if (Array.isArray(schema.allOf)) return { ...schema, allOf: schema.allOf.map((part: Json) => (part.properties ? ofType(part, name) : part)) };
-  const { properties, required = [] } = schema as { properties?: Json; required?: readonly string[] };
+function ofType(schema: JsonSchema, name: string): JsonSchema {
+  if (Array.isArray(schema.allOf)) return { ...schema, allOf: schema.allOf.map((part: JsonSchema) => (part.properties ? ofType(part, name) : part)) };
+  const { properties, required = [] } = schema as { properties?: JsonSchema; required?: readonly string[] };
   return { ...schema, properties: { component: { const: name }, ...properties }, required: ['component', ...required] };
 }
 
 /** A catalog whose document someone else wrote. The document is used as it is. `drawing` says what it has no place for. */
 export function fromDocument(document: object, drawing: { readonly [component: string]: Drawing }, { pending = {} }: { readonly pending?: { readonly [component: string]: string } } = {}): DeclaredCatalog {
-  return { document: document as Json, drawing, pending, at: { catalog: here(fromDocument), components: {} } };
+  return { document: document as JsonSchema, drawing, pending, at: { catalog: here(fromDocument), components: {} } };
 }

@@ -7,17 +7,17 @@ import { expect, it } from 'vitest';
 import { check, type Issue } from '../../shared/check.js';
 import { emitCatalog, writeCatalog } from '../src/build/index.ts';
 import {
-  boolean, bound, children, choice, defineCatalog, defineComponent, fromDocument, inPage, keyIn, listOf, named, number, optional, rows, string, when, type Json,
+  boolean, bound, children, choice, defineCatalog, defineComponent, fromDocument, inPage, keyIn, listOf, named, number, optional, rows, string, when, type JsonSchema,
 } from '../src/define.ts';
 import reports from './fixtures/reports/catalog.ts';
 import { readJson, REPORTS, UPSTREAM } from './build/support.ts';
 import { loadPage } from './build/page.ts';
 
 const SCHEMAS = join(UPSTREAM, 'specification/v1_0/json');
-const upstream = readJson(join(UPSTREAM, 'catalogs/basic/v1/catalog.json')) as unknown as { catalogId: string; components: Record<string, Json>; $defs: Record<string, Json> };
+const upstream = readJson(join(UPSTREAM, 'catalogs/basic/v1/catalog.json')) as unknown as { catalogId: string; components: Record<string, JsonSchema>; $defs: Record<string, JsonSchema> };
 const files = emitCatalog(reports, REPORTS);
 const textOf = (name: string): string => files.get(`generated/${name}`) ?? '';
-const document = JSON.parse(textOf('catalog.json')) as { components: Record<string, Json> };
+const document = JSON.parse(textOf('catalog.json')) as { components: Record<string, JsonSchema> };
 
 const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false });
 ajv.addSchema(readJson(join(SCHEMAS, 'common_types.json')));
@@ -92,8 +92,8 @@ it('the table and a JSON Schema validator agree on every value of a corpus, righ
 });
 
 it("a union may choose one of the package's own objects by JSON type, also where no union of the package does", async () => {
-  const common = (name: string): Json => ({ $ref: `common_types.json#/$defs/${name}` });
-  const component = (name: string, properties: Json): Json => ({ type: 'object', properties: { component: { const: name }, ...properties }, required: ['component'] });
+  const common = (name: string): JsonSchema => ({ $ref: `common_types.json#/$defs/${name}` });
+  const component = (name: string, properties: JsonSchema): JsonSchema => ({ type: 'object', properties: { component: { const: name }, ...properties }, required: ['component'] });
   const address = 'https://a2ui.org/specification/v1_0/unions.json';
   const written = {
     catalogId: address,
@@ -126,8 +126,8 @@ it("a union may choose one of the package's own objects by JSON type, also where
 const Weight = named('Weight', number, String(upstream.$defs.Weight?.description));
 /** The sentences are upstream's own, so only the vocabulary is compared. */
 const sentences = (component: string): ((setting: string) => string) => {
-  const schema = upstream.components[component] as { properties?: Record<string, Json>; allOf?: { properties?: Record<string, Json> }[] };
-  const properties = Object.assign({}, schema.properties, ...(schema.allOf ?? []).map(part => part.properties)) as Record<string, Json>;
+  const schema = upstream.components[component] as { properties?: Record<string, JsonSchema>; allOf?: { properties?: Record<string, JsonSchema> }[] };
+  const properties = Object.assign({}, schema.properties, ...(schema.allOf ?? []).map(part => part.properties)) as Record<string, JsonSchema>;
   return setting => String(properties[setting]?.description);
 };
 
@@ -168,7 +168,7 @@ it("three components declared in the vocabulary are upstream's own entries", () 
         },
       }),
     },
-  }) as unknown as { document: { components: Record<string, Json>; $defs: Record<string, Json> } };
+  }) as unknown as { document: { components: Record<string, JsonSchema>; $defs: Record<string, JsonSchema> } };
   const { ChoicePicker, Row, Column } = upstream.components;
   expect(declared.components).toEqual({ ChoicePicker, Row, Column });
   expect(declared.$defs.Weight).toEqual(upstream.$defs.Weight);
