@@ -4,87 +4,80 @@ import { A2uiError } from '../engine/errors.js';
 
 /** More than any pattern needs, because each field of it costs a formatter's time. */
 const MAX_PATTERN = 256;
-const WRITTEN = /^(\d{4}-\d\d)(-\d\d)?(?:[T ](\d\d:\d\d)(:\d\d)?(?:\.(\d{1,9}))?)?(?:(Z)|([+-])(\d\d):?(\d\d))?$/i;
-const FIELDS = /'((?:[^']|'')*)'|([a-z])\2*|[^]/gi;
+const WRITTEN = /^(\d{4}-\d\d)(-\d\d)?(?:[T ](\d\d:\d\d)(:\d\d)?(?:\.(\d+))?)?(Z|[+-]\d\d:\d\d)?$/;
+const FIELD = /'((?:[^']|'')*)'|([a-z])\2*|[^]/gi;
 
 /** `wall` is what the clock says, in its UTC fields. `instant` is the moment, when the value says which one it is. */
 interface Moment { readonly wall: Date; readonly instant?: Date }
 
+const isDate = (date: Date): boolean => !Number.isNaN(date.getTime());
+
 function read(value: unknown): Moment | undefined {
   if (typeof value === 'number') {
     const instant = new Date(value);
-    return Number.isNaN(instant.getTime()) ? undefined : { wall: instant, instant };
+    return isDate(instant) ? { wall: instant, instant } : undefined;
   }
   const written = typeof value === 'string' ? WRITTEN.exec(value.trim()) : null;
   if (written === null) return undefined;
-  const [, month, day = '-01', time = '00:00', seconds = ':00', fraction = '', utc, sign, hours, minutes] = written;
-  const text = `${month}${day}T${time}${seconds}.${fraction.slice(0, 3).padEnd(3, '0')}Z`;
-  const wall = new Date(text);
+  const [, month, day = '-01', time = '00:00', seconds = ':00', fraction = '', zone] = written;
+  const text = `${month}${day}T${time}${seconds}.${fraction.slice(0, 3).padEnd(3, '0')}`;
+  const wall = new Date(`${text}Z`);
   // 30 February is no date, though a browser may read it as one in March.
-  if (Number.isNaN(wall.getTime()) || wall.toISOString() !== text) return undefined;
-  if (utc === undefined && sign === undefined) return { wall };
-  const ahead = (Number(hours ?? 0) * 60 + Number(minutes ?? 0)) * (sign === '-' ? -1 : 1);
-  return { wall, instant: new Date(wall.getTime() - ahead * 60_000) };
-}
-
-function dateFormat(context: FunctionContext, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  return context.once(`date ${locale} ${JSON.stringify(options)}`, () => new Intl.DateTimeFormat(locale, { ...options, calendar: 'gregory' }));
-}
-
-/** What the clock says at `instant` in a zone; with none, in the browser's own. */
-function clockAt(context: FunctionContext, instant: Date, timeZone: string | undefined): Date {
-  const format = dateFormat(context, 'en-US', {
-    ...(timeZone !== undefined && { timeZone }), hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-  });
-  const now: Partial<Record<Intl.DateTimeFormatPartTypes, number>> = Object.fromEntries(format.formatToParts(instant).map(({ type, value }) => [type, Number(value)]));
-  const { year = 0, month = 1, day, hour, minute, second } = now;
-  return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (!isDate(wall) || wall.toISOString() !== `${text}Z`) return undefined;
+  if (zone === undefined) return { wall };
+  const instant = new Date(text + zone);
+  return isDate(instant) ? { wall, instant } : undefined;
 }
 
 /**
  * The date of `value` as `pattern` asks for it: an ISO 8601 text, or milliseconds since 1970. "" for anything else.
  *
- * A date is shown as it is written, whatever zone it is written in, as the standard asks. If the application gave the
- * page a time zone, a date that names a moment is shown in that zone. A date without a zone names none, and never moves.
+ * A date is shown as it is written, whatever zone it is written in, and never in the browser's own zone: the standard asks
+ * for that, and a server then writes the same text. Milliseconds are shown in UTC. If the application gave the page a time
+ * zone, a date that names a moment is shown in that zone. A date without a zone names none, and never moves.
  *
  * Years, months and days are those of the Gregorian calendar, because the pattern names them. Digits and names are the
  * locale's. The pattern "ISO" gives the ISO 8601 text.
  */
-export function formatDate(value: unknown, pattern: string, context: FunctionContext): string {
+export function formatDate(value: unknown, pattern: string, { locale, timeZone, once }: FunctionContext): string {
   if (pattern.length > MAX_PATTERN) throw new A2uiError('EXPRESSION_ERROR', `The format of a date may have ${MAX_PATTERN} characters.`);
   const moment = read(value);
   if (moment === undefined) return '';
-  const { instant, wall: written } = moment;
-  if (pattern === 'ISO') return instant?.toISOString() ?? written.toISOString().slice(0, -1);
-  const wall = instant !== undefined && (context.timeZone !== undefined || typeof value === 'number') ? clockAt(context, instant, context.timeZone) : written;
+  const { instant } = moment;
+  if (pattern === 'ISO') return instant?.toISOString() ?? moment.wall.toISOString().slice(0, -1);
 
-  const digits = (number: number, width: number): string =>
-    context.once(`digits ${width}`, () => new Intl.NumberFormat(context.locale, { minimumIntegerDigits: width, useGrouping: false })).format(number);
-  const parts = (options: Intl.DateTimeFormatOptions, type: Intl.DateTimeFormatPartTypes): string | undefined =>
-    dateFormat(context, context.locale, { ...options, timeZone: 'UTC' }).formatToParts(wall).find(part => part.type === type)?.value;
-  const monthName = (month: 'short' | 'long'): string => {
-    // Many languages have another form of the name beside a day: "16 января", and "январь" alone.
-    const beside = /d/.test(pattern) ? parts({ month, day: 'numeric' }, 'month') : undefined;
-    // And some write a number there.
-    return beside !== undefined && !/^\p{Nd}+$/u.test(beside) ? beside : dateFormat(context, context.locale, { month, timeZone: 'UTC' }).format(wall);
+  /** Each part of a date in one language, by its type, and the whole as `text`. */
+  const parts = (language: string, date: Date, options: Intl.DateTimeFormatOptions): Partial<Record<Intl.DateTimeFormatPartTypes | 'text', string>> => {
+    const formatted = once(`date ${language} ${JSON.stringify(options)}`, () => new Intl.DateTimeFormat(language, { timeZone: 'UTC', calendar: 'gregory', ...options })).formatToParts(date);
+    return { ...Object.fromEntries(formatted.map(({ type, value }) => [type, value])), text: formatted.map(({ value }) => value).join('') };
   };
-  const style = (width: number): 'short' | 'long' => (width < 4 ? 'short' : 'long');
-  const fields: Readonly<Record<string, (width: number) => string | undefined>> = {
-    y: width => (width === 2 ? digits(wall.getUTCFullYear() % 100, 2) : digits(wall.getUTCFullYear(), width)),
-    M: width => (width < 3 ? digits(wall.getUTCMonth() + 1, width) : monthName(style(width))),
-    d: width => digits(wall.getUTCDate(), width),
-    E: width => parts({ weekday: style(width) }, 'weekday'),
-    H: width => digits(wall.getUTCHours(), width),
-    h: width => digits(wall.getUTCHours() % 12 || 12, width),
-    m: width => digits(wall.getUTCMinutes(), width),
-    s: width => digits(wall.getUTCSeconds(), width),
-    a: () => parts({ hour: 'numeric', hour12: true }, 'dayPeriod'),
+  let { wall } = moment;
+  if (instant !== undefined && timeZone !== undefined) {
+    const now = parts('en-US', instant, { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    wall = new Date(Date.UTC(Number(now.year), Number(now.month) - 1, Number(now.day), Number(now.hour), Number(now.minute), Number(now.second)));
+  }
+
+  const numbers: Readonly<Record<string, number>> = {
+    y: wall.getUTCFullYear(), M: wall.getUTCMonth() + 1, d: wall.getUTCDate(), H: wall.getUTCHours(), h: wall.getUTCHours() % 12 || 12, m: wall.getUTCMinutes(), s: wall.getUTCSeconds(),
   };
-  return pattern.replace(FIELDS, (text, quoted: string | undefined, letter: string | undefined) => {
+  const field = (letter: string, width: number): string | undefined => {
+    const style = width < 4 ? 'short' : 'long';
+    if (width > 4) return undefined;
+    if (letter === 'a') return parts(locale, wall, { hour: 'numeric', hour12: true }).dayPeriod ?? '';
+    if (letter === 'E') return parts(locale, wall, { weekday: style }).text;
+    if (letter === 'M' && width > 2) {
+      // Many languages have another form of the name beside a day: "16 января", and "январь" alone. Some write a number there.
+      const { month = '' } = /d/.test(pattern) ? parts(locale, wall, { month: style, day: 'numeric' }) : {};
+      return /\P{Nd}/u.test(month) ? month : parts(locale, wall, { month: style }).text;
+    }
+    const number = Object.hasOwn(numbers, letter) ? numbers[letter] : undefined;
+    return number === undefined ? undefined
+      : once(`digits ${width}`, () => new Intl.NumberFormat(locale, { minimumIntegerDigits: width, useGrouping: false })).format(letter === 'y' && width === 2 ? number % 100 : number);
+  };
+  return pattern.replace(FIELD, (text, quoted: string | undefined, letter: string | undefined) => {
     if (quoted !== undefined) return quoted.replace(/''/g, "'") || "'";
-    if (letter === undefined) return text;
-    const field = Object.hasOwn(fields, letter) && text.length < 5 ? fields[letter] : undefined;
-    if (field === undefined) throw new A2uiError('EXPRESSION_ERROR', `The format of a date has no field "${text.slice(0, 5)}". Put text in single quotes.`);
-    return field(text.length) ?? '';
+    const written = letter === undefined ? text : field(letter, text.length);
+    if (written === undefined) throw new A2uiError('EXPRESSION_ERROR', `The format of a date has no field "${text.slice(0, 5)}". Put text in single quotes.`);
+    return written;
   });
 }
