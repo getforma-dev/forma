@@ -1,6 +1,7 @@
 // @vitest-environment node
-// Every component of the Basic Catalog must also be one that a server can draw. So each is compiled here as a server's
-// build compiles it, and a component that leaves the compiler's admitted subset fails in this test.
+// Every component of the Basic Catalog must also be one that a server can draw, and so must those of an application. So
+// each view is compiled here as a server's build compiles it, those of the example catalogs too, and a view that leaves
+// the compiler's admitted subset fails in this test.
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,9 +10,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '../../src/generated/basic-schema.js';
 import { basicCatalog } from '../../src/basic.js';
 
-const FOLDER = resolve(import.meta.dirname, '../../src/basic');
+const FOLDERS = { basic: '../../src/basic', reports: '../fixtures/reports', controls: '../fixtures/controls' };
+const folderOf = (name: keyof typeof FOLDERS): string => resolve(import.meta.dirname, FOLDERS[name]);
 /** One component in each file, under the file's name. */
-const VIEWS = readdirSync(FOLDER).filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4)).sort();
+const viewsIn = (folder: string): string[] => readdirSync(folder).filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4)).sort();
+const VIEWS = viewsIn(folderOf('basic'));
 const scratch = mkdtempSync(join(tmpdir(), 'forma-a2ui-fmir-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -28,8 +31,8 @@ function compile(file: string, name: string): { refused: string[]; bytes: number
 }
 
 describe('each component compiles for a server', () => {
-  for (const name of VIEWS) it(name, () => {
-    const { refused, bytes } = compile(join(FOLDER, name), name);
+  for (const catalog of ['basic', 'reports', 'controls'] as const) for (const name of viewsIn(folderOf(catalog))) it(`${catalog}: ${name}`, () => {
+    const { refused, bytes } = compile(join(folderOf(catalog), name), name);
     expect(refused).toEqual([]);
     expect(bytes).toBeGreaterThan(100);
   });
