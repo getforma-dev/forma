@@ -263,4 +263,16 @@ describe('a stream that is queued while the page is slow', () => {
     expect(await client.run(REQUEST, { onBytes: () => { chunks++; draw(1); } })).toEqual({ status: 'aborted' });
     expect(chunks).toBeLessThan(EVENTS / 2);
   });
+
+  // They run while the reader waits for the next chunk, so that wait is not always idle.
+  it('slow microtasks of a subscriber give the page its turns too', async () => {
+    const source = server();
+    source.send(...queued.map(event => frame(event)));
+    source.end();
+    const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+    setTimeout(client.stop, 100);
+    let events = 0;
+    expect(await client.run(REQUEST, { onEvent: () => { events++; queueMicrotask(() => draw(1)); } })).toEqual({ status: 'aborted' });
+    expect(events).toBeLessThan(EVENTS / 2);
+  });
 });

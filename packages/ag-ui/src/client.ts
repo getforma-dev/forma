@@ -156,6 +156,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       await new Promise(resolve => setTimeout(resolve));
       lastTurn = performance.now();
     };
+    // The wait for a chunk counts too: the microtasks of the page's subscribers run in it.
     const isTurnDue = () => performance.now() - lastTurn > LONGEST_STRETCH_MS;
 
     for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
