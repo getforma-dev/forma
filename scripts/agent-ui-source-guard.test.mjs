@@ -119,6 +119,13 @@ test("@getforma/ag-ui's base entry reaches nothing outside its package, in code 
   assert.deepEqual(outsideTypes(join(directory, 'dist/index.d.ts')), []);
 });
 
+test('@getforma/ag-ui/forma reaches @getforma/core and nothing else, and is the only source file that names it', async () => {
+  const directory = resolve(ROOT, 'packages/ag-ui');
+  assert.deepEqual(await outsideImports('dist/forma.js', directory), ['@getforma/core']);
+  const sources = readdirSync(join(directory, 'src'), { recursive: true }).map(String).filter(name => name.endsWith('.ts'));
+  assert.deepEqual(sources.filter(name => /from ['"]@getforma\/core/.test(readFileSync(join(directory, 'src', name), 'utf8'))), ['forma.ts']);
+});
+
 test('each source rule goes red on the construct it refuses and stays quiet on its neighbours', () => {
   const red = {
     'HTML sink': ['node.innerHTML = text;', 'node["outerHTML"] = text;', 'node.insertAdjacentHTML("beforeend", text);', 'const { innerHTML } = node;',

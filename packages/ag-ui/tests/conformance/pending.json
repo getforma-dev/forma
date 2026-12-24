@@ -16,13 +16,7 @@
   },
   "FORMA-471": {
     "spec/1.0/conformance/streams": [
-      "messages-snapshot-reconciles-by-id",
-      "unknown-part-in-message-list",
-      "metadata-merges-last-write-wins",
-      "open-metadata-preserved",
-      "tool-call-metadata-lands-on-the-call",
-      "producer-declares-newer-version-warns",
-      "producer-declares-uninterpretable-version-warns"
+      "tool-call-metadata-lands-on-the-call"
     ]
   }
 }

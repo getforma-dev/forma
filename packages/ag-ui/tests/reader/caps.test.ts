@@ -147,6 +147,7 @@ describe('the numbers', () => {
     ['Silence, and whole response | 30 s, 300 s | Reader', { idleTimeoutMs: 30_000, responseTimeoutMs: 300_000 }],
     ['Operations in one patch | 1,000 | Reader', { maxPatchOperations: 1_000 }],
     ["Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader", { maxPatchedValues: 100_000 }],
+    ['Metadata keys gathered on one message or tool call | 1,000 | Reader', { maxMetadataKeys: 1_000 }],
     ['JSON depth outside A2UI: state, patch values, request body | 64 | Reader', { maxJsonDepth: 64 }],
     ['Diagnostics kept by one run store | 100, one warning for each kind | Reader', { maxDiagnostics: 100 }],
   ])('are those of the threat model: %s', (row, numbers) => {

@@ -1,11 +1,15 @@
 export { createAgUiClient, RunActiveError } from './client.js';
 export type { AgUiClient, ClientOptions, Middleware, RunHooks, RunResult } from './client.js';
 export { activities, selectActivities } from './families/activities.js';
+export { metadata } from './families/metadata.js';
+export { snapshots } from './families/snapshots.js';
 export { selectState, state } from './families/state.js';
 export { selectSteps, steps } from './families/steps.js';
 export type { Step } from './families/steps.js';
 export { selectMessages, text } from './families/text.js';
 export type { TextMessage } from './families/text.js';
+export { selectUsage, usage } from './families/usage.js';
+export type { RunUsage, TokenCounts } from './families/usage.js';
 export type * from './generated/types.js';
 export type { Limits } from './limits.js';
 export { ProtocolViolation } from './sequence.js';

@@ -21,6 +21,8 @@ export interface Limits {
   maxPatchOperations: number;
   /** JSON values in a document while a patch is applied to it. The operations of one patch may copy, move and compare ten times as many. */
   maxPatchedValues: number;
+  /** Keys in the metadata that events gather on one message or tool call. */
+  maxMetadataKeys: number;
   /** How deep objects and arrays may nest: in an event, in a patched document and in a request. */
   maxJsonDepth: number;
   /** Warnings the store keeps for one request. */
@@ -37,6 +39,7 @@ const DEFAULTS: Limits = {
   responseTimeoutMs: 300_000,
   maxPatchOperations: 1_000,
   maxPatchedValues: 100_000,
+  maxMetadataKeys: 1_000,
   maxJsonDepth: 64,
   maxDiagnostics: 100,
 };

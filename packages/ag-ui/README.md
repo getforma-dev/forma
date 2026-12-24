@@ -37,6 +37,44 @@ family reads still reaches `onEvent`, checked.
 | `truncated` | The stream was cut or went silent. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
 
+## The families
+
+| Family | Read it with | What it does |
+|---|---|---|
+| `text()` | `selectMessages` | Messages, put together from their pieces |
+| `steps()` | `selectSteps` | The phases of a run |
+| `activities()` | `selectActivities` | Activities and the changes to them |
+| `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request |
+| `snapshots()` | `store.conversation()` | The conversation as the agent restates it, which is how a thread comes back after a reload |
+| `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
+| `usage()` | `selectUsage` | The tokens the last run used, for each provider and model and in total. An absent count is unknown, not zero |
+
+What a selector gives is for reading only. An object that did not change is the same object as
+before. A state or activity snapshot, or the `state` of a request, is compared as a whole: one that differs replaces every object in it.
+
+## Draw it with Forma
+
+`mirror` makes a tracked getter from any selector. What reads it runs again only when the selected value changed.
+
+```ts
+import { createComputed, createList, h } from '@getforma/core';
+import { selectMessages, selectUsage } from '@getforma/ag-ui';
+import { mirror } from '@getforma/ag-ui/forma';
+
+const messages = mirror(client.store, selectMessages);
+const ids = mirror(client.store, store => selectMessages(store).map(({ id }) => id));
+const tokens = mirror(client.store, store => selectUsage(store)?.total.totalTokens);
+
+createList(ids, id => id, id => {
+  const own = createComputed(() => messages().find(message => message.id === id));
+  return h('li', null, () => String(own()?.content));
+});
+```
+
+A mirror ends with the root, effect or component it is made in.
+
+## Rules
+
 One client serves one thread, because its store holds that thread's messages and state. For another
 conversation, make another client.
 
