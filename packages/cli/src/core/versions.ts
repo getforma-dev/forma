@@ -15,13 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, fromNpmDir, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmInstallVerb, npmLock, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
-export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.3' });
+export const COMPAT: Readonly<Record<string, string>> = Object.freeze({ '3.2': '3.2.5' });
 
 /** The first next line for an app below the oldest minor the CLI serves. */
 export const UPGRADE_GUIDE_LINE =
@@ -193,16 +193,16 @@ export function parseCargoLock(text: string, own?: string): Map<string, string[]
   return out;
 }
 
-/** The next lines for an app whose Forma minor is `appMinor`. */
-export function nextLinesFor(appMinor: string | null): string[] {
+/** The next lines for an app whose Forma minor is `appMinor`; `dev` is what includeDev gives for it. */
+export function nextLinesFor(appMinor: string | null, dev = ''): string[] {
   if (appMinor === null) return [LIST_VERSIONS_LINE];
   const served = Object.keys(COMPAT).sort(compareMinor);
   if (compareMinor(appMinor, served[0]) < 0) {
-    return [UPGRADE_GUIDE_LINE, `npm i -D -E @getforma/cli@${COMPAT[served[0]]}`];
+    return [UPGRADE_GUIDE_LINE, `npm i -D -E @getforma/cli@${COMPAT[served[0]]}${dev}`];
   }
   const exact = COMPAT[appMinor];
-  if (exact !== undefined) return [`npm i -D -E @getforma/cli@${exact}`];
-  return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>`];
+  if (exact !== undefined) return [`npm i -D -E @getforma/cli@${exact}${dev}`];
+  return [LIST_VERSIONS_LINE, `npm i -D -E @getforma/cli@<the newest ${appMinor}.x it lists>${dev}`];
 }
 
 /** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
@@ -251,8 +251,9 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   const npmMinor = projectMinor(npm[0].version);
   const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
   const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
+  const dev = includeDev(project.npmDir);
   const lines = npmIsOff
-    ? [`npm i ${off.map(({ name }) => `${name}@${cliMinor}`).join(' ')}`]
+    ? [`npm i ${off.map(({ name }) => `${name}@${cliMinor}`).join(' ')}${dev}`]
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
   // When Cargo.lock predates a manifest edit, Cargo can first select the stable
   // release even on a --precise prerelease update. Resolve the manifest before
@@ -262,7 +263,7 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
   // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
   // this one. With no crate, that line is the CLI that is answering, and changes nothing (BB-211).
-  if (old && npmIsOff && crates.length > 0) lines.push(`npm i -D -E @getforma/cli@${cliVersion}`);
+  if (old && npmIsOff && crates.length > 0) lines.push(`npm i -D -E @getforma/cli@${cliVersion}${dev}`);
   const pinned = npmIsOff ? [] : pinnedCrates(project, npm[0].version);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   return {
@@ -317,7 +318,7 @@ export const NO_WORKSPACES = 'install --no-workspaces';
  */
 export function hoistedNext(npmDir: string): string[] | null {
   const hoisted = REQUIRED.some((name) => !existsSync(path.join(npmDir, 'node_modules', '@getforma', name, 'package.json')) && installedAbove(npmDir, name));
-  return !hoisted ? null : workspaceDependency(npmDir) === null ? [NO_WORKSPACES] : [];
+  return !hoisted ? null : workspaceDependency(npmDir) === null ? [`${NO_WORKSPACES}${includeDev(npmDir)}`] : [];
 }
 
 /** Whether `@getforma/<name>` is in a node_modules folder above `npmDir`. Existence only: nothing there is read. */
@@ -326,6 +327,39 @@ export function installedAbove(npmDir: string, name: string): boolean {
     if (existsSync(path.join(dir, 'node_modules', '@getforma', name))) return true;
   }
   return false;
+}
+
+/** Who installed the app's packages: pnpm or yarn by its lockfile in the npm folder, pnpm also by its store behind @getforma/core, since a workspace has the lockfile above; else npm. */
+function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
+  let core = '';
+  try {
+    core = realpathSync.native(path.join(npmDir, 'node_modules', '@getforma', 'core'));
+  } catch {
+    // Not installed, or a link that leads nowhere.
+  }
+  if (isFile(path.join(npmDir, 'pnpm-lock.yaml')) || core.split(path.sep).includes('.pnpm')) return 'pnpm';
+  return isFile(path.join(npmDir, 'yarn.lock')) ? 'yarn' : 'npm';
+}
+
+/** What npm, yarn 1, yarn 2 and later, and pnpm leave in node_modules when an install has ended. */
+const INSTALL_RECORDS = ['.package-lock.json', '.yarn-integrity', '.yarn-state.yml', '.modules.yaml'];
+
+/** Whether the app's packages were ever installed: a lockfile beside its package.json says so, or a record in a node_modules there or above. Of a record only the existence is looked at. */
+function everInstalled(npmDir: string): boolean {
+  if (packageManager(npmDir) !== 'npm' || npmLock(npmDir) !== null) return true;
+  for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (INSTALL_RECORDS.some((name) => existsSync(path.join(dir, 'node_modules', name)))) return true;
+  }
+  return false;
+}
+
+/** The command that adds packages to the app's dev dependencies, for its npm folder; `flags` are npm's. At the root of a workspace pnpm and yarn 1 refuse to add without a flag of their own. */
+function addCommand(npmDir: string, by: 'npm' | 'pnpm' | 'yarn', packages: string, flags: string): string {
+  if (by === 'npm') return `npm i -D ${packages}${flags}`;
+  if (by === 'pnpm') return `pnpm add -D${isFile(path.join(npmDir, 'pnpm-workspace.yaml')) ? ' -w' : ''} ${packages}`;
+  const lock = readContained(npmDir, path.join(npmDir, 'yarn.lock'), CARGO_LOCK_CAP);
+  const root = lock.ok && lock.text.includes('# yarn lockfile v1') && readJson(path.join(npmDir, 'package.json'))?.workspaces !== undefined;
+  return `yarn add -D${root ? ' -W' : ''} ${packages}`;
 }
 
 /**
@@ -352,20 +386,24 @@ function dependencyRange(name: string, requested: string): string {
 }
 
 /** npm ci requires live declarations to agree with the actual resolutions. */
-function lockAccepts(doc: unknown, name: string, requested: string): boolean {
-  const version = lockedVersion(doc, name);
-  const spec = dependencyRange(name, requested);
-  if (version !== null) {
-    const fits = rangeAdmitsVersion(spec, version);
-    if (fits !== null) return fits;
+export function lockAccepts(doc: unknown, name: string, requested: string): boolean {
+  const packages = field(doc, 'packages');
+  const entry = field(packages, `node_modules/${name}`);
+  // A linked package, such as one of the app's own workspace, has no version there.
+  if (field(entry, 'link') !== true) {
+    const version = lockedVersion(doc, name);
+    const spec = dependencyRange(name, requested);
+    if (version !== null) {
+      const fits = rangeAdmitsVersion(spec, version);
+      if (fits !== null) return fits;
+    }
+    // A registry range still needs a real version to compare.
+    if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
   }
   // A modern lock records the original request for a tag, tarball, or link.
-  // A registry range still needs a real version to compare.
-  if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
-  const packages = field(doc, 'packages');
   const root = field(packages, '');
-  const saved = field(field(root, 'devDependencies'), name) ?? field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name);
-  return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
+  const saved = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies'].map((group) => field(field(root, group), name)).find((range) => range !== undefined);
+  return requested === saved && entry !== undefined;
 }
 
 /** The install that repairs every mismatched npm dependency without changing
@@ -403,7 +441,7 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
     try { doc = parseJson(lock.text); } catch { return null; }
     if (!mismatched.every(({ name }) => projectMinor(lockedVersion(doc, name) ?? '') === cliMinor)) return null;
     for (const [name, requested] of declared) if (!lockAccepts(doc, name, requested)) return null;
-    return { source, next: 'npm ci' };
+    return { source, next: `npm ci${includeDev(project.npmDir)}` };
   }
 
   const stale = mismatched.every(({ name, version }) => {
@@ -412,7 +450,7 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
     const spec = dependencyRange(name, requested);
     return rangeAdmitsMinor(spec, cliMinor)?.admits === true && rangeAdmitsMinor(spec, projectMinor(version)!)?.admits === false;
   });
-  return stale ? { source: 'package.json', next: 'npm install' } : null;
+  return stale ? { source: 'package.json', next: `npm install${includeDev(project.npmDir)}` } : null;
 }
 
 /**
@@ -490,8 +528,10 @@ const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed. Refusal
  * commands are runnable from cwd; callers without a launch folder use npmDir.
+ * With `partial`, an install that is not whole is no refusal: what is there is
+ * compared, and @getforma/core is (forma agents, BB-246).
  */
-export function readVersions(project: Project, cliVersion: string = ownVersion(), cwd: string = project.npmDir): VersionReport {
+export function readVersions(project: Project, cliVersion: string = ownVersion(), cwd: string = project.npmDir, partial = false): VersionReport {
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   const versions: Partial<Versions> = { cli: cliVersion };
   // What each version said, for the match; `versions` holds them as shown.
@@ -523,21 +563,43 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
   const server = serverNear(project);
   if (server !== null) info.push(server.line);
-  const missing = REQUIRED.filter((name) => versions[name] === undefined);
+  const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
+    const dev = includeDev(project.npmDir);
+    const why = leftOut(dev);
+    const hoisted = notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n));
+    const member = hoisted ? workspaceDependency(project.npmDir) : null;
+    const by = packageManager(project.npmDir);
+    // BB-252: no install brings a package that package.json does not declare. Where there was none yet, the install comes first.
+    const declares = (n: string) => declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === `@getforma/${n}`);
+    const undeclared = notRead.size > 0 || (member !== null && by === 'npm') || !everInstalled(project.npmDir) ? [] : missing.filter((n) => declares(n) === false);
+    if (undeclared.length > 0) {
+      const core = raw.core ?? '';
+      // A minor alone takes no prerelease.
+      const version = STRICT_SEMVER.test(core) && /^[\d.]+-/.test(core) ? core : (projectMinor(core) ?? majorMinor(cliVersion));
+      const add = addCommand(project.npmDir, by, undeclared.map((n) => `@getforma/${n}@${version}`).join(' '), `${hoisted ? ' --no-workspaces' : ''}${dev}`);
+      const names = (list: readonly string[]) => list.map((n) => `@getforma/${n}`).join(', ');
+      const them = undeclared.length > 1 ? 'them' : 'it';
+      throw new CliRefusal(
+        'CLI-003',
+        `Forma is not installed in ${where}: missing ${names(missing)}, and ${project.mode === 'stack' ? 'admin/' : ''}package.json does not declare ${undeclared.length < missing.length ? names(undeclared) : them}; a shared package or a monorepo root is no app of its own: run forma in the app's folder, or add ${them} with the next line${by === 'npm' ? why : ''}`,
+        [fromNpmDir(project, cwd, add)],
+        { dir: project.npmDir, untrusted_fields: ['dir'] },
+      );
+    }
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
     // `npm ci` would change nothing. --no-workspaces installs the folder by
     // itself; --install-strategy=nested keeps the places the lock names.
-    if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
+    if (hoisted) {
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
-      const member = workspaceDependency(project.npmDir);
-      const line = fromNpmDir(project, cwd, `npm ${NO_WORKSPACES}`);
-      const from = line === `npm ${NO_WORKSPACES}` ? `in ${where}` : 'from this directory';
+      const install = `npm ${NO_WORKSPACES}${dev}`;
+      const line = fromNpmDir(project, cwd, install);
+      const from = line === install ? `in ${where}` : 'from this directory';
       // BB-195: --no-workspaces would look for a package of the workspace in the registry (E404, or a stranger's).
       throw new CliRefusal(
         'CLI-003',
         member === null
-          ? `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line ${from}, and again after each install at the workspace's root`
+          ? `Forma is installed in node_modules above ${above} (a workspace that hoists packages); forma reads ${own} only; run the next line ${from}, and again after each install at the workspace's root${why}`
           : `Forma is installed in node_modules above ${above} (a workspace that hoists packages), and ${where} depends on ${projectText(member, 120)}, a package of this workspace, so it cannot be installed on its own; forma ${cliVersion} reads Forma's packages from ${own} only`,
         member === null ? [line] : [],
         { dir: project.npmDir, untrusted_fields: ['dir'] },
@@ -546,18 +608,19 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
-    const install = `npm ${npmInstallVerb(project.npmDir)}`;
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install} in ${where}`, [fromNpmDir(project, cwd, install)], {
+    const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install} in ${where}${why}`, [fromNpmDir(project, cwd, install)], {
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
   }
-  const unfinished = unfinishedInstall(project.npmDir);
+  const unfinished = partial ? null : unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
-    const install = `npm ${npmInstallVerb(project.npmDir)}`;
+    const dev = includeDev(project.npmDir);
+    const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}`,
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${leftOut(dev)}`,
       [fromNpmDir(project, cwd, install)],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );
@@ -631,7 +694,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     versions: full,
     match: false,
     mismatched,
-    next: nextLinesFor(firstMinor),
+    next: nextLinesFor(firstMinor, includeDev(project.npmDir)),
     message: `Installed ${list} does not match this CLI (${cliVersion}, for Forma ${cliMinor}.x); run the next line in ${where}`,
     ...extra,
   };
@@ -698,7 +761,7 @@ export function babelMisread(project: Project, again?: string): { message: strin
     const deps = pkg?.[field];
     return deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@babel/traverse');
   });
-  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : declared ? BABEL_NEXT_SCOPED : BABEL_NEXT;
+  const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : `${declared ? BABEL_NEXT_SCOPED : BABEL_NEXT}${includeDev(project.npmDir)}`;
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   return {
     message: `@babel/traverse ${babel.version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,

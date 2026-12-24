@@ -41,13 +41,13 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, leaveLaunchFolder, readJsonFile, tsOnlyAdmin, type Project } from './core/project.js';
+import { declaresPackage, findProject, includeDev, leaveLaunchFolder, npmInstallVerb, npmLine, readJsonFile, tsOnlyAdmin, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { capKeepEnd, checkAgain, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
+import { hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -130,6 +130,42 @@ function linkBelow(root: string): string | null {
   return null;
 }
 
+/** The working directory and the version of a forma mcp that starts, for CLI-015's next lines. */
+interface Started {
+  cwd: string;
+  cliVersion: string;
+}
+
+/**
+ * CLI-015's next lines in a Stack app: the launch, and before it the install
+ * where admin/ has no CLI (BB-241), each for the folder forma ran in (BB-259).
+ * Undefined anywhere else, where the code's own line stands.
+ */
+function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
+  let project: Project;
+  let from: string;
+  try {
+    project = findProject(cwd);
+    from = realpathSync.native(cwd);
+  } catch {
+    return undefined;
+  }
+  if (project.mode !== 'stack') return undefined;
+  const bin = path.join(project.root, ...BIN_UNDER_ROOT);
+  // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
+  const there = path.relative(from, bin).split(path.sep).join('/');
+  const launch = `node ${/^[\w./@-]+$/.test(there) ? there : BIN_UNDER_ROOT.join('/')} mcp`;
+  if (existsSync(bin)) return [launch];
+  // One that the app declares comes with its other packages, as forma agents has it.
+  const declared = declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === '@getforma/cli') !== false;
+  // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
+  const hoisted = hoistedNext(project.npmDir);
+  if (hoisted?.length === 0) return [];
+  const dev = includeDev(project.npmDir);
+  const install = declared ? (hoisted?.[0] ?? `${npmInstallVerb(project.npmDir)}${dev}`) : `i -D -E @getforma/cli@${cliVersion}${hoisted === null ? '' : ' --no-workspaces'}${dev}`;
+  return [npmLine(project, cwd, install), launch];
+}
+
 /**
  * Where forma mcp serves, for a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js:
  * the app root its launch path names (BB-198), as a real path, and the real
@@ -138,7 +174,7 @@ function linkBelow(root: string): string | null {
  * must sit at an app's admin/node_modules too: anywhere else (an npx cache, a
  * global install, a repo checkout) refuses with CLI-015 (D37).
  */
-export function mcpLaunch(bin: string): { root: string; modules: string | null } {
+export function mcpLaunch(bin: string, started?: Started): { root: string; modules: string | null } {
   let real: string;
   try {
     real = realpathSync.native(bin);
@@ -152,20 +188,21 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
     const link = linkBelow(launched);
     if (link !== null) {
       // An install mends a linked admin/node_modules only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
-      const lock = ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(path.join(launched, 'admin', f)));
+      const admin = path.join(launched, 'admin');
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`] : [],
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${npmInstallVerb(admin)}${includeDev(admin)} in admin/`] : [],
       );
     }
   }
   if (realRoot === null) {
     // The bin may be a TypeScript-only app's own, or one a workspace shares with either kind: both get their line.
-    throw new CliRefusal('CLI-015', binMessage(`${STACK_ONLY}; install @getforma/cli in the app's admin/ and launch it from the app root`, 'the bin is at ', real), [
-      `node ${BIN_UNDER_ROOT.join('/')} mcp`,
-      `For a TypeScript-only app, run this in the folder that holds its package.json: ${shellLineFor('check')}`,
-    ]);
+    throw new CliRefusal(
+      'CLI-015',
+      binMessage(`${STACK_ONLY}; install @getforma/cli in the app's admin/ and launch it from the app root`, 'the bin is at ', real),
+      (started && installThenLaunch(started)) ?? [`node ${BIN_UNDER_ROOT.join('/')} mcp`, `For a TypeScript-only app, run this in the folder that holds its package.json: ${shellLineFor('check')}`],
+    );
   }
   const root = launched === null ? realRoot : realpathSync.native(launched);
   return { root, modules: root === realRoot ? null : path.join(realRoot, ...BIN_UNDER_ROOT.slice(0, 2)) };
@@ -306,7 +343,8 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   // next line; anything else could carry shell text into a line an agent runs.
   const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
   const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
-  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}`] : nextLinesFor(majorMinor(cliVersion));
+  const dev = includeDev(path.join(root, 'admin'));
+  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}${dev}`] : nextLinesFor(majorMinor(cliVersion), dev);
   throw new CliRefusal(
     'CLI-001',
     `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,
@@ -434,6 +472,8 @@ export function createMcpServer(opts: McpServerOptions): Server {
 
 export interface ServeOptions {
   cliVersion: string;
+  /** The folder forma mcp was started in, for a refusal's next lines; never the root it serves (D53). */
+  cwd?: string;
   /** This CLI's bin; its launch path fixes the root (D37, BB-198). */
   bin?: string;
   /** forma mcp --docs-only: serve explain and docs only. */
@@ -558,7 +598,7 @@ export interface ServeResult {
  * quietly()'s, and the compiler's next line went to the JSON-RPC channel.
  */
 export async function serveStdio(opts: ServeOptions): Promise<ServeResult> {
-  const { root, modules } = mcpLaunch(opts.bin ?? ownBin());
+  const { root, modules } = mcpLaunch(opts.bin ?? ownBin(), opts.cwd === undefined ? undefined : { cwd: opts.cwd, cliVersion: opts.cliVersion });
   assertOwnInstall(root, opts.cliVersion);
   // A linked admin/node_modules (BB-198): the launch path's app is served, and the client is told once whose install it runs.
   if (modules !== null && opts.transport === undefined) process.stderr.write(`${linkedModulesLine(root, modules)}\n`);

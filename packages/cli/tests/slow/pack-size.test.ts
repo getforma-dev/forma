@@ -1,6 +1,5 @@
-// Slow suite: the @getforma/cli tarball as the release packs it (packCli in
-// scripts/e2e-npm.mjs, after `npm run build`) ships the docs bundle and stays
-// within its budget.
+// Slow suite: the @getforma/cli tarball as it is published (packCli, after
+// `npm run build`) ships the docs bundle and stays within its budget.
 //
 // Recorded for step 3.1 (FORMA-376), on 2026-12-10 with npm 11 and Node 24:
 //   before the docs bundle  52,307 bytes packed, 204,975 unpacked, 123 entries
@@ -23,9 +22,9 @@ import { tempDir } from '../fixtures.js';
  * and wave 7's recipes and skill add more. FORMA-398 revisits this (for
  * example by minifying the bundled SDK chunk) before 3.3.0.
  *
- * It holds for what people download. A plain `npm pack` in this folder writes
- * about 25,000 bytes more: the development tools in npm-shrinkwrap.json, which
- * packCli leaves out (FORMA-550).
+ * Measured on the package as published since 3.2.5 (FORMA-398). A plain
+ * `npm pack` also holds the lock's development entries, about 24,000 bytes,
+ * which are not published from 3.2.4 on (FORMA-550).
  */
 const PACKED_BUDGET = 600_000;
 
@@ -37,8 +36,7 @@ describe('the packed tarball', () => {
     expect(docs.length).toBe(28);
     for (const name of docs) expect(shipped.has(`package/knowledge/3.2.0/docs/${name}`), name).toBe(true);
     expect(shipped.has('package/dist/cli.js')).toBe(true);
-    const unpacked = [...shipped.values()].reduce((sum, body) => sum + body.length, 0);
-    console.log(`packCli: ${tarball.length} bytes packed, ${unpacked} unpacked, ${shipped.size} entries`);
+    console.log(`as published: ${tarball.length} bytes packed, ${shipped.size} files`);
     expect(tarball.length).toBeLessThanOrEqual(PACKED_BUDGET);
   });
 });

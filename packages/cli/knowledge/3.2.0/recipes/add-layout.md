@@ -1,12 +1,12 @@
 # Recipe: add a page inside a router layout
 
-Template: native-router. The `shell` and its island state persist as pages swap in a navigation group.
+Template: native-router. The `shell` and its island state persist as pages swap in its outlet.
 
-Group pages and the shell forbid `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe`, custom elements, `style` or HTML `on*` attributes (JSX `onClick` is fine) and nonrelative links (`https:`, `mailto:`). `forma check` may not report it. GET returns 500 (RENDER-601).
+Group pages and the shell forbid `img`, `svg`, `math`, `audio`, `video`, `source`, `iframe`, custom elements, `style` or HTML `on*` attributes (JSX `onClick` is fine) and nonrelative links (`https:`, `mailto:`): a 500 (RENDER-601) that `forma check` may not report.
 
-Keep such a page out of `navigationGroups` and shell `children`. Bind it and use `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`). For repeat visits and Back, mark every link along that path, even inside the group, for full page loads. Use `<a data-no-router="" href="/about">About</a>`.
+Keep such a page out of `navigationGroups` and shell `children`. Bind it and use `state.about.render(&AboutProps {}, &RenderCtx::new().with_title("About"))` (no `with_navigation`). For repeat visits and Back, mark every link along that path, even inside the group: `<a data-no-router="" href="/about">About</a>` loads the full page.
 
-Example: `/settings`, prop `theme: string`.
+Example: `/settings`.
 
 ## 1. The page file
 
@@ -27,19 +27,12 @@ mount(() => Settings({ theme: '' }), '#app');
 
 - `admin/build.ts`: `{ entry: 'src/settings/app.tsx', outfile: 'settings.js' }` in `entryPoints`; `settings: 'src/settings/app.tsx'` in `ssrEntryPoints`; `'settings'` in the `navigationGroups` owners; `'/settings': { js: ['settings'], css: ['app'] }` in `routes`.
 - `admin/src/navigation.ts`: add `{ id: 'settings', path: 'settings' }` to the shell's `children`.
-- `admin/src/shell/app.tsx`: `<a href="/settings">Settings</a>` in the `<nav>`.
+- `admin/src/shell/app.tsx`: `<a href="/settings">Settings</a>` in the `<nav>`. Its outlet is exactly `<div data-forma-outlet="main"></div>`, with no other attribute, no children and not in an island: put a class on an element around it.
 
 ## 3. src/main.rs
 
-1. A props struct and a handle:
-   ```rust
-   #[derive(PageProps)]
-   struct SettingsProps {
-       theme: String,
-   }
-   ```
-   `AppState` gets `settings: PageHandle<SettingsProps>,`, and its literal `settings: settings_page,`. Before `pages.finalize()`, bind it like `about_page`: `let settings_page = pages.bind::<SettingsProps>("settings").unwrap_or_else(...)` with the same error loop.
-2. Replace the `about: bool` switch with an enum and `fn branch` with:
+1. A props struct, `#[derive(PageProps)] struct SettingsProps { theme: String }`, and a handle: `AppState` gets `settings: PageHandle<SettingsProps>,`, and its literal `settings: settings_page,`. Before `pages.finalize()`, copy the `let about_page = ...;` statement as `settings_page`, with `SettingsProps` and `"settings"`.
+2. Replace the `about: bool` switch and `fn branch` with:
    ```rust
    #[derive(Clone, Copy)]
    enum Leaf { Home, About, Settings }
@@ -61,7 +54,7 @@ mount(() => Settings({ theme: '' }), '#app');
    }
    ```
    Keep the shell's props and reuse key (1 to 128 of `A-Za-z0-9-_.:`, never the route path) the same on every route.
-3. `render` takes `leaf: Leaf`, not `about: bool`, and calls `branch(&state, leaf)`; `home`, `about` and a copy of it, `settings`, pass `Leaf::Home`, `Leaf::About`, `Leaf::Settings`; add `.route("/settings", get(settings))`.
+3. `render` takes `leaf: Leaf`, not `about: bool`, and calls `branch(&state, leaf)`; `home`, `about` and a copy of it, `settings`, each pass their `Leaf`; add `.route("/settings", get(settings))`.
 
 ## 4. Check, then done
 
@@ -69,7 +62,7 @@ In `admin/`: `forma check`, then `forma verify full` must exit 0. More: [router-
 
 ## 5. A page with a parameter
 
-`/blog/:slug`: `:slug` in build.ts and navigation.ts (`path: 'blog/:slug'`), `{slug}` in Axum. `NavigationBranch::new` takes `uri.path()`, never the query (a 500, RENDER-601: read `?q=` with Axum's `Query`), so the leaf carries it:
+`/blog/:slug`: `:slug` in build.ts and navigation.ts (`path: 'blog/:slug'`), `{slug}` in Axum. `NavigationBranch::new` takes `uri.path()`, never the query (a 500: read `?q=` with Axum's `Query`), so the leaf carries it:
 
 ```rust
 enum Leaf<'a> { Home, About, Settings, Post(&'a str, Option<&'a PostProps>) }

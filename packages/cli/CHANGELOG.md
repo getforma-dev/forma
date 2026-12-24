@@ -38,6 +38,80 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
   names its own source, so check passes on a clean clone with no build. On an
   owner of a navigation group it is `BUILD-827`, as the build refuses it.
+
+## [3.2.5]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.5/packages/cli)
+
+- Where npm leaves out dev dependencies, for example with
+  `NODE_ENV=production` or `omit=dev`, every npm install command that the CLI
+  suggests ends with `--include=dev`, and `CLI-003` says why. Where npm's
+  variables or the app's `.npmrc` leave out optional dependencies, as
+  `omit=optional` does, it ends with `--include=optional`: the program of esbuild
+  is one. Before, `npm ci` left the
+  packages out again and the same refusal came back. The `npm ci` in the
+  `AGENTS.md` rules and in `forma explain CLI-003` always has `--include=dev`.
+- Where the lockfile does not hold what `package.json` declares, for example
+  after a package was typed into `package.json` by hand, `CLI-003`, `forma mcp`
+  and `forma agents` suggest `npm install`. They suggested `npm ci`, which npm
+  refuses there.
+- Where `package.json` does not declare a Forma package that is missing, as in a
+  shared package that has only `@getforma/core`, `CLI-003` says so and gives the
+  line that adds it. Before, it gave an install line that changed nothing, and
+  the same refusal came back.
+- `forma mcp` started from an `npx` or global copy, in an app without the CLI,
+  gives the line that installs it and then the line that starts the server.
+  Before, `CLI-015` gave only the second, which ran a file that was not there.
+  The line that starts the server is written for the folder where you ran the
+  command, also in an app that has the CLI. It was always the app root's.
+- `forma new` answers `CLI-003` with a repair command when a package that it
+  needs is missing from the CLI's own install. It ended in an internal error.
+- After an upgrade, `forma agents --client <client>` names a `forma-stack`
+  skill copy that is still for another CLI version and says how to refresh it,
+  and `--check` calls it stale and exits 2. Both said nothing of it, while the
+  copy told the agent to install the older CLI. Only the install commands in the
+  copy count: a note of yours that mentions an older version is no reason.
+- `forma agents` refuses a half-upgraded app with `CLI-001`, as `forma info` and
+  `forma check` do, for example with `Cargo.lock` still at another Forma minor.
+  It wrote that the app is on 3.2.0 and must not change its Forma versions.
+- The snippet of `forma add page` and `scaffold` has the `cargo add` line for
+  `forma-ir` where the app's `Cargo.toml` lacks that crate, as the dashboard
+  template's does. Without it the placed page did not compile. The snippet also
+  repeats the route's `css` where `build.ts` is written in double quotes.
+- `forma add page` without `--props` no longer writes a comment into
+  `src/main.rs` that names a TypeScript type which the new page does not have.
+- `forma verify full` reads the address of a redirect as UTF-8, as browsers do.
+  It names an address with accents as the app sent it, and a page that
+  redirects to itself for ever is `VERIFY-004` there too. A page that sets a
+  cookie on the first visit and redirects to itself is no finding any more: an
+  info line names it, since `verify` follows no redirect and keeps no cookie.
+- The fix line of `RENDER-601` for a router layout whose outlet `div` has a class
+  or a child says what that `div` must be, and the `add-layout` recipe says it
+  too. The `add-page` recipe says what the server writes in a page's head.
+- `forma check` names each package that npm links in from a folder outside the
+  app, as `npm i ../../packages/fmt` does, and says that it was not checked.
+  Before, it said "no findings" while the app's own `tsc` failed on that package.
+  It also names a folder outside the app that is imported by its path or by a
+  `tsconfig.json` alias.
+- `forma check` also finds a signal that is read once (`CHECK-101`) in a file
+  that is imported by a `tsconfig.json` alias such as `@/w/c`, or by the name of
+  a package that npm links from inside the app. Before, it followed relative
+  imports only, and did not say so. An alias may be in a config that
+  `tsconfig.json` extends, and may be written with `${configDir}`.
+- `CHECK-001` for an import of a file that the build has no loader for, such as
+  an `.svg`, covers every way to write the import: by a `tsconfig.json` alias, a
+  `#name` of `package.json` or a package's name too. `forma check` said "no
+  findings" of those, on a page that cannot build.
+- `forma check` no longer reads a module that the build drops, such as one from
+  which a file imports only a type. It gave `CHECK-001` or `CHECK-101` in such a
+  module, on an app that builds.
+
+## [3.2.4]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.4) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.4/packages/cli)
+
 - Install only the packages that the CLI needs to run. With npm 11 and
   older, versions 3.2.1 to 3.2.3 also brought the CLI's own build and test
   tools, through both `npm install` and `npx`. That was over 400 MB with
