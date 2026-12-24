@@ -83,13 +83,25 @@ describe('what waits for an answer', () => {
     await client.run({ threadId: 't', runId: 'r2', ...answer() });
     // Until the run has the answers, then not, then the same questions again.
     expect([during[0], during.includes(0), during.at(-1)]).toEqual([2, true, 2]);
-    expect([selectAnswerable(client.store), selectInterrupts(client.store)]).toEqual([open, []]);
-    expect(selectAnswerable(client.store)[0]).toBe(open[0]);
+    const again = selectAnswerable(client.store);
+    expect([again, selectInterrupts(client.store)]).toEqual([open, []]);
     await client.run({ threadId: 't', runId: 'r3', ...answer() });
-    expect(selectAnswerable(client.store)[0]).toBe(open[0]);
+    expect(selectAnswerable(client.store)).toBe(again);
     await client.run({ threadId: 't', runId: 'r4', ...answer() });
     expect(selectAnswerable(client.store)).toEqual([]);
     expect(selectAnswerable(talk().client.store)).toEqual([]);
+  });
+
+  it('does not expire once a run had its answer, before that run broke off or after', async () => {
+    const { client, sent } = await asked([{ ...STARTED, runId: 'r2' }, { type: 'RUN_ERROR', message: 'the model did not answer' }], DONE);
+    const open = selectInterrupts(client.store)[1];
+    const answer = resume(client.store, [yes('spring'), yes('autumn')]);
+    await client.run({ threadId: 't', runId: 'r2', ...answer });
+    vi.setSystemTime(NOW + 60_000);
+    const { expiresAt, expired } = selectAnswerable(client.store)[1]!;
+    expect([expiresAt, expired, open?.expired]).toEqual([AUTUMN.expiresAt, false, true]);
+    expect(await client.run({ threadId: 't', runId: 'r3', ...answer })).toEqual({ status: 'finished' });
+    expect(sent).toHaveLength(3);
   });
 
   it('is refused when two have one id, because one answer would count for both', async () => {

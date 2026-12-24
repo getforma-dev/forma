@@ -256,7 +256,7 @@ async function decide(open: readonly PendingInterrupt[]): Promise<ResumeEntry[]>
 
 With [`@getforma/a2ui`](../a2ui/README.md#when-the-agent-asks) on the page, `renderInterrupts` draws a form for each question
 and gives you the entries. It reads `selectAnswerable(store)`: what is pending, and after a run that had the answers broke
-off the same questions again, because the same answers may go out again.
+off the same questions again, because the same answers may go out again. `expired` is then `false`: the answers were in time.
 
 The server decides what a payload means. Here a `resolved` entry with `approved: true` is a yes, and all else is a no.
 
