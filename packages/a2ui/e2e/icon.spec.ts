@@ -33,8 +33,11 @@ test('a name is drawn from the default set, a path of the agent as it is, and wh
     expect(await page.locator('[data-a2ui-id=icon]').boundingBox()).toEqual(box);
   }
   // Two in one turn: only the last one is drawn.
-  await page.evaluate(() => globalThis.stage.send(rig.messages.data('/icon', 'close'), rig.messages.data('/icon', 'check')));
+  await page.evaluate(() => { for (const name of ['close', 'check']) globalThis.stage.send(rig.messages.data('/icon', name)); });
   await expect.poll(() => drawn(page)).toEqual([null, CHECK]);
+  await page.evaluate(() => { for (const name of ['close', null]) globalThis.stage.send(rig.messages.data('/icon', name)); });
+  await page.waitForTimeout(50);
+  expect(await drawn(page)).toEqual([null, null]);
   // From one form to the other.
   await send(page, { id: 'icon', component: 'Icon', name: { svgPath: 'M2 2z' } }, { id: 'own', component: 'Icon', name: 'check' });
   await expect.poll(() => drawn(page, 'own')).toEqual([null, CHECK]);

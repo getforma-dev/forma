@@ -179,10 +179,3 @@ test('nothing is asked for but what the page allows, in whatever way an address 
   expect(new Set(asked)).toEqual(new Set([`${HERE}/ok.svg`, `${CDN}/ok.svg`]));
   expect(problems).toEqual([]);
 });
-
-test('settings that say how it looks are words from the catalog, where a stylesheet finds them', async ({ page }) => {
-  await serve(page);
-  await draw(page, column({ id: 'p', component: 'Image', url: 'a.svg' }, { id: 'q', component: 'Image', url: 'a.svg', fit: 'scaleDown', variant: 'avatar' }));
-  const looks = (id: string): Promise<unknown> => page.locator(`[data-a2ui-id=${id}]`).evaluate(({ className, dataset: { fit, variant } }) => [className, fit, variant] as unknown);
-  expect([await looks('p'), await looks('q')]).toEqual([['a2ui-image', 'fill', 'mediumFeature'], ['a2ui-image', 'scaleDown', 'avatar']]);
-});

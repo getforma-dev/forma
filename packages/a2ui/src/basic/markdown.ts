@@ -147,9 +147,9 @@ function readInline(text: string, element: (tag: Tag, nodes: Nodes) => MarkdownE
     }
   };
   /** The innermost mark of a kind that is open, or -1. */
-  const lastOpen = (mark: string, size?: number): number => {
+  const lastOpen = (mark: string): number => {
     let at = open.length - 1;
-    while (at >= 0 && (open[at]!.mark !== mark || (size !== undefined && open[at]!.size !== size))) at -= 1;
+    while (at >= 0 && open[at]!.mark !== mark) at -= 1;
     return at;
   };
   const push = (mark: Open['mark'], size: number, text = ''): void => {
@@ -157,24 +157,22 @@ function readInline(text: string, element: (tag: Tag, nodes: Nodes) => MarkdownE
     open.push({ mark, size, text, nodes: [] });
   };
 
-  /** Closes emphasis with some of the `length` marks that are there. Gives how many it took. */
+  /** Closes emphasis with some of the `length` marks that are there, as CommonMark does. Gives how many it took. */
   const close = (mark: string, length: number): number => {
-    let at = lastOpen(mark);
+    const at = lastOpen(mark);
     if (at < 0) return 0;
-    const size = Math.min(2, length);
-    if (open[at]!.size !== size) {
-      const around = open[at - 1];
-      // `***a** b*`: the three were opened as two and one, and are closed as one and two.
-      if (around?.mark === mark && around.size === size && around.nodes.length === 0) [open[at]!.size, around.size] = [size, open[at]!.size];
-      // `**a *b**`: the one in the middle was a star.
-      else if (lastOpen(mark, size) >= 0) at = lastOpen(mark, size);
-    }
     const found = open[at]!;
+    const around = open[at - 1];
+    const size = Math.min(2, length);
+    // `***a** b*`: the three were opened as two and one, and are closed as one and two.
+    if (found.size !== size && around?.mark === mark && around.size === size && around.nodes.length === 0) [found.size, around.size] = [size, found.size];
     giveUp(at + 1);
     open.pop();
     const taken = Math.min(size, found.size);
-    // `**a*`: one of the two was a star.
-    append(nodes(), [mark.repeat(found.size - taken), element(taken === 2 ? 'strong' : 'em', found.nodes)]);
+    const inner = element(taken === 2 ? 'strong' : 'em', found.nodes);
+    // `**a* b*`: one of the two is still open.
+    if (taken < found.size) open.push({ ...found, size: found.size - taken, nodes: [inner] });
+    else append(nodes(), [inner]);
     return taken;
   };
 

@@ -36,9 +36,10 @@ describe('what is only text', () => {
     ['<b onclick="x()">a</b> &amp;', '<b onclick="x()">a</b> &amp;'], ['<https://example.com>', '<https://example.com>'],
   ])('%j', (text, expected) => { expect(read(text)).toBe(`<p>${expected}</p>`); });
 
-  it('marks that nothing closes, inside marks that are closed', () => {
-    expect(read('**a *b** c*')).toBe('<p><strong>a *b</strong> c*</p>');
-    expect(read('*a **b*')).toBe('<p><em>a **b</em></p>');
+  it('marks that do not match, as CommonMark has them', () => {
+    expect(read('**a *b** c*')).toBe('<p><em><em>a <em>b</em></em> c</em></p>');
+    expect(read('*a **b*')).toBe('<p>*a *<em>b</em></p>');
+    expect(read('**a* b*')).toBe('<p><em><em>a</em> b</em></p>');
     expect([read('**a*'), read('*a**')]).toEqual(['<p>*<em>a</em></p>', '<p><em>a</em>*</p>']);
   });
 });
@@ -69,8 +70,9 @@ describe('a text without measure', () => {
     const lists = readMarkdown(Array.from({ length: 50 }, (_, index) => `${'  '.repeat(index)}- ${index}`).join('\n'), () => {});
     expect(depth(lists[0]!)).toBe(MAX_NESTING * 2);
     expect(words(lists[0]!)).toBe(Array.from({ length: 50 }, (_, index) => index).join(''));
-    const closed = readMarkdown(`${'*a **b '.repeat(20)}c${'** *'.repeat(20)}`, () => {});
-    expect(depth(closed[0]!)).toBeLessThanOrEqual(MAX_NESTING + 1);
+    const [closed] = readMarkdown(`${'*a **b '.repeat(20)}c${'*'.repeat(60)}`, () => {});
+    expect(depth(closed!)).toBe(MAX_NESTING + 1);
+    expect(words(closed!).replaceAll('*', '')).toBe(`${'a b '.repeat(20)}c`);
   });
 
   it('is given up when whoever counts the elements has had enough', () => {

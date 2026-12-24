@@ -72,17 +72,17 @@ test('a surface has room for as many elements of rich text as it has for compone
   await expect(page.locator('strong')).toHaveText(['back']);
 });
 
-test('a megabyte of marks is drawn at once and as it was written', async ({ page }) => {
+test('marks without measure, and a text that is too long to read, are drawn at once and as they were written', async ({ page }) => {
   await draw(page, TEXT, { text: '' }, 'replaced');
   const took = await page.evaluate(() => {
     const longest = [];
-    for (const text of ['*'.repeat(1_000_000), '*a '.repeat(33_000), '['.repeat(100_000), '**a '.repeat(25_000)]) {
+    for (const text of ['*'.repeat(1_000_000), '*a '.repeat(33_000), '['.repeat(100_000), '**a '.repeat(25_000), '**a** '.repeat(17_000)]) {
       const start = performance.now();
       globalThis.stage.send(rig.messages.data('/text', text));
-      longest.push([Math.round(performance.now() - start), document.querySelector('[data-a2ui-id=text]')!.textContent === text.trimEnd()]);
+      longest.push([Math.round(performance.now() - start), document.querySelector('[data-a2ui-id=text]')!.textContent!.trimEnd() === text.trimEnd()]);
     }
     return longest;
   });
-  expect(took.map(([, same]) => same)).toEqual([true, true, true, true]);
+  expect(took.map(([, same]) => same)).toEqual([true, true, true, true, true]);
   for (const [time] of took) expect(time).toBeLessThan(1_000);
 });
