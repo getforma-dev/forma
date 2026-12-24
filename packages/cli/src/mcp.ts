@@ -45,7 +45,7 @@ import { declaresPackage, findProject, includeDev, leaveLaunchFolder, npmInstall
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, checkAgain, isInsideRel, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
+import { capKeepEnd, checkAgain, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
 import { hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
@@ -134,9 +134,9 @@ interface Started {
 }
 
 /**
- * CLI-015's next lines in a Stack app whose admin/ has no CLI (BB-241): the
- * install there, then the launch, each for the folder forma ran in. Undefined
- * anywhere else, where the code's own line stands.
+ * CLI-015's next lines in a Stack app: the launch, and before it the install
+ * where admin/ has no CLI (BB-241), each for the folder forma ran in (BB-259).
+ * Undefined anywhere else, where the code's own line stands.
  */
 function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   let project: Project;
@@ -147,8 +147,12 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   } catch {
     return undefined;
   }
+  if (project.mode !== 'stack') return undefined;
   const bin = path.join(project.root, ...BIN_UNDER_ROOT);
-  if (project.mode !== 'stack' || existsSync(bin)) return undefined;
+  // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
+  const there = path.relative(from, bin).split(path.sep).join('/');
+  const launch = `node ${/^[\w./@-]+$/.test(there) ? there : BIN_UNDER_ROOT.join('/')} mcp`;
+  if (existsSync(bin)) return [launch];
   // One that the app declares comes with its other packages, as forma agents has it.
   const declared = declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === '@getforma/cli') !== false;
   // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
@@ -156,9 +160,7 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   if (hoisted?.length === 0) return [];
   const dev = includeDev(project.npmDir);
   const install = declared ? (hoisted?.[0] ?? `${npmInstallVerb(project.npmDir)}${dev}`) : `i -D -E @getforma/cli@${cliVersion}${hoisted === null ? '' : ' --no-workspaces'}${dev}`;
-  // From outside the root (a linked admin/), as from the root itself: no folder's name stands in the line.
-  const launch = path.relative(isInsideRel(path.relative(project.root, from)) ? from : project.root, bin).split(path.sep).join('/');
-  return [npmLine(project, cwd, install), `node ${launch} mcp`];
+  return [npmLine(project, cwd, install), launch];
 }
 
 /**
