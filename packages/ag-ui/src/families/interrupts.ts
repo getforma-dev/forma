@@ -30,53 +30,62 @@ function refuse(id: string, why: string): never {
   throw new MalformedEventError(`request/resume: interrupt ${id} ${why}`);
 }
 
+interface InterruptsState {
+  /**
+   * What waits for an answer. Absent while this store cannot know that: before it has read a run, since an earlier page may
+   * have left something, and once the server said that another page was faster. Then the server judges, and asks again.
+   */
+  readonly open?: readonly PendingInterrupt[];
+  /** What the run that is open or was cut has the answers to. The same request may go out again. */
+  readonly answered?: readonly PendingInterrupt[];
+}
+
 /** The server's words for: this thread does not wait for these any more, or never did. */
 const NOT_OPEN = ['INTERRUPT_ANSWERED', 'INTERRUPT_NOT_PENDING'];
 
-// `undefined` while this store cannot know what is open: before it has read a run, since an earlier page may have left
-// something, and once the server said that another page was faster. Then the server judges, and asks again what is open.
-const INTERRUPTS: EventFamily<readonly PendingInterrupt[] | undefined> = {
+const INTERRUPTS: EventFamily<InterruptsState> = {
   name: 'interrupts',
   types: ['RUN_FINISHED'],
-  init: () => undefined,
+  init: () => ({}),
   check(event) {
     if (event.type !== 'RUN_FINISHED' || event.outcome?.type !== 'interrupt') return;
     // One answer would count for two questions, and the person saw them as two.
     const id = repeatedIn(event.outcome.interrupts.map(interrupt => interrupt.id));
     if (id !== undefined) throw new MalformedEventError(`RUN_FINISHED/outcome/interrupts: two have the id ${id}`);
   },
-  checkRequest({ resume: entries = [] }, open) {
+  checkRequest({ resume: entries = [] }, { open, answered }) {
     const repeated = repeatedIn(entries.map(({ interruptId }) => interruptId));
     if (repeated !== undefined) refuse(repeated, 'has two entries');
-    if (!open) return;
-    const ids = new Set(open.map(({ id }) => id));
-    for (const { interruptId } of entries) if (!ids.has(interruptId)) refuse(interruptId, 'is not pending');
-    const statuses = new Map(entries.map(({ interruptId, status }) => [interruptId, status]));
-    for (const { id, expired } of open) {
-      const status = statuses.get(id);
-      if (!status) refuse(id, 'has no entry');
-      if (expired && status !== 'cancelled') refuse(id, 'has expired, so it can only be cancelled');
+    const asked = entries.length > 0 && answered || open || [];
+    const left = new Map(asked.map(each => [each.id, each]));
+    for (const { interruptId: id, status } of entries) {
+      if (open && !left.has(id)) refuse(id, 'is not pending');
+      // The server has an answer that goes out again, so its time no longer counts.
+      if (!answered && left.get(id)?.expired && status !== 'cancelled') refuse(id, 'has expired, so it can only be cancelled');
+      left.delete(id);
     }
+    for (const id of left.keys()) refuse(id, 'has no entry');
   },
   reduce(event, draft) {
-    if (event.type === 'RUN_FINISHED' && event.outcome?.type === 'interrupt') draft.state = event.outcome.interrupts.map(pending);
+    if (event.type === 'RUN_FINISHED') draft.state = { open: event.outcome?.type === 'interrupt' ? event.outcome.interrupts.map(pending) : [] };
   },
   // They wait until a run has started with the answers, not until a request with them is tried.
   reset(draft, at) {
-    if (at === 'run') draft.state = [];
+    const { open = [], answered } = draft.state;
+    if (at === 'run') draft.state = { open: [], answered: open.length > 0 ? open : answered };
   },
   failed({ kind, code = '' }, draft) {
-    if (kind === 'http' && NOT_OPEN.includes(code)) draft.state = undefined;
+    if (kind === 'http' && NOT_OPEN.includes(code)) draft.state = {};
   },
 };
 
 /** What the last run stopped to ask. While something is pending, a request that does not answer all of it is not sent. */
-export const interrupts = (): EventFamily<readonly PendingInterrupt[] | undefined> => INTERRUPTS;
+export const interrupts = (): EventFamily<InterruptsState> => INTERRUPTS;
 
 const NONE: readonly PendingInterrupt[] = [];
 
 /** The interrupts that wait for an answer, in the order the agent gave them. */
-export const selectInterrupts = (store: RunStore): readonly PendingInterrupt[] => store.state(INTERRUPTS) ?? NONE;
+export const selectInterrupts = (store: RunStore): readonly PendingInterrupt[] => store.state(INTERRUPTS).open ?? NONE;
 
 /**
  * What the request that goes on with the thread carries, beside its ids: the conversation, and one entry for

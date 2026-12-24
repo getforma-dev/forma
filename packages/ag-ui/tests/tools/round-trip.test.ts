@@ -1,4 +1,4 @@
 import { pageToolRoundTrip, scriptedAgent } from './page-tool-agent.js';
 
-// FORMA-468 adds a second line here, with a fetch that reaches the Rust producer.
+// e2e/agent-ui/page-tool.test.mjs holds the same against the Rust server.
 pageToolRoundTrip('a scripted agent', scriptedAgent);

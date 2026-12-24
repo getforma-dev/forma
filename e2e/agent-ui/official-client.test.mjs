@@ -2,25 +2,12 @@
 // reader. Upstream has no suite for a producer, so this is the strongest check there is.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
-import Ajv2020 from 'ajv/dist/2020.js';
 import { activities, createAgUiClient, interrupts, resume, selectInterrupts, selectState, state, steps, text, tools } from '../../packages/ag-ui/dist/index.js';
 import { startServer } from './server.mjs';
-
-const ROOT = new URL('../../', import.meta.url);
-const json = path => JSON.parse(readFileSync(new URL(path, ROOT), 'utf8'));
-
-const schema = json('spec/vendor/ag-ui/upstream/spec/1.0/schema.json');
-const ajv = new Ajv2020({ strict: false, allErrors: true }).addSchema(schema);
-const definition = name => ajv.compile({ $ref: `${schema.$id}#/$defs/${name}` });
-const isEvent = definition('Event');
-const isRequest = definition('RunAgentInput');
-function assertValid(isValid, value) {
-  assert(isValid(value), `${JSON.stringify(value)}: ${ajv.errorsText(isValid.errors)}`);
-}
+import { LIMIT_MS, assertValid, called, eventsIn, isEvent, isRequest, said } from './support.mjs';
 
 /** Every family our reader has. A ticket that adds one adds it here. */
 const families = () => [text(), steps(), activities(), state(), interrupts(), tools()];
@@ -30,16 +17,6 @@ before(async () => { server = await startServer(); });
 after(() => server?.stop());
 
 const PAGE_TOOL = { name: 'confirm', description: 'Asks the person' };
-
-/** The events in a recorded stream, by the event-stream rules our producer keeps to: one `data` line, one blank line. */
-const eventsIn = chunks => Buffer.concat(chunks).toString('utf8').split('\n\n').filter(Boolean).flatMap(block => {
-  if (block.startsWith(':')) return [];
-  assert.match(block, /^data: [^\n]+$/);
-  return [JSON.parse(block.slice('data: '.length))];
-});
-
-/** Far more than any scenario takes. The official client waits for ever, so a silent server would hang the lane. */
-const LIMIT_MS = 10_000;
 
 /** Every request of this file goes through here, so each one ends, its response included. */
 const send = (url, { signal, ...init }, limit = LIMIT_MS) =>
@@ -104,8 +81,6 @@ function replay(chunks) {
 const REQUEST = { state: {}, tools: [PAGE_TOOL], context: [], forwardedProps: {} };
 const ourRequest = (threadId, runId, rest = { messages: [] }) => ({ threadId, runId, ...REQUEST, ...rest });
 
-const said = (id, content) => ({ id, role: 'assistant', content });
-const called = (id, name, args) => ({ id, role: 'assistant', toolCalls: [{ id, type: 'function', function: { name, arguments: args } }] });
 /** What a client holds after each scenario. What a line leaves out is the usual end of a run that said nothing. */
 const EXPECTED = {
   text: { messages: [said('message-1', 'Two changes went out today.')] },

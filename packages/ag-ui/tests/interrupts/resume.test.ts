@@ -122,11 +122,64 @@ describe('the request that answers', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('the answers go out again when their run was cut or failed, and not once it has finished', async () => {
+    const cut = DONE.slice(0, 2);
+    const failed = [DONE[0], { type: 'RUN_ERROR', message: 'the model is gone' }];
+    const { client, sent } = await asked(cut, failed, DONE);
+    const entries = [yes('spring'), yes('autumn')];
+    const answer = (runId: string, list = entries) => client.run({ threadId: 't', runId, ...resume(client.store, list) });
+    expect((await answer('r2')).status).toBe('truncated');
+    expect(ids(client)).toEqual([]);
+    // Still all of them, once each, also after the time of one is over: the server has these answers.
+    vi.setSystemTime(NOW + 60_000);
+    expect((await answer('r3', [yes('spring')])).failure?.message).toBe('request/resume: interrupt autumn has no entry');
+    expect((await answer('r3', [...entries, yes('winter')])).failure?.message).toBe('request/resume: interrupt winter is not pending');
+    expect((await answer('r3')).status).toBe('failed');
+    expect((await answer('r4')).status).toBe('finished');
+    expect(sent.slice(1).map(each => each.resume)).toEqual([entries, entries, entries]);
+    expect((await answer('r5')).failure?.message).toBe('request/resume: interrupt spring is not pending');
+    expect(sent).toHaveLength(4);
+  });
+
+  it('a page that lost its run may say something new instead', async () => {
+    const { client, sent } = await asked(DONE.slice(0, 1), DONE);
+    await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, [yes('spring'), yes('autumn')]) });
+    expect(await client.run({ threadId: 't', runId: 'r3', messages: client.store.conversation() })).toEqual({ status: 'finished' });
+    expect(sent[2]).not.toHaveProperty('resume');
+  });
+
   it('two entries for one interrupt are refused', () => refused([yes('spring'), no('autumn'), no('spring')], 'spring has two entries'));
 
   it('an expired interrupt can be cancelled and not resolved', async () => {
     vi.setSystemTime(NOW + 60_000);
     await refused([yes('spring'), yes('autumn')], 'autumn has expired, so it can only be cancelled');
+  });
+
+  it('a page whose question is no longer open lets go of it when the server says so, and of no other', async () => {
+    const answer = [yes('spring'), yes('autumn')];
+    for (const [code, status, kept] of [
+      ['INTERRUPT_ANSWERED', 409, 0], ['INTERRUPT_NOT_PENDING', 409, 0], ['INTERRUPT_EXPIRED', 409, 2], ['THREAD_BUSY', 409, 2], [undefined, 502, 2],
+    ] as const) {
+      const heard: number[] = [];
+      const { client } = await asked(DONE);
+      const refusing = server({ status, type: 'application/json' });
+      refusing.send(JSON.stringify({ error: 'No.', code }));
+      refusing.end();
+      const second = createAgUiClient({ url: '/run', families: [text(), interrupts()], store: client.store, fetch: refusing.fetch });
+      client.store.subscribe(() => heard.push(ids(client).length));
+      expect((await second.run({ threadId: 't', runId: 'r2', ...resume(client.store, answer) })).failure?.code).toBe(code);
+      expect(ids(client), code).toHaveLength(kept);
+      expect(heard.at(-1), 'the subscribers see it').toBe(kept);
+      // And the thread goes on, without an answer or with one.
+      const next = kept ? resume(client.store, answer) : { messages: client.store.conversation() };
+      expect(await client.run({ threadId: 't', runId: 'r3', ...next })).toEqual({ status: 'finished' });
+    }
+    // The words of an agent do not open the way past a question.
+    const { client, sent } = await asked([{ type: 'RUN_ERROR', message: 'No.', code: 'INTERRUPT_ANSWERED' }]);
+    await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, answer) });
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    expect((await client.run({ threadId: 't', runId: 'r3', messages: [] })).status).toBe('rejected');
+    expect(sent).toHaveLength(2);
   });
 
   it('a page that has read no run leaves the judging to the server', async () => {
