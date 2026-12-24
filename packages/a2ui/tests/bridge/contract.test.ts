@@ -161,6 +161,29 @@ describe('a run that did not finish', () => {
     expect(asked().forma.a2ui.a2uiRendererDataModel).not.toHaveProperty('surfaces.c');
   });
 
+  it('a removal that is sent again to a page with 32 other surfaces is reported once, and the paints after it settle the doubt', async () => {
+    const { run, bridge, processor, asked, reports, errors } = page();
+    const removal = snapshot([{ version: '1.0', createSurface: { surfaceId: 'gone' } }, remove('gone')], 'gone');
+    const others = Array.from({ length: 32 }, (_, index) => `s${index}`);
+    const paints = others.map(id => snapshot([surface(id, id)], id));
+    // The page got the removal and all of the paints, and not the end of the run.
+    await run({ events: [removal, ...paints], end: null });
+    expect([processor.surfaceIds(), reports]).toEqual([others, []]);
+
+    await run([removal, ...paints]);
+    expect(asked().forma).not.toHaveProperty('surface');
+    expect(errors()).toEqual([['INTEGRITY_ERROR', 'gone']]);
+    expect([processor.surfaceIds(), others.map(id => processor.surface(id)!.component('root').property('text')), bridge.trusted()]).toEqual([others, others, true]);
+
+    // The agent hears of it with the next request, which names a surface and so ends the repetition.
+    processor.surface('s0')!.dataModel.set('/typed', 'x');
+    await run([]);
+    expect(asked().forma).toMatchObject({ surface: { surfaceId: 's31' }, a2ui: { messages: [{ error: { code: 'INTEGRITY_ERROR', surfaceId: 'gone' } }] } });
+    await run([]);
+    expect(asked().forma.a2ui).not.toHaveProperty('messages');
+    expect([reports.length, bridge.trusted(), processor.surface('s0')!.dataModel.get('/typed')]).toEqual([1, true, 'x']);
+  });
+
   it("so does a person's stop, in the middle of a run", async () => {
     const it = await painted();
     const { client } = it;

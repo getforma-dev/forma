@@ -332,7 +332,8 @@ impl PageSurfaces {
     ///
     /// A full paint does not do this: it is of the surfaces that are there. A client that is not Forma's never
     /// says what it has, so it gets the last 32 removals with every run. They change nothing on a page that has
-    /// had them.
+    /// had them. One that already holds 32 other surfaces has no room for what a removal makes and deletes, so it
+    /// reports each once. The full paints of the same run settle the doubt that this leaves.
     #[must_use = "the page has nothing of it until it is sent"]
     pub fn remove_again(&mut self, page: &PageRequest) -> Vec<SurfaceUpdate> {
         if page.is_whole {
@@ -418,6 +419,7 @@ fn deletion(surface_id: &str) -> Value {
 }
 
 /// A snapshot draws its surface in a page that never had it, so this one makes it first (5).
+/// A page that is full refuses that part and reports it (2.7).
 fn removal(surface_id: &str) -> Event {
     let creation = message("createSurface", json!({ "surfaceId": surface_id }));
     paint(surface_id, vec![creation, deletion(surface_id)])

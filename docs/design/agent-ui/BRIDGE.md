@@ -136,6 +136,7 @@ Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinis
 | Nobody told the bridge how the last run ended | No |
 
 A full paint is of a surface that the server still has. **A removal that was lost needs a repetition of its own (F).** The server remembers the last 32 surfaces it took away, which is as many as a page holds, and saves them with the thread. A request with `forma.surface` comes only from a page whose last run finished, so it ends the wait. With any other request the server sends those removals again, before anything else. They leave nothing on any page (section 5).
+A removal makes its surface before it deletes it, and a page that already has 32 other surfaces refuses that. It then reports each such removal once, as an `INTEGRITY_ERROR` that also goes to the agent, and its surfaces are in doubt until the full paints that follow in the same run. It still ends that run with the right surfaces.
 
 | What happened to the run that removed a surface | What the page gets next |
 |---|---|
@@ -255,7 +256,7 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 | `createSurface` | To the page | `a2ui_operations`, in a snapshot | Built in FORMA-484 |
 | `updateComponents` | To the page | `a2ui_operations`, in a snapshot or a delta | FORMA-484 |
 | `updateDataModel` | To the page | same | FORMA-484 |
-| `deleteSurface` | To the page | same. In a snapshot it follows the creation it deletes (`mw/src/activity-snapshots.ts:79-81`). Our server takes a surface away with such a snapshot, which is right for every page, whatever it has | FORMA-484 |
+| `deleteSurface` | To the page | same. In a snapshot it follows the creation it deletes (`mw/src/activity-snapshots.ts:79-81`). Our server takes a surface away with such a snapshot, which leaves the right surfaces on every page, whatever it has. One that is full also reports it (2.7) | FORMA-484 |
 | `callRendererFunction` | To the page | `CUSTOM` `forma.a2ui` | Reserved, FORMA-523 |
 | `agentFunctionResponse` | To the page | `CUSTOM` `forma.a2ui`, in the run whose request carried the call | Reserved, FORMA-523 |
 | `action` | To the agent | `forwardedProps.a2uiAction.userAction`, bare | FORMA-484 |
