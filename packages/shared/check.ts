@@ -5,7 +5,7 @@
  * It reports and never decides: whether an unknown property is removed, warned
  * about or refused is the caller's rule. It is safe on a hostile value: it reads
  * own properties only, never follows a prototype key, stops at MAX_DEPTH, and
- * what it reports is never much larger than what it was given.
+ * what it reports is bounded, by MAX_ISSUES and MAX_PATHS.
  *
  * The tables are written by `node scripts/agent-ui-codegen/index.mjs`. A page
  * may also build one at run time, for a catalog of its own.

@@ -5,8 +5,8 @@
 //!
 //! It reports and never decides: whether an unknown property is removed, warned
 //! about or refused is the caller's rule. It is safe on a hostile value: it
-//! never panics, it stops at [`MAX_DEPTH`], and what it reports is never much
-//! larger than what it was given.
+//! never panics, it stops at [`MAX_DEPTH`], and what it reports is bounded, by
+//! [`MAX_ISSUES`] and [`MAX_TEXT`].
 
 use serde_json::Value;
 

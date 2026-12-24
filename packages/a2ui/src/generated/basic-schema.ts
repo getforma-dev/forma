@@ -120,7 +120,10 @@ export const AND_CALL: Place<'A2UI_BASIC_SCHEMA'> = 127;
 export const OR_CALL: Place<'A2UI_BASIC_SCHEMA'> = 129;
 export const NOT_CALL: Place<'A2UI_BASIC_SCHEMA'> = 130;
 
-/** Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture. */
+/**
+ * Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture.
+ * Look up a name an agent sent only after `Object.hasOwn` finds it here: every object inherits names such as `constructor`.
+ */
 export const BASIC_FUNCTIONS: Readonly<Record<string, readonly [at: Place<'A2UI_BASIC_SCHEMA'>, returns: FunctionDefinition['returnType'], gesture?: 1]>> = {
   required: [REQUIRED_CALL, 'validationResult'],
   regex: [REGEX_CALL, 'validationResult'],

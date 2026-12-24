@@ -135,7 +135,10 @@ export function emitSchema({ nodes, definitions, base, named }, { header, consta
   // An array spread counts as a side effect, so a bundler would keep a table nobody uses. A call marked pure is dropped.
   const [type, open, close] = extend === undefined ? [`'${constant}'`, '[', ']'] : [`'${extend.constant}' | '${constant}'`, `/* @__PURE__ */ ${extend.constant}.concat([`, '])'];
   const facts = functions === undefined ? '' : `
-/** Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture. */
+/**
+ * Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture.
+ * Look up a name an agent sent only after \`Object.hasOwn\` finds it here: every object inherits names such as \`constructor\`.
+ */
 export const ${functions.constant}: Readonly<Record<string, readonly [at: Place<'${constant}'>, returns: FunctionDefinition['returnType'], gesture?: 1]>> = {
 ${functions.entries.map(({ key: called, name, returns, gesture }) => `  ${key(called)}: [${placeName(name)}, ${literal(returns)}${gesture ? ', 1' : ''}],\n`).join('')}};
 `;
