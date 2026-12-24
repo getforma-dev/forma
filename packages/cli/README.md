@@ -311,7 +311,11 @@ verify findings also include a `doc.see` command such as
 
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
-`package.json`. Otherwise run `npm install`.
+`package.json`. Otherwise run `npm install`. No install brings a Forma package
+that `package.json` does not declare: `CLI-003` then prints the line that adds
+it. A shared package or a monorepo root is no app of its own, so run `forma` in
+the app's folder.
+
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
 prints `cd admin && npm ci` at the app root. Forma's build packages and the

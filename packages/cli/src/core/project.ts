@@ -71,24 +71,33 @@ function npmFile(npmDir: string, name: string, cap: number): string | null {
   }
 }
 
+/** The lockfile that npm reads in the app's npm folder; null when forma cannot read it, or it has no entry of the app itself, as npm writes one. */
+export function npmLock(npmDir: string): unknown {
+  const read = (name: string) => parseJson(npmFile(npmDir, name, CARGO_LOCK_CAP) ?? 'null');
+  try {
+    const lock = read('npm-shrinkwrap.json') ?? read('package-lock.json');
+    return lock?.packages?.[''] === undefined ? null : lock;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Whether npm refuses npm ci in the app's npm folder (BB-251): the lockfile
- * that it reads there does not hold a package that package.json declares, at a
- * version in its range. One that forma cannot read, or that has no entry of the
- * app itself, is not known to.
+ * Whether npm refuses npm ci in the app's npm folder (BB-251): its lockfile
+ * does not hold a package that package.json declares, at a version in its
+ * range. One that npmLock does not give is not known to.
  */
 function lockDisagrees(npmDir: string): boolean {
-  const read = (name: string, cap: number) => parseJson(npmFile(npmDir, name, cap) ?? 'null');
+  const lock = npmLock(npmDir);
+  if (lock === null) return false;
   try {
-    const lock = read('npm-shrinkwrap.json', CARGO_LOCK_CAP) ?? read('package-lock.json', CARGO_LOCK_CAP);
-    if (lock?.packages?.[''] === undefined) return false;
-    const pkg = read('package.json', CONFIG_FILE_CAP);
+    const pkg = parseJson(npmFile(npmDir, 'package.json', CONFIG_FILE_CAP) ?? 'null');
     const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name]) => pkg.peerDependenciesMeta?.[name]?.optional !== true);
     // npm installs an app's own peers too, and takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
     return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range)));
   } catch {
-    // Not JSON, or not of npm's shape: npm's own words on it are what helps.
+    // package.json is not JSON, or not of npm's shape: npm's own words on it are what helps.
     return false;
   }
 }

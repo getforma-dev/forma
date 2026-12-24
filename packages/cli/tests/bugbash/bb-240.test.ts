@@ -36,6 +36,7 @@ const CORE_ONLY = JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules
 /** An app with only @getforma/core installed: what npm leaves where it omits dev dependencies. */
 function coreOnly(): string {
   const root = makeStack(tempDir(), { core: '3.2.0' });
+  write(path.join(root, 'admin', 'package.json'), JSON.stringify({ dependencies: { '@getforma/core': '=3.2.0' }, devDependencies: { '@getforma/build': '=3.2.0' } }));
   write(path.join(root, 'admin', 'package-lock.json'), lock(true));
   return root;
 }

@@ -22,6 +22,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   after a package was typed into `package.json` by hand, `CLI-003`, `forma mcp`
   and `forma agents` suggest `npm install`. They suggested `npm ci`, which npm
   refuses there.
+- Where `package.json` does not declare a Forma package that is missing, as in a
+  shared package that has only `@getforma/core`, `CLI-003` says so and gives the
+  line that adds it. Before, it gave an install line that changed nothing, and
+  the same refusal came back.
 - `forma mcp` started from an `npx` or global copy, in an app without the CLI,
   gives the line that installs it and then the line that starts the server.
   Before, `CLI-015` gave only the second, which ran a file that was not there.
