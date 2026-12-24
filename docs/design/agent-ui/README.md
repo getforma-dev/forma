@@ -16,6 +16,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
+| [UPSTREAM.md](UPSTREAM.md) | The runbook for an upstream update: the weekly report, the commands, what needs a person (FORMA-538) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
 Sources. The two standards are vendored, pinned by commit and checksummed, under `spec/vendor/a2ui/` and `spec/vendor/ag-ui/` (FORMA-454); a claim about a standard cites a file there.
@@ -130,7 +131,7 @@ Each decision has its reason and what it costs if it is wrong. A change to one i
 ### AU-1. Standards at the edges, Forma in the middle
 
 - **Decision.** We implement the wire formats ourselves and ship no vendor SDK.
-- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the dependencies of [`@a2ui/lit`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/renderers/lit/package.json) and [`@a2ui/web_core`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/core/web_core/package.json) at the pinned commit).
+- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the dependencies of [`@a2ui/lit`](https://github.com/a2ui-project/a2ui/blob/c2e13e5a6018f0a4305a808212bcfe155e8262e0/typescript/renderers/lit/package.json) and [`@a2ui/web_core`](https://github.com/a2ui-project/a2ui/blob/c2e13e5a6018f0a4305a808212bcfe155e8262e0/typescript/core/web_core/package.json) at the pinned commit).
 - **Cost if wrong.** We maintain our own implementations. The fallback is to host upstream's core behind our surface, which is the stop branch of G3 (FORMA-499).
 
 ### AU-2. Additions travel only in the standards' extension points

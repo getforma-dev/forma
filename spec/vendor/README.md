@@ -22,8 +22,8 @@ Each folder holds:
 2. **Nothing here runs.** The copied files are data: schemas, text and test
    cases. No package manifest is copied, so no tool can install from this folder.
 3. **Nothing here ships.** No npm package or crate includes this folder.
-4. **The pin moves on purpose.** A new commit is a reviewed change to
-   `PROVENANCE.json`, made with the command below.
+4. **The pin moves on purpose.** A new commit is a reviewed change, made with
+   the steps of [`UPSTREAM.md`](../../docs/design/agent-ui/UPSTREAM.md).
 5. **An edit inside a version counts as a new minor version.** Upstream still edits
    its 1.0 schemas after the stable label. When a 1.0 schema changed, or a newer
    version folder appeared, the pin does not move until a decision on the report
@@ -40,14 +40,19 @@ Each folder holds:
 ```sh
 node scripts/agent-ui-vendor.mjs                                 # verify every file, offline
 node scripts/agent-ui-vendor.mjs --write a2ui --from <checkout>  # copy the pinned commit from a local clone
+node scripts/agent-ui-vendor.mjs --write a2ui --from <checkout> --at <commit>  # move the pin, then copy
 node scripts/agent-ui-sync.mjs a2ui                              # what changed on upstream's default branch
+node scripts/agent-ui-sync.mjs a2ui --rehearse                   # and what that would do to us
 node scripts/agent-ui-sync.mjs ag-ui <commit, tag or branch>     # what changed at one reference
 ```
 
 The report lists the schema definitions, conformance cases, texts and bridge
-sources that differ, and ends with the decision rule 5 asks for. A
+sources that differ, and ends with the decision rule 5 asks for. A rehearsal
+puts the fetched files in a copy of this repository, and runs our generators
+and conformance gates there. A
 [weekly workflow](../../.github/workflows/agent-ui-upstream.yml) writes it to one
 open issue for both standards, and adds a comment when the decision changes. A
 comparison that fails is named in the issue and fails the workflow run. The report also compares the upstream packages we
 test against ([`agent-ui-packages.json`](../../scripts/agent-ui-packages.json))
-with npm. Nothing it fetches is installed or run, and it never moves a pin.
+with npm, and the weekly one gives the state of the upstream discussions in
+[`agent-ui-watch.json`](../../scripts/agent-ui-watch.json). Nothing it fetches is installed or run, and it never moves a pin.

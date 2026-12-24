@@ -161,7 +161,7 @@ A producer that ends a run with an interrupt must first send every change that b
 |---|---|---|---|---|
 | User's action | `forwardedProps.a2uiAction.userAction` (U) | Yes, at once | Ignored. The page shows that it is busy | Pressed during a run, or the request fails. The person presses again |
 | Error report | `forwardedProps.forma.a2ui.messages` (F) | No | Waits for the next request | The page reloads, more than 32 are waiting (the first 32 are kept), or it is longer than 4,096 characters: it would grow every request until one gets through |
-| Function call to the agent | same (F) | Yes, when idle | Waits. The binding stays pending | The page reloads. On a timeout the binding becomes `null` (S, `a2ui/docs/a2ui_protocol.md:1631-1633`) |
+| Function call to the agent | same (F) | Yes, when idle | Waits. The binding stays pending | The page reloads. On a timeout the binding becomes `null` (S, `a2ui/docs/a2ui_protocol.md:1637-1639`) |
 | Function response | same (F) | Yes, when the run ends, because the agent is waiting | Waits | The page reloads |
 | Capabilities and catalogs | `forwardedProps.forma.a2ui.a2uiRendererCapabilities` (F) and a `context` entry (U) | No, sent with every request | Not applicable | Never. Built fresh each time |
 | Returned data model | `forwardedProps.forma.a2ui.a2uiRendererDataModel` (F) | No, sent with every request | Edits stay on the page | Never sent if no request follows, or while it is over 1,048,576 bytes or 50,000 JSON values: the server would not take it, and a request that is too large never gets through. The values are counted as `forma-ag-ui` counts them, which refuses a request with more than 100,000 |
@@ -181,10 +181,10 @@ Errors never start a run (F). If they did, an agent that repeats its mistake wou
 
 ### 3.3 Everything else
 
-Upstream has no place for an error, a function message or a data model. A2UI gives the metadata objects their names, `a2uiRendererCapabilities` (`a2ui/docs/a2ui_protocol.md:1655`) and `a2uiRendererDataModel` (`a2ui/docs/a2ui_protocol.md:1667`), and leaves their place to the transport.
+Upstream has no place for an error, a function message or a data model. A2UI gives the metadata objects their names, `a2uiRendererCapabilities` (`a2ui/docs/a2ui_protocol.md:1661`) and `a2uiRendererDataModel` (`a2ui/docs/a2ui_protocol.md:1673`), and leaves their place to the transport.
 AG-UI's request has no metadata field and strips members it does not know (`agui/spec/1.0/schema.json:1604`, `agui/docs/spec/1.0/basic/run-input.mdx:141-145`). Its open field is `forwardedProps` (`agui/docs/spec/1.0/basic/run-input.mdx:122`). So we put all of them there, in one object, under A2UI's own names (4.3).
 
-**Capabilities** count for the request that carries them (F; A2UI asks each binding to say, `a2ui/docs/a2ui_protocol.md:1657`).
+**Capabilities** count for the request that carries them (F; A2UI asks each binding to say, `a2ui/docs/a2ui_protocol.md:1663`).
 
 - `supportedCatalogIds` lists the page's catalogs, preferred first. The server draws with the first one it has. If it has none, or cannot read the capabilities, it refuses the request before the stream opens, with HTTP 422 and the code `A2UI_CATALOG_MISMATCH`.
 - A request with neither capabilities nor a context entry is served with the server's default catalog. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).

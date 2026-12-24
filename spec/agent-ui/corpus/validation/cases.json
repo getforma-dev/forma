@@ -460,9 +460,9 @@
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/other/99","value":0}},
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/100","value":0}}
       ],
-      "forma": [null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "permissive": [null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "strict": [null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/value"}]
+      "forma": [null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "permissive": [null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "strict": [null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}]
     },
     {
       "name": "a child that has not arrived, named 4,096 times and 8,192 times",
@@ -470,8 +470,8 @@
         {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":["c1","c1"]},{"id":"c1","component":"Box","children":["c2","c2"]},{"id":"c2","component":"Box","children":["c3","c3"]},{"id":"c3","component":"Box","children":["c4","c4"]},{"id":"c4","component":"Box","children":["c5","c5"]},{"id":"c5","component":"Box","children":["c6","c6"]},{"id":"c6","component":"Box","children":["c7","c7"]},{"id":"c7","component":"Box","children":["c8","c8"]},{"id":"c8","component":"Box","children":["c9","c9"]},{"id":"c9","component":"Box","children":["c10","c10"]},{"id":"c10","component":"Box","children":["c11","c11"]},{"id":"c11","component":"Box","children":["c12","c12"]}]}},
         {"version":"1.0","createSurface":{"surfaceId":"t","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":["c1","c1"]},{"id":"c1","component":"Box","children":["c2","c2"]},{"id":"c2","component":"Box","children":["c3","c3"]},{"id":"c3","component":"Box","children":["c4","c4"]},{"id":"c4","component":"Box","children":["c5","c5"]},{"id":"c5","component":"Box","children":["c6","c6"]},{"id":"c6","component":"Box","children":["c7","c7"]},{"id":"c7","component":"Box","children":["c8","c8"]},{"id":"c8","component":"Box","children":["c9","c9"]},{"id":"c9","component":"Box","children":["c10","c10"]},{"id":"c10","component":"Box","children":["c11","c11"]},{"id":"c11","component":"Box","children":["c12","c12"]},{"id":"c12","component":"Box","children":["c13","c13"]}]}}
       ],
-      "forma": [null,{"code":"INTEGRITY_ERROR"}],
-      "permissive": [null,{"code":"INTEGRITY_ERROR"}],
+      "forma": [null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
+      "permissive": [null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
       "strict": [{"code":"INTEGRITY_ERROR"},{"code":"INTEGRITY_ERROR"}]
     },
     {
@@ -480,9 +480,9 @@
         {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":{"componentId":"a","path":"/rows"}},{"id":"a","component":"Box","children":{"componentId":"b","path":"/rows"}},{"id":"b","component":"Box","children":{"componentId":"c","path":"/none"}},{"id":"c","component":"Text","text":"c"}],"dataModel":{"rows":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}}},
         {"version":"1.0","createSurface":{"surfaceId":"t","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":{"componentId":"a","path":"/rows"}},{"id":"a","component":"Box","children":{"componentId":"b","path":"/rows"}},{"id":"b","component":"Box","children":{"componentId":"c","path":"/none"}},{"id":"c","component":"Text","text":"c"}],"dataModel":{"rows":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}}}
       ],
-      "forma": [null,{"code":"INTEGRITY_ERROR"}],
-      "permissive": [null,{"code":"INTEGRITY_ERROR"}],
-      "strict": [null,{"code":"INTEGRITY_ERROR"}]
+      "forma": [null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
+      "permissive": [null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
+      "strict": [null,{"code":"RECURSION_LIMIT_EXCEEDED"}]
     },
     {
       "name": "a call of @index in a row, and outside one",
