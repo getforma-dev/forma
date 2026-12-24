@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildChecks } from './agent-ui-codegen/checks.mjs';
 import { generate, outdated, REPOSITORY, SOURCES, write } from './agent-ui-codegen/index.mjs';
 import { firstSentence, readModel, SchemaError } from './agent-ui-codegen/model.mjs';
+import { emitSchema } from './agent-ui-codegen/typescript.mjs';
 
 const INDEX = fileURLToPath(new URL('./agent-ui-codegen/index.mjs', import.meta.url));
 const SCHEMA = 'spec/vendor/ag-ui/upstream/spec/1.0/schema.json';
@@ -190,13 +191,26 @@ test('the table holds each shape once and only what the roots reach', () => {
   assert.throws(() => buildChecks(readModel(schema), ['Tool']), /a union by JSON type has a member that is itself a union/);
 });
 
+test('a property name that an object literal does not keep as written stops the run', () => {
+  const table = name => {
+    const schema = readSchema();
+    Object.defineProperty(schema.$defs.Tool.properties, name, { value: { type: 'string' }, enumerable: true });
+    return emitSchema(buildChecks(readModel(schema), ['Tool']), { header: '', constant: 'TABLE', holds: 'Tools', checkModule: './check.js' });
+  };
+  assert.match(table('note'), /note: \d/);
+  assert.match(table('1.0'), /'1\.0': \d/);
+  assert.throws(() => table('0'), /"0" is a whole number, which would change the order/);
+  assert.throws(() => table('12'), /"12" is a whole number/);
+  assert.throws(() => table('__proto__'), /"__proto__" would set the prototype/);
+});
+
 test('the tables a page loads are split so that capabilities are not paid for by a page that reads events', () => {
   const tables = SOURCES[0].tables.map(table => table.roots);
   assert.deepEqual(tables, [['Event', 'RunAgentInput'], ['AgentCapabilities']]);
   const files = generate();
   assert.doesNotMatch(files.get('packages/ag-ui/src/generated/schema.ts'), /Capabilities/);
-  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES = \d+;/);
-  assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT = \d+;\n(.*\n)*export const RUN_AGENT_INPUT = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES: Place<'AG_UI_CAPABILITIES_SCHEMA'> = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT: Place<'AG_UI_SCHEMA'> = \d+;\n(.*\n)*export const RUN_AGENT_INPUT: Place<'AG_UI_SCHEMA'> = \d+;/);
 });
 
 test('a description is cut to its first sentence, on one line, and cannot close a comment', () => {

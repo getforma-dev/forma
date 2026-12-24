@@ -4,7 +4,8 @@
  *
  * It reports and never decides: whether an unknown property is removed, warned
  * about or refused is the caller's rule. It is safe on a hostile value: it reads
- * own properties only, never follows a prototype key, and stops at MAX_DEPTH.
+ * own properties only, never follows a prototype key, stops at MAX_DEPTH, and
+ * what it reports is never much larger than what it was given.
  *
  * The tables are written by `node scripts/agent-ui-codegen/index.mjs`. A page
  * may also build one at run time, for a catalog of its own.
@@ -57,7 +58,11 @@ export type Role = 'value' | 'child' | 'children' | 'action' | 'checks';
  * | `r` | the part a setting plays, a `Role` |
  * | `w` | the string is a URL, used in this context |
  *
- * A name in `p` or `m` must not be a whole number, because those change the order of an object's keys.
+ * | A table must not | Because |
+ * |---|---|
+ * | name a property in `p` or `m` with a whole number | those change the order of an object's keys, and `q` counts on it |
+ * | name one `__proto__` | an object literal takes it as its prototype |
+ * | lead a node back to itself through `m`, `e` or `u` alone | the value would never be read further |
  */
 export interface SchemaNode {
   readonly t?: JsonType;
@@ -81,8 +86,14 @@ export interface SchemaNode {
   readonly w?: string;
 }
 
-/** A table of nodes. A node names another by its position. */
-export type Schema = readonly SchemaNode[];
+/**
+ * A table of nodes. A node names another by its position. `T` is the table's name, and for one that
+ * starts with another's rows the names of both. No value holds it: it is there for the compiler.
+ */
+export type Schema<T extends string = string> = readonly SchemaNode[] & { readonly table?: T };
+
+/** A position in the table named `T`. Any number is one, but not a place that names another table. */
+export type Place<T extends string = string> = number & { readonly table?: T };
 
 /**
  * What a check found.
@@ -99,8 +110,9 @@ export type Schema = readonly SchemaNode[];
  * | `minItems` | an array that is too short | the fewest items |
  * | `pattern` | a string that does not match, or a property whose name does not | the pattern |
  * | `depth` | a value nested deeper than MAX_DEPTH, which is not read | MAX_DEPTH |
+ * | `limit` | the whole value. There is more to report, and reading stopped. Always the last issue | the most issues |
  */
-export type IssueKind = 'unknown' | 'missing' | 'type' | 'value' | 'variant' | 'conflict' | 'minimum' | 'maximum' | 'minItems' | 'pattern' | 'depth';
+export type IssueKind = 'unknown' | 'missing' | 'type' | 'value' | 'variant' | 'conflict' | 'minimum' | 'maximum' | 'minItems' | 'pattern' | 'depth' | 'limit';
 
 /** One finding: where (a JSON Pointer into the checked value), what, and what was expected there. */
 export interface Issue {
@@ -112,16 +124,32 @@ export interface Issue {
 /** How deep into a value the checker reads. */
 export const MAX_DEPTH = 64;
 
-/** Every way `value` differs from the node at `at`. An empty list means it conforms. */
-export function check(schema: Schema, at: number, value: unknown): Issue[] {
+/** How many issues are reported when the caller does not say. More than a message of ordinary size from a newer peer gives. */
+export const MAX_ISSUES = 10_000;
+
+/** How many characters the paths of all issues hold together. A path holds names the sender chose, so a count of issues is no bound. */
+export const MAX_PATHS = 1_000_000;
+
+/**
+ * Every way `value` differs from the node at `at`. An empty list means it conforms.
+ *
+ * With more than `most` issues, or longer paths than MAX_PATHS, one last issue of
+ * the kind `limit` ends the list, so a caller that passes over some kinds never
+ * takes a list that was cut for a whole one.
+ *
+ * Throws a RangeError when the table has no node at a place: a fault of the table, not of the value.
+ */
+export function check<T extends string>(schema: Schema<T>, at: Place<NoInfer<T>>, value: unknown, most = MAX_ISSUES): Issue[] {
   const issues: Issue[] = [];
   const path: (string | number)[] = [];
+  let room = MAX_PATHS;
+  let full = false;
   const report = (kind: IssueKind, expected?: unknown, key?: string): void => {
-    issues.push({
-      path: (key === undefined ? path : [...path, key]).map(part => '/' + String(part).replace(/~/g, '~0').replace(/\//g, '~1')).join(''),
-      kind,
-      expected,
-    });
+    if (full) return;
+    const pointer = (key === undefined ? path : [...path, key]).map(part => '/' + String(part).replace(/~/g, '~0').replace(/\//g, '~1')).join('');
+    room -= pointer.length;
+    full = issues.length >= most || room < 0;
+    issues.push(full ? { path: '', kind: 'limit', expected: most } : { path: pointer, kind, expected });
   };
   const inside = (key: string | number, at: number, value: unknown): void => {
     path.push(key);
@@ -131,7 +159,7 @@ export function check(schema: Schema, at: number, value: unknown): Issue[] {
   };
   const visit = (at: number, value: unknown): void => {
     const node = schema[at];
-    if (node === undefined) return;
+    if (node === undefined) throw new RangeError('no node ' + at);
     const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
     const is = (wanted: JsonType | undefined): boolean => wanted === type || (wanted === 'integer' && Number.isInteger(value));
 
@@ -164,6 +192,7 @@ export function check(schema: Schema, at: number, value: unknown): Issue[] {
       }
       if (node.o && !node.o.some(has)) report('missing', node.o, node.o[0]);
       for (const name of Object.keys(object)) {
+        if (full) return;
         const known = Object.hasOwn(described, name);
         const child = known ? described[name] : node.a;
         if (!known && node.c) report('unknown', undefined, name);
@@ -183,7 +212,7 @@ export function check(schema: Schema, at: number, value: unknown): Issue[] {
     if (typeof value === 'string' && node.x && !node.x.test(value)) report('pattern', node.x.source);
     if (Array.isArray(value)) {
       if (node.j !== undefined && value.length < node.j) report('minItems', node.j);
-      if (node.i !== undefined) for (let index = 0; index < value.length; index++) inside(index, node.i, value[index]);
+      if (node.i !== undefined) for (let index = 0; index < value.length && !full; index++) inside(index, node.i, value[index]);
     }
   };
   visit(at, value);

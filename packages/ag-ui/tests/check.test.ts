@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { check, MAX_DEPTH, type Schema } from '../../shared/check.js';
+import { check, MAX_DEPTH, MAX_ISSUES, MAX_PATHS, type Schema } from '../../shared/check.js';
 import { AG_UI_SCHEMA, EVENT, RUN_AGENT_INPUT } from '../src/generated/schema.js';
 
 const event = (value: unknown) => check(AG_UI_SCHEMA, EVENT, value);
@@ -107,6 +107,54 @@ describe('a hostile value', () => {
     expect(event([])).toEqual([{ path: '', kind: 'type', expected: 'object' }]);
     expect(event(null)).toEqual([{ path: '', kind: 'type', expected: 'object' }]);
   });
+});
+
+describe('what is reported is bounded', () => {
+  const LIST: Schema = [{ t: 'array', i: 1 }, { p: { id: 2 }, q: 1, c: 1 }, { t: 'string' }, { a: 1 }];
+
+  it('ends with one `limit` when there is more to report than the caller asks for', () => {
+    const three = [{}, { id: 'a' }, { id: 1 }, { id: 'b', more: 1 }];
+    const all = [{ path: '/0/id', kind: 'missing' }, { path: '/2/id', kind: 'type', expected: 'string' }, { path: '/3/more', kind: 'unknown' }];
+    expect(check(LIST, 0, three, 3)).toEqual(all);
+    expect(check(LIST, 0, three, 2)).toEqual([...all.slice(0, 2), { path: '', kind: 'limit', expected: 2 }]);
+    expect(check(LIST, 0, three, 1)).toEqual([all[0], { path: '', kind: 'limit', expected: 1 }]);
+    expect(check(LIST, 0, [{ id: 'a' }], 0)).toEqual([]);
+  });
+
+  it('stops reading there: what comes after is not touched', () => {
+    const list = Object.defineProperty([{}, {}, {}], 2, { get() { throw new Error('read'); } });
+    expect(() => check(LIST, 0, list)).toThrow('read');
+    expect(check(LIST, 0, list, 1).map(issue => issue.kind)).toEqual(['missing', 'limit']);
+    const wide = { id: 'a', x: 1, y: 1, get z(): string { throw new Error('read'); } };
+    expect(check([{ p: { id: 1 }, a: 1 }, { t: 'string' }], 0, wide, 1).map(issue => issue.kind)).toEqual(['type', 'limit']);
+  });
+
+  it('has a default, so that a full event gives no more than that many', () => {
+    const usage = (length: number) => event({ type: 'RUN_FINISHED', threadId: 't', runId: 'r', usage: Array.from({ length }, () => 1) });
+    expect(usage(MAX_ISSUES)).toHaveLength(MAX_ISSUES);
+    expect(usage(MAX_ISSUES).at(-1)?.kind).toBe('type');
+    const issues = usage(500_000);
+    expect(issues).toHaveLength(MAX_ISSUES + 1);
+    expect(issues.at(-1)).toEqual({ path: '', kind: 'limit', expected: MAX_ISSUES });
+  });
+
+  it('counts the text as well: one long name above many faults does not multiply', () => {
+    const name = 'n'.repeat(100_000);
+    const value = (faults: number) => ({ [name]: Object.fromEntries([['id', 'a'], ...Array.from({ length: faults }, (_, index) => [`x${index}`, 0])]) });
+    const text = (issues: ReturnType<typeof check>) => issues.reduce((sum, issue) => sum + issue.path.length, 0);
+    const few = check(LIST, 3, value(5));
+    expect(few.map(issue => issue.path)).toEqual([0, 1, 2, 3, 4].map(index => `/${name}/x${index}`));
+    const many = check(LIST, 3, value(12_500));
+    expect(text(many)).toBeLessThanOrEqual(MAX_PATHS);
+    expect(many.length).toBeGreaterThan(5);
+    expect(many.at(-1)?.kind).toBe('limit');
+  });
+});
+
+it('a place the table has no node for is an error, never a value that conforms', () => {
+  expect(() => check(AG_UI_SCHEMA, -1, 5)).toThrow(RangeError);
+  expect(() => check(AG_UI_SCHEMA, AG_UI_SCHEMA.length, {})).toThrow(RangeError);
+  expect(() => check([{ p: { a: 7 }, c: 1 }], 0, { a: { evil: 1 } })).toThrow('no node 7');
 });
 
 describe('the AG-UI tables', () => {

@@ -62,6 +62,14 @@ export function readSource(source, root = REPOSITORY) {
   return readModel(documents, { ...source.model, enumerations });
 }
 
+/** What a catalog's document says about its functions beside the shape of a call. */
+export function functionsOf(model) {
+  return model.definitions.filter(({ section }) => section === 'functions').map(({ key, name, schema }) => {
+    if (typeof schema.returnType !== 'string') throw new Error(`the function ${key} does not say what it returns`);
+    return { key, name, returns: schema.returnType, gesture: schema.requiresUserActivation === true };
+  });
+}
+
 /** Every generated file as `path -> text`, with paths relative to `root`. */
 export function generate(root = REPOSITORY) {
   const files = new Map();
@@ -72,11 +80,12 @@ export function generate(root = REPOSITORY) {
     const model = readSource(source, root);
 
     for (const { file, ...options } of source.types) files.set(`${source.typescript}/${file}`, emitTypes(model, header, options));
-    for (const { file, constant, roots, holds = standard, extends: base } of source.tables) {
+    for (const { file, constant, roots, holds = standard, extends: base, functions } of source.tables) {
       const extended = source.tables.find(table => table.file === base);
       files.set(`${source.typescript}/${file}`, emitSchema(buildChecks(model, roots, { extend: extended?.roots, marks: source.marks }), {
         header, holds, constant, checkModule: '../../../shared/check.js',
         extend: extended && { constant: extended.constant, module: `./${base.replace(/\.ts$/, '.js')}` },
+        functions: functions && { constant: functions, module: './types.js', entries: functionsOf(model) },
       }));
     }
 
