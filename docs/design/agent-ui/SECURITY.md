@@ -149,6 +149,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Repairs of one surface by the model | 2 | `forma-a2ui` | Chosen | Each repair is a paid model call. Cost is at most three times one call |
 | History kept for one thread | 200 messages; one snapshot and 256 changes per surface | `forma-ag-ui` | Chosen | 256 changes are then folded into a snapshot, so replay cost is bounded |
 | Idle thread, default store | 24 hours | `forma-ag-ui` | Chosen | The default store is memory. An application with a real store sets its own period |
+| Records of page tool calls | 200 | Reader (tool registry) | Chosen | As many as the messages kept for one thread. The arguments are shared with the call, not copied. A call that was dropped while it was asked about comes back with its answer |
 | Diagnostics kept by one run store | 100, one warning for each kind | Reader, engine | Chosen | A hostile stream cannot grow the log |
 | Events kept by the inspector | 1,000 | Inspector, development only | Chosen | A ring. Absent from production builds |
 | `forma.input.dropped` | One event a request, 32 names, names only | `forma-ag-ui` | Chosen | Tells a developer what was dropped without echoing the values |
@@ -225,7 +226,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-5 | FORMA-532 | `fuzz/fuzz_targets/`: SSE framing, JSON Pointer, JSON Patch, the message processor, the expression evaluator, the request extractor. No input panics or passes a cap |
 | AS-6 | FORMA-478 | upstream `functions.yaml` > `test_evaluate_function_open_url_disallowed_scheme`, `actions.yaml` > `test_action_function_call_open_url_without_user_activation_denied`; then `packages/a2ui/tests/functions/open-url.test.ts` > "openUrl refuses %s"; "openUrl opens nothing when the application's onOpenUrl says no" |
 | AS-6 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "Image, Video and AudioPlayer leave the address absent for %s" |
-| AS-7 | FORMA-518 | `packages/ag-ui/tests/tools/consent.test.ts` > "a tool with side effects does not run until the consent callback answers yes"; "only application code can grant a remembered scope"; "state or text from the stream cannot mark a call approved" |
+| AS-7 | FORMA-518 | `packages/ag-ui/tests/tools/consent.test.ts` > "a tool with side effects does not run until the consent callback answers yes"; "only application code can grant a remembered scope"; "state or text from the stream cannot mark a call approved"; "nobody can change the arguments while the question is open"; "a call that changed since is asked about again, and the first answer no longer counts"; "no answer: the call waits, the next request says no for good, and a late yes runs nothing"; "holds 200 calls, and one that was dropped while it was asked about comes back with its answer" |
 | AS-7 | FORMA-517 | `crates/forma-ag-ui/tests/interrupts.rs` > "a_resume_for_an_interrupt_this_server_did_not_issue_never_counts_as_an_approval"; "an_approval_is_accepted_once"; "the_server_runs_what_it_stored_not_what_came_back" |
 | AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" |
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" |
