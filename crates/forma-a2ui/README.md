@@ -13,6 +13,56 @@ Before the first release, depend on a commit you name:
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
 ```
 
+## Build a surface, and send only what changed
+
+```rust
+use forma_a2ui::{diff, Difference, Surface};
+use serde_json::json;
+
+let mut surface = Surface::new("orders", &catalogs)?;      // the page's catalogs, the surface's own first
+surface
+    .component("root", "Column", json!({ "children": ["total", "send"] }))?
+    .component("total", "Text", json!({ "text": { "@path": "/total" } }))?
+    .component("send", "Button", json!({
+        "child": "label",
+        "action": { "event": { "name": "send_order", "context": { "order": 7, "note": { "@path": "/note" } } } }
+    }))?
+    .component("label", "Text", json!({ "text": "Send" }))?
+    .data("/total", json!("3 orders"))?;
+let message = surface.paint()?;                            // one createSurface
+
+match diff(&shown, &surface)? {                            // the page has `shown`
+    Difference::Changes(messages) => { /* apply to the surface that is there */ }
+    Difference::FullPaint(message) => { /* replaces it */ }
+}
+```
+
+| | |
+|---|---|
+| A mistake | Found at the line that makes it. `paint` reports what only the whole can show, such as a child that never came |
+| Data | Written where it changed. A member of an object that did not change is not sent again, because a person may have typed into it |
+| A row more | With rows as components, the list of ids and the new row. With rows in the data, one write at the end of a list, and in the middle the rows after it too |
+| A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page |
+
+## Take what a person did
+
+```rust
+use forma_a2ui::{decode_action, IssuedActions};
+
+issued.issue(&surface);                                    // kept with the thread, after each surface that is sent
+
+let action = decode_action(&user_action, &issued, &catalogs)?;
+if action.name == "send_order" {
+    issued.take_once(&action)?;                            // where a retry must not run it twice
+    let order: Order = serde_json::from_value(Value::Object(action.context))?;
+}
+```
+
+`IssuedActions` is plain data. Only what a surface of this thread offers now is taken, with the context it was offered
+with. What the server wrote out comes back as the server wrote it. **What it bound is user input**, and whether this
+person may do it is for the application to decide. `read_data_model` reads the data a page returns, for surfaces built with
+`send_data_model` and no others.
+
 ## Check a message before it is sent
 
 ```rust

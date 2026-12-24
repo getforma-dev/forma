@@ -9,5 +9,9 @@
 - `check_message`, `check_component` and `check_call`: every reason a page would refuse a message, with the standard's code, a JSON Pointer and the component id. `references`, `nested_calls` and `read_older_keys` beside them.
 - The generated check table is `forma_a2ui::table`.
 - `Validator`: holds each surface of a page and checks every message against it before it is sent, with `ValidationConfig` and `complete` for the end of a run. `refusal_of` makes one report of several problems.
+- `Surface`: components with their actions, and data, checked while they are added and written as one `createSurface`.
+- `diff`: the least that takes a page from one surface to the next, or a full paint. Its messages are applied to the old surface before it gives them back.
+- `IssuedActions`, `decode_action` and `take_once`: only an action that a surface of this thread offers now is taken, with the context it was offered with, and held to what the catalog declares in `dev_getforma_actions`.
+- `read_message` reads any message of a page, and `read_data_model` the data it returns, up to 1,048,576 bytes and only for a surface that was created to return it.
 - A reserved key and a malformed binding are also refused in a component's plain data, as in the browser.
-- The conformance harness for the validator's side: 369 of upstream's cases pass, and the pending list names the rest.
+- The conformance harness for the validator's side: 388 of upstream's cases pass, and the pending list names the rest.

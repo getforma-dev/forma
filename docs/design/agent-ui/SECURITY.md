@@ -137,7 +137,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Operations in one patch | 1,000 | Reader | Chosen | The largest measured change has 2. Past 1,000 a snapshot is cheaper |
 | Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader | Chosen | Stops `copy` doubling (A7). At about ten bytes a value it is one event's worth. The operations of one patch may copy, move and compare ten times as many, because a `copy` over the last one takes time and no room |
 | Metadata keys gathered on one message or tool call | 1,000 | Reader | Chosen | Each event that carries metadata copies what its item has so far, so without a cap one large event makes every small one after it slow. The standard's own streams gather a few keys |
-| Messages in one surface activity | 200 | Bridge | Bridge contract | Past it the page asks for a full paint, which starts a new log ([BRIDGE.md](BRIDGE.md) 2.4) |
+| Messages in one surface activity | 200 | Bridge, `forma-a2ui` | Bridge contract | Past it the page asks for a full paint, which starts a new log ([BRIDGE.md](BRIDGE.md) 2.4). A change that needs more is sent as a full paint |
 | JSON depth outside A2UI: state, patch values, request body | 64 | Reader, `forma-ag-ui` | Chosen | Holds an A2UI payload of depth 50 and its envelope. forma-ir uses 64 too |
 | Request body | 2,097,152 bytes | `forma-ag-ui` | Measured, Axum's default | 870 times the largest measured request. Holds the 42,686-byte Basic Catalog 49 times |
 | Time for the request body | 30 s | `forma-ag-ui` | Chosen | The largest body at under 1 Mbit/s. A client that sends nothing holds a connection no longer |
@@ -146,6 +146,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Messages read from a request | The last 200 | `forma-ag-ui` | Chosen | A standard client sends the whole conversation, and history comes from the server's store (AS-4). Older messages are skipped, not refused, so a long thread keeps working. The body cap bounds the parse |
 | Returned data model, all surfaces | 1,048,576 bytes, depth 50 | `forma-a2ui` | Chosen, upstream | It was sent in events no larger than this |
 | Error reports waiting on the page | 32 | Bridge | Bridge contract | The first 32 are kept |
+| Presses that a thread remembers as taken | 256, and 64 bytes for a timestamp | `forma-a2ui` | Chosen | Only for actions the application lets run once. The oldest is forgotten. Sending it again is then a new press, which a page can always make |
 | Requests for one owner | 60 a minute | `forma-ag-ui` | Chosen | One a second, sustained, is more than a person does |
 | Runs open at once | 4 for one owner, 1 for one thread | `forma-ag-ui` | Chosen | The standard has no channel during a run, so two runs on a thread would race. Four allows a few tabs |
 | Events waiting to be sent | 64, then the run is cancelled after 30 s | `forma-ag-ui` | Chosen | A page that stops reading slows the producer instead of filling memory |
@@ -237,7 +238,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" |
 | AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" |
-| AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused" |
+| AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused"; "only_what_a_surface_offers_now_counts"; "a_press_counts_once_where_the_application_says_so" |
 | AS-11 | FORMA-534 | `packages/a2ui/e2e/exfiltration.spec.ts` > "a surface with image, video and audio addresses on another origin sends no request there" |
 | AS-11 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "an address whose origin is not on the host's list is left absent" |
 | AS-12 | FORMA-486 | upstream `adapter_conformance.yaml` > `v10_theme_dropped_in_permissive_mode_renders_like_none`; then `packages/a2ui/tests/renderer/frame.test.ts` > "every node of a surface, a Modal included, is inside the host's labelled frame" |
@@ -248,7 +249,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-14 | FORMA-466 | `crates/forma-ag-ui/tests/backpressure.rs` > "a_reader_that_stops_reading_is_cancelled_and_memory_stays_bounded" |
 | AS-15 | FORMA-479 | `packages/a2ui/tests/engine/send-data-model.test.ts` > "a request carries a data model only for a surface created with sendDataModel, and only that surface's" |
 | AS-15 | FORMA-514 | `crates/forma-a2ui/tests/agent_kit.rs` > "model_output_cannot_turn_on_send_data_model" |
-| AS-15 | FORMA-479 | `crates/forma-a2ui/tests/returned_data_model.rs` > "a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused" |
+| AS-15 | FORMA-483 | `crates/forma-a2ui/tests/returned_data_model.rs` > "a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused" |
 | AS-16 | FORMA-526 | `scripts/agent-ui-fixtures.test.mjs` > "every committed recording passes the synthetic-data check" |
 | AS-16 | FORMA-525 | `packages/a2ui/tests/inspector/production.test.ts` > "a production build of an app that imports the inspector holds none of it" |
 | AS-16 | FORMA-519 | `crates/forma-ag-ui/tests/audit.rs` > "the_default_record_holds_no_message_text" (a marked string) |
