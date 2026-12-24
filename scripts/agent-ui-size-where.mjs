@@ -38,7 +38,7 @@ export const ROWS = [
   ['a2ui basic: display set', /^a2ui:src\/basic\/(simple\/)?(Text|Image|Icon|Divider|Video|AudioPlayer|icons|rich-text)\./],
   ['a2ui basic: layout set', /^a2ui:src\/basic\/(simple\/)?(Row|Column|List|Card|Tabs|Modal)\./],
   ['a2ui basic: choice inputs', /^a2ui:src\/basic\/(simple\/)?(Button|CheckBox|ChoicePicker|Slider)\./],
-  ['a2ui basic: text inputs', /^a2ui:src\/basic\/(simple\/)?(TextField|DateTimeInput)\./],
+  ['a2ui basic: text inputs', /^a2ui:src\/basic\/(simple\/)?(TextField|DateTimeInput|typed-values|text-values|date-time-values)\./],
   ['a2ui/ag-ui: the bridge', /^a2ui:(src\/bridge\/(index|carriage|repaint)\.ts|\.\.\/shared\/json\.ts)$/],
   ['what joins the chunks of a package', /:(\(joins\)|src\/(index|engine|basic|ag-ui)\.ts)$/],
 ];

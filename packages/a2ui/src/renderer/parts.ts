@@ -22,7 +22,7 @@ export interface Gesture<P, Written, Raised extends string> {
   raise(name: Raised): void;
 }
 /** What a view's file exports as `on`. */
-export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 
 /** A component's place in the table, and what may be around it. Without `impl` it is checked, and drawn as the fallback. */
 export interface Placed {

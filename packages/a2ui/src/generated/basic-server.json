@@ -45,16 +45,10 @@
     }
   },
   "TextField": {
+    "state": {
+      "stage": ""
+    },
     "derive": {
-      "type": {
-        "when": "variant",
-        "cases": {
-          "shortText": "text",
-          "longText": "text",
-          "number": "text",
-          "obscured": "password"
-        }
-      },
       "multiline": {
         "when": "variant",
         "cases": {
@@ -63,6 +57,36 @@
           "number": false,
           "obscured": false
         }
+      },
+      "secret": {
+        "when": "variant",
+        "cases": {
+          "shortText": false,
+          "longText": false,
+          "number": false,
+          "obscured": true
+        }
+      },
+      "keyboard": {
+        "when": "variant",
+        "cases": {
+          "shortText": "text",
+          "longText": "text",
+          "number": "decimal",
+          "obscured": "text"
+        }
+      },
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
       }
     }
   },
@@ -97,6 +121,10 @@
     }
   },
   "DateTimeInput": {
+    "state": {
+      "stage": "",
+      "form": ""
+    },
     "derive": {
       "type": {
         "when": "enableDate",
@@ -124,6 +152,18 @@
         "inPage": ""
       },
       "latest": {
+        "inPage": ""
+      },
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
         "inPage": ""
       }
     }

@@ -165,16 +165,34 @@ export interface TextFieldProps {
   /** The type of input field to display. */
   variant: 'longText' | 'number' | 'shortText' | 'obscured';
   weight?: number;
-  /** Worked out from the others. */
-  type: 'text' | 'password';
+  /** State of the page. */
+  stage: string;
   /** Worked out from the others. */
   multiline: boolean;
+  /** Worked out from the others. */
+  secret: boolean;
+  /** Worked out from the others. */
+  keyboard: 'text' | 'decimal';
+  /** Worked out from the others. */
+  wrong: boolean;
+  /** Worked out from the others. */
+  problem: string;
+  /** Worked out from the others. */
+  advice: string;
+  /** Worked out from the others. */
+  quiet: string;
   invalid: boolean;
   error: string;
   hint: string;
   domId: string;
 }
-export type TextFieldHandlers = Handlers<TextFieldProps, { label: string; value: string; placeholder: string }, never>;
+export type TextFieldHandlers = Handlers<TextFieldProps, { label: string; value: string; placeholder: string; stage: string }, never>;
+export interface TextFieldDerive {
+  wrong: (props: TextFieldProps) => boolean;
+  problem: (props: TextFieldProps) => string;
+  advice: (props: TextFieldProps) => string;
+  quiet: (props: TextFieldProps) => string;
+}
 
 export interface CheckBoxProps {
   /** The text to display next to the checkbox. */
@@ -256,6 +274,10 @@ export interface DateTimeInputProps {
   /** The text label for the input field. */
   label?: string;
   weight?: number;
+  /** State of the page. */
+  stage: string;
+  /** State of the page. */
+  form: string;
   /** Worked out from the others. */
   type: 'datetime-local' | 'date' | 'time';
   /** Worked out from the others. */
@@ -264,14 +286,26 @@ export interface DateTimeInputProps {
   earliest: string;
   /** Worked out from the others. */
   latest: string;
+  /** Worked out from the others. */
+  wrong: boolean;
+  /** Worked out from the others. */
+  problem: string;
+  /** Worked out from the others. */
+  advice: string;
+  /** Worked out from the others. */
+  quiet: string;
   invalid: boolean;
   error: string;
   hint: string;
   domId: string;
 }
-export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string }, never>;
+export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string; stage: string; form: string }, never>;
 export interface DateTimeInputDerive {
   shown: (props: DateTimeInputProps) => string;
   earliest: (props: DateTimeInputProps) => string;
   latest: (props: DateTimeInputProps) => string;
+  wrong: (props: DateTimeInputProps) => boolean;
+  problem: (props: DateTimeInputProps) => string;
+  advice: (props: DateTimeInputProps) => string;
+  quiet: (props: DateTimeInputProps) => string;
 }

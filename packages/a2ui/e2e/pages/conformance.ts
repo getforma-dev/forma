@@ -13,7 +13,17 @@ export interface Setup {
   documents: unknown[];
   rules: Rules | undefined;
 }
-export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number };
+export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number; control?: Control };
+
+/** What an input says to the person who uses it. */
+export interface Control {
+  /** What is entered or picked, in the form that the standard gives the component's `value`. Absent for a component that takes no input. */
+  value?: unknown;
+  isValid: boolean;
+  /** The sentences of `.a2ui-error` and of `.a2ui-hint` that hold something. */
+  errors: string[];
+  hints: string[];
+}
 
 /** What there is after a step, and what happened in it. */
 export interface Outcome {
@@ -38,7 +48,25 @@ export interface Outcome {
 
 type Instances = ReturnType<SurfaceView['instances']>;
 const everyInstance = (instances: Instances): Instances => instances.flatMap(instance => [instance, ...[...instance.positions.values()].flatMap(position => everyInstance(position()))]);
-const outline = ({ element, children, ...node }: ViewNode): Outline => ({ ...node, ...(element && { elements: element.childElementCount }), ...(children && { children: children.map(outline) }) });
+const outline = ({ element, children, ...node }: ViewNode): Outline => ({ ...node, ...(element && { elements: element.childElementCount, control: controlOf(element, node.type) }), ...(children && { children: children.map(outline) }) });
+
+/** Reads the page and not the data: a control that shows something else than the data holds must fail. */
+function controlOf(element: Element, type = ''): Control {
+  // Its own markup, without the components inside it.
+  const find = (selector: string): Element[] => [element, ...element.querySelectorAll(selector)].filter(each => each.matches(selector) && each.closest('[data-a2ui-id]') === element);
+  const texts = (selector: string): string[] => find(selector).map(({ textContent }) => textContent).filter(text => text !== '');
+  const field = (find('input, textarea') as HTMLInputElement[])[0];
+  const values: Record<string, () => unknown> = {
+    TextField: () => field?.value,
+    CheckBox: () => field?.checked,
+    ChoicePicker: () => (find('input[data-key]') as HTMLInputElement[]).filter(({ checked }) => checked).map(({ dataset }) => dataset.key),
+    Slider: () => field?.valueAsNumber,
+    // A browser leaves out seconds that are zero.
+    DateTimeInput: () => field?.value.replace(/T\d\d:\d\d$/, '$&:00'),
+  };
+  const value = values[type]?.();
+  return { ...(value !== undefined && { value }), isValid: find('[aria-invalid=true]').length === 0, errors: texts('.a2ui-error'), hints: texts('.a2ui-hint') };
+}
 
 /** The element at an address such as `root/children/0`. */
 function elementAt(tree: ViewNode | undefined, address: string): Element | undefined {
@@ -79,6 +107,7 @@ function start({ basic, documents, rules }: Setup) {
     },
     send: (messages: unknown): void => processor.processMessages(messages),
     unmount: (): void => drawn.dispose(),
+    typeOf: (surfaceId: string, id: string): string | undefined => processor.surface(surfaceId)?.component(id).type(),
     outcome(surfaceId: string): Outcome {
       const tree = treeOf(surfaceId);
       return {
