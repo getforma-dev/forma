@@ -1,0 +1,53 @@
+// JSON values: reading, copying, comparing and measuring them. Keys are always read as own keys.
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The own member `key` of an object, or undefined. */
+export function own<T>(object: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(object, key) ? object[key] : undefined;
+}
+
+/** Whether a name could reach an object's prototype. No path, data key, component id or surface id may be one (AS-18). */
+export function isPrototypeKey(name: string): boolean {
+  return name === '__proto__' || name === 'constructor' || name === 'prototype';
+}
+
+/** A deep copy. A key named `__proto__` stays an ordinary key, and a member that is undefined is left out. */
+export function copyJson(value: unknown): Json {
+  if (Array.isArray(value)) return value.map(copyJson);
+  if (isObject(value)) {
+    return Object.fromEntries(Object.entries(value).flatMap(([key, member]) => (member === undefined ? [] : [[key, copyJson(member)]])));
+  }
+  return value as Json;
+}
+
+/** Deep equality. The order of an object's keys does not matter. */
+export function jsonEquals(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    // A list written past its end has empty slots, which every() would pass over.
+    for (let index = 0; index < a.length; index += 1) if (!jsonEquals(a[index], b[index])) return false;
+    return true;
+  }
+  if (!isObject(a) || !isObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && jsonEquals(a[key], b[key]));
+}
+
+/** Whether `value` holds anything more than `levels` levels below itself. It stops there, so a value of any depth is safe to measure. */
+export function nestsDeeper(value: unknown, levels: number): boolean {
+  if (levels < 0) return true;
+  if (value === null || typeof value !== 'object') return false;
+  return Object.values(value).some(member => nestsDeeper(member, levels - 1));
+}
+
+/** Whether an object at any level has a prototype key. */
+export function hasPrototypeKey(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  return Object.entries(value).some(([key, member]) => isPrototypeKey(key) || hasPrototypeKey(member));
+}

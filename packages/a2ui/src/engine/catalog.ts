@@ -1,0 +1,54 @@
+// What a page can draw and call: the components and functions of one catalog, each with the table that checks it.
+import type { Schema } from '../../../shared/check.js';
+import type { FunctionDefinition, Metadata } from '../generated/types.js';
+import type { Json } from './json.js';
+import type { Environment } from './surface.js';
+
+/** One catalog a page is built with. Nothing changes it after it is made. `I` is what the renderer draws a component with. */
+export interface Catalog<I = unknown> {
+  /** An address that carries the catalog's version. */
+  readonly id: string;
+  readonly protocolVersion: '1.0';
+  readonly components: Readonly<Record<string, ComponentEntry<I>>>;
+  readonly functions: Readonly<Record<string, FunctionEntry>>;
+  readonly metadata?: Metadata;
+}
+
+export interface ComponentEntry<I = unknown> {
+  readonly table: ComponentTable;
+  /** Absent in a catalog that only checks. */
+  readonly impl?: I;
+  readonly metadata?: Metadata;
+}
+
+/** A place in a table of `packages/shared/check.ts`, and which components may be around this one. */
+export interface ComponentTable {
+  readonly schema: Schema;
+  readonly at: number;
+  readonly allowedParents?: readonly string[];
+  readonly allowedChildren?: readonly string[];
+}
+
+/** The place of the whole call, with its `@call`, `catalogId` and `args`. */
+export interface FunctionTable {
+  readonly schema: Schema;
+  readonly at: number;
+}
+
+export interface FunctionEntry {
+  readonly returnType: FunctionDefinition['returnType'];
+  readonly table: FunctionTable;
+  /** Absent means `rendererOnly`. */
+  readonly allowedCallers?: FunctionDefinition['allowedCallers'];
+  readonly requiresUserActivation?: boolean;
+  /** Absent in a function this page only knows the shape of. Runs synchronously and returns a value. */
+  readonly execute?: (args: Readonly<Record<string, unknown>>, context: FunctionContext) => unknown;
+}
+
+/** What a running function may reach. */
+export interface FunctionContext extends Environment {
+  /** Reads are tracked like any other read of the binding. A write outside an action fails. */
+  readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
+  /** The value of one part of a template: a literal, a `@path` or a `@call`, in this call's scope and catalog. */
+  resolve(part: unknown): unknown;
+}
