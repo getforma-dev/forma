@@ -754,13 +754,8 @@ fn the_older_keys_are_read_where_the_catalog_has_no_such_property() {
 fn a_check_ends_soon_whatever_the_catalog_and_the_message_ask() {
     let start = Instant::now();
     let refused = |schema: &Value, more: &Value, value: &Value| {
-        let mut document = json!({ "protocolVersion": "1.0", "catalogId": "own", "$defs": more, "components": { "Box": {
+        let document = json!({ "protocolVersion": "1.0", "catalogId": "own", "$defs": more, "components": { "Box": {
             "type": "object", "properties": { "component": { "const": "Box" }, "value": schema } } } });
-        let mut own = Vec::new();
-        for (name, _) in document["components"].as_object().expect("components") {
-            own.push(json!({ "$ref": format!("#/components/{name}") }));
-        }
-        document["$defs"]["anyComponent"] = json!({ "oneOf": own });
         let problems = load(&document).check_component(&boxed(value));
         let codes: Vec<_> = problems.iter().map(|problem| &problem.code).collect();
         assert!(

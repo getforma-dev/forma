@@ -47,8 +47,11 @@ const BASIC_FUNCTIONS: [&str; 14] = [
     "required",
 ];
 
+/// Whether a path in the document is where a cause shows.
+type Pins = fn(&str) -> bool;
+
 /// Upstream's wording for an error, and the place in the document that pins the same cause here.
-const CAUSES: [(&str, fn(&str) -> bool); 4] = [
+const CAUSES: [(&str, Pins); 4] = [
     (
         "catalog_id must be provided or exist in catalog schema",
         |path| path == "/catalogId",

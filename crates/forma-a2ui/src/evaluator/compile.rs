@@ -269,9 +269,9 @@ impl Compiler {
                 let pattern = RegexBuilder::new(text(value, at)?)
                     .size_limit(MAX_PATTERN_BYTES)
                     .build();
-                // The engine keeps no state to go back to, so it has no look-around and no back-reference.
+                // The engine never goes back in the text, so there is nothing it could do these with.
                 node.pattern = Some(pattern.map_err(|_| {
-                    CatalogError::new(at, "is not a pattern that can run in linear time")
+                    CatalogError::new(at, "is not a pattern this loader can run: it has no look-around, back-reference or \\p class, and a size limit")
                 })?);
             }
             "format" => {

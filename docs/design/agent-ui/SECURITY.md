@@ -124,6 +124,8 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Events in one response | 10,000 | Reader | Chosen | The measured run has 8 and upstream's largest scaling case feeds 4,000 messages. Text sent one token an event reaches it near 10,000 tokens |
 | Silence, and whole response | 30 s, 300 s | Reader | Chosen | Our producer sends a keep-alive comment every 15 s, so 30 s is two missed. An interrupt ends its run, so no run waits for a person |
 | Nesting depth: components, data model values, JSON in a message | 50 | Engine, `forma-a2ui` | Upstream | `a2ui_protocol.md` (`RECURSION_LIMIT_EXCEEDED`); `validator_v1_0.yaml` passes 50 and refuses 51 |
+| A catalog document | 10,000 schemas, 64 levels deep, 16 schemas in place on one value, 256 KiB for one compiled pattern | `forma-a2ui` | Chosen | Read once, at load. The Basic Catalog has 228 schemas. The third number is what finds a schema that refers to itself |
+| Work for one check against a catalog | 2,000,000 steps, 200 schemas open inside each other, the first 100 problems | `forma-a2ui` | Chosen | A few nested unions can ask for 4^40 visits. 1.6 MB of components takes 405,000 steps. Past the cap the message is refused with `RECURSION_LIMIT_EXCEEDED` |
 | Expression nesting | 100 | Engine | Upstream | The same passage; `expressions.yaml` passes 100 and refuses 101 |
 | Expression text and parts | 10,000 characters, 1,000 parts | Engine | Upstream | `conformance_harness_implementation_guide.md`, expression parsers |
 | `regex` pattern and value | 256 and 4,096 code points | Engine | Upstream | `a2ui_protocol.md`, "`regex` safety check" |

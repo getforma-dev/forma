@@ -449,11 +449,12 @@ fn a_document_made_to_hurt_is_refused_and_soon() {
         "(?!Surface$)",
         "(",
         "((a{1000}){1000}){1000}",
+        r"^\p{L}$",
     ] {
         refused(
             &tone(json!({ "pattern": pattern })),
             "/$defs/Tone/pattern",
-            "linear time",
+            "not a pattern",
         );
     }
     assert!(

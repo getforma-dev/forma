@@ -125,7 +125,7 @@
       "cases": 79,
       "unlabelled": "1.0",
       "rules": "strict",
-      "reading": "On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.",
+      "reading": "On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.",
       "sides": {
         "engine": {
           "owner": "FORMA-477",
