@@ -47,7 +47,7 @@ import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { capKeepEnd, checkAgain, isInsideRel, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
+import { hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -151,10 +151,14 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   if (project.mode !== 'stack' || existsSync(bin)) return undefined;
   // One that the app declares comes with its other packages, as forma agents has it.
   const declared = declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === '@getforma/cli') !== false;
-  const install = declared ? npmInstallVerb(project.npmDir) : `i -D -E @getforma/cli@${cliVersion}`;
+  // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
+  const hoisted = hoistedNext(project.npmDir);
+  if (hoisted?.length === 0) return [];
+  const dev = includeDev(project.npmDir);
+  const install = declared ? (hoisted?.[0] ?? `${npmInstallVerb(project.npmDir)}${dev}`) : `i -D -E @getforma/cli@${cliVersion}${hoisted === null ? '' : ' --no-workspaces'}${dev}`;
   // From outside the root (a linked admin/), as from the root itself: no folder's name stands in the line.
   const launch = path.relative(isInsideRel(path.relative(project.root, from)) ? from : project.root, bin).split(path.sep).join('/');
-  return [npmLine(project, cwd, `${install}${includeDev(project.npmDir)}`), `node ${launch} mcp`];
+  return [npmLine(project, cwd, install), `node ${launch} mcp`];
 }
 
 /**

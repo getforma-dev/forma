@@ -5,11 +5,11 @@
 // second starts the server, each written for the folder it is printed in.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODES } from '../../src/core/codes.js';
-import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
+import { install, makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 import { forma } from '../scaffold-app.js';
 import { installCli } from './r3-fixtures.js';
 import { CLI } from './r3-verify-app.js';
@@ -61,6 +61,38 @@ describe('BB-241: CLI-015 in an app without the CLI', () => {
   it('where npm leaves out dev dependencies, the install includes them (BB-240)', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     expect((await refused(makeStack(tempDir())))[0]).toBe(`npm --prefix admin ${INSTALL} --include=dev`);
+  });
+
+  describe('in an npm workspace that hoists Forma above admin/', () => {
+    /** The app as a workspace root whose member is admin/, installed from the root; admin/package.json declares `more` too. */
+    function hoisted(more: object): string {
+      const root = makeStack(tempDir(), {});
+      write(path.join(root, 'package.json'), JSON.stringify({ private: true, workspaces: ['admin'] }));
+      write(path.join(root, 'admin', 'package.json'), JSON.stringify({ name: 'web-admin', dependencies: { '@getforma/core': '=3.2.0' }, ...more }));
+      install(root, { core: '3.2.0', build: '3.2.0', compiler: '3.2.0' });
+      return root;
+    }
+
+    it('the install puts the CLI in admin/, so the second line runs', async () => {
+      const root = hoisted({ devDependencies: { '@getforma/cli': CLI } });
+      const admin = path.join(root, 'admin');
+      expect((await refused(root))[0]).toBe('npm --prefix admin install --no-workspaces');
+      const next = await refused(admin);
+      expect(next).toEqual(['npm install --no-workspaces', 'node node_modules/@getforma/cli/bin/forma.js mcp']);
+      vi.stubEnv('NODE_ENV', 'production');
+      expect((await refused(admin))[0]).toBe('npm install --no-workspaces --include=dev');
+    });
+
+    it('a CLI that admin/package.json does not declare is added there', async () => {
+      expect((await refused(path.join(hoisted({}), 'admin')))[0]).toBe(`npm ${INSTALL} --no-workspaces`);
+    });
+
+    it('where admin/ needs another package of the workspace, no line can: none is given (BB-195)', async () => {
+      const root = hoisted({ devDependencies: { '@getforma/cli': CLI, shared: '1.0.0' } });
+      write(path.join(root, 'shared', 'package.json'), '{"name":"shared","version":"1.0.0"}');
+      symlinkSync(path.join(root, 'shared'), path.join(root, 'node_modules', 'shared'), 'junction');
+      expect(await refused(path.join(root, 'admin'))).toEqual([]);
+    });
   });
 
   it('guard: one line, as before, in an app that has the CLI, in a TypeScript-only app and in none', async () => {
