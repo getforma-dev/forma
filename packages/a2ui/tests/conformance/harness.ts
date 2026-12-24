@@ -5,8 +5,8 @@ import { DRIVERS, type Driver } from './drivers/index.js';
 import { CHECK_RESULTS } from './expectations.js';
 import { isFields, type Case, type Suite } from './suites.js';
 
-/** Long for any case that works: a case that is not built yet may never end. */
-const TIME_LIMIT_MS = 5_000;
+/** Long for any case that works, and for the timing cases, which try again for 15 seconds: a case that is not built yet may never end. */
+const TIME_LIMIT_MS = 30_000;
 
 export interface Run {
   outcomes: Outcomes;

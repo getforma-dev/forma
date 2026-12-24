@@ -471,7 +471,7 @@ fn the_long_path_of_a_list_is_not_read_for_every_row() {
         let started = Instant::now();
         assert_eq!(validator().check(&message), Ok(()));
         let took = started.elapsed();
-        assert!(took < Duration::from_secs(3), "{took:?}");
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 }
 

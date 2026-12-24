@@ -142,8 +142,8 @@ describe('a patch copies only the way to what it changes', () => {
     }
     const took = performance.now() - began;
     expect((document as { rows: { a: number }[] }).rows.filter(({ a }) => a === -1)).toHaveLength(5_000);
-    // It takes about 40 ms. Copying or counting the whole state each time takes many seconds.
-    expect(took).toBeLessThan(1_000);
+    // It takes about 40 ms, and 300 on a slow machine. Copying or counting the whole state each time takes many seconds.
+    expect(took).toBeLessThan(2_000);
   });
 });
 

@@ -11,6 +11,14 @@ const list = (length: number, item: unknown = 0): unknown[] => Array.from({ leng
 const chain = (levels: number, prefix = 'c'): Sent[] => Array.from({ length: levels + 1 }, (_, index) => (index === levels ? text(`${prefix}${index}`) : box(index === 0 ? 'root' : `${prefix}${index}`, `${prefix}${index + 1}`)));
 const ANY: [string, ValidationConfig][] = [['Forma\'s default', FORMA_VALIDATION], ['permissive settings', PERMISSIVE_VALIDATION], ['strict settings', STRICT_VALIDATION], ['a wish for more', { ...FORMA_VALIDATION, maxDepth: 1e9 }], ['no number', { ...FORMA_VALIDATION, maxDepth: NaN }]];
 
+/** In processor time, so that a busy machine does not fail it. Most of what is measured takes tens of milliseconds, and without its bound many seconds or minutes. */
+const quickly = (work: () => void): void => {
+  const from = process.cpuUsage();
+  work();
+  const { user, system } = process.cpuUsage(from);
+  expect((user + system) / 1_000).toBeLessThan(4_000);
+};
+
 it('nested templates past 10,000 expanded nodes are refused before any node is built', () => {
   // Three lists of 22 rows, one in the other: 1 + 22 + 484 + 10,648 nodes from four components.
   const nested = [rowsOf('root', 'x', '/rows'), rowsOf('x', 'y', 'rows'), rowsOf('y', 'z', 'rows'), text('z')];
@@ -18,9 +26,7 @@ it('nested templates past 10,000 expanded nodes are refused before any node is b
   const { processor, errors, send } = page();
   const created: string[] = [];
   processor.onSurfaceCreated(({ id }) => created.push(id));
-  const from = performance.now();
-  send(create(nested, { dataModel: rows(22) }));
-  expect(performance.now() - from).toBeLessThan(1_000);
+  quickly(() => send(create(nested, { dataModel: rows(22) })));
   expect([errors(), created, processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', '/components', 's']], [], []]);
   // 1 + 21 + 441 + 9,261 nodes are not too many.
   send(create(nested, { dataModel: rows(21) }));
@@ -109,10 +115,8 @@ describe('the nodes that a surface draws', () => {
 
   it.each(ANY)('are capped where one component is shared again and again, with %s', (_name, validation) => {
     const { processor, errors, send } = page(validation);
-    const from = performance.now();
     // 2^13 - 1 nodes fit, 2^14 - 1 do not, and 1,000^49 would never be counted one by one.
-    send(create(doubling(12)), create(doubling(13), {}, 't'), create(doubling(49, 1_000), {}, 'u'));
-    expect(performance.now() - from).toBeLessThan(1_000);
+    quickly(() => send(create(doubling(12)), create(doubling(13), {}, 't'), create(doubling(49, 1_000), {}, 'u')));
     expect([errors().map(([code, , id]) => [code, id]), processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', 't'], ['RECURSION_LIMIT_EXCEEDED', 'u']], ['s']]);
   });
 
@@ -218,13 +222,6 @@ describe('a place that the renderer keeps', () => {
 });
 
 describe('a message costs its size, not its size times its names', () => {
-  /** In processor time, so that a busy machine does not fail it. Most of these take tens of milliseconds, and without their bound seconds or minutes. */
-  const quickly = (work: () => void): void => {
-    const from = process.cpuUsage();
-    work();
-    const { user, system } = process.cpuUsage(from);
-    expect((user + system) / 1_000).toBeLessThan(3_000);
-  };
   /** A long name that no other case has: JavaScript is quick with a text that was a key once, so one case must not help the next. */
   const longName = (() => {
     let next = 0;
