@@ -136,6 +136,13 @@ The harness runs every case the profile answers with `run`, pending ones too, an
 A pending case may crash or hang, so run each one with a time limit and count a crash as a failure.
 A list only shrinks. A ticket is done when its key is gone. A case that needs two tickets belongs to the one that is built last.
 
+How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules leave open:
+
+- A pass checks little when all the case expects is that valid input is taken as it was sent. `checksLittle` decides that from the case, not from a list, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
+- A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
+- Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
+- `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
+
 A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 
