@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The bug bash harness (FORMA-395; plan D35): a scripted end-to-end run of every
 // CLI command (and, from step 5.1, every MCP tool) on the packed @getforma/cli
-// tarball, installed as a user would into fresh apps made from the PUBLISHED
-// 3.2.0 packages: create-app@3.2.0's minimal, native-router and dashboard, and
-// a TypeScript-only package. The scenarios are data (scripts/e2e-table.mjs).
+// tarball, installed into fresh apps made from the PUBLISHED 3.2.0 packages:
+// create-app@3.2.0's minimal, native-router and dashboard, and a TypeScript-only
+// package. The scenarios are data (scripts/e2e-table.mjs).
 //
 //   node scripts/e2e.mjs [--apps a,b] [--only <command>] [--keep] [--report <path>] [--guard-only]
 //
@@ -214,10 +214,10 @@ function prepareApp(work, name, tgz, log) {
     // A reused TS-only package gets the current build.ts (verify full runs it).
     writeFileSync(path.join(app.root, 'build.ts'), tsOnlyBuild(tsOnlyPackageName(app)));
   }
-  // The tarball goes in as a user would put it in. This install deliberately
-  // runs without --ignore-scripts, unlike every other install here: it mirrors
-  // a user's `npm install --save-dev <tgz>`, so the package's own install-time
-  // behaviour (it has no scripts today) is part of what the run tests.
+  // This install deliberately runs without --ignore-scripts, unlike every other
+  // install here, so the package's own install-time behaviour (it has no scripts
+  // today) is part of what the run tests. It does not show which packages a user
+  // gets: npm never reads the lock in a .tgz file. user-install.mjs checks that.
   npm(['install', '--save-dev', '--no-audit', '--no-fund', tgz], app.npmDir);
   if (app.spec.fakeCore) fakeCoreVersion(app, app.spec.fakeCore);
   app.root = realpathSync.native(app.root);
