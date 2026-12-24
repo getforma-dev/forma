@@ -195,7 +195,7 @@ plain.describe('a whole conversation with a slow server', () => {
   const root = { id: 'root', component: 'Column', children: ['a', 'b', 'c'], '@metadata': { extensions: { dev_getforma_placeholder: { version: 1, lines: { a: 1, b: 2, c: 1 } } } } };
   plain.beforeEach(async ({ page }) => {
     problems.length = 0;
-    await open(page, 'conversation.ts', problems);
+    await open(page, 'conversation.ts', problems, 'production', "'self'");
     const catalogId = await page.evaluate(() => { conversation.current = conversation.start(); return conversation.basic; });
     create = components => ({ version: '1.0', createSurface: { surfaceId: 's', catalogId, components } });
   });
@@ -256,5 +256,24 @@ plain.describe('a whole conversation with a slow server', () => {
     expect(next.at(-1)).toMatchObject({ status: '', text: 'Good' });
     const again = await run(page, [snapshot({ status: 'building' }), snapshot({ status: 'failed' })], { isQuestion: true });
     expect(again.at(-1)).toMatchObject({ status: FAILED, text: 'Good' });
+  });
+
+  plain('a player that is sent again waits for its address again, in every run', async ({ page }) => {
+    // It never comes, so the player is loading for as long as it has an address.
+    await page.route('**/film', () => {});
+    const data = (path: string, value: unknown): Body => ({ version: '1.0', updateDataModel: { surfaceId: 's', path, value } });
+    const film = create([{ id: 'root', component: 'Column', children: ['film', 'words'] }, { id: 'film', component: 'Video', url: at('/film') }, text('words', at('/words'))]);
+    const [words, address] = [data('/words', 'A film.'), data('/film', '/film')];
+    const told = async (events: Body[]): Promise<string[]> => { await run(page, events); return page.evaluate(() => conversation.current!.players); };
+    const grown = (messageId: string): Body[] => [[film], [film, words], [film, words, address]].map(messages => snapshot({ a2ui_operations: messages }, messageId));
+    const [MISSING, once] = ['absent This video is not available.', ['absent', 'loading']];
+    expect(await told(grown('a'))).toEqual(['', ...once]);
+    // The surface stays on the page, and each run empties it and fills it again.
+    expect(await told(grown('a'))).toEqual(['loading', ...once]);
+    expect(await told(grown('b'))).toEqual(['loading', ...once]);
+    expect(await told([snapshot({ a2ui_operations: [film] }), append(words), append(address)])).toEqual(['loading', ...once]);
+    // A run that does not bring the address says so when it is over, and then it stands until there is one.
+    expect(await told([snapshot({ a2ui_operations: [film] }), append(words)])).toEqual(['loading', 'absent', MISSING]);
+    expect(await told(grown('a'))).toEqual([MISSING, 'loading']);
   });
 });

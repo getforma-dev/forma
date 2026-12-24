@@ -240,6 +240,21 @@ describe('a status', () => {
     expect(bridge.statuses()[0]).toBe(first);
   });
 
+  it('is a new entry when it failed after something else, and the old one when it only failed again', async () => {
+    const [building, failed, bad] = [status({ status: 'building' }), status({ status: 'failed' }), create('s', { components: [{ id: 'root', component: 'Nope' }] })];
+    const isNew = async (first: unknown[], second: unknown[]): Promise<boolean> => {
+      const { run, bridge } = page();
+      await run(first);
+      const earlier = bridge.statuses();
+      await run(second);
+      expect(bridge.statuses()).toEqual([{ messageId: 'a', status: 'failed' }]);
+      return !earlier.includes(bridge.statuses()[0]!);
+    };
+    expect([await isNew([failed], [building, failed]), await isNew([failed], [building]), await isNew([snapshot([bad])], [snapshot([bad])])]).toEqual([true, true, true]);
+    // The README says so beside the filter that goes by it.
+    expect([await isNew([failed], [failed]), await isNew([snapshot([bad])], [append([bad])])]).toEqual([false, false]);
+  });
+
   it('all that are open when a run ends are closed in one step', async () => {
     const { createEffect, createRoot } = await import('@getforma/core');
     const { run, bridge } = page();

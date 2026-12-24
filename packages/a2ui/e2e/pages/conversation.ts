@@ -55,17 +55,22 @@ function start(options: MountOptions = {}) {
   const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots()], fetch: fetch as typeof globalThis.fetch });
 
   const seen: Seen[] = [];
+  /** Of each film and sound: whether it is there, and the sentence that a person reads in its place. */
+  const players: string[] = [];
   const texts = (selector: string): string => [...main.querySelectorAll(selector)].map(({ textContent }) => textContent).join('|');
   const look = (): void => {
     const now = { status: texts('.a2ui-status-text'), room: main.querySelectorAll('.a2ui-status > .a2ui-placeholder').length, parts: main.querySelectorAll('.a2ui-surface-content .a2ui-placeholder').length, notice: texts('.a2ui-surface-notice'), text: texts('.a2ui-surface-content') };
     if (JSON.stringify(now) !== JSON.stringify(seen.at(-1))) seen.push(now);
+    const told = [...main.querySelectorAll('.a2ui-notice > span')].map(each => `${each.closest('[data-state]')?.getAttribute('data-state')} ${each.checkVisibility() ? each.textContent : ''}`.trim()).join('|');
+    if (told !== players.at(-1)) players.push(told);
   };
   let runs = 0;
   return {
-    errors, reports, seen,
+    errors, reports, seen, players,
     async run(next: Slowly): Promise<Seen[]> {
       answer = next;
       seen.length = 0;
+      players.length = 0;
       let isOver = false;
       const watch = (): void => { look(); if (!isOver) requestAnimationFrame(watch); };
       watch();

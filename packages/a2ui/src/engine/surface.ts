@@ -92,7 +92,7 @@ class StoredComponent<I> implements ComponentModel<I> {
   readonly id: string;
   /** Untracked, for the processor. */
   current: ResolvedComponent<I> | undefined;
-  /** How many runs had ended when it became what it is. */
+  /** How many runs had ended when it was last sent. */
   since = 0;
   readonly #whole = cell<ResolvedComponent<I> | undefined>(undefined);
   readonly #from = cell<Catalog<I> | undefined>(undefined);
@@ -126,6 +126,8 @@ class StoredComponent<I> implements ComponentModel<I> {
   }
 
   store({ component, catalog }: ResolvedComponent<I>, runs: number): void {
+    // Also when it is the same: a full paint says all of it again, and brings its data after it.
+    this.since = runs;
     if (catalog === this.current?.catalog && jsonEquals(this.current.component, component)) return;
     // A property that did not change keeps its old value, so its signal is set to what it holds and wakes nobody.
     const members = Object.entries(component).map(([name, value]) => {
@@ -133,7 +135,6 @@ class StoredComponent<I> implements ComponentModel<I> {
       return [name, jsonEquals(before, value) ? before : value];
     });
     this.current = { component: Object.fromEntries(members) as Component, catalog };
-    this.since = runs;
     this.#from.set(catalog);
     this.#whole.set(this.current);
     for (const [name, property] of this.#properties) property.set(this.#sent(name));
@@ -226,8 +227,8 @@ export class SurfaceModel<out I = unknown> {
   }
 
   /**
-   * Tracked: whether a run has ended since this component came, or came as another one. Until then a value that it is
-   * bound to may be on its way.
+   * Tracked: whether a run has ended since this component was last sent. Until then a value that it is bound to may be on
+   * its way. One that is sent again as it was wakes nobody: what was said of it stands until something else changes.
    */
   isSettled(id: string): boolean {
     const model = this.component(id);

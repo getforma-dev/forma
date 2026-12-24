@@ -63,7 +63,7 @@ export interface RenderContext {
   has(name: string): () => boolean;
   /**
    * A tracked getter: whether the property has no value and one may still be on its way, because no run has ended since
-   * the component came. A component that says of something that it is missing waits until this is false.
+   * the component was last sent. A component that says of something that it is missing waits until this is false.
    */
   awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */

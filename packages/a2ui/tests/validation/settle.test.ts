@@ -45,3 +45,16 @@ it('knows whether a run has ended since a component became what it is', () => {
   processor.complete();
   expect([surface.isSettled('late'), seen]).toEqual([true, [false, true, false, true]]);
 });
+
+it('counts a component that is sent again as it was from then on, and leaves the others', () => {
+  const { processor, send } = page();
+  send(create([box('root', 'a', 'b'), text('a'), text('b')]));
+  const surface = processor.surface('s')!;
+  const settled = (): boolean[] => ['a', 'b'].map(id => surface.isSettled(id));
+  for (let run = 0; run < 3; run += 1) {
+    processor.settle();
+    expect(settled()).toEqual([true, true]);
+    send(update(text('a')));
+    expect(settled()).toEqual([false, true]);
+  }
+});
