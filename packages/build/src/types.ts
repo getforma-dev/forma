@@ -283,8 +283,8 @@ export interface BuildResult {
    * Forma's code over N2's `FORMA_CODE_CEILING_GZIP` (28,420 B under the 3.1
    * performance decision; authenticated navigation groups use 40,708 B), all of its JavaScript over its class's (64 KiB for a group, none for a
    * route without an interactive region, 75 KiB, 365 KiB for a canvas). A route that bundles `@getforma/ag-ui` or
-   * `@getforma/a2ui` reports that code as `agentUi`, against 48,000 B of its own that
-   * its JavaScript ceiling grows by. Empty in watch mode,
+   * `@getforma/a2ui` reports that code as `agentUi`, against 48,000 B of its own;
+   * its JavaScript ceiling grows by the bytes measured, up to that. Empty in watch mode,
    * whose unminified bytes are not what a route ships. The same objects as
    * `sizeReport.routes`.
    */

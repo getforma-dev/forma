@@ -50,9 +50,11 @@
  * The agent UI packages, `@getforma/ag-ui` and `@getforma/a2ui`, are Forma's code
  * too, held to an allowance of their own (FORMA-459): 48,000 B on a route that
  * bundles either, reported as `agentUi` beside `forma`. Such a route still has
- * 28,420 B for core and the router, and its JavaScript ceiling grows by the same
- * 48,000 B. The fields are present only on a route that bundles one of the two, so
- * every other route is measured and reported as if they did not exist.
+ * 28,420 B for core and the router, and its JavaScript ceiling grows by the agent
+ * UI bytes it measures, up to that allowance, so the rest of the route has no more
+ * room than on any other page. The fields are present only on a route that bundles
+ * one of the two, so every other route is measured and reported as if they did not
+ * exist.
  *
  * How the bytes are attributed. A route's file is one minified bundle, so its
  * gzip size is a property of the whole file; the bundler's metafile says how
@@ -101,7 +103,7 @@ export const NAVIGATION_FORMA_CEILING_GZIP = FORMA_CODE_CEILING_GZIP + NAVIGATIO
 /** N2's canvas, the JavaScript-heavy budget: all of a declared canvas route's JavaScript, bytes gzip -9 (365 KiB). */
 export const CANVAS_JAVASCRIPT_CEILING_GZIP = 365 * 1024;
 
-/** The agent UI packages' allowance on a route that bundles either, gzip -9; the route's JavaScript ceiling grows by the same. */
+/** The agent UI packages' allowance on a route that bundles either, gzip -9; the route's JavaScript ceiling grows by what is used of it. */
 export const AGENT_UI_CEILING_GZIP = 48_000;
 
 /** The packages counted against `AGENT_UI_CEILING_GZIP` instead of N2's figure. */
@@ -137,12 +139,13 @@ export interface RouteCeilings {
 
 /**
  * The ceilings of a class; a canvas declaration raises only the JavaScript of a route that has JavaScript.
- * A route that bundles agent UI code has that allowance as well, on top of its class's JavaScript.
+ * `agentUiGzip` is the agent UI code a route bundles, absent when it bundles none: the JavaScript ceiling grows
+ * by those bytes up to their allowance, never by the unused part of it.
  */
-export function routeCeilings(routeClass: RouteClass, canvas = false, agentUi = false): RouteCeilings {
-  if (agentUi && routeClass !== 'no-interactive-region') {
+export function routeCeilings(routeClass: RouteClass, canvas = false, agentUiGzip?: number): RouteCeilings {
+  if (agentUiGzip !== undefined && routeClass !== 'no-interactive-region') {
     const { forma, javascript } = routeCeilings(routeClass, canvas);
-    return { forma, javascript: javascript + AGENT_UI_CEILING_GZIP, agentUi: AGENT_UI_CEILING_GZIP };
+    return { forma, javascript: javascript + Math.min(agentUiGzip, AGENT_UI_CEILING_GZIP), agentUi: AGENT_UI_CEILING_GZIP };
   }
   if (routeClass === 'no-interactive-region') return { forma: 0, javascript: 0 };
   if (routeClass === 'navigation-group') return { forma: NAVIGATION_FORMA_CEILING_GZIP, javascript: NAVIGATION_JAVASCRIPT_CEILING_GZIP };
@@ -366,7 +369,7 @@ export function assembleRoute(
   const owned = agentUi ? sum([forma, agentUi]) : forma;
   const registered: ByteSizes = files.length > 0 ? { raw: worker.raw, gzip: worker.gzip, brotli: worker.brotli } : ZERO;
   const javascript = sum([total, registered]);
-  const ceilings = routeCeilings(routeClass, canvas, agentUi !== undefined);
+  const ceilings = routeCeilings(routeClass, canvas, agentUi?.gzip);
   const exceeded: RouteSize['exceeded'] = [];
   if (forma.gzip > ceilings.forma) exceeded.push('forma');
   if (agentUi && agentUi.gzip > AGENT_UI_CEILING_GZIP) exceeded.push('agentUi');
@@ -510,7 +513,7 @@ export function formatSizeReport(report: SizeReport): string[] {
     `   FORMA-301 N3/N4: verified navigation groups allow ${bytes(NAVIGATION_FORMA_CEILING_GZIP)} B aggregate Forma and ${bytes(NAVIGATION_JAVASCRIPT_CEILING_GZIP)} B total JavaScript; incremental <= ${bytes(NAVIGATION_INCREMENT_CEILING_GZIP)} B requires paired consumer qualification.`,
   );
   if (routes.some((size) => size.agentUi)) lines.push(
-    `   Agent UI code (@getforma/ag-ui and @getforma/a2ui) has its own ${bytes(AGENT_UI_CEILING_GZIP)} B on a route that bundles either, and raises that route's JavaScript ceiling by the same.`,
+    `   Agent UI code (@getforma/ag-ui and @getforma/a2ui) has its own ${bytes(AGENT_UI_CEILING_GZIP)} B on a route that bundles either, and raises that route's JavaScript ceiling by its measured bytes, up to that figure.`,
   );
   for (const size of routes) {
     const route = size.route.padEnd(routeWidth);

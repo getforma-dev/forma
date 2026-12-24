@@ -314,8 +314,10 @@ remain the class ceilings below.
 A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has one more figure. Their
 code is Forma's too, but it is held to its own 48,000 B, reported as `agentUi`. Such a
 route still has its class's allowance for core and the router, and its ceiling for all
-JavaScript is 48,000 B higher (124,800 B for an `islands` route). A route that bundles
-neither is measured and reported as if the allowance did not exist.
+JavaScript is higher by the agent UI bytes it measures, up to 48,000 B: an `islands`
+route with 20,000 B of agent UI code is held to 96,800 B. The application's own code
+gains no room. A route that bundles neither is measured and reported as if the
+allowance did not exist.
 
 The [3.1 performance decision](../../docs/release/3.1-PERFORMANCE-TRADEOFFS.md)
 raises the Forma-code ceiling by 320 bytes from 28,100 B to 28,420 B for the
@@ -394,9 +396,9 @@ metric replaces that entire metric's application rule; its omitted fields use
 class defaults as above. There are no wildcard routes. Class defaults retain
 28,420 B ordinary Forma, 75 KiB page and 365 KiB canvas error limits; the verified
 navigation group retains its separate 40,708 B / 64 KiB defaults. A route that
-bundles an agent UI package adds 48,000 B for that code and to its JavaScript limit;
-a threshold for `javascript` alone is checked against the lower limit first, so state
-its `error` when `warning` is above it. No-JavaScript
+bundles an agent UI package adds 48,000 B for that code, and the bytes measured of it
+to its JavaScript limit; a threshold for `javascript` alone is checked against the
+lower limit first, so state its `error` when `warning` is above it. No-JavaScript
 routes always enforce zero, whatever the configuration.
 
 The default early warning is 90% of the class error ceiling. This is a headroom
@@ -456,7 +458,7 @@ policy; do not keep raising it until a build passes.
 | **Manifest** | Writes schema 2: writer/app/build, aliases, route modes and filename-keyed immutable/SHA-384 metadata |
 | **SSR** | (Optional) Emits one `<page>.ir` FMIR binary per entry for Rust server-side rendering |
 | **Budget** | Warns if route brotli size exceeds threshold (default 200KB) |
-| **Size report** | Per route: its class (no interactive region, islands, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above. A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has another 48,000 B for that code, and the same added to its JavaScript limit |
+| **Size report** | Per route: its class (no interactive region, islands, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above. A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has another 48,000 B for that code, and the bytes measured of it, up to that figure, added to its JavaScript limit |
 | **Swap in** | A production build writes all of the above into a staging directory beside `outputDir` (`.<name>.forma-staging-…`) and swaps it in only when every step has succeeded: a build that fails part way leaves `outputDir` exactly as the last good build left it, so the application never embeds half a build. Watch mode publishes browser outputs only after a successful build and replaces files by rename; failed compatibility checks preserve the previous outputs |
 
 **A symlinked `outputDir` is refused (`BUILD-824`).** The swap renames a real directory over `outputDir`, which over a link would replace the link and leave the previous build in its target, where whatever serves the link keeps reading it (watch mode removes the link when it empties `outputDir`). Neither mode follows the link: the build fails first, before staging, deleting or writing anything, naming the link and the directory it points at, and the link and its target are left as they were. Set `outputDir` to the target, or build into a real directory and copy it where the link points. A link that points at nothing is refused too. Only `outputDir` itself is checked: a symlinked directory above it (`/var` on macOS, `link/dist` with `link` a symlink) is followed, and the output is swapped in beside `outputDir` inside the directory the link names. A mount point (a container volume) is not a link and still has its contents replaced in place.
