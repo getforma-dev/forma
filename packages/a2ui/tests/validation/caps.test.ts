@@ -318,12 +318,12 @@ describe('a message costs its size, not its size times its names', () => {
     const catalog = catalogFromDocument({ catalogId: CATALOG.id, protocolVersion: '1.0', components: { Map: { type: 'object', properties: { component: { const: 'Map' }, lists: listOf({ $ref: 'common_types.json#/$defs/ChildList' }), settings: listOf({ type: 'object' }) } } }, functions: {} });
     const { processor, errors, send } = page(undefined, [catalog]);
     const map = (more: Record<string, unknown>): Sent => ({ id: 'root', component: 'Map', ...more });
-    const under = (item: unknown) => ({ [longName()]: list(4_000, item) });
+    const under = (item: unknown, count = 4_000) => ({ [longName()]: list(count, item) });
     // Put together as one text, each path to a template would take as much memory as the message.
     quickly(() => send(wire(create([map({ lists: under({ componentId: 'x', path: '/a' }) })]))));
     expect([errors(), processor.surfaceIds()]).toEqual([[], ['s']]);
     quickly(() => send(wire(update(map({ lists: under({ componentId: 'x', path: 'a~b' }) })))));
-    quickly(() => send(wire(update(map({ settings: under({ '@path': '/a' }) })))));
+    quickly(() => send(wire(update(map({ settings: under({ '@path': '/a' }, 100_000) })))));
     expect(errors().map(([code]) => code)).toEqual(['VALIDATION_FAILED', 'INVALID_RESERVED_KEY']);
   });
 
