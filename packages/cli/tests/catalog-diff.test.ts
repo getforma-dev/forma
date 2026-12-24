@@ -27,7 +27,7 @@ describe('what changed', () => {
     const after = document({ a: [optional(string), S], b: [choice('y', 'z'), 'Another.'], at: [dateTime, S], n: [optional(integer, 2), S], added: [optional(string), S] });
     expect(between(before, after).sort()).toEqual([
       'X.a [required] may now be left out -> refuses',
-      'X.added [setting] is new -> refuses',
+      'X.added [setting] is new and may be left out -> refuses',
       'X.at [format] the format was "date" and is "date-time" -> differently',
       'X.b [choice] can no longer be "x" -> draws',
       'X.b [choice] can now be "z" -> refuses',
@@ -48,18 +48,48 @@ describe('what changed', () => {
 
   it('reads the rows of a bound list, an object in a row, shared types, actions, places, checks and the catalog itself', () => {
     const list = (more: Props) => ({ rows: [bound(rows('id', { id: [string, S], cell: [object({ n: [number, S], ...more }), S] })), S] }) as Props;
-    expect(between(document(list({})), document(list({ m: [optional(number), S] })))).toEqual(['X.rows.cell.m [setting] is new -> refuses']);
+    expect(between(document(list({})), document(list({ m: [optional(number), S] })))).toEqual(['X.rows.cell.m [setting] is new and may be left out -> refuses']);
+    expect(between(document(list({})), document(list({ m: [number, S] })))).toEqual(['X.rows.cell.m [setting] is new and required -> refuses']);
     const tone = (...values: [string, string]) => ({ tone: named('Tone', choice(...values), S) }) as Props;
     expect(between(document(tone('a', 'b')), document(tone('a', 'c')))).toEqual(['Tone [choice] can now be "c" -> refuses', 'Tone [choice] can no longer be "b" -> draws']);
-    const press = (event: string) => ({ press: [action(event), S] }) as Props;
-    expect(between(document(press('a')), document(press('b')))).toEqual(['X [action] what its actions carry is another -> draws']);
     const a = { a: [string, S] } as Props;
-    expect(between(document(a, { allowedParents: ['Card'] }), document(a, { allowedParents: ['Card', 'Row'] }))).toEqual(['X [place] may stand in Card, Row, and before Card -> refuses']);
-    expect(between(document(a), document(a, { allowedChildren: ['Card'] }))).toEqual(['X [place] may hold Card, and before anything -> draws']);
-    expect(between(document(a), document(a, { checks: true }))).toEqual(['X.@checks [setting] is new -> refuses']);
+    expect(between(document(a, { allowedParents: ['Card'] }), document(a, { allowedParents: ['Card', 'Row'] }))).toEqual(['X [place] may now stand in Card, Row. Before: Card -> refuses']);
+    expect(between(document(a), document(a, { allowedChildren: ['Card'] }))).toEqual(['X [place] may now hold Card. Before: anything -> draws']);
+    expect(between(document(a, { allowedParents: ['Card'] }), document(a))).toEqual(['X [place] may now stand in anything. Before: Card -> refuses']);
+    expect(between(document(a), document(a, { checks: true }))).toEqual(['X.@checks [setting] is new and may be left out -> refuses']);
     expect(between(document(a, { checks: true }), document(a))).toEqual(['X.@checks [setting] is gone -> draws']);
     expect(between(document(a), document(a, {}, { instructions: 'One.' }))).toEqual(['the catalog [sentence] the instructions is new: "One." -> draws']);
     expect(between(document(a), { ...document(a), protocolVersion: '2.0' })).toEqual(['the catalog [other] "protocolVersion" was "1.0" and is "2.0" -> refuses']);
+  });
+
+  it('says of each action what a server now hears', () => {
+    const press = (event: string, context: Parameters<typeof action>[1] = {}, more: Props = {}) => document({ to: [string, S], press: [action(event, context), S], ...more } as Props);
+    expect(between(press('a'), press('b'))).toEqual(['X.press [action] the event was "a" and is "b" -> draws']);
+    expect(between(press('a'), press('a', { to: 'to' }))).toEqual(['X.press [action] what the event carries was {} and is {"to":{"setting":"to"}} -> draws']);
+    const two = press('a', {}, { open: [action('open', { to: 'to' }), S] });
+    expect(between(press('a'), two)).toContain('X.open [action] now raises the event "open" with {"to":{"setting":"to"}} -> draws');
+    expect(between(two, press('a'))).toContain('X.open [action] no longer raises the event "open" with {"to":{"setting":"to"}} -> draws');
+    // Whatever else the metadata says is told too, beside an action that changed.
+    const metadata = (event: string, more: object): Json => ({ components: { X: { metadata: { ...more, extensions: { dev_getforma_actions: { version: 1, actions: { go: { event } } } } } } } });
+    expect(between(metadata('a', {}), metadata('b', { by: 'x' })).map((line) => line.split(' ').slice(0, 4).join(' '))).toEqual(['X.go [action] the event', 'X [other] the metadata']);
+  });
+
+  it('a list that tells its rows apart by something else is drawn otherwise', () => {
+    type Key = 'id' | 'label' | '@index';
+    const by = (key: Key) => rows(key, { id: [string, 'The id.'], label: [string, 'The label.'] });
+    const list = (key: Key): Json => document({ rows: [by(key), S] });
+    const LOST = 'X.rows.id [key] rows are no longer told apart by it, and an older page leaves out a row that repeats it -> differently';
+    const SENTENCE = 'X.rows.id [sentence] the sentence was "The id. No two rows share it." and is "The id." -> draws';
+    expect(between(list('id'), list('@index'))).toEqual([LOST, SENTENCE]);
+    expect(between(list('id'), list('label'))).toEqual([LOST, SENTENCE, 'X.rows.label [sentence] the sentence was "The label." and is "The label. No two rows share it." -> draws']);
+    // An older page that counts its rows draws them all.
+    expect(olderPage(catalogChanges(list('@index'), list('id')))).toBe('draws');
+    // However the list is written.
+    const forms: ((key: Key) => Json)[] = [list, (key) => document({ rows: [bound(by(key)), S] }), (key) => document({ rows: named('Rows', by(key), S) })];
+    for (const was of forms) for (const is of forms.filter((form) => form === was || form !== forms[1])) {
+      for (const key of ['label', '@index'] as const) expect(olderPage(catalogChanges(was('id'), is(key)))).toBe('differently');
+      expect(olderPage(catalogChanges(was('id'), is('id')))).toBe('draws');
+    }
   });
 
   it('an order, a layout and an id are no change, and any other difference is one', () => {
@@ -106,6 +136,19 @@ describe('what changed', () => {
     const holds = (name: string): Json => ({ $defs: { ...chain('T', 'string'), ...chain('U', 'integer') }, components: { X: { properties: { a: { $ref: `#/$defs/${name}40` } } } } });
     const started = performance.now();
     expect(olderPage(catalogChanges(holds('T'), holds('U')))).toBe('refuses');
+    // One budget for the document, not one for each setting.
+    const many = (name: string): Json => ({ ...holds(name), components: { X: { properties: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`a${i}`, { $ref: `#/$defs/${name}40` }])) } } });
+    expect(catalogChanges(many('T'), many('U'))).toHaveLength(100);
+    // Lists of 20,000 words that have none in common, as choices and as places.
+    const long = (word: string): Json => {
+      const list = Array.from({ length: 20_000 }, (_, i) => `${word}${i}`);
+      return { components: { X: { allowedParents: list, properties: { a: { enum: list }, b: { oneOf: [{ enum: list }, { $ref: 'common_types.json#/$defs/DataBinding' }] } } } } };
+    };
+    expect(olderPage(catalogChanges(long('a'), long('b')))).toBe('refuses');
+    // An object that cannot be made a text, where a text belongs.
+    const bare = { toString: 1, valueOf: 1 };
+    const odd = (value: unknown): Json => ({ components: { X: { allowedParents: [value], allOf: [{ $ref: value }], properties: { a: { $ref: value } } } } });
+    expect(between(odd(bare), odd('Card'))).toContain('X [place] may now stand in Card. Before: {"toString":1,"valueOf":1} -> refuses');
     // A type that holds itself.
     const loop = (more: object): Json => ({ $defs: { Menu: { $ref: '#/$defs/Menu', ...more } }, components: { X: { properties: { m: more } } } }) as Json;
     expect(catalogChanges(loop({ $ref: '#/$defs/Menu' }), loop({ type: 'string' })).length).toBeGreaterThan(0);
@@ -152,9 +195,57 @@ describe('another type for a value', () => {
     expect(draws).toBeLessThan(names.length ** 2 / 2);
   });
 
+  const page = (was: Props[string], is: Props[string]): string => olderPage(catalogChanges(document({ v: was }), document({ v: is })));
   it('an address that is no longer marked is drawn otherwise', () => {
-    const page = (was: Props[string], is: Props[string]): string => olderPage(catalogChanges(document({ v: was }), document({ v: is })));
     expect(page([media, S], [string, S])).toBe('differently');
     expect(page([string, S], [media, S])).toBe('draws');
+  });
+
+  it('a lost address mark, format or default counts however the type is written', () => {
+    const Pic = named('Pic', media, S);
+    const Text = named('Tx', string, S);
+    const Day = named('Day', date, S);
+    const list = (field: Props[string]) => rows('id', { id: [string, S], m: field });
+    const pairs: [string, Props[string], Props[string], string][] = [
+      ['a shared address to a text', Pic, [string, S], 'differently'],
+      ['a shared address to a shared text', Pic, Text, 'differently'],
+      ['an address to a shared text', [media, S], Text, 'differently'],
+      ['a bound address to a text', [bound(media), S], [string, S], 'differently'],
+      ['a bound shared address to a shared text', [bound(Pic), S], Text, 'differently'],
+      ['a bound shared address to a bound shared text', [bound(Pic), S], [bound(Text), S], 'differently'],
+      ['a shared date to a text', Day, [string, S], 'differently'],
+      ['a shared date to a date and time', Day, [dateTime, S], 'differently'],
+      ['an address in bound rows to a text in fixed ones', [bound(list([media, S])), S], [list([string, S]), S], 'differently'],
+      ['a shared address in bound rows to a text in fixed ones', [bound(list(Pic)), S], [list([string, S]), S], 'differently'],
+      ['a list of addresses to a list of texts, through a shared type', named('Pics', listOf(media), S), [listOf(string), S], 'differently'],
+      ['a default in bound rows to another in fixed ones', [bound(list([optional(string, 'a'), S])), S], [list([optional(string, 'b'), S]), S], 'differently'],
+      ['a default of a shared type to another', [optional(Text, 'a'), S], [optional(string, 'b'), S], 'differently'],
+      // The controls: the same meaning, written in another way.
+      ['a shared address to an address', Pic, [media, S], 'draws'],
+      ['an address to a shared address', [media, S], Pic, 'draws'],
+      ['a shared address to another shared address', Pic, named('Img', media, S), 'draws'],
+      ['a bound address to an address', [bound(media), S], [media, S], 'draws'],
+      ['a bound shared address to a shared address', [bound(Pic), S], Pic, 'draws'],
+      ['a bound address to a bound shared address', [bound(media), S], [bound(Pic), S], 'draws'],
+      ['a shared text to an address', Text, [media, S], 'draws'],
+      ['a shared date to a date', Day, [date, S], 'draws'],
+      ['the same address in bound rows and in fixed ones', [bound(list(Pic)), S], [list([media, S]), S], 'draws'],
+      ['the same default in bound rows and in fixed ones', [bound(list([optional(string, 'a'), S])), S], [list([optional(string, 'a'), S]), S], 'draws'],
+      ['a default of a shared type to the same', [optional(Text, 'a'), S], [optional(string, 'a'), S], 'draws'],
+    ];
+    expect(pairs.map(([name, was, is]) => `${name}: ${page(was, is)}`)).toEqual(pairs.map(([name, , , answer]) => `${name}: ${answer}`));
+    // What the page does check stays refused.
+    const shared = (schema: object): Json => ({ $defs: { Link: { type: 'string', format: 'uri' } }, components: { X: { properties: { v: schema } } } });
+    expect(olderPage(catalogChanges(shared({ $ref: '#/$defs/Link' }), shared({ type: 'string' })))).toBe('refuses');
+    // And the change is named, not only answered.
+    expect(between(document({ v: Pic }), document({ v: [string, S] }))).toContain('X.v [format] no longer has the address mark "media" -> differently');
+  });
+
+  it('a word beside a shared type is read with it', () => {
+    const of = (v: object): Json => ({ $defs: { T: { type: 'string' } }, components: { X: { properties: { v } } } });
+    for (const $ref of ['#/$defs/T', 'common_types.json#/$defs/DynamicString']) {
+      expect(olderPage(catalogChanges(of({ $ref, maxLength: 5 }), of({ $ref })))).toBe('refuses');
+      expect(olderPage(catalogChanges(of({ $ref, title: 'T' }), of({ $ref })))).toBe('draws');
+    }
   });
 });

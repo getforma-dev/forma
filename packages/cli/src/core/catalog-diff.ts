@@ -7,7 +7,9 @@
 // it refuses a component, a setting or a word it does not know, and a required
 // setting that is left out. So a change is safe for it only where everything
 // that the new catalog allows was allowed before (`fits`). What cannot be shown
-// to be so counts as refused.
+// to be so counts as refused. A document does not say everything that a page
+// draws by: the keys, state and rules of a catalog are in its declaration. The
+// key of a list shows only in the sentence that `rows` adds to the key's own.
 
 export type Json = { readonly [key: string]: unknown };
 
@@ -17,7 +19,7 @@ export type OlderPage = 'draws' | 'differently' | 'refuses';
 export interface CatalogChange {
   /** The component, setting, function or shared type: `SummaryTable.rows.total`. */
   where: string;
-  kind: 'component' | 'function' | 'type' | 'setting' | 'choice' | 'required' | 'format' | 'default' | 'value' | 'place' | 'action' | 'sentence' | 'other';
+  kind: 'component' | 'function' | 'type' | 'setting' | 'choice' | 'required' | 'format' | 'default' | 'key' | 'value' | 'place' | 'action' | 'sentence' | 'other';
   /** What happened to it, as a clause: `is new`. */
   change: string;
   older_page: OlderPage;
@@ -29,10 +31,12 @@ const UNORDERED = new Set(['required', 'enum', 'oneOf', 'anyOf', 'allOf', 'allow
 const LISTS = new Set(['anyComponent', 'anyFunction']);
 /** What an id says, which is no change of the catalog. */
 const IDS = new Set(['$id', 'catalogId']);
-/** Words that a page's table does not check a value by. */
+/** Words that a page's table does not refuse a value by. Some of them are marks. */
 const SILENT = new Set(['description', 'title', 'default', 'format', 'x-a2ui-url-context', '$comment', 'examples', 'discriminator', 'metadata']);
-/** How many comparisons one question may take before the answer is "it cannot be shown". */
-const EFFORT = 20_000;
+/** What `rows` of @getforma/a2ui adds to the sentence of the field that tells rows apart. */
+const KEY_SENTENCE = 'No two rows share it.';
+/** How much of the two documents all questions together may read before the answer is "it cannot be shown". */
+const EFFORT = 1_000_000;
 const SHOWN = 160;
 
 export const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -43,22 +47,47 @@ const text = (value: unknown): string => {
   return whole.length > SHOWN ? `${whole.slice(0, SHOWN)}...` : whole;
 };
 const words = (values: readonly unknown[]): string => values.map(text).join(', ');
+/** Names in a list. Only a hostile document has anything else there. */
+const nameList = (values: readonly unknown[]): string => (values.length === 0 ? 'nothing' : values.map((value) => (typeof value === 'string' ? value : text(value))).join(', '));
 
-/** A value with its members in one order, and the lists whose order says nothing sorted. */
-function ordered(value: unknown, key?: string): unknown {
-  if (Array.isArray(value)) {
-    const items = value.map((item) => ordered(item));
-    return key !== undefined && UNORDERED.has(key) ? items.map((item) => JSON.stringify(item)).sort() : items;
-  }
-  if (!isObject(value)) return value;
-  // Pairs, since a member can have any name, `__proto__` too.
-  return Object.keys(value).sort().map((name) => [name, ordered(value[name], name)]);
+type SameContent = (a: unknown, b: unknown, key?: string) => boolean;
+type ContentNumber = (value: unknown, key?: string) => number;
+
+/**
+ * Gives equal content one number, whatever its layout and order. Each object is
+ * read once, however often it is asked about, and must not change meanwhile.
+ */
+function contentNumbers(): ContentNumber {
+  const numbers = new Map<string, number>();
+  const [known, knownUnordered] = [new WeakMap<object, number>(), new WeakMap<object, number>()];
+  const numberOf = (content: string): number => {
+    const number = numbers.get(content) ?? numbers.size;
+    numbers.set(content, number);
+    return number;
+  };
+  const read: ContentNumber = (value, key) => {
+    if (typeof value !== 'object' || value === null) return numberOf(JSON.stringify(value) ?? 'nothing');
+    const unordered = Array.isArray(value) && key !== undefined && UNORDERED.has(key);
+    const memo = unordered ? knownUnordered : known;
+    const before = memo.get(value);
+    if (before !== undefined) return before;
+    let parts: (string | number)[];
+    if (Array.isArray(value)) {
+      parts = value.map((item) => read(item));
+      if (unordered) parts.sort();
+    } else parts = Object.keys(value).sort().flatMap((name) => [JSON.stringify(name), read((value as Json)[name], name)]);
+    const number = numberOf(`${Array.isArray(value) ? '[' : '{'}${parts.join()}`);
+    memo.set(value, number);
+    return number;
+  };
+  return read;
 }
 
 /** Whether two documents, or parts of them, say the same. Layout and order are no difference. */
-export function sameContent(a: unknown, b: unknown, key?: string): boolean {
-  return JSON.stringify(ordered(a, key)) === JSON.stringify(ordered(b, key));
-}
+export const sameContent: SameContent = (a, b, key) => {
+  const content = contentNumbers();
+  return content(a, key) === content(b, key);
+};
 
 /** An object's fields, with those of the parts it is put together from. */
 interface Fields {
@@ -74,7 +103,7 @@ function fieldsOf(schema: Json): Fields {
   const fields: Fields = { properties: new Map(Object.entries(objectAt(schema, 'properties'))), required: new Set(listAt(schema, 'required')), rest };
   const others: unknown[] = [];
   for (const part of listAt(schema, 'allOf')) {
-    if (isObject(part) && String(part.$ref).endsWith('/Checkable')) fields.properties.set(CHECKS, part);
+    if (isObject(part) && refName(part) === 'Checkable') fields.properties.set(CHECKS, part);
     else if (isObject(part) && isObject(part.properties)) {
       const inner = fieldsOf(part);
       for (const [name, field] of inner.properties) fields.properties.set(name, field);
@@ -95,60 +124,132 @@ function writtenOut(schema: Json): { literal: Json; others: unknown[] } | null {
   return literals.length === 1 ? { literal: literals[0] as Json, others: members.filter((member) => member !== literals[0]) } : null;
 }
 
+const refName = (schema: Json): string => (typeof schema.$ref === 'string' ? (schema.$ref.split('/').at(-1) ?? '') : '');
+/** A path or a call: where a value comes from, and nothing about the value. */
+const isBinding = (schema: unknown): boolean => isObject(schema) && ['DataBinding', 'FunctionCall'].includes(refName(schema));
+const unionOf = (schema: Json): readonly unknown[] | undefined => [schema.oneOf, schema.anyOf].find((list) => Array.isArray(list)) as readonly unknown[] | undefined;
+
+/** What a page draws a value by, beside its type: these words, and `key` where rows are told apart by it. */
+const MARKS = ['default', 'format', 'x-a2ui-url-context'] as const;
+function marksOf(schema: Json): Json {
+  const marks: Record<string, unknown> = {};
+  for (const word of MARKS) if (schema[word] !== undefined) marks[word] = schema[word];
+  if (typeof schema.description === 'string' && schema.description.endsWith(KEY_SENTENCE)) marks.key = true;
+  return marks;
+}
+
+/** What an older page does where one mark changed. */
+function markPage(mark: string, was: unknown, is: unknown): OlderPage {
+  // The page fills in its own default where the message leaves the setting out.
+  if (mark === 'default') return 'differently';
+  // Only an address is checked in the page. A view may still expect the text of a date.
+  return was === undefined ? 'draws' : was === 'uri' ? 'refuses' : 'differently';
+}
+
+/** How much there is to read in a schema, without what stands deeper. */
+function sizeOf(schema: Json): number {
+  const one = (value: unknown): number => 1 + (typeof value === 'string' ? value.length >> 6 : 0);
+  return Object.values(schema).reduce<number>((sum, value) => sum + (Array.isArray(value) ? value.reduce<number>((all, item) => all + one(item), 1) : isObject(value) ? Object.keys(value).length : one(value)), 1);
+}
+
+/** A schema through the shared types of its document: the words a value is checked by, its marks, and how much was read. */
+function meaning(schema: Json, types: Json, inUnion = false): { checked: Json; marks: Json; size: number } {
+  const wordsOf = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !SILENT.has(key)));
+  let [found, marks, checked, size] = [schema, marksOf(schema), wordsOf(schema), sizeOf(schema)];
+  // A type with another word beside it is not that type alone, so it is left as it is.
+  for (let hops = 0; hops < 32 && typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/') && Object.keys(checked).length === 1; hops++) {
+    found = objectAt(types, refName(found));
+    [marks, checked, size] = [{ ...marksOf(found), ...marks }, wordsOf(found), size + sizeOf(found)];
+  }
+  // The marks of a value that may be bound stand on its fixed form, or beside the union.
+  const fixed = inUnion ? [] : (unionOf(checked) ?? []).filter((member) => !isBinding(member));
+  if (fixed.length === 1 && isObject(fixed[0])) {
+    const inner = meaning(fixed[0], types, true);
+    [marks, size] = [{ ...inner.marks, ...marks }, size + inner.size];
+  }
+  return { checked, marks, size };
+}
+
 /** The changes from `before` to `after`, those that an older page may not draw first. */
 export function catalogChanges(before: Json, after: Json): CatalogChange[] {
   const changes: CatalogChange[] = [];
   const [oldTypes, newTypes] = [objectAt(before, '$defs'), objectAt(after, '$defs')];
   const add = (where: string, kind: CatalogChange['kind'], change: string, older_page: OlderPage = 'draws'): void => void changes.push({ where, kind, change, older_page });
-  const fitsNow = (was: Json, is: Json): OlderPage => (fits(is, was, { newTypes, oldTypes, left: EFFORT }) ? 'draws' : 'refuses');
+  const content = contentNumbers();
+  const same: SameContent = (a, b, key) => content(a, key) === content(b, key);
+  const sides: Sides = { newTypes, oldTypes, content, left: EFFORT };
 
   const sentence = (was: Json, is: Json, key: string, where: string): void => {
-    if (sameContent(was[key], is[key])) return;
+    if (same(was[key], is[key])) return;
     const name = key === 'description' ? 'the sentence' : `the ${key}`;
     add(where, 'sentence', was[key] === undefined ? `${name} is new: ${text(is[key])}` : is[key] === undefined ? `${name} is gone` : `${name} was ${text(was[key])} and is ${text(is[key])}`);
   };
 
   /** Names of one kind that came or went; `both` gets those that stayed. */
-  const names = (was: Map<string, unknown>, is: Map<string, unknown>, at: string, kind: CatalogChange['kind'], page: (name: string, isNew: boolean) => OlderPage, both: (was: Json, is: Json, where: string) => void): void => {
+  const names = (was: Map<string, unknown>, is: Map<string, unknown>, at: string, kind: CatalogChange['kind'], page: (name: string, isNew: boolean) => OlderPage, both: (was: Json, is: Json, where: string) => void, news: (name: string) => string = () => 'is new'): void => {
     for (const name of new Set([...was.keys(), ...is.keys()])) {
       const where = at === '' ? name : `${at}.${name}`;
       const [a, b] = [was.get(name), is.get(name)];
       if (!is.has(name)) add(where, kind, 'is gone', page(name, false));
-      else if (!was.has(name)) add(where, kind, 'is new', page(name, true));
+      else if (!was.has(name)) add(where, kind, news(name), page(name, true));
       else if (isObject(a) && isObject(b)) both(a, b, where);
-      else if (!sameContent(a, b)) add(where, 'value', `was ${text(a)} and is ${text(b)}`, 'refuses');
+      else if (!same(a, b)) add(where, 'value', `was ${text(a)} and is ${text(b)}`, 'refuses');
     }
   };
 
-  const schema = (was: Json, is: Json, where: string): void => {
-    if (sameContent(was, is)) return;
-    const seen = new Set<string>(['description', 'default', 'format', 'x-a2ui-url-context', 'allowedParents', 'allowedChildren', 'metadata']);
-    sentence(was, is, 'description', where);
-    if (!sameContent(was.default, is.default)) {
-      // The page fills in its own default where the message leaves the setting out.
-      add(where, 'default', was.default === undefined ? `now has the default ${text(is.default)}` : is.default === undefined ? `no longer has the default ${text(was.default)}` : `the default was ${text(was.default)} and is ${text(is.default)}`, 'differently');
-    }
-    for (const [key, name] of [['format', 'format'], ['x-a2ui-url-context', 'address mark']] as const) {
-      if (sameContent(was[key], is[key])) continue;
-      // Only an address is checked in the page. A view may still expect the text of a date.
-      const page = was[key] === undefined ? 'draws' : was[key] === 'uri' ? 'refuses' : 'differently';
-      add(where, 'format', was[key] === undefined ? `now has the ${name} ${text(is[key])}` : is[key] === undefined ? `no longer has the ${name} ${text(was[key])}` : `the ${name} was ${text(was[key])} and is ${text(is[key])}`, page);
-    }
-    for (const [key, words_] of [['allowedParents', 'may stand in'], ['allowedChildren', 'may hold']] as const) {
-      if (sameContent(was[key], is[key], key)) continue;
-      const shown = (value: unknown): string => (Array.isArray(value) ? value.join(', ') : 'anything');
-      const [allowed, now] = [was[key], is[key]];
-      const narrower = allowed === undefined || (Array.isArray(allowed) && Array.isArray(now) && now.every((name) => allowed.includes(name)));
-      add(where, 'place', `${words_} ${shown(now)}, and before ${shown(allowed)}`, narrower ? 'draws' : 'refuses');
-    }
+  /** What a server hears: the event of each action, and what it carries. */
+  const actions = (was: Json, is: Json, where: string): void => {
+    if (same(was.metadata, is.metadata)) return;
+    const [old, now] = [actionsOf(was), actionsOf(is)];
+    const carries = (action: Json): Json => objectAt(action, 'context');
+    const event = (action: Json): string => `the event ${text(action.event)}${Object.keys(carries(action)).length > 0 ? ` with ${text(carries(action))}` : ''}`;
+    const told = changes.length;
     // The page raises what the agent wrote, whatever that is.
-    if (!sameContent(was.metadata, is.metadata)) add(where, 'action', 'what its actions carry is another');
+    for (const name of new Set([...Object.keys(old.actions), ...Object.keys(now.actions)])) {
+      const [a, b] = [objectAt(old.actions, name), objectAt(now.actions, name)];
+      const tell = (change: string): void => add(`${where}.${name}`, 'action', change);
+      if (!Object.hasOwn(old.actions, name)) tell(`now raises ${event(b)}`);
+      else if (!Object.hasOwn(now.actions, name)) tell(`no longer raises ${event(a)}`);
+      else {
+        if (!same(a.event, b.event)) tell(`the event was ${text(a.event)} and is ${text(b.event)}`);
+        if (!same(carries(a), carries(b))) tell(`what the event carries was ${text(carries(a))} and is ${text(carries(b))}`);
+      }
+    }
+    if (!same(old.others, now.others) || changes.length === told) add(where, 'other', `the metadata was ${text(was.metadata)} and is ${text(is.metadata)}`);
+  };
+
+  const schema = (was: Json, is: Json, where: string): void => {
+    if (same(was, is)) return;
+    const seen = new Set<string>(['description', ...MARKS, 'allowedParents', 'allowedChildren', 'metadata']);
+    sentence(was, is, 'description', where);
+    const [wasUnion, isUnion] = [writtenOut(was), writtenOut(is)];
+    const alike = wasUnion !== null && isUnion !== null && same(wasUnion.others, isUnion.others, 'oneOf');
+    // The marks of two fixed forms are told where those are compared.
+    const [oldMarks, newMarks] = [meaning(was, oldTypes, alike).marks, meaning(is, newTypes, alike).marks];
+    for (const [mark, name] of [['default', 'default'], ['format', 'format'], ['x-a2ui-url-context', 'address mark']] as const) {
+      const [a, b] = [oldMarks[mark], newMarks[mark]];
+      if (same(a, b)) continue;
+      add(where, mark === 'default' ? 'default' : 'format', a === undefined ? `now has the ${name} ${text(b)}` : b === undefined ? `no longer has the ${name} ${text(a)}` : `the ${name} was ${text(a)} and is ${text(b)}`, markPage(mark, a, b));
+    }
+    if (oldMarks.key !== undefined && newMarks.key === undefined) add(where, 'key', 'rows are no longer told apart by it, and an older page leaves out a row that repeats it', markPage('key', true, undefined));
+    for (const [key, words_] of [['allowedParents', 'stand in'], ['allowedChildren', 'hold']] as const) {
+      const [allowed, now] = [was[key], is[key]];
+      if (same(allowed, now, key)) continue;
+      const shown = (value: unknown): string => (Array.isArray(value) ? nameList(value) : 'anything');
+      const before = new Set(Array.isArray(allowed) ? allowed : []);
+      const narrower = allowed === undefined || (Array.isArray(allowed) && Array.isArray(now) && now.every((name) => before.has(name)));
+      add(where, 'place', `may now ${words_} ${shown(now)}. Before: ${shown(allowed)}`, narrower ? 'draws' : 'refuses');
+    }
+    actions(was, is, where);
 
     if (Array.isArray(was.enum) && Array.isArray(is.enum)) {
       seen.add('enum');
       const [old, now] = [was.enum as unknown[], is.enum as unknown[]];
-      const came = now.filter((value) => !old.some((one) => sameContent(one, value)));
-      const went = old.filter((value) => !now.some((one) => sameContent(one, value)));
+      const missing = (from: unknown[], values: unknown[]): unknown[] => {
+        const there = new Set(from.map((value) => content(value)));
+        return values.filter((value) => !there.has(content(value)));
+      };
+      const [came, went] = [missing(old, now), missing(now, old)];
       if (came.length > 0) add(where, 'choice', `can now be ${words(came)}`, 'refuses');
       if (went.length > 0) add(where, 'choice', `can no longer be ${words(went)}`);
     }
@@ -156,8 +257,7 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
       seen.add('items');
       schema(was.items, is.items, where);
     }
-    const [wasUnion, isUnion] = [writtenOut(was), writtenOut(is)];
-    if (wasUnion && isUnion && sameContent(wasUnion.others, isUnion.others, 'oneOf')) {
+    if (alike) {
       seen.add('oneOf');
       schema(wasUnion.literal, isUnion.literal, where);
     }
@@ -165,7 +265,7 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
     const [old, now] = [fieldsOf(was), fieldsOf(is)];
     if (old.properties.size > 0 && now.properties.size > 0) {
       [a, b] = [old.rest, now.rest];
-      names(old.properties, now.properties, where, 'setting', (name, isNew) => (isNew || old.required.has(name) ? 'refuses' : 'draws'), schema);
+      names(old.properties, now.properties, where, 'setting', (name, isNew) => (isNew || old.required.has(name) ? 'refuses' : 'draws'), schema, (name) => (now.required.has(name) ? 'is new and required' : 'is new and may be left out'));
       for (const name of old.properties.keys()) {
         if (!now.properties.has(name) || old.required.has(name) === now.required.has(name)) continue;
         add(`${where}.${name}`, 'required', now.required.has(name) ? 'is now required' : 'may now be left out', now.required.has(name) ? 'draws' : 'refuses');
@@ -173,7 +273,7 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
     }
     const rest = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !seen.has(key)));
     const [left, right] = [rest(a), rest(b)];
-    if (!sameContent(left, right)) add(where, 'value', `the value was ${text(left)} and is ${text(right)}`, fitsNow(left, right));
+    if (!same(left, right)) add(where, 'value', `the value was ${text(left)} and is ${text(right)}`, fits(right, left, sides, { is: marksOf(is), was: marksOf(was) }));
   };
 
   const mapAt = (value: Json, key: string): Map<string, unknown> => new Map(Object.entries(objectAt(value, key)));
@@ -186,10 +286,10 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
   for (const key of ['title', 'description', 'instructions']) sentence(before, after, key, 'the catalog');
   const done = new Set(['components', 'functions', '$defs', 'title', 'description', 'instructions', ...IDS]);
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (!done.has(key) && !sameContent(before[key], after[key], key)) add('the catalog', 'other', `${text(key)} was ${text(before[key])} and is ${text(after[key])}`, 'refuses');
+    if (!done.has(key) && !same(before[key], after[key], key)) add('the catalog', 'other', `${text(key)} was ${text(before[key])} and is ${text(after[key])}`, 'refuses');
   }
   // The two lists repeat a component that came or went, and a rule may stand where no catalog has one. Alone, that is the change.
-  if (changes.length === 0 && !sameContent(withoutIds(before), withoutIds(after))) add('the catalog', 'other', 'differs in what lists or requires its parts', 'refuses');
+  if (changes.length === 0 && !same(withoutIds(before), withoutIds(after))) add('the catalog', 'other', 'differs in what lists or requires its parts', 'refuses');
   return changes.sort((a, b) => RANK[b.older_page] - RANK[a.older_page] || Number(a.kind === 'sentence') - Number(b.kind === 'sentence'));
 }
 
@@ -202,19 +302,24 @@ export function olderPage(changes: readonly CatalogChange[]): OlderPage {
   return changes.reduce<OlderPage>((worst, { older_page }) => (RANK[older_page] > RANK[worst] ? older_page : worst), 'draws');
 }
 
+const ACTIONS = 'dev_getforma_actions';
+/** The actions that a component declares, by setting, and the rest of its metadata. */
+function actionsOf(schema: Json): { actions: Json; others: unknown } {
+  const metadata = objectAt(schema, 'metadata');
+  const extensions = objectAt(metadata, 'extensions');
+  const { actions: _, version = 1, ...declared } = objectAt(extensions, ACTIONS);
+  return { actions: objectAt(objectAt(extensions, ACTIONS), 'actions'), others: [{ ...metadata, extensions: null }, { ...extensions, [ACTIONS]: null }, { ...declared, version }] };
+}
+
 interface Sides {
   newTypes: Json;
   oldTypes: Json;
+  content: ContentNumber;
+  /** What is left of EFFORT. */
   left: number;
 }
 
-const refName = (schema: Json): string => String(schema.$ref).split('/').at(-1) ?? '';
-/** The words of a schema that a value is checked by, through the shared types of its document. */
-function checked(schema: Json, types: Json): Json {
-  let found = schema;
-  for (let hops = 0; hops < 32 && typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/'); hops++) found = objectAt(types, refName(found));
-  return Object.fromEntries(Object.entries(found).filter(([key]) => !SILENT.has(key)));
-}
+const worse = (a: OlderPage, b: OlderPage): OlderPage => (RANK[b] > RANK[a] ? b : a);
 
 /** What the standard's types for a value that may be bound accept as a fixed value. */
 const BOUND: Readonly<Record<string, Json>> = {
@@ -227,40 +332,73 @@ const BOUND: Readonly<Record<string, Json>> = {
 };
 const literalOf = (schema: Json): Json | undefined => (Object.hasOwn(BOUND, refName(schema)) ? BOUND[refName(schema)] : undefined);
 
-/** Whether every value that `is` allows was allowed by `was`. False also where that cannot be shown. */
-function fits(is: Json, was: Json, sides: Sides): boolean {
-  if (sides.left-- <= 0) return false;
-  const [now, old] = [checked(is, sides.newTypes), checked(was, sides.oldTypes)];
-  if (Object.keys(old).length === 0) return true;
-  const union = [now.oneOf, now.anyOf].find(Array.isArray) as unknown[] | undefined;
-  if (union) return union.every((member) => isObject(member) && fits(member, was, sides));
-  if (typeof now.$ref === 'string' && now.$ref === old.$ref) return true;
-  const either = [old.oneOf, old.anyOf].find(Array.isArray) as unknown[] | undefined;
-  if (either) return either.some((member) => isObject(member) && fits(is, member, sides));
-  if (typeof old.$ref === 'string') {
-    const [literal, given] = [literalOf(old), now.$ref === undefined ? now : literalOf(now)];
-    if (literal === undefined) return false;
-    return given === undefined ? ['DataBinding', 'FunctionCall'].includes(refName(now)) : fits(given, literal, sides);
+/**
+ * What a page with `was` does with the values that `is` allows. It refuses where
+ * it cannot be shown that `was` allowed each of them. `above` has the marks of the
+ * unions that the two stand in.
+ */
+function fits(is: Json, was: Json, sides: Sides, above: { is: Json; was: Json } = { is: {}, was: {} }): OlderPage {
+  if (sides.left <= 0) return 'refuses';
+  const [isMeant, wasMeant] = [meaning(is, sides.newTypes), meaning(was, sides.oldTypes)];
+  const [now, old] = [isMeant.checked, wasMeant.checked];
+  const marks = { is: { ...above.is, ...isMeant.marks }, was: { ...above.was, ...wasMeant.marks } };
+  const same = (a: unknown, b: unknown, key?: string): boolean => sides.content(a, key) === sides.content(b, key);
+  sides.left -= isMeant.size + wasMeant.size;
+
+  const union = unionOf(now);
+  if (union) {
+    let worst: OlderPage = 'draws';
+    for (const member of union) {
+      worst = worse(worst, isObject(member) ? fits(member, was, sides, { is: marks.is, was: above.was }) : 'refuses');
+      if (worst === 'refuses') break;
+    }
+    return worst;
   }
-  if (now.$ref !== undefined || now.allOf !== undefined || old.allOf !== undefined) return false;
+
+  let page: OlderPage = 'draws';
+  for (const mark of [...MARKS, 'key']) if (!same(marks.was[mark], marks.is[mark])) page = worse(page, markPage(mark, marks.was[mark], marks.is[mark]));
+  if (page === 'refuses' || Object.keys(old).length === 0) return page;
+  if (typeof now.$ref === 'string' && now.$ref === old.$ref) return Object.keys(old).every((key) => same(old[key], now[key], key)) ? page : 'refuses';
+  const either = unionOf(old);
+  if (either) {
+    let best: OlderPage = 'refuses';
+    for (const member of either) {
+      const one = isObject(member) ? fits(is, member, sides, { is: above.is, was: marks.was }) : 'refuses';
+      if (RANK[one] < RANK[best]) best = one;
+      if (best === 'draws') break;
+    }
+    return best;
+  }
+  if (old.$ref !== undefined) {
+    const [literal, given] = [literalOf(old), now.$ref === undefined ? now : literalOf(now)];
+    if (literal === undefined) return 'refuses';
+    return given === undefined ? (isBinding(now) ? page : 'refuses') : fits(given, literal, sides, marks);
+  }
+  if (now.$ref !== undefined || now.allOf !== undefined || old.allOf !== undefined) return 'refuses';
 
   const values = now.const !== undefined ? [now.const] : Array.isArray(now.enum) ? (now.enum as unknown[]) : null;
   const accepted = old.const !== undefined ? [old.const] : Array.isArray(old.enum) ? (old.enum as unknown[]) : null;
-  if (accepted) return values !== null && values.every((value) => accepted.some((one) => sameContent(one, value)));
+  if (accepted) {
+    const taken = new Set(accepted.map((value) => sides.content(value)));
+    return values?.every((value) => taken.has(sides.content(value))) ? page : 'refuses';
+  }
   const typeNow = now.type ?? (values?.every((value) => typeof value === 'string') ? 'string' : undefined);
-  if (old.type !== undefined && typeNow !== old.type && !(typeNow === 'integer' && old.type === 'number')) return false;
+  if (old.type !== undefined && typeNow !== old.type && !(typeNow === 'integer' && old.type === 'number')) return 'refuses';
 
   const atLeast = (key: string, sign: 1 | -1): boolean => old[key] === undefined || (typeof now[key] === 'number' && typeof old[key] === 'number' && sign * (now[key] - old[key]) >= 0);
-  if (!['minimum', 'minItems', 'minLength'].every((key) => atLeast(key, 1)) || !['maximum', 'maxItems', 'maxLength'].every((key) => atLeast(key, -1))) return false;
-  if (old.items !== undefined && !(isObject(old.items) && isObject(now.items) && fits(now.items, old.items, sides))) return false;
+  if (!['minimum', 'minItems', 'minLength'].every((key) => atLeast(key, 1)) || !['maximum', 'maxItems', 'maxLength'].every((key) => atLeast(key, -1))) return 'refuses';
   const closed = (schema: Json): boolean => schema.additionalProperties === false || schema.unevaluatedProperties === false;
-  if (closed(old) && !closed(now)) return false;
-  const [a, b] = [fieldsOf(now), fieldsOf(old)];
-  for (const name of b.required) if (!a.required.has(name)) return false;
-  for (const [name, field] of a.properties) {
-    const before = b.properties.get(name);
-    if (before === undefined ? closed(old) : !(isObject(field) && isObject(before) && fits(field, before, sides))) return false;
-  }
+  if (closed(old) && !closed(now)) return 'refuses';
   const read = new Set(['const', 'enum', 'type', 'items', 'properties', 'required', 'minimum', 'minItems', 'minLength', 'maximum', 'maxItems', 'maxLength', ...(closed(old) ? ['additionalProperties', 'unevaluatedProperties'] : [])]);
-  return Object.keys(old).every((key) => read.has(key) || sameContent(old[key], now[key], key));
+  if (!Object.keys(old).every((key) => read.has(key) || same(old[key], now[key], key))) return 'refuses';
+  if (old.items !== undefined) page = worse(page, isObject(old.items) && isObject(now.items) ? fits(now.items, old.items, sides) : 'refuses');
+  const [a, b] = [fieldsOf(now), fieldsOf(old)];
+  for (const name of b.required) if (!a.required.has(name)) return 'refuses';
+  for (const [name, field] of a.properties) {
+    if (page === 'refuses') break;
+    const before = b.properties.get(name);
+    if (before === undefined) page = closed(old) ? 'refuses' : page;
+    else page = worse(page, isObject(field) && isObject(before) ? fits(field, before, sides) : 'refuses');
+  }
+  return page;
 }

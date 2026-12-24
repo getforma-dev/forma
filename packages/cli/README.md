@@ -308,7 +308,10 @@ sentence that says so.
 | `forma catalog diff` | Compares two documents, and says whether a page built with the older one can draw what a newer server may send. |
 
 `build` and `check` run the app's `catalog.ts`. `FORMA_CLI_NO_EXEC=1` turns both
-off. `forma check` reads the list and runs nothing.
+off. `forma check` reads the list and runs nothing. They run that file in their own
+process, so it must only declare. One that calls `process.exit(0)` ends the command
+with status 0 and no answer, a timer that it leaves open keeps the command running,
+and what it writes with `process.stdout.write` stands before the answer.
 
 A released document is kept in `published/v1.json` beside `catalog.ts`. If someone
 edits or deletes that file, only git can tell. So `forma catalog check` compares the
@@ -326,7 +329,9 @@ Otherwise a version released there in the meantime reads as gone.
 `forma catalog diff` compares the newest released version with
 `generated/catalog.json`. Name one or two documents to compare others, each by its
 version (`v1`), its id or its path. An agent has the same as the MCP tool
-`catalog_diff`.
+`catalog_diff`. It reads only the two documents. So it knows the key of a list by the
+sentence that `rows` adds to it, "No two rows share it.", and knows nothing of `keys`,
+`state` and `derive`, which are not in a document.
 
 ## Exit statuses
 

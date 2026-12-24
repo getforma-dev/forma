@@ -207,6 +207,9 @@ interface DiffData {
   untrusted_fields: string[];
 }
 
+/** More never fit in an answer: each takes over 50 characters. So the rest of a very long list is not even rendered. */
+const MOST_CHANGES = ANSWER_CAP / 50;
+
 function diff(args: { old?: string; new?: string }, ctx: CommandContext): { exit: ExitCode; data: DiffData } {
   const { sources, paths } = readAll(ctx);
   // Two paths need nothing of build.ts.
@@ -228,7 +231,8 @@ function diff(args: { old?: string; new?: string }, ctx: CommandContext): { exit
     to: { file: displayPath(to.file, paths), id: show(to.id) },
     older_page: olderPage(changes),
     total: changes.length,
-    changes: changes.map((change) => ({ ...change, where: show(change.where), change: show(change.change) })),
+    truncated: changes.length > MOST_CHANGES,
+    changes: changes.slice(0, MOST_CHANGES).map((change) => ({ ...change, where: show(change.where), change: show(change.change) })),
   });
   if (changes.length > 0) {
     data.info.push(from.id === to.id
@@ -274,7 +278,7 @@ function diffText(data: DiffData): string {
 
 export const catalogCommand: CommandSpec<typeof input, CatalogsData | DiffData> = {
   name: 'catalog',
-  summary: 'The A2UI catalogs that build.ts names: build writes their files, check finds what is out of date or changed after its release, diff compares two documents',
+  summary: 'The A2UI catalogs that build.ts names: build writes their files, check finds what is out of date or changed after its release, diff compares two documents, by default the newest release with generated/catalog.json',
   positionals: ['task', 'old', 'new'],
   input,
   // build and check run catalog.ts, and check starts git.

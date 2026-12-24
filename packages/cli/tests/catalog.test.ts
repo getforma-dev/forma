@@ -4,7 +4,7 @@
 // install. git is the machine's own.
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build as bundle, type BuildOptions } from 'esbuild';
@@ -115,7 +115,7 @@ async function text(cwd: string, args: string[], env: NodeJS.ProcessEnv = proces
 }
 const found = (json: Answer): string[] => json.diagnostics.map((d: Answer) => `${d.file}:${d.line}:${d.column} ${d.code}`);
 /** Every file of a folder with its bytes and when it was written. */
-const snapshot = (folder: string): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort().filter((file) => /\.\w+$/.test(file)).map((file) => `${file} ${readFileSync(path.join(folder, file), 'base64')}`);
+const snapshot = (folder: string): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort().filter((file) => /\.\w+$/.test(file)).map((file) => `${file} ${statSync(path.join(folder, file)).mtimeMs} ${readFileSync(path.join(folder, file), 'base64')}`);
 
 describe('forma catalog build and check', () => {
   it('check says what build would write and changes nothing, and build writes it', async () => {
@@ -380,6 +380,30 @@ describe('forma catalog diff', () => {
       'info: a page asks for its catalog by id, so an older page gets the older document as long as the server still has it',
       'next: Keep the older document in published/ while a page may still name it',
     ]);
+  });
+
+  it('says that rows are told apart by another field, though every value is still taken', async () => {
+    const app = await application({ released: false, git: false });
+    app.edit('catalog.ts', "import { bound,", "import { rows, bound,");
+    app.edit('catalog.ts', 'props: {', "props: {\n    rows: [rows('id', { id: [string, 'The id.'], label: [string, 'The label.'] }), 'The rows.'],");
+    expect((await door(app.root, ['build'])).exit).toBe(0);
+    app.publish('v1');
+    app.edit('catalog.ts', '/v1/', '/v2/');
+    app.edit('catalog.ts', "rows('id'", "rows('label'");
+    expect((await door(app.root, ['build'])).exit).toBe(0);
+    // The page does change by it, and nothing but the sentences of the document does.
+    expect(app.read('generated/page.ts')).toMatch(/rows: 'label'/);
+    const { out } = await text(app.root, ['catalog', 'diff']);
+    expect(out).toContain('  Note.rows.id rows are no longer told apart by it, and an older page leaves out a row that repeats it (an older page draws it otherwise)\n');
+    expect(out).toContain('an older page can draw what a server with the newer document may send, but not always as it was meant\n');
+  });
+
+  it('its help says what <old> and <new> may be, and that both may be left out', async () => {
+    const { exit, out } = await text(tempDir(), ['catalog', '--help']);
+    expect(exit).toBe(0);
+    expect(out).toMatch(/^Usage: forma catalog <build\|check\|diff> \[<old>\] \[<new>\] \[flags\] \[--json\]\n/);
+    expect(out).toContain('  <old>  A released version (v1), an id or a path. Default: the newest released version\n');
+    expect(out).toContain('  <new>  The newer one. Default: generated/catalog.json\n');
   });
 
   it('refuses a document that is not there, not one, too deep or outside the app', async () => {
