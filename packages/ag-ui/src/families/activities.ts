@@ -1,13 +1,13 @@
 import type { ActivityMessage, Metadata } from '../generated/types.js';
-import { applyPatch } from '../json-patch.js';
+import { applyPatch, type DocumentSizes } from '../json-patch.js';
 import type { EventFamily, RunStore } from '../store.js';
 
-// It keeps nothing of its own: an activity is a message of the conversation.
-const ACTIVITIES: EventFamily<undefined> = {
+// An activity is a message of the conversation, so all that is kept here is the sizes of the contents.
+const ACTIVITIES: EventFamily<DocumentSizes> = {
   name: 'activities',
   types: ['ACTIVITY_SNAPSHOT', 'ACTIVITY_DELTA'],
-  init: () => undefined,
-  reduce(event, { conversation, limits, warn }) {
+  init: () => new WeakMap(),
+  reduce(event, { state: sizes, conversation, limits, warn }) {
     if (event.type !== 'ACTIVITY_SNAPSHOT' && event.type !== 'ACTIVITY_DELTA') return;
     const { messageId: id, activityType, subagentRunId } = event;
     const known = conversation.get(id);
@@ -22,7 +22,7 @@ const ACTIVITIES: EventFamily<undefined> = {
       });
     }
     const activity = known as ActivityMessage;
-    const result = applyPatch(activity.content, event.patch, limits);
+    const result = applyPatch(activity.content, event.patch, limits, sizes);
     if (!result.applied) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: ${result.reason}`);
     const { value } = result;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: the content must stay an object`);
@@ -31,8 +31,11 @@ const ACTIVITIES: EventFamily<undefined> = {
 };
 
 /** Activities, from their snapshots and the changes to them. One of a type the page does not know is kept. */
-export const activities = (): EventFamily<undefined> => ACTIVITIES;
+export const activities = (): EventFamily => ACTIVITIES;
 
-/** The activities of the conversation, in arrival order. */
+/**
+ * The activities of the conversation, in arrival order. One that did not change is the same object as before, and one that
+ * a message snapshot dropped is not in the list any more. No event says so on its own.
+ */
 export const selectActivities = (store: RunStore): ActivityMessage[] =>
   store.conversation().filter((message): message is ActivityMessage => message.role === 'activity');
