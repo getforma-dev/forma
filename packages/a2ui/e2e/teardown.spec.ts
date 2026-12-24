@@ -94,3 +94,56 @@ test('rows that leave let go of their data, and their elements, while the surfac
   await session.send('HeapProfiler.collectGarbage');
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(0);
 });
+
+test('a child that the agent no longer names is let go of while the surface lives, whatever it was', async ({ page }) => {
+  await page.evaluate(async () => {
+    const { messages } = rig;
+    const text = (id: string, more: object = {}): object => ({ id, component: 'Text', text: id, ...more });
+    const set = rig.stage();
+    set.count.stop();
+    rig.renderSurfaces(set.processor, set.host);
+    set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { v: 'v' }, components: [
+      { id: 'root', component: 'Column', children: ['plain', 'field', 'card', 'press', 'tabs', 'stays'] }, text('plain'), { id: 'field', component: 'TextField', label: 'Name', value: { '@path': '/v' }, '@accessibility': { label: 'Your name' } },
+      { id: 'card', component: 'Card', child: 'in_card' }, text('in_card', { '@accessibility': { live: 'polite' } }), { id: 'press', component: 'Button', child: 'on_it', action: { event: { name: 'go' } } }, text('on_it', { '@accessibility': { label: 'Go' } }),
+      { id: 'tabs', component: 'Tabs', tabs: [{ title: 't', child: 'in_tab' }] }, text('in_tab'), text('stays')] }));
+    globalThis.kept = [set as never];
+    await new Promise(resolve => setTimeout(resolve));
+    // What a person was in is remembered for a while by its place, so they leave it first.
+    const input = set.host.querySelector('input')!;
+    input.focus();
+    input.blur();
+    await new Promise(resolve => setTimeout(resolve));
+    globalThis.gone = ['plain', 'field', 'in_card', 'on_it', 'tabs', 'in_tab'].map(id => new WeakRef(set.host.querySelector(`[data-a2ui-id="${id}"]`)!));
+    set.send(messages.components([{ id: 'root', component: 'Column', children: ['card', 'press', 'stays'] }, { id: 'card', component: 'Card', child: 'new' }, { id: 'press', component: 'Button', child: 'new', action: { event: { name: 'go' } } }, text('new')]));
+  });
+  expect(await page.locator('[data-a2ui-id]').evaluateAll(all => all.map(each => each.getAttribute('data-a2ui-id')))).toEqual(['root', 'card', 'new', 'press', 'new', 'stays']);
+  const session = await page.context().newCDPSession(page);
+  await expect.poll(async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
+  }, { timeout: 15_000 }).toBe(0);
+});
+
+test('the last surface of a page is let go of when it is deleted, with what was said of it', async ({ page }) => {
+  await page.evaluate(async () => {
+    const set = rig.stage();
+    set.count.stop();
+    rig.renderSurfaces(set.processor, set.host);
+    globalThis.kept = [set as never];
+    set.send(rig.messages.create({ catalogId: rig.basicCatalog.id, dataModel: { v: 'v' }, components: [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/v' } }] }));
+    // Until the page has said that there is something new.
+    await new Promise<void>(resolve => new MutationObserver(() => { if (set.host.querySelector('.a2ui-surface-news')?.textContent) resolve(); }).observe(set.host, { subtree: true, childList: true }));
+    globalThis.gone = ['.a2ui-surface', 'input'].map(selector => new WeakRef(set.host.querySelector(selector)!));
+  });
+  // Also what waits to be said of it.
+  await page.evaluate(() => {
+    const [set] = globalThis.kept;
+    set!.send(rig.messages.components([{ id: 'root', component: 'Text', text: 'x' }]));
+  });
+  await page.evaluate(() => { globalThis.kept[0]!.send(rig.messages.remove()); });
+  const session = await page.context().newCDPSession(page);
+  await expect.poll(async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
+  }, { timeout: 15_000 }).toBe(0);
+});

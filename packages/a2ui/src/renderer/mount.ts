@@ -1,10 +1,11 @@
 // Puts surfaces on a page, each inside a frame that belongs to the application (AS-12).
-import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
+import { createEffect, createRoot, createSignal, createUnownedRoot, on, untrack } from '@getforma/core';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
 import { calm, createVoice, hasNew, type Voice } from './announce.js';
 import { ID } from './element.js';
+import { Room } from './bounds.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import { wordsFor } from './messages.js';
@@ -25,7 +26,7 @@ export interface SurfaceView {
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
-  const { leave: _, ...view } = mount(surface, host, options, voiceFor(options));
+  const { leave: _, ...view } = mount(surface, host, options, voiceFor(options), new Room());
   return view;
 }
 
@@ -33,10 +34,10 @@ const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor
 const voiceFor = (options: MountOptions): Voice => createVoice(labelOf(options), options.messages);
 
 /** `leave` gives what the next drawing of the same surface needs, as `kept`. */
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, kept?: Kept): SurfaceView & { leave(): Kept } {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept): SurfaceView & { leave(): Kept } {
   return createRoot(end => untrack(() => {
     const label = labelOf(options);
-    const view = createView(surface, idPrefix, { ...options, label });
+    const view = createView(surface, idPrefix, { ...options, label }, undefined, room);
     let gone = false;
     const { element, content } = frame(surface.id, label);
     watchAbsent(view, element, options.messages);
@@ -81,6 +82,8 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     createEffect(() => () => {
       gone = true;
       element.remove();
+      voice.leave(element);
+      view.bounds.end();
       forget();
       changed.disconnect();
       regions.stop();
@@ -100,7 +103,9 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
 
 /**
  * Draws every surface of a processor, now and later: into `host`, or into the element that `host` gives for a surface's
- * id, and not at all when it gives none.
+ * id, and not at all when it gives none. A surface that a call of `processMessages` brings is drawn at the end of that
+ * call, if it is still there. All of them together hold what one may: 10,000 components, and the other numbers of
+ * docs/design/agent-ui/SECURITY.md section 6.
  */
 export function renderSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
@@ -111,11 +116,11 @@ export function renderSurfaces(
   /** For each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   const places = new Map<string, { readonly place: Comment; readonly kept: Kept | undefined }>();
   const voice = voiceFor(options ?? {});
+  const room = new Room();
+  const placeFor = (id: string): Element | undefined => (typeof host === 'function' ? host(id) : host);
 
-  const draw = (surface: SurfaceModel<ComponentImplementation>, isNew = true): void => {
+  const draw = (surface: SurfaceModel<ComponentImplementation>, into: Element, isNew = true): void => {
     const { id } = surface;
-    const into = typeof host === 'function' ? host(id) : host;
-    if (into === undefined) return;
     let view: ReturnType<typeof mount> | undefined;
     // Asked for before the view does it, so that this runs while the view still stands on the page.
     const forget = surface.onDisposed(() => {
@@ -131,16 +136,37 @@ export function renderSurfaces(
     });
     // Whoever sends the message must not own what it draws.
     const before = places.get(id);
-    view = createUnownedRoot(() => mount(surface, into, options ?? {}, voice, before?.kept));
+    view = createUnownedRoot(() => mount(surface, into, options ?? {}, voice, room, before?.kept));
     views.set(id, { view, forget });
     if (before?.place.parentNode === into) before.place.replaceWith(view.element);
     if (isNew) voice.news(view.element);
   };
 
-  for (const id of processor.surfaceIds()) draw(processor.surface(id) as SurfaceModel<ComponentImplementation>, false);
-  const stop = processor.onSurfaceCreated(surface => draw(surface));
+  for (const surface of processor.surfaceIds().map(id => processor.surface(id))) {
+    const into = surface && placeFor(surface.id);
+    if (into) draw(surface, into, false);
+  }
+  // A call of `processMessages` is one batch, and an effect runs when that is over. One event may make a surface and
+  // delete it again forty times, and to draw each of them would hold the page for a minute.
+  const created = new Map<SurfaceModel<ComponentImplementation>, Element>();
+  const [turn, setTurn] = createSignal(0);
+  const endTurns = createUnownedRoot(end => {
+    createEffect(on(turn, () => {
+      const now = [...created];
+      created.clear();
+      for (const [surface, into] of now) if (processor.surface(surface.id) === surface) draw(surface, into);
+    }));
+    return end;
+  });
+  const stop = processor.onSurfaceCreated(surface => {
+    const into = placeFor(surface.id);
+    if (into === undefined) return;
+    created.set(surface, into);
+    setTurn(count => count + 1);
+  });
   const dispose = (): void => {
     stop();
+    endTurns();
     for (const { view, forget } of views.values()) {
       forget();
       view.dispose();

@@ -507,6 +507,28 @@ test('what a live region cannot tell of is news: a picture, a button without wor
   for (const id of ['empty', 'hidden']) expect(await arrives(id), id).toEqual([]);
 });
 
+test('what came into a live region is still said when a person opens a dialog soon after, and what the agent hides is not', async ({ page }) => {
+  await draw(page, [
+    column('root', 'talk', 'more'), { ...column('talk', 'a', 'secret'), ...live('polite') }, text('a', at('/a')), text('secret', at('/s'), { '@accessibility': { hidden: true } }),
+    { id: 'more', component: 'Modal', trigger: 'open', content: 'z' }, text('open', 'Open'), text('z', 'z'),
+  ], { a: 'a', s: '' });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  await send(page, data('/a', 'The first message.'));
+  await page.clock.runFor(300);
+  expect(await heard(page)).toEqual(['The first message.']);
+  await send(page, data('/a', 'The second message.'), data('/s', 'A secret.'), update({ ...column('talk', 'a', 'secret', 'b'), ...live('polite') }, text('b', 'And one more.')));
+  await page.clock.runFor(100);
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('dialog')).toBeFocused();
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['The second message. And one more.']);
+  // What arrives behind it from here on is news, and no words.
+  await send(page, data('/a', 'The third message.'), update({ ...column('talk', 'a', 'secret', 'b', 'c'), ...live('polite') }, text('c', 'Behind the dialog.')));
+  await page.clock.runFor(10_000);
+  expect(await page.locator('.a2ui-surface-news').textContent()).toBe(NEWS);
+});
+
 test('that something is new is said in the words of the application and in their language, and beside words of the agent without one', async ({ page }) => {
   await draw(page, [column('root', 'a', 'b'), text('a', at('/a'), live('polite')), text('b', at('/b'), live('polite'))], { a: '', b: '' }, { messages: { lang: 'de', news: 'Neues von {label}' } });
   await page.clock.runFor(10_000);

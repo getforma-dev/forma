@@ -4,7 +4,7 @@ import type { PendingInterrupt, ResumeEntry, RunResult } from '@getforma/ag-ui';
 import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import { jsonEquals, type Json } from '../engine/json.js';
-import { MAX_SURFACES } from '../engine/limits.js';
+import { MAX_ROWS, MAX_SURFACES } from '../engine/limits.js';
 import { MessageProcessor } from '../engine/processor.js';
 import type { UserAction } from '../generated/types.js';
 import { ID } from '../renderer/element.js';
@@ -172,7 +172,10 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     question.isTried = true;
     const { payload, wrong } = check(question);
     // A field that nobody has touched is not marked as wrong before it hears that its value counts. A browser says that with `change`.
-    question.form?.fields.forEach((_, index) => view?.element.querySelector(`[${ID}=field${index}] :is(input:not([type=radio], [type=checkbox]), textarea)`)?.dispatchEvent(new Event('change', { bubbles: true })));
+    question.form?.fields.forEach(({ control }, index) => {
+      // A choice is marked by itself, and would take this for a choice.
+      if (control.component !== 'ChoicePicker') view?.element.querySelector(`[${ID}=field${index}] :is(input, textarea)`)?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     // Half a date is no value, so only the browser knows of it. It says so, in the language of the person.
     const half = view?.element.querySelector<HTMLInputElement>('input:invalid');
     if (half) half.reportValidity();
@@ -224,10 +227,15 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   const ask = (now: readonly PendingInterrupt[]): void => {
     for (const { id } of shown) processor.processMessages({ version: '1.0', deleteSurface: { surfaceId: id } });
     asked = timeless(now);
+    let inputs = 0;
     shown = (now.length > MAX_SURFACES ? [now] : now.map(each => [each])).map((interrupts): Question => {
       const [first, second] = interrupts;
       const one = second ? undefined : first;
-      const form = formOf(one?.responseSchema, messages);
+      let form = formOf(one?.responseSchema, messages);
+      // Each form is small, and 32 of them need not be. One that finds no room is what any schema is that has no form.
+      const more = form?.fields.reduce((sum, { control }) => sum + 1 + (Array.isArray(control.options) ? control.options.length : 0), 0) ?? 0;
+      if (inputs + more > MAX_ROWS) form = undefined;
+      else inputs += more;
       return { id: `question-${(count += 1)}`, interrupts, said: [one?.message, one?.reason].find(isNamed), form, isAsked: isNamed(one?.message) || form?.isNamed === true };
     });
     for (const question of shown) {

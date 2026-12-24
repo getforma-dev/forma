@@ -238,6 +238,15 @@ it('more questions than can be shown can only be declined, all of them', async (
   await vi.waitFor(() => expect(page.sent()?.map(({ status }) => status)).toEqual(Array(33).fill('cancelled')));
 });
 
+it('questions with more to pick from than a page draws become plain ones, and a small one after them has its form', async () => {
+  const page = openPage();
+  const large = { ...object(Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`p${index}`, { enum: Array.from({ length: 50 }, (_, option) => option) }]))) };
+  // Each 50 lists with 50 options and "No answer": three of them fit.
+  await page.arrives(...Array.from({ length: 5 }, (_, index) => ({ id: `q${index}`, message: 'Pick.', responseSchema: large })), { id: 'last', message: 'And?', responseSchema: APPROVED });
+  expect(page.frames().map(frame => frame.querySelectorAll('fieldset').length)).toEqual([50, 50, 50, 0, 0, 1]);
+  expect([page.presses(3), page.frames()[3]!.textContent!.includes('More was asked for than can be shown here.')]).toEqual([['Approve', 'Decline'], true]);
+});
+
 it('a question that says nothing can only be declined', async () => {
   const page = openPage();
   await page.asks({ id: 'i', reason: '\u200b', message: ' \u202e' });

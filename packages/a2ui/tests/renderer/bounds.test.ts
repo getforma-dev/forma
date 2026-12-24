@@ -1,7 +1,7 @@
 // The counts of one drawing of a surface, apart from any page: SECURITY.md section 6.
 import { describe, expect, it } from 'vitest';
 import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../../src/engine/limits.js';
-import { Bounds, FullError, noHolds, type Counted } from '../../src/renderer/bounds.js';
+import { Bounds, FullError, noHolds, Room, type Counted } from '../../src/renderer/bounds.js';
 
 const CAPS: [Counted, number][] = [['nodes', MAX_NODES], ['characters', MAX_TEXT], ['rows', MAX_ROWS], ['subscriptions', MAX_SUBSCRIPTIONS]];
 /** Counts that run a try at once, as a view does that is not drawing. */
@@ -29,6 +29,50 @@ describe('what one drawing of a surface holds', () => {
     for (const [what] of CAPS) counts.take(what, 3, holder);
     counts.release(holder);
     expect([holder, counts.holds]).toEqual([{ nodes: 3, characters: 0, rows: 0, subscriptions: 0 }, { nodes: 3, characters: 0, rows: 0, subscriptions: 0 }]);
+  });
+});
+
+describe('what several drawings hold together', () => {
+  const both = (): [Bounds, Bounds] => {
+    const room = new Room();
+    return [new Bounds('a', write => write(), () => {}, room), new Bounds('b', write => write(), () => {}, room)];
+  };
+
+  it.each(CAPS)('of %s is at most %i, and the one that is refused says so', (what, most) => {
+    const [a, b] = both();
+    a.take(what, most, noHolds());
+    expect(b.room(what)).toBe(0);
+    expect(() => b.take(what, 1, noHolds())).toThrow(`Surface "b" and those beside it have more than ${most} `);
+    b.end();
+    expect(() => a.take(what, 1, noHolds())).toThrow(`Surface "a" has more than ${most} `);
+  });
+
+  it('is tried when something leaves another one, in one go for all, and not for what a try gives back', async () => {
+    const [a, b] = both();
+    const tried: string[] = [];
+    const again = (counts: Bounds, name: string) => (): void => {
+      tried.push(name);
+      if (tried.length > 10) return;
+      counts.wait(again(counts, name));
+      counts.freed();
+    };
+    a.wait(again(a, 'a'));
+    b.wait(again(b, 'b'));
+    b.freed(true);
+    await turn();
+    await turn();
+    expect([tried, a.isShort, b.isShort]).toEqual([['a', 'b'], true, true]);
+  });
+
+  it('is not tried any more for a drawing that has ended', async () => {
+    const [a, b] = both();
+    const tried: string[] = [];
+    a.wait(() => tried.push('a'));
+    b.wait(() => tried.push('b'));
+    a.end();
+    b.freed(true);
+    await turn();
+    expect(tried).toEqual(['b']);
   });
 });
 

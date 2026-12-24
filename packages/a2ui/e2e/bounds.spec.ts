@@ -866,6 +866,39 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
     expect(seen).toEqual([300, 100_000, ['RECURSION_LIMIT_EXCEEDED row'], 0]);
   });
 
+  test('what is said of a live region: of a long text in forty-five boxes, ten thousand nodes and characters are read, however often it comes', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const deep = 45;
+      const boxes = Array.from({ length: deep }, (_, index) => ({ id: `b${index}`, component: 'Tabs', tabs: [{ title: 't', child: index + 1 < deep ? `b${index + 1}` : 'list' }] }));
+      const set = rig.stage();
+      set.count.stop();
+      rig.renderSurfaces(set.processor, set.host);
+      set.send(messages.create({ catalogId: rig.basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['b0'], '@accessibility': { live: 'polite' } }] }));
+      const real = String.prototype.replace as (this: string, ...given: unknown[]) => string;
+      let read = 0;
+      String.prototype.replace = function (this: string, ...given: unknown[]) {
+        read += this.length;
+        // Without the bound this goes on for minutes.
+        if (read > 1e9) throw new Error('Too much was read.');
+        return real.apply(this, given);
+      } as typeof String.prototype.replace;
+      const steps: unknown[] = [];
+      for (const [name, rows] of [['a', 1], ['b', 11]] as const) {
+        read = 0;
+        set.send(messages.data('/', { big: 'a '.repeat(450_000), rows: Array.from({ length: rows }, () => 0) }), messages.components([...boxes.map(box => JSON.parse(JSON.stringify(box).replaceAll('"b', `"${name}`)) as object), { id: 'root', component: 'Column', children: [`${name}0`], '@accessibility': { live: 'polite' } },
+          { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: { '@path': '/big' } }]));
+        await new Promise(resolve => setTimeout(resolve));
+        steps.push([set.host.querySelectorAll('.a2ui-text').length, read < 5_000_000]);
+      }
+      // And the page says as much of it as it says of anything.
+      await new Promise(resolve => setTimeout(resolve, 200));
+      String.prototype.replace = real as typeof String.prototype.replace;
+      return [steps, set.host.querySelector('.a2ui-surface-news')?.textContent.length ?? 0, set.codes()];
+    });
+    expect(seen).toEqual([[[1, true], [11, true]], expect.any(Number), []]);
+  });
+
   test('what waits to be said: of the rows of a live list that are other rows thirty times before it is quiet, none that has left is kept', async ({ page }) => {
     await page.evaluate(async () => {
       const { messages } = rig;
@@ -889,5 +922,77 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
     // one may still be in use by the drawing that took it away.
     expect(seen[0]).toBe(2000);
     expect(seen[1]).toBeLessThan(2);
+  });
+});
+
+test.describe('one message may bring as many surfaces as an engine takes, and together they hold what one may', () => {
+  const FIELD = { id: 'row', component: 'TextField', label: 'x', value: { '@path': 'v' }, '@checks': [{ condition: { '@path': 'w' }, message: 'm' }] };
+
+  test('of 32 surfaces with 9,998 fields each one is drawn whole, and the next when that has left', async ({ page }) => {
+    const seen = await page.evaluate(async field => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      rig.renderSurfaces(set.processor, set.host);
+      const sent = Array.from({ length: 32 }, (_, index) => messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 9998 }, () => 0) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, field] }, `s${index}`));
+      const rows = (): number[] => [...set.host.querySelectorAll('.a2ui-surface')].map(surface => surface.querySelectorAll('.a2ui-text-field').length).filter(count => count > 0);
+      const told = (): number => [...set.host.querySelectorAll('.a2ui-surface-notice')].filter(({ textContent }) => textContent !== '').length;
+      set.send(...sent);
+      const steps: unknown[] = [JSON.stringify(sent).length < 1_048_576, set.processor.surfaceIds().length];
+      for (const id of [undefined, 's0', 's1']) {
+        if (id !== undefined) set.send(messages.remove(id));
+        await new Promise(resolve => setTimeout(resolve));
+        const [count, ...others] = rows();
+        steps.push([count, others.reduce((sum, each) => sum + each, 0) < 40, told(), set.processor.activeSubscriptions() <= 100_000]);
+      }
+      return [steps, [...new Set(set.reports.map(({ code, message }) => `${code} ${message.replace(/^Surface "s\d+" /, '')}`))]];
+    }, FIELD);
+    // Each of the others has a root, or not even that.
+    expect(seen).toEqual([
+      [true, 32, [9998, true, 31, true], [9998, true, 30, true], [9998, true, 29, true]],
+      ['RECURSION_LIMIT_EXCEEDED and those beside it have more than 10000 components. What does not fit is left out.'],
+    ]);
+  });
+
+  test('a surface that is deleted in the message that made it is never drawn, and one that is there at the end is drawn once', async ({ page }) => {
+    const seen = await page.evaluate(async field => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      rig.renderSurfaces(set.processor, set.host);
+      let made = 0;
+      const real = document.createElement.bind(document);
+      document.createElement = ((name: string) => { if (name === 'section') made += 1; return real(name); }) as typeof document.createElement;
+      const create = (rows: number): object => messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, field] });
+      const steps: unknown[] = [];
+      const look = (): void => { steps.push([made, set.host.childElementCount, set.host.querySelectorAll('input').length]); made = 0; };
+      set.send(...Array.from({ length: 45 }, () => [create(9998), messages.remove()]).flat() as never[]);
+      look();
+      set.send(create(3) as never, messages.data('/rows', [0, 0, 0, 0]), messages.remove(), create(2) as never);
+      look();
+      // A full paint of what stands there.
+      for (let time = 0; time < 5; time += 1) set.send(messages.remove(), create(9998) as never, messages.remove(), create(9998) as never);
+      look();
+      await null;
+      return [steps, set.codes()];
+    }, FIELD);
+    expect(seen).toEqual([[[0, 0, 0], [1, 1, 2], [5, 1, 9998]], []]);
+  });
+
+  test('the work of one drawing is that of all its surfaces', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      rig.renderSurfaces(set.processor, set.host);
+      const value = { '@call': 'and', args: { values: Array.from({ length: 10_000 }, () => true) } };
+      set.send(...Array.from({ length: 10 }, (_, index) => messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 20 }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value }] }, `s${index}`)));
+      await new Promise(resolve => setTimeout(resolve));
+      const boxes = [...set.host.querySelectorAll('input')];
+      return [boxes.length, boxes.filter(box => box.checked).length, [...new Set(set.codes())]];
+    });
+    // The list, its 10,000 entries, the call and its arguments: 99 times and a part of the hundredth.
+    expect(seen).toEqual([200, 99, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 });

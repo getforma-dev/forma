@@ -9,7 +9,7 @@
 // Verified by: packages/a2ui/e2e/adoption.spec.ts > "the same tree adopts server HTML without making or writing a node, and then keeps it in step"
 import { createComputed, createEffect, createList, createSignal, createUnownedRoot, on, runWithOwner, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
-import { newBudget, type Budget, type Scope } from '../engine/dynamic.js';
+import type { Budget, Scope } from '../engine/dynamic.js';
 import { toText } from '../engine/coerce.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
@@ -17,7 +17,7 @@ import { isLong } from '../engine/pointer.js';
 import { MAX_NESTING, MAX_PATH } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
-import { Bounds, noHolds, type Holds } from './bounds.js';
+import { Bounds, noHolds, Room, type Holds } from './bounds.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
@@ -115,10 +115,10 @@ export interface View {
   numbered: number;
   /** The comment before the root component. */
   start?: Node | null | undefined;
-  /** How much the instances hold that are in their places and stay there, and what waits for room. */
+  /** How much the instances hold that are in their places and stay there, together with those of the views beside it, and what waits for room. */
   readonly bounds: Bounds;
   /**
-   * What the bindings may still read and look at, together, until the page has its next turn. One message draws all
+   * What the bindings of all these views may still read and look at, together, until the page has its next turn. One message draws all
    * that it changes in one turn, so a short one cannot make thousands of rows each read a large text or a long list.
    */
   readonly budget: Budget;
@@ -152,10 +152,9 @@ export interface View {
   miss(instance: Held, isAbsent: boolean): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false, room = new Room()): View {
   const waiting = new Set<() => void>();
   let busy = false;
-  let budget: Budget | undefined;
   let texts = new WeakMap<object, string>();
   let version = -1;
   const [turn, setTurn] = createSignal(0);
@@ -163,7 +162,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.()), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, owners: new WeakMap(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.
@@ -173,11 +172,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
       return text;
     },
     get budget() {
-      if (budget === undefined) {
-        budget = newBudget();
-        queueMicrotask(() => { budget = undefined; });
-      }
-      return budget;
+      return room.budget;
     },
     commit(write) {
       waiting.add(write);
@@ -310,16 +305,23 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   });
 
   const [rows, setRows] = createSignal(drawable(view, placed));
-  const node = createList(
+  // The list has an owner of its own. Core gives each row that it makes at first to the owner of the list too, and an owner
+  // holds on to a row that has left for as long as it lives. The list ends its rows by itself.
+  const owner: { disposers: (() => void)[] } = { disposers: [] };
+  let isFirst = true;
+  createEffect(() => () => { for (const end of owner.disposers.splice(0)) end(); });
+  const node = runWithOwner(owner, () => createList(
     rows as () => Held[],
     ({ key, round }) => (round === 0 ? key : `${round}~${key}`),
     instance => {
+      if (isFirst) owner.disposers.pop();
       const drawn = draw(view, instance, () => view.commit(retry));
       if (over) instance.end?.();
       // Core's type asks for an element, which a server needs to write the key on. A row made here may be any one node.
       return drawn as HTMLElement;
     },
-  );
+  ));
+  isFirst = false;
   const write = (): void => {
     setRows(drawable(view, placed));
     endGone();
