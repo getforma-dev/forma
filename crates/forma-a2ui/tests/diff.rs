@@ -548,6 +548,40 @@ fn an_object_is_written_whole_before_the_surface_is_painted() {
     let expected = vec![write("/kpi", &kpi(2))];
     assert_eq!(changes(&small(1), &small(2)), Some(expected));
 
+    // Only as much as it takes: the form did not change, so it is not sent, however deep it all is.
+    let page = |at: &str, value: usize| {
+        let ids: Vec<String> = (0..10).map(|index| format!("t{index}")).collect();
+        let mut components = vec![("root", "Box", json!({ "children": ids }))];
+        for (index, id) in ids.iter().enumerate() {
+            let text = json!({ "text": { "@path": format!("{at}/kpi/m{index}") } });
+            components.push((id, "Text", text));
+        }
+        let data = json!({ "kpi": kpi(value), "form": { "note": "" }, "updated": value });
+        let data = match at.strip_prefix('/') {
+            Some(name) => json!({ name: data }),
+            None => data,
+        };
+        surface(&components, &data)
+    };
+    for at in ["", "/page"] {
+        let expected = vec![
+            write(&format!("{at}/kpi"), &kpi(2)),
+            write(&format!("{at}/updated"), &json!(2)),
+        ];
+        assert_eq!(changes(&page(at, 1), &page(at, 2)), Some(expected));
+    }
+
+    // Where the members of the root are more bytes than the paint too, the root is written whole.
+    let flat = |value: usize| {
+        let numbers = (0..100).map(|index| (format!("m{index}"), json!(value)));
+        let form = ("form".to_owned(), json!({ "note": "" }));
+        Value::Object(numbers.chain([form]).collect())
+    };
+    let whole =
+        json!({ "version": "1.0", "updateDataModel": { "surfaceId": "s", "value": flat(2) } });
+    let messages = changes(&with_data(&flat(1)), &with_data(&flat(2)));
+    assert_eq!(messages, Some(vec![whole]));
+
     // Each member is a message of its own, and a page keeps 200. The long one that stays makes the
     // members fewer bytes than the object.
     let members = |count: usize, value: usize| {
@@ -579,6 +613,26 @@ fn an_object_is_written_whole_before_the_surface_is_painted() {
     ];
     let messages = changes(&with_text("a", 1), &with_text("b", 2));
     assert_eq!(messages, Some(expected));
+}
+
+/// A person can type at a path that the data does not name. The differ cannot know of it.
+#[test]
+fn only_a_path_with_a_first_value_keeps_what_was_typed() {
+    let typed_after = |old: &Value, new: &Value| {
+        let mut page = Validator::new(vec![own()], ValidationConfig::outgoing());
+        let paint = json!(with_data(old).paint().expect("it can be painted"));
+        assert_eq!(page.check(&paint), Ok(()));
+        assert_eq!(page.check(&write("/note", &json!("typed"))), Ok(()));
+        for message in changes(&with_data(old), &with_data(new)).expect("messages") {
+            assert_eq!(page.check(&message), Ok(()));
+        }
+        let state = page.surface("s").expect("the surface is there");
+        state.data()["note"].clone()
+    };
+    let named = |value: usize| json!({ "a": value, "b": value, "note": "" });
+    assert_eq!(typed_after(&named(1), &named(2)), "typed");
+    let without = |value: usize| json!({ "a": value, "b": value });
+    assert_eq!(typed_after(&without(1), &without(2)), Value::Null);
 }
 
 #[test]

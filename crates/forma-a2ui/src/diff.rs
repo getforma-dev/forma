@@ -31,7 +31,9 @@ pub enum Difference {
 ///
 /// - **A member of an object that did not change is not sent again**, also in the rows of a list. A person may
 ///   have typed into it since. Only when the change would otherwise be a full paint, which carries all of the
-///   data, is an object written whole where that is shorter.
+///   data, is an object written whole where that is shorter, the deepest ones first.
+/// - Only members that the data names can be left alone. Give every path that an input is bound to a first
+///   value, such as `""`: a write of the object around it deletes what was typed at a path without one.
 /// - A list is written whole when that is shorter than its changed items one by one and sends no such member
 ///   again. When it gets longer its rows may have moved, so only the length counts. When it gets shorter it has
 ///   to be written whole, because the standard cannot remove an item.
@@ -82,15 +84,9 @@ fn changes(old: &Surface, new: &Surface, most: usize) -> Option<Vec<Value>> {
 
     let (before, after) = (old.model(), new.model());
     let empty = message("updateDataModel", json!({ "path": "", "value": 0 }));
-    let write = |keep: bool| {
-        let planner = Planner {
-            // Two quotes and one digit stand where the path and the value go.
-            envelope: json_bytes(&empty) - 3,
-            room: MAX_MESSAGES - components.len(),
-            keep,
-        };
-        let mut writes = planner.change("", &before, &after)?.writes;
-        if writes.len() > planner.room {
+    let room = MAX_MESSAGES - components.len();
+    let write = |mut writes: Vec<Write>| {
+        if writes.len() > room {
             return None;
         }
         // A list that loses rows does so before another gains them, or the surface could draw too much on the way.
@@ -107,8 +103,22 @@ fn changes(old: &Surface, new: &Surface, most: usize) -> Option<Vec<Value>> {
         let writes: Vec<Value> = writes.collect();
         (bytes(&writes) + bytes(&components) <= most).then_some(writes)
     };
-    // A full paint would send every member again, so before that some objects are written whole.
-    let writes = write(true).or_else(|| write(false))?;
+    // A full paint would send every member again, so before that some objects are written whole. The deepest go
+    // first, because they send the least that did not change.
+    let mut keep = usize::MAX;
+    let writes = loop {
+        let planner = Planner {
+            // Two quotes and one digit stand where the path and the value go.
+            envelope: json_bytes(&empty) - 3,
+            room,
+            keep,
+        };
+        let plan = planner.change("", &before, &after)?;
+        if let Some(writes) = write(plan.writes) {
+            break writes;
+        }
+        keep = plan.held?;
+    };
 
     // One order may pass through a surface that draws too much where the other does not.
     let data_first: Vec<Value> = writes.iter().chain(&components).cloned().collect();
@@ -147,11 +157,14 @@ struct Plan<'a> {
     bytes: usize,
     /// A member of an object here stays as it is, and a write of the whole place would send it again.
     keeps: bool,
+    /// How deep the deepest place is that was not written whole only because of [`Planner::keep`].
+    held: Option<usize>,
 }
 
 impl<'a> Plan<'a> {
     fn add(&mut self, inner: Self) {
         self.keeps |= inner.keeps;
+        self.held = self.held.max(inner.held);
         self.bytes += inner.bytes;
         self.writes.extend(inner.writes);
     }
@@ -162,8 +175,8 @@ struct Planner {
     envelope: usize,
     /// The most writes there may be.
     room: usize,
-    /// Whether a place with a member that stays is never written whole.
-    keep: bool,
+    /// A place less deep than this is not written whole when a member in it stays. The root is 0 deep.
+    keep: usize,
 }
 
 impl Planner {
@@ -178,6 +191,7 @@ impl Planner {
             }],
             bytes,
             keeps: false,
+            held: None,
         }
     }
 
@@ -191,8 +205,10 @@ impl Planner {
             (Value::Array(old), Value::Array(new)) => self.items(path, old, new),
             _ => None,
         };
-        if let Some(inside) = inside {
-            if self.keep && inside.keeps {
+        if let Some(mut inside) = inside {
+            let depth = path.matches('/').count();
+            if inside.keeps && depth < self.keep {
+                inside.held = inside.held.max(Some(depth));
                 return Some(inside);
             }
             let whole = self.write(path, Some(old), Some(new));
