@@ -41,7 +41,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
+import { findProject, leaveLaunchFolder, readJsonFile, tsOnlyAdmin, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
@@ -84,6 +84,9 @@ function binMessage(head: string, label: string, bin: string): string {
 
 /** Tool names are unprefixed: the platform MCP owns forma_* (plan §5). */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** What forma mcp serves, for its refusals of anything else (#317). */
+const STACK_ONLY = 'forma mcp serves only a Forma Stack app (Cargo.toml beside admin/package.json)';
 
 /** The folder a bin at <root>/admin/node_modules/@getforma/cli/bin/forma.js names as its root, or null for a bin anywhere else. */
 function rootAbove(bin: string): string | null {
@@ -158,14 +161,11 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
     }
   }
   if (realRoot === null) {
-    throw new CliRefusal(
-      'CLI-015',
-      binMessage(
-        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
-        'the bin is at ',
-        real,
-      ),
-    );
+    // The bin may be a TypeScript-only app's own, or one a workspace shares with either kind: both get their line.
+    throw new CliRefusal('CLI-015', binMessage(`${STACK_ONLY}; install @getforma/cli in the app's admin/ and launch it from the app root`, 'the bin is at ', real), [
+      `node ${BIN_UNDER_ROOT.join('/')} mcp`,
+      `In a TypeScript-only app, use your shell instead: ${shellLineFor('check')}`,
+    ]);
   }
   const root = launched === null ? realRoot : realpathSync.native(launched);
   return { root, modules: root === realRoot ? null : path.join(realRoot, ...BIN_UNDER_ROOT.slice(0, 2)) };
@@ -334,17 +334,31 @@ function failureResult(err: unknown): CallToolResult {
   };
 }
 
-/** The root must be the app itself: no tool may answer for an enclosing app (D37). */
-function assertBound(root: string): void {
-  let found;
+/**
+ * CLI-003 for info or check when admin/ is a TypeScript-only app (#317), with
+ * the shell line that answers there. A log's path is from this root, and
+ * check reads only files inside its app, so the line leaves the log out and
+ * the message says how to pass it.
+ */
+function tsOnlyRefusal(spec: AnyCommandSpec, args: Record<string, unknown>): CliRefusal {
+  const { where, line } = shellAdvice(spec.name, { ...args, log: undefined });
+  const log = args.log === undefined ? '' : '; it leaves the log out: pass that on stdin there, with --log -';
+  return new CliRefusal('CLI-003', `${STACK_ONLY}, and admin/ here is a TypeScript-only one; run the next line in your shell in ${where} instead${log}`, [line]);
+}
+
+/** The root must be a Forma Stack app itself: no tool may answer for an enclosing app (D37), nor info, check or scaffold for a TypeScript-only one (#317). */
+function assertBound(root: string, spec: AnyCommandSpec, args: Record<string, unknown>): void {
+  let found: Project | null = null;
   try {
     found = findProject(root);
   } catch (err) {
     // No app at all: each command refuses (or, for explain, answers) as it does in a shell.
-    if (err instanceof CliRefusal && err.code === 'CLI-003') return;
-    throw err;
+    if (!(err instanceof CliRefusal && err.code === 'CLI-003')) throw err;
   }
-  if (found.root !== root) {
+  if (found?.root === root && (found.mode === 'stack' || spec.knowledgeOnly)) return;
+  // scaffold has no shell line there: forma add refuses such an app too, and says so itself.
+  if (!spec.knowledgeOnly && spec.shellCommand === undefined && tsOnlyAdmin(root) !== null) throw tsOnlyRefusal(spec, args);
+  if (found !== null) {
     // Its own next line (BB-057): `npm ci`, the code's default, cannot make this folder an app root.
     throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`, [
       `Start the server from the Forma Stack app root: ${CODES['CLI-015'].next ?? 'node admin/node_modules/@getforma/cli/bin/forma.js mcp'}`,
@@ -406,7 +420,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
         ]);
       }
       if (docsOnly && !spec.knowledgeOnly) throw docsOnlyRefusal(spec, served, checked.data);
-      assertBound(opts.root);
+      assertBound(opts.root, spec, checked.data);
       const result = await spec.run(checked.data, { cwd: opts.root, cliVersion: opts.cliVersion, ...(toolchain ? { toolchain } : {}) });
       return { content: [{ type: 'text', text: spec.text(result.data) }], structuredContent: doneNextFirst(result.data) };
     } catch (err) {

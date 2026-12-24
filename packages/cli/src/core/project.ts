@@ -255,6 +255,31 @@ export function serverNear(project: Project): { line: string; sure: boolean } | 
   return maybe;
 }
 
+/**
+ * The TypeScript-only app in the admin/ of `dir`, which forma run in `dir` does
+ * not find: discovery looks at a folder and those above it, never below (#317).
+ * Null when admin/ is no such app, or is a Forma Stack app's own.
+ */
+export function tsOnlyAdmin(dir: string): Project | null {
+  const admin = path.join(dir, 'admin');
+  if (declaresPackage(path.join(admin, 'package.json'), (name) => name === '@getforma/core') !== true) return null;
+  const project = findProject(admin);
+  return project.mode === 'ts-only' ? project : null;
+}
+
+/** The Forma Stack app that contains `cwd`, for a command that needs one; a TypeScript-only app, or none, is CLI-003. */
+export function findStack(cwd: string, command: string): Project {
+  let why = 'admin/ here is a TypeScript-only one (no Cargo.toml beside it)';
+  try {
+    const project = findProject(cwd);
+    if (project.mode === 'stack') return project;
+    why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
+  } catch (err) {
+    if (!(err instanceof CliRefusal && err.code === 'CLI-003') || tsOnlyAdmin(cwd) === null) throw err;
+  }
+  throw new CliRefusal('CLI-003', `${command} needs a Forma Stack app: ${why}`, [STACK_APP_LINE]);
+}
+
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
   if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
@@ -278,8 +303,10 @@ export function findProject(cwd: string): Project {
     const linked = nearFolders(dir).filter((folder) => isStackRoot(folder) && sameFolder(path.join(folder, 'admin'), dir));
     return linked.length === 1 ? stack(linked[0]) : { root: dir, mode: 'ts-only', npmDir: dir };
   }
+  // The TypeScript-only app in this folder's admin/ comes before a Cargo.toml further up beside another admin/ (#317).
+  const below = tsOnlyAdmin(start);
   const bare = chain.find(isStackRoot);
-  if (bare !== undefined) return stack(bare);
+  if (bare !== undefined && below === null) return stack(bare);
   // BB-161: a package.json that does not parse may be the app's. It may be a link to any file, so none of its text is shown.
   for (const dir of chain) {
     const read = readJsonFile(path.join(dir, 'package.json'));
@@ -287,6 +314,12 @@ export function findProject(cwd: string): Project {
     const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');
     const place = / \(line \d+ column \d+\)$/.exec(read.error ?? '')?.[0] ?? '';
     throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
+  }
+  if (below !== null) {
+    // A command that names the CLI by its path from here (node admin/node_modules/@getforma/cli/bin/forma.js) finds none in admin/.
+    throw new CliRefusal('CLI-003', 'No Forma app found here, but admin/ is a TypeScript-only one (no Cargo.toml beside it)', [
+      'cd admin, then run the command again there, as npx --offline --no-install @getforma/cli <command> if the CLI is installed in admin/',
+    ]);
   }
   throw new CliRefusal(
     'CLI-003',

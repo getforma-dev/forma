@@ -8,6 +8,16 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 - Document the page and island workflow, five MCP tools, client setup,
   static diagnostics and the scope of full verification.
+- `forma mcp` says that it serves only full stack apps when it finds a
+  TypeScript-only one ([#317](https://github.com/getforma-dev/forma/issues/317)).
+  With the app in `admin/` and no `Cargo.toml` beside it, `info` and `check`
+  used to answer "No Forma app found" and suggest creating one. They now give the
+  shell command to run in `admin/`, while `explain` and `docs` keep answering. A
+  CLI installed anywhere else (`CLI-015`) says the same, and gives the launch
+  command for a full stack app and the shell command for a TypeScript-only one.
+- With no Forma app further up, the shell commands started in the folder above
+  such an `admin/` point into it. `forma agents` and `forma add` say there that
+  they need a full stack app.
 - The `TS2786` advice for `browserOnly()` names Forma 3.2.0, whose types need the
   cast, and says what to fix with a later `@getforma/core`
   ([#319](https://github.com/getforma-dev/forma/issues/319)). The add-island

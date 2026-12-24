@@ -92,7 +92,7 @@ describe('BB-057 class: every CLI-003 refusal names its own next line', () => {
 
   it('finds the sites (a guard against a scan that matches nothing)', () => {
     expect(sites.length).toBeGreaterThanOrEqual(10);
-    expect(sites.map((s) => s.where.split(':')[0])).toEqual(expect.arrayContaining(['commands/agents.ts', 'mcp.ts', 'commands/verify.ts', 'core/project.ts', 'core/versions.ts', 'core/compiler.ts']));
+    expect(sites.map((s) => s.where.split(':')[0])).toEqual(expect.arrayContaining(['commands/new.ts', 'mcp.ts', 'commands/verify.ts', 'core/project.ts', 'core/versions.ts', 'core/compiler.ts']));
   });
 
   it('each passes a next argument, and none passes an empty list', () => {
