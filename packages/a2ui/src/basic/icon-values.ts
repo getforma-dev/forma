@@ -1,5 +1,7 @@
 // Where the drawing of an icon comes from, and when it says what it is.
 import { createEffect } from '@getforma/core';
+import { messagesOf } from '../renderer/compiled.js';
+import { iconWords } from '../renderer/messages.js';
 
 /** Draws a name that has no path from the default set. The set is a file of its own, which the first such icon asks for. */
 export const fromSet = (icon: { readonly name?: string; readonly path: string }) => (place: Element): void => {
@@ -17,9 +19,6 @@ export const fromSet = (icon: { readonly name?: string; readonly path: string })
   });
 };
 
-/** `shoppingCart` in words. An ending that only tells two drawings of one thing apart is left out. */
-const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today|Vert)$/, '').replace(/[A-Z]/g, ' $&').toLowerCase();
-
 const BUTTON = 'button, [role=button]', WATCHED = Symbol();
 
 /**
@@ -27,11 +26,12 @@ const BUTTON = 'button, [role=button]', WATCHED = Symbol();
  * name. Words may come or go later, with the data. All icons of a button share one watch over it, which goes when the
  * button goes: to look means to read the whole button, and an agent can put thousands of icons in one.
  */
-export const named = (icon: Element): void => queueMicrotask(() => {
+export const named = (props: object) => (icon: Element): void => queueMicrotask(() => {
   // Now it has its place on the page.
   const button = icon.closest<Element & { [WATCHED]?: true }>(BUTTON);
   if (button === null || button[WATCHED]) return;
   button[WATCHED] = true;
+  const messages = messagesOf(props);
   const look = (): void => {
     const hidden = [...button.querySelectorAll('[aria-hidden=true]')].map(({ textContent }) => textContent).join('');
     const alone = button.textContent.trim().length === hidden.trim().length;
@@ -39,7 +39,8 @@ export const named = (icon: Element): void => queueMicrotask(() => {
       // One of a button inside this one is not its own.
       if (each.closest(BUTTON) !== button) continue;
       const name = alone ? each.getAttribute('data-name') : null;
-      for (const [attribute, value] of name === null ? [['aria-hidden', 'true'], ['role'], ['aria-label']] as const : [['aria-hidden'], ['role', 'img'], ['aria-label', inWords(name)]] as const) {
+      const { text = undefined, lang = undefined } = name === null ? {} : iconWords(name, messages);
+      for (const [attribute, value] of [['aria-hidden', text === undefined ? 'true' : undefined], ['role', text && 'img'], ['aria-label', text], ['lang', lang]] as const) {
         if (value === undefined) each.removeAttribute(attribute);
         else each.setAttribute(attribute, value);
       }

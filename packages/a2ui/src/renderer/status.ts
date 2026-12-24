@@ -1,0 +1,78 @@
+// What a person is told of a surface as a whole: that one is being made, that one failed, or that a part of one is missing.
+// Never that all is well, because nobody here can know it.
+import { createEffect, createRoot } from '@getforma/core';
+import { placeholder } from './fallbacks.js';
+import type { View } from './kernel.js';
+import { say, type MessageKey, type Messages } from './messages.js';
+
+/** An activity that has a status in place of a surface, as the bridge gives it. */
+export interface Status {
+  readonly messageId: string;
+  readonly status: 'building' | 'retrying' | 'failed';
+}
+
+/** How high the room is that is kept for a surface. Nobody has said how high it will be. */
+const SURFACE_LINES = 6;
+
+/** An empty sentence. It is on the page before it says something, or a screen reader may miss that. */
+function sentence(className: string): HTMLElement {
+  const element = document.createElement('div');
+  element.className = className;
+  element.setAttribute('role', 'status');
+  return element;
+}
+
+/**
+ * Says at the end of `host` how the surfaces stand that are not there yet. However many there are, it is one sentence
+ * with one box, which stay while any of them is being made. After that it is one sentence if one of them failed, and
+ * otherwise nothing. Gives the function that takes it away, which also happens when the root or effect it was called in ends.
+ */
+export function renderStatuses(statuses: () => readonly Status[], host: Element, messages?: Messages): () => void {
+  return createRoot(end => {
+    const element = document.createElement('div');
+    element.className = 'a2ui-status';
+    const words = sentence('a2ui-status-text');
+    const room = placeholder(SURFACE_LINES);
+    room.setAttribute('aria-busy', 'true');
+    element.append(words);
+    host.append(element);
+    let before: MessageKey | undefined;
+    createEffect(() => {
+      const all = statuses();
+      const now = all.some(({ status }) => status !== 'failed') ? 'building' : all.length > 0 ? 'failed' : undefined;
+      if (now === before) return;
+      before = now;
+      if (now === undefined) words.replaceChildren();
+      else say(words, now, messages);
+      if (now === 'building') element.append(room);
+      else room.remove();
+    });
+    createEffect(() => () => element.remove());
+    return end;
+  });
+}
+
+/**
+ * Keeps one sentence at the end of the frame while something in the surface cannot be shown and nobody has said so.
+ * Outside the box that components are drawn in, so none of them can cover it, and none of its words are the agent's.
+ */
+export function watchAbsent(view: View, frame: Element, messages?: Messages): void {
+  let words: HTMLElement | undefined;
+  let before: MessageKey | undefined;
+  view.told = () => {
+    const { absent } = view;
+    const all = [...absent];
+    // While a component may still arrive nothing is said. The root is the one without a parent.
+    const now = all.every(({ state }) => state === 'pending') ? undefined : all.some(({ parent }) => parent === undefined) ? 'failed' : 'incomplete';
+    if (absent.size === 0) {
+      words?.remove();
+      words = before = undefined;
+      return;
+    }
+    if (words === undefined) frame.append(words = sentence('a2ui-surface-notice'));
+    if (now === before) return;
+    before = now;
+    if (now === undefined) words.replaceChildren();
+    else say(words, now, messages);
+  };
+}

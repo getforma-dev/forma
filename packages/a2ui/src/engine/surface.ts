@@ -1,5 +1,5 @@
 // One surface: its components, its data, and its way back to the processor that made it.
-import { createSignal } from '@getforma/core';
+import { createSignal, untrack } from '@getforma/core';
 import type { Component, Metadata, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
 import { indexCallIn, references } from './check.js';
@@ -70,6 +70,8 @@ export interface SurfaceControl<I> {
   write(path: string, value: Json | undefined): void;
   /** What a run left open: see ComponentTree. */
   unresolved: ComponentTree['unresolved'];
+  /** The run is over: see `SurfaceModel.isUnresolved`. */
+  settle(): void;
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
 }
@@ -158,6 +160,8 @@ export class SurfaceModel<out I = unknown> {
   /** The codes already reported for a component, until it is sent again. */
   readonly #reported = new Map<string, Set<ReportCode>>();
   readonly #disposedListeners = new Listeners<[]>();
+  /** The ids that had no component when the last run ended. */
+  readonly #unresolved = cell<ReadonlySet<string>>(new Set());
   #disposed = false;
 
   private constructor(host: SurfaceHost<I>) {
@@ -181,6 +185,13 @@ export class SurfaceModel<out I = unknown> {
         surface.dataModel.set(path, value);
       },
       unresolved: surface.#tree.unresolved,
+      settle: () => {
+        // The root is awaited also when nobody has named it.
+        surface.#model(surface.rootId);
+        const ids = [...surface.models.values()].filter(({ current }) => current === undefined).map(({ id }) => id);
+        const before = untrack(() => surface.#unresolved.get());
+        if (ids.length !== before.size || !ids.every(id => before.has(id))) surface.#unresolved.set(new Set(ids));
+      },
       dispose: () => surface.#dispose(),
     };
   }
@@ -198,6 +209,14 @@ export class SurfaceModel<out I = unknown> {
   /** The ids of the components that have arrived, in the order in which they were first asked for or sent. */
   componentIds(): string[] {
     return [...this.models.values()].filter(model => model.current !== undefined).map(model => model.id);
+  }
+
+  /**
+   * Tracked: whether the last run ended without this component. It stays so until the component arrives, also while
+   * another run is open: nobody has said that this one brings it.
+   */
+  isUnresolved(id: string): boolean {
+    return this.#unresolved.get().has(id) && this.component(id).type() === undefined;
   }
 
   /** The catalog of that id, or the surface's default when none is given. Undefined when the page does not have it. */

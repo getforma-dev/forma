@@ -1,9 +1,9 @@
 // A2UI carried by AG-UI, the page's half. docs/design/agent-ui/BRIDGE.md is the contract, and the numbers in the
 // comments are its sections. Nothing here touches the DOM.
 import type { Event as AgUiEvent, RunAgentInput, RunHooks, RunResult, RunStore } from '@getforma/ag-ui';
-import { createSignal } from '@getforma/core';
+import { batch, createSignal } from '@getforma/core';
 import { toWireError } from '../engine/errors.js';
-import { jsonEquals } from '../engine/json.js';
+import { isObject, jsonEquals } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
 import { wellFormed } from '../../../shared/json.js';
@@ -83,6 +83,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   const [statuses, setStatuses] = createSignal<readonly SurfaceStatus[]>([]);
   /** 2.7: the surfaces that had a full paint and nothing in doubt since, the last one at the end. */
   const sure = new Set<string>();
+  /** The activities of which the page did not take every message. */
+  const refused = new Set<string>();
   let doubts = 0;
   let waiting: ErrorMessage[] = [];
   let sent: RunAgentInput | undefined;
@@ -136,6 +138,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
 
   /** What was created is the activity's now, and had its full paint. */
   const own = (activity: string, created: ReadonlySet<string>, isRight: boolean): void => {
+    refused[isRight ? 'delete' : 'add'](activity);
     for (const surfaceId of created) if (processor.surface(surfaceId)) {
       owners.set(surfaceId, activity);
       sure.delete(surfaceId);
@@ -175,6 +178,14 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     // It takes a surface over, and the page needs all of it for that.
     if ([...created].some(surfaceId => processor.surface(surfaceId) && owners.get(surfaceId) !== activity)) return paint(activity, all);
     own(activity, created, apply(added.filter(message => mayDraw(activity, message, created))));
+    // It has a surface after all.
+    if (created.size > 0) note(activity, undefined);
+  };
+
+  /** Whether these messages were to leave a surface on the page, and there is none. */
+  const isLost = (messages: readonly unknown[]): boolean => {
+    const wanted = [...createdBy(messages)].filter(surfaceId => !messages.some(message => isObject(message) && Object.hasOwn(message, 'deleteSurface') && targetOf(message) === surfaceId));
+    return wanted.length > 0 && !wanted.some(surfaceId => processor.surface(surfaceId));
   };
 
   const draw = (activity: string, content: Content, heirs: Heirs): void => {
@@ -280,13 +291,18 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       sent = undefined;
       // What is still missing now is reported, which is a doubt.
       if (status === 'finished' && !isCancelled) processor.complete();
-      else doubt();
+      else {
+        processor.settle();
+        doubt();
+      }
       // The page then has another state than the one the surface was drawn from, and would name the wrong one.
       if (source?.warnings().some(warning => warning.startsWith('patch-not-applied:STATE'))) doubt();
       // 2.6: a run that is over sends no other state.
-      const open = [...states.values()].filter(({ status }) => status !== 'failed');
-      for (const { messageId } of open) states.set(messageId, { messageId, status: 'failed' });
-      if (open.length > 0) setStatuses([...states.values()]);
+      batch(() => {
+        for (const messageId of states.keys()) note(messageId, 'failed');
+        // Its surface was refused, so there is no frame in which anybody could say that it is missing.
+        for (const [messageId, content] of contents) if (refused.has(messageId) && isLost(messagesIn(content) ?? [])) note(messageId, 'failed');
+      });
     },
 
     async input({ action, paint = false, shows } = {}) {

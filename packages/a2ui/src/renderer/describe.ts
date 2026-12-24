@@ -7,7 +7,7 @@ import type { SurfaceView } from './mount.js';
 /** One place of a surface where a component is referenced. */
 export interface ViewNode {
   id: string;
-  /** `resolved` is drawn. For the others nothing is on the page that takes space. */
+  /** `resolved` is drawn. For the others nothing is on the page that takes space, unless something stands in for them. */
   state: InstanceState;
   /** The row, for a component in a template. */
   index?: number;
@@ -53,7 +53,8 @@ function describe(positions: readonly Position[], inside: Element, inDialogs: Se
     const nodes = instances.map(({ componentId: id, type, state, scope, positions }): ViewNode => {
       const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
       if (state !== 'resolved') return node;
-      do last = last?.nextSibling; while (last instanceof Comment);
+      // Over comments, and what stands in for the others.
+      do last = last?.nextSibling; while (last && !(last instanceof Element && last.hasAttribute(ID)));
       if (!(last instanceof Element) || last.getAttribute(ID) !== id) throw new Error(`"${id}" is not on the page where it should be`);
       if (!elements.delete(last) && !inDialogs.delete(last)) throw new Error(`"${id}" is on the page in another component`);
       if (positions.size === 0) return { ...node, element: last, text: last.textContent };

@@ -35,7 +35,7 @@ export function keepPressable(element: Element): void {
   const mark = element.querySelector<HTMLElement>(':scope > [data-press]');
   if (mark === null) return;
   const look = (): void => {
-    const isButton = mark.firstElementChild !== null && [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
+    const isButton = mark.querySelector(`:scope > [${ID}]`) !== null && [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
     for (const [name, value] of [['role', 'button'], ['tabindex', '0']] as const) {
       if (isButton) mark.setAttribute(name, value);
       else mark.removeAttribute(name);

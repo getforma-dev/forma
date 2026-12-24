@@ -2,6 +2,8 @@
 import type { Scope } from '../engine/dynamic.js';
 import type { A2uiReport } from '../engine/errors.js';
 import type { ValidationResult } from '../generated/types.js';
+import type { Fallbacks } from './fallbacks.js';
+import type { Messages } from './messages.js';
 
 /** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
 export interface ComponentImplementation {
@@ -108,6 +110,8 @@ export interface RenderContext {
    * goes into an attribute only through here.
    */
   media(address: unknown): string | undefined;
+  /** The application's words, for `wordsFor`. A component writes none of its own that a person cannot have in their language. */
+  readonly messages: Messages | undefined;
   /** An id for an element of this instance. No other instance on the page gets the same one. */
   domId(part?: string): string;
   /**
@@ -122,9 +126,13 @@ export interface RenderContext {
 export interface MountOptions {
   /**
    * What the application calls the place where an agent draws. It stands above the surface, where no message and no
-   * component can change or cover it. The default is "Assistant".
+   * component can change or cover it. The default is `messages.label`, which is "Assistant".
    */
   label?: string;
+  /** What stands in for a component that has not arrived or cannot be drawn. Without it: nothing, and one sentence below the surface. */
+  fallbacks?: Fallbacks;
+  /** The words that the package itself says to a person, in place of its English ones: all of them or some. */
+  messages?: Messages;
   /**
    * Where the media of a surface may come from: origins, such as `https://media.example`. With a path that ends in "/",
    * only what is below it. The default is the page's own origin. A list replaces the default. The page's own policy

@@ -4,6 +4,8 @@ import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
 import { createView, drawRoot, type Position } from './kernel.js';
+import { wordsFor } from './messages.js';
+import { watchAbsent } from './status.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -19,11 +21,12 @@ export interface SurfaceView {
  * Draws a surface at the end of `host` and keeps it in step until it is disposed, the surface is deleted, or the root or
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
-export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = 'Assistant', idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions = {}): SurfaceView {
+export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label, idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions = {}): SurfaceView {
   return createRoot(end => untrack(() => {
     const view = createView(surface, idPrefix, options);
     let gone = false;
-    const { element, content } = frame(surface.id, label);
+    const { element, content } = frame(surface.id, label ?? wordsFor('label', options.messages).text);
+    watchAbsent(view, element, options.messages);
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
       element.remove();

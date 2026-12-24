@@ -14,6 +14,7 @@ import { childOf, childrenOf } from './children.js';
 import { openDialog } from './dialog.js';
 import { DoubleClicks, happensElsewhere } from './double-click.js';
 import type { Held, Reference, View } from './kernel.js';
+import { wordsFor, type Messages } from './messages.js';
 import { tracked } from './tracked.js';
 import type { Count, RenderContext, WritableBinding } from './types.js';
 
@@ -83,10 +84,22 @@ export class Context implements RenderContext {
   }
 
   checks(): () => readonly ValidationResult[] {
+    const { messages } = this;
     const results = this.counted((read, count) => {
-      const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read));
-      for (const { message = '' } of validationResults) count(message.length);
-      return validationResults;
+      const evaluation = this.evaluation(read);
+      /** The package's own sentences, each with what a person is told in its place. Why a rule could not be worked out is for the report. */
+      const ours = new Map([[wordsFor('email').text, wordsFor('email', messages).text]]);
+      const failed = (error: unknown): void => {
+        ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
+        evaluation.failed?.(error);
+      };
+      const { validationResults } = evaluateChecks(this.model.property('@checks'), { ...evaluation, failed });
+      return validationResults.map(result => {
+        const { message = '' } = result;
+        const said = ours.get(message);
+        count((said ?? message).length);
+        return said === undefined ? result : { ...result, message: said };
+      });
     });
     // Without an answer nothing was checked, and that is no reason to let a person go on.
     return () => results() ?? UNCHECKED;
@@ -136,6 +149,10 @@ export class Context implements RenderContext {
 
   media(address: unknown): string | undefined {
     return this.view.media(address);
+  }
+
+  get messages(): Messages | undefined {
+    return this.view.messages;
   }
 
   adopting(): boolean {
