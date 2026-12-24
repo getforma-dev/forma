@@ -1,4 +1,5 @@
 import type { ActivityMessage, Metadata } from '../generated/types.js';
+import { present } from '../json.js';
 import { applyPatch, equal, type DocumentSizes } from '../json-patch.js';
 import type { EventFamily, RunStore } from '../store.js';
 
@@ -17,11 +18,7 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
     if (event.type === 'ACTIVITY_SNAPSHOT') {
       if (known && event.replace === false) return;
       // A snapshot replaces the content and the owner. The metadata gathered so far stays.
-      return put({
-        id, role: 'activity', activityType, content: event.content,
-        ...(subagentRunId !== undefined && { subagentRunId }),
-        ...(known?.metadata && { metadata: known.metadata }),
-      });
+      return put(present({ id, role: 'activity', activityType, content: event.content, subagentRunId, metadata: known?.metadata }));
     }
     const activity = known as ActivityMessage;
     const result = applyPatch(activity.content, event.patch, limits, sizes);

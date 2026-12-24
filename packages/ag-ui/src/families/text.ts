@@ -1,4 +1,5 @@
 import type { AssistantMessage, DeveloperMessage, Message, SystemMessage, UserMessage } from '../generated/types.js';
+import { present } from '../json.js';
 import { checkItems } from '../sequence.js';
 import type { EventFamily, RunStore } from '../store.js';
 
@@ -31,7 +32,7 @@ const TEXT: EventFamily<TextState> = {
         draft.state = { ...state, open: [...state.open, id] };
         // A closed message may be opened again. It goes on where it stopped, and what it was stands.
         if (!conversation.get(id)) {
-          conversation.put({ id, role, content: '', ...(name !== undefined && { name }), ...(subagentRunId !== undefined && { subagentRunId }) });
+          conversation.put(present({ id, role, content: '', name, subagentRunId }));
         }
         return;
       }

@@ -1,4 +1,5 @@
 import type { Metadata, StepFinishedEvent, StepStartedEvent } from '../generated/types.js';
+import { present } from '../json.js';
 import { checkItems } from '../sequence.js';
 import type { EventFamily, RunStore } from '../store.js';
 
@@ -27,7 +28,7 @@ const STEPS: EventFamily<readonly Step[]> = {
   reduce(event, draft) {
     if (event.type === 'STEP_STARTED') {
       const { stepName: name, subagentRunId, metadata } = event;
-      draft.state = [...draft.state, { name, ...(subagentRunId !== undefined && { subagentRunId }), open: true, ...(metadata && { metadata }) }];
+      draft.state = [...draft.state, present({ name, subagentRunId, open: true, metadata })];
     } else if (event.type === 'STEP_FINISHED' || event.type === 'RUN_ERROR') {
       // The end of a run that failed closes every step.
       const closes = (step: Step) => step.open && (event.type === 'RUN_ERROR' || isOf(step, event));

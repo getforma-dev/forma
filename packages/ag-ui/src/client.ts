@@ -2,6 +2,7 @@ import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
 import { ReaderError } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
+import { present } from './json.js';
 import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
@@ -123,10 +124,10 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         isReplay = event.runId !== runId;
       } else if (event.type === 'RUN_FINISHED') {
         const { outcome = { type: 'success' }, result } = event;
-        ended = { status: 'finished', outcome, ...(result !== undefined && { result }) };
+        ended = present({ status: 'finished', outcome, result });
       } else if (event.type === 'RUN_ERROR') {
         const { message, code } = event;
-        ended = { status: 'failed', failure: { kind: 'run-error', message, ...(code !== undefined && { code }) } };
+        ended = { status: 'failed', failure: present({ kind: 'run-error', message, code }) };
       }
       writer.reduce(event);
       writer.notify();

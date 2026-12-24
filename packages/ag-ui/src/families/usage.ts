@@ -1,4 +1,5 @@
 import type { TokenUsage } from '../generated/types.js';
+import { present } from '../json.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 /**
@@ -40,7 +41,7 @@ function read(reported: readonly TokenUsage[]): RunUsage {
   }
   const entries = [...groups.values()].map(group => {
     const { provider, model } = group[0] ?? {};
-    return { ...(provider !== undefined && { provider }), ...(model !== undefined && { model }), ...add(group) };
+    return present({ provider, model, ...add(group) });
   });
   return { entries, total: add(entries) };
 }

@@ -1,5 +1,6 @@
 import { MAX_DEPTH } from '../../../shared/check.js';
 import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } from '../generated/types.js';
+import { present } from '../json.js';
 import { nestsDeeper } from '../limits.js';
 import { checkItems } from '../sequence.js';
 import type { Conversation, Draft, EventFamily, RunStore } from '../store.js';
@@ -77,7 +78,7 @@ const unanswered = ({ finished, calls }: ToolsState): RunCall[] => (finished ? c
 
 /** The assistant message with that id, or an empty one if there is none. Nothing if the id is another kind of message. */
 function assistantMessage(conversation: Conversation, id: string, subagentRunId: string | undefined): AssistantMessage | undefined {
-  const message = conversation.get(id) ?? { id, role: 'assistant', ...(subagentRunId !== undefined && { subagentRunId }) };
+  const message = conversation.get(id) ?? present({ id, role: 'assistant', subagentRunId });
   return message.role === 'assistant' ? message : undefined;
 }
 
@@ -129,7 +130,7 @@ const TOOLS: EventFamily<ToolsState> = {
         // Nor may a result take the place of what somebody said, or of the answer to another call. Then the call has none.
         else if (!answer && conversation.get(id)) draft.warn(`not-the-result-of:${toolCallId}: ${id}`);
         else {
-          conversation.put({ id, role: 'tool', toolCallId, content, ...(subagentRunId !== undefined && { subagentRunId }) });
+          conversation.put(present({ id, role: 'tool', toolCallId, content, subagentRunId }));
           draft.state = { ...state, calls: change(state.calls, toolCallId, { settled: true }) };
         }
         return;
@@ -196,11 +197,11 @@ export function selectToolCalls(store: RunStore): ToolCallView[] {
     const result = results.get(call.id);
     const known = views.get(call);
     if (known?.open === open && known.result === result) return known;
-    const view = {
+    const view = present({
       // What was read once stands.
       ...(known && !known.open && !open ? known : { ...call, open, ...(!open && readArguments(call.function.arguments)) }),
-      ...(result && { result }),
-    };
+      result,
+    });
     views.set(call, view);
     return view;
   });

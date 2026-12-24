@@ -1,4 +1,5 @@
 import type { Event as AgUiEvent, EventType } from './generated/types.js';
+import { present } from './json.js';
 import { ProtocolViolation, type SequenceRule } from './sequence.js';
 
 /** What one kind of chunk stands for. */
@@ -42,9 +43,9 @@ interface ChunkStream {
   readonly opened: Readonly<Record<string, unknown>>;
 }
 
-/** One of the events that a chunk stands for. As JSON has it, a field that is undefined is absent. */
+/** One of the events that a chunk stands for. */
 const write = ({ shorthand, id, lane }: ChunkStream, part: 0 | 1 | 2, more?: object): Fields =>
-  JSON.parse(JSON.stringify({ ...more, type: shorthand.events[part], [shorthand.id]: id, subagentRunId: lane })) as Fields;
+  present({ ...more, type: shorthand.events[part], [shorthand.id]: id, subagentRunId: lane });
 
 /**
  * Gives the stage that writes chunks out as the start, content and end events they stand for. It is called with
