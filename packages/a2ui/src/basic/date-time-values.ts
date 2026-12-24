@@ -90,7 +90,6 @@ export function isOutside(shown: string, earliest: string, latest: string, type:
  */
 export function rangeSentence(shown: string, earliest: string, latest: string, type: ControlType): string {
   const control = document.createElement('input');
-  // Without `step`, a value with seconds is wrong for another reason too.
-  Object.assign(control, { type, step: 'any', min: earliest, max: latest, value: shown });
+  Object.assign(control, { type, min: earliest, max: latest, value: shown });
   return control.validationMessage;
 }
