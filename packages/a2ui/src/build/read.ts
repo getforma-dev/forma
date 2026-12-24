@@ -130,7 +130,7 @@ function fits(model: Model, type: Type, value: unknown): boolean {
   }
 }
 
-type Views = (component: string) => { readonly file: string; exports(name: string): boolean } | undefined;
+type Views = (component: string) => { readonly file: string; /** Another file that an import of the view may find instead. */ readonly twin: string | undefined; exports(name: string): boolean } | undefined;
 /** The files beside the declaration. Names are compared as they are written, also where the file system does not. */
 function viewsIn(folder: string): Views {
   const files = readdirSync(folder);
@@ -138,7 +138,9 @@ function viewsIn(folder: string): Views {
     const file = [`${component}.tsx`, `${component}.ts`].find(name => files.includes(name));
     if (file === undefined) return undefined;
     const text = readFileSync(join(folder, file), 'utf8');
-    return { file, exports: name => new RegExp(`^export (?:(?:async )?function|const|class) ${name}\\b|^export \\{[^}]*\\b${name}\\b *[,}]`, 'm').test(text) };
+    // The page imports `Icon.js`. Where names are compared without their case, `icon.ts` answers to that before `Icon.tsx`.
+    const twin = files.find(name => name !== file && /\.[jt]sx?$/.test(name) && name.replace(/\.\w+$/, '').toLowerCase() === component.toLowerCase());
+    return { file, twin, exports: name => new RegExp(`^export (?:(?:async )?function|const|class) ${name}\\b|^export \\{[^}]*\\b${name}\\b *[,}]`, 'm').test(text) };
   };
 }
 
@@ -202,6 +204,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
   const view = views(name);
   if (ticket !== undefined && view !== undefined) refuse(`is pending (${ticket}) and has a view, ${view.file}. Take it out of pending`);
   if (ticket === undefined && view?.exports(name) !== true) refuse(`there is no ${name}.tsx beside the declaration that exports ${name}`);
+  if (view?.twin !== undefined) refuse(`${view.twin} and ${view.file} differ only in case or ending, so on some computers one is taken for the other. Give ${view.twin} another name, such as ${view.twin.replace('.', '-values.')}`);
   const later = derived.filter(each => each.first !== undefined);
   if (view !== undefined && later.length > 0 && !view.exports('derive')) refuse(`${view.file} does not export "derive", which holds the function for ${names(later.map(each => `"${each.target}"`))}`, derive[later[0]?.target ?? '']?.at);
 
