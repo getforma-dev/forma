@@ -1,0 +1,49 @@
+name: Weekly agent UI upstream report
+
+# FORMA-458. Compares the vendored A2UI and AG-UI sources with upstream and
+# keeps one open issue up to date. It moves no pin and changes no file.
+on:
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: agent-ui-upstream
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'getforma-dev/forma'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install the locked YAML parser
+        run: npm ci --ignore-scripts
+      - name: Compare with each default branch and newest tag
+        run: |
+          node scripts/agent-ui-sync.mjs --weekly > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the one report issue
+        # The only step that holds the job token. The report reaches it as a file.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'Agent UI standards: upstream report'
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.pull_request == null and .title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F "body=@$RUNNER_TEMP/report.md"
+          elif [ "$(head -n 1 "$RUNNER_TEMP/report.md")" != '<!-- agent-ui-sync: no change -->' ]; then
+            gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$RUNNER_TEMP/report.md"
+          fi

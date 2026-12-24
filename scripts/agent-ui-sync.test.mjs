@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { classify, compareTrees, countLines, diffCases, diffSchema, diffSchemaFile, kindOf } from './agent-ui-sync-diff.mjs';
+import { code, hasNews, renderReport } from './agent-ui-sync-report.mjs';
+import { checkPackages, compareWeekly, compareWithUpstream, newerVersions } from './agent-ui-sync.mjs';
+import { readManifest, readProvenance, SOURCES, VENDOR_ROOT, writeSource } from './agent-ui-vendor.mjs';
+
+const tree = files => new Map(Object.entries(files).map(([path, value]) => [path, Buffer.from(typeof value === 'string' ? value : JSON.stringify(value))]));
+const extras = { irregular: [], newerVersions: [], bridgePackages: [] };
+const compare = (standard, before, after, more = {}) => {
+  const result = { ...compareTrees(standard, tree(before), tree(after)), ...extras, ...more };
+  return { ...result, level: classify(result, standard) };
+};
+const temporary = t => {
+  const folder = mkdtempSync(join(tmpdir(), 'agent-ui-sync-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+};
+
+// --- Schemas ---------------------------------------------------------------
+
+test('a schema change says what changed: property, type, required, enum value', () => {
+  const before = { type: 'object', properties: { id: { type: 'string' }, kind: { enum: ['a', 'b'] }, old: {} }, required: ['id'] };
+  const after = { type: 'object', properties: { id: { type: 'number' }, kind: { enum: ['b', 'c'] }, fresh: {} }, required: ['id', 'kind'] };
+  assert.deepEqual(diffSchema(before, after), [
+    { at: 'id', change: 'type added', to: 'number' },
+    { at: 'id', change: 'type removed', from: 'string' },
+    { at: 'kind', change: 'enum value added', to: 'c' },
+    { at: 'kind', change: 'enum value removed', from: 'a' },
+    { at: '', change: 'property removed', from: 'old' },
+    { at: '', change: 'property added', to: 'fresh' },
+    { at: '', change: 'required property added', to: 'kind' },
+  ]);
+});
+
+test('a property named like a schema keyword or a prototype key is still a property', () => {
+  const before = JSON.parse('{"properties":{"required":{"type":"string"},"constructor":{"type":"string"}}}');
+  const after = JSON.parse('{"properties":{"required":{"type":"number"},"__proto__":{"type":"string"},"description":{}}}');
+  assert.deepEqual(diffSchema(before, after).map(({ at, change, from, to }) => [at, change, from ?? to]), [
+    ['required', 'type added', 'number'], ['required', 'type removed', 'string'],
+    ['', 'property removed', 'constructor'], ['', 'property added', '__proto__'], ['', 'property added', 'description'],
+  ]);
+  assert.deepEqual(diffSchema(JSON.parse('{"constructor":1}'), {}), [{ at: '', change: 'constructor', from: 1, to: undefined }]);
+});
+
+test('an edited option is compared with the option it replaced; a new option is named', () => {
+  const [a, b, c] = [{ $ref: '#/a' }, { type: 'object', maxProperties: 1 }, { $ref: '#/c' }];
+  assert.deepEqual(diffSchema({ oneOf: [a, b] }, { oneOf: [a, { ...b, maxProperties: 2 }] }), [{ at: 'oneOf[1]', change: 'maxProperties', from: 1, to: 2 }]);
+  assert.deepEqual(diffSchema({ oneOf: [a, b] }, { oneOf: [c, a, b] }), [{ at: '', change: 'oneOf option added', to: c }]);
+});
+
+test('definitions, components and functions are added, removed and changed by name', () => {
+  const file = value => Buffer.from(JSON.stringify(value));
+  const result = diffSchemaFile(
+    file({ title: 'x', $defs: { Gone: {}, Kept: { type: 'string' }, Same: {} }, components: { Button: { properties: {} } } }),
+    file({ title: 'x', $defs: { Kept: { type: 'number' }, Same: {}, New: {} }, components: { Button: { properties: { label: {} } } }, functions: { sum: {} } }),
+  );
+  assert.deepEqual(result.added, ['New', 'functions/sum']);
+  assert.deepEqual(result.removed, ['Gone']);
+  assert.deepEqual(result.changed.map(({ name }) => name), ['Kept', 'components/Button']);
+});
+
+// --- Conformance cases -----------------------------------------------------
+
+test('conformance cases are compared by name, and a changed case names its parts', () => {
+  const path = 'conformance/core/x.yaml';
+  const [result] = diffCases(
+    tree({ [path]: '- name: gone\n  steps: 1\n- name: edited\n  steps: 1\n  expect: 1\n- name: same\n' }),
+    tree({ [path]: '# a comment\n- name: same\n- name: edited\n  steps: 1\n  expect: 2\n- name: twice\n- name: twice\n  steps: 3\n' }),
+  );
+  assert.deepEqual(result, { suite: path, added: ['twice', 'twice (2)'], removed: ['gone'], changed: [{ name: 'edited', parts: ['expect'] }] });
+});
+
+test('an AG-UI case is one file with its expected result, reported once', () => {
+  const folder = 'spec/1.0/fixtures/Tool/invalid';
+  const { cases, files } = compare('ag-ui',
+    { [`${folder}/a.json`]: '{}', [`${folder}/a.expect.json`]: '{"x":1}' },
+    { [`${folder}/a.json`]: '{}', [`${folder}/a.expect.json`]: '{"x":2}', [`${folder}/b.json`]: '{}', [`${folder}/b.expect.json`]: '{}' });
+  assert.deepEqual(cases, [{ suite: 'spec/1.0/fixtures', added: ['Tool/invalid/b'], removed: [], changed: [{ name: 'Tool/invalid/a', parts: ['expected result'] }] }]);
+  assert.equal(files.length, 3);
+});
+
+test('every vendored suite file yields named cases', () => {
+  for (const standard of SOURCES) {
+    const paths = [...readManifest(standard).keys()].filter(path => kindOf(standard, path.slice('upstream/'.length)) === 'suite');
+    const suites = new Map(paths.map(path => [path.slice('upstream/'.length), readFileSync(join(VENDOR_ROOT, standard, path))]));
+    const cases = diffCases(new Map(), suites);
+    const names = cases.flatMap(({ added }) => added);
+    assert.ok(names.length > (standard === 'a2ui' ? 1500 : 250), `${standard}: ${names.length} cases`);
+    assert.deepEqual(names.filter(name => name.startsWith('(unnamed)')), []);
+    // Only the list of allowed skips is not a list of cases.
+    assert.deepEqual(cases.filter(({ added }) => added.includes('(whole file)')).map(({ suite }) => suite), standard === 'a2ui' ? ['conformance/allowed_skips.yaml'] : []);
+  }
+});
+
+test('text changes are counted in lines', () => {
+  const count = (a, b) => countLines(a === undefined ? a : Buffer.from(a), b === undefined ? b : Buffer.from(b));
+  assert.deepEqual(count('a\nb\nc\nd\n', 'a\nx\nc\ny\nd\nz\n'), { added: 3, removed: 1 });
+  assert.deepEqual(count(undefined, 'a\nb\n'), { added: 2, removed: 0 });
+  assert.deepEqual(count('a\nb\n', undefined), { added: 0, removed: 2 });
+});
+
+// --- The rule for the pin --------------------------------------------------
+
+test('only a schema change or a newer version asks for a decision', () => {
+  const schema = 'specification/v1_0/json/common_types.json';
+  const level = (before, after, more) => compare('a2ui', before, after, more).level;
+  assert.equal(level({ [schema]: '{}' }, { [schema]: '{}' }), 'none');
+  assert.equal(level({ [schema]: '{"a":1,"b":2}' }, { [schema]: '{ "b": 2, "a": 1 }' }), 'ordinary', 'formatting alone');
+  assert.equal(level({ [schema]: '{}' }, { [schema]: '{"description":"x"}' }), 'minor', 'even wording');
+  assert.equal(level({ [schema]: '{}' }, { [schema]: '{ not json' }), 'minor', 'a schema that cannot be read');
+  assert.equal(level({}, { [schema]: '{}' }), 'minor', 'a new schema file');
+  assert.equal(level({}, { 'conformance/core/x.yaml': '- name: a' }), 'ordinary');
+  assert.equal(level({}, { 'conformance/core/x.yaml': '- name: "' }), 'ordinary', 'an unreadable suite');
+  assert.equal(level({}, {}, { newerVersions: ['specification/v1_1/'] }), 'minor');
+  assert.equal(level({}, {}, { bridgePackages: [{ name: 'p', pinned: '1.0.0', found: '1.0.1' }] }), 'ordinary');
+});
+
+test('a higher version folder beside a copied one is found', () => {
+  const paths = ['spec/0.9/a', 'spec/1.0/a', 'spec/1.1/a', 'spec/1.1/b', 'spec/draft/a', 'spec/2.0', 'catalogs/v1/a', 'catalogs/v10/a', 'other/v3/a'];
+  assert.deepEqual(newerVersions(paths, ['LICENSE', 'spec/1.0/', 'catalogs/v1/', 'conformance/']), ['catalogs/v10/', 'spec/1.1/']);
+});
+
+// --- Fetching --------------------------------------------------------------
+
+const git = (folder, ...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args],
+  { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim();
+
+/** A small upstream repository and a vendored copy pinned at its first commit. */
+function fixture(t) {
+  const folder = temporary(t);
+  const upstream = join(folder, 'upstream');
+  const root = join(folder, 'vendor');
+  mkdirSync(upstream);
+  git(upstream, 'init', '--quiet', '--initial-branch=main');
+  // GitHub allows both; a plain repository does not by default.
+  git(upstream, 'config', 'uploadpack.allowFilter', 'true');
+  git(upstream, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const commit = (files, date) => {
+    for (const [path, value] of Object.entries(files)) {
+      mkdirSync(dirname(join(upstream, path)), { recursive: true });
+      writeFileSync(join(upstream, path), typeof value === 'string' ? value : JSON.stringify(value));
+    }
+    git(upstream, 'add', '--all');
+    execFileSync('git', ['-C', upstream, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--message=x'],
+      { env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+    return git(upstream, 'rev-parse', 'HEAD');
+  };
+  const pinned = commit({
+    LICENSE: 'MIT', 'spec/1.0/schema.json': { $defs: { Tool: { type: 'object' } } }, 'docs/spec/1.0/index.mdx': 'one\n', 'outside.txt': 'x',
+    'middlewares/a2ui-middleware/src/index.ts': 'one\n', 'middlewares/a2ui-middleware/package.json': { name: '@ag-ui/a2ui-middleware', version: '0.0.16' },
+  }, '2026-01-02T00:00:00Z');
+  mkdirSync(join(root, 'ag-ui'), { recursive: true });
+  const provenance = { ...readProvenance('ag-ui'), commit: pinned, committed: '2026-01-02T00:00:00Z' };
+  writeFileSync(join(root, 'ag-ui/PROVENANCE.json'), JSON.stringify(provenance));
+  writeSource('ag-ui', upstream, root);
+  return { upstream, commit, pinned, options: { root, remote: pathToFileURL(upstream).href } };
+}
+
+test('upstream at the pinned commit is "no change"', t => {
+  const { pinned, options } = fixture(t);
+  const run = compareWithUpstream('ag-ui', { kind: 'given', name: pinned }, options);
+  assert.equal(run.level, 'none');
+  assert.equal(run.commit, pinned);
+  assert.deepEqual(run.files, []);
+  assert.match(renderReport({ runs: [run], packages: [] }), /: no change\.\n/);
+});
+
+test('a newer upstream commit lists its real differences and nothing outside the included paths', t => {
+  const { upstream, commit, options } = fixture(t);
+  symlinkSync('/etc/hosts', join(upstream, 'spec-link'));
+  mkdirSync(join(upstream, 'spec/1.0/fixtures'), { recursive: true });
+  symlinkSync('/etc/hosts', join(upstream, 'spec/1.0/fixtures/link.json'));
+  commit({
+    'spec/1.0/schema.json': { $defs: { Tool: { type: 'object', required: ['name'] } } }, 'docs/spec/1.0/index.mdx': 'one\ntwo\n', 'outside.txt': 'y',
+    'middlewares/a2ui-middleware/package.json': { name: '@ag-ui/a2ui-middleware', version: '0.0.17' },
+  }, '2026-01-03T00:00:00Z');
+  const run = compareWithUpstream('ag-ui', { kind: 'given', name: 'main' }, options);
+  assert.deepEqual(run.files.map(({ path }) => path), ['docs/spec/1.0/index.mdx', 'spec/1.0/schema.json']);
+  assert.deepEqual(run.schemas[0].changed, [{ name: 'Tool', changes: [{ at: '', change: 'required', from: undefined, to: ['name'] }] }]);
+  assert.deepEqual(run.irregular, ['spec/1.0/fixtures/link.json'], 'a symlink is named, not followed');
+  assert.deepEqual(run.bridgePackages, [{ name: '@ag-ui/a2ui-middleware', pinned: '0.0.16', found: '0.0.17' }]);
+  assert.equal(run.level, 'minor');
+  assert.match(renderReport({ runs: [run], packages: [] }), /\*\*Decision needed: AG-UI\.\*\* .+\n$/, 'the decision ends the report');
+});
+
+test('the weekly run compares a newer tag and only names an older or equal one', t => {
+  const { upstream, commit, pinned, options } = fixture(t);
+  const tagged = () => { const { skipped, level, reference } = compareWeekly('ag-ui', options)[1]; return [reference.name, skipped ?? level]; };
+  git(upstream, 'tag', '@ag-ui/x@1.0.0', pinned);
+  assert.deepEqual(tagged(), ['@ag-ui/x@1.0.0', 'same']);
+  commit({ 'docs/spec/1.0/index.mdx': 'two\n' }, '2026-01-04T00:00:00Z');
+  git(upstream, 'tag', 'release/2');
+  commit({ 'docs/spec/1.0/index.mdx': 'three\n' }, '2026-01-05T00:00:00Z');
+  assert.deepEqual(tagged(), ['release/2', 'ordinary']);
+  git(upstream, 'tag', '--delete', 'release/2', '@ag-ui/x@1.0.0');
+  git(upstream, 'checkout', '--quiet', '--orphan', 'old');
+  commit({ 'docs/spec/1.0/index.mdx': 'zero\n' }, '2025-01-01T00:00:00Z');
+  git(upstream, 'tag', 'ancient');
+  git(upstream, 'checkout', '--quiet', 'main');
+  assert.deepEqual(tagged(), ['ancient', 'older']);
+});
+
+test('a reference that git could read as an option or a refspec is refused', () => {
+  for (const name of ['--upload-pack=x', '-x', 'a:b', 'a b', 'a\nb', '']) {
+    assert.throws(() => compareWithUpstream('ag-ui', { kind: 'given', name }), /not a commit, tag or branch name/, JSON.stringify(name));
+  }
+});
+
+test('an edited vendored copy is refused before anything is fetched', t => {
+  const root = temporary(t);
+  cpSync(join(VENDOR_ROOT, 'ag-ui'), join(root, 'ag-ui'), { recursive: true });
+  writeFileSync(join(root, 'ag-ui/upstream/LICENSE'), 'edited');
+  assert.throws(() => compareWithUpstream('ag-ui', { kind: 'given', name: 'main' }, { root, remote: 'file:///nonexistent' }), /LICENSE differs from MANIFEST/);
+});
+
+test('npm versions: a newer one, a failure and an unusable answer', async () => {
+  const answers = { a: { latest: '1.0.1' }, b: { latest: '`@everyone`' } };
+  const get = async url => {
+    const name = decodeURIComponent(/package\/(.+)\/dist-tags$/.exec(url)[1]);
+    if (!answers[name]) throw new Error('offline');
+    return { ok: true, json: async () => answers[name] };
+  };
+  const packages = await checkPackages(['a', 'b', 'c'].map(name => ({ name, version: '1.0.0', why: 'test' })), get);
+  assert.deepEqual(packages.map(({ latest }) => latest), ['1.0.1', undefined, undefined]);
+  assert.equal(hasNews({ runs: [], packages }), true);
+  assert.equal(hasNews({ runs: [], packages: packages.slice(1) }), false);
+  assert.match(renderReport({ runs: [], packages }), /1 of 3 differ from npm's latest; 2 could not be checked/);
+});
+
+// --- The report ------------------------------------------------------------
+
+const HOSTILE = '`` @everyone closes #1 </details> <!-- \n\n</details>\n# x\u2028- y\u202e ![i](http://x.invalid/i) `';
+
+function hostileRun() {
+  const schema = { [HOSTILE]: { enum: [HOSTILE], properties: { [HOSTILE]: { const: HOSTILE } } } };
+  const edited = { [HOSTILE]: { enum: ['x'], [HOSTILE]: HOSTILE, properties: { [HOSTILE]: { const: 1 } } } };
+  const result = compare('a2ui',
+    { 'specification/v1_0/json/a.json': { $defs: schema }, 'conformance/core/x.yaml': JSON.stringify([{ name: HOSTILE, [HOSTILE]: 1 }]) },
+    {
+      'specification/v1_0/json/a.json': { $defs: edited }, 'conformance/core/x.yaml': JSON.stringify([{ name: HOSTILE, [HOSTILE]: 2 }, { name: `${HOSTILE}2` }]),
+      [`${HOSTILE}.md`]: 'x', [`conformance/${HOSTILE}.yaml`]: '{', [`specification/v1_0/json/${HOSTILE.replaceAll('\n', '')}.json`]: '{ @x',
+    },
+    { irregular: [HOSTILE], newerVersions: [HOSTILE], bridgePackages: [{ name: 'p', pinned: '1', found: HOSTILE }] });
+  const commit = 'a'.repeat(40);
+  return { standard: 'a2ui', reference: { kind: 'newest tag', name: HOSTILE }, repository: 'https://example.invalid/r', pinned: commit, commit, committed: '2026-01-01T00:00:00Z', ...result };
+}
+
+test('upstream text cannot leave its code span', () => {
+  const report = renderReport({ runs: [hostileRun()], packages: [] });
+  assert.ok(report.split('@everyone').length > 10, 'the hostile text is in the report');
+  // What GitHub would read as Markdown or HTML once the code spans are gone.
+  const outside = report.replace(/`[^`\n]*`/g, '');
+  assert.doesNotMatch(outside, /@|#1|closes|x\.invalid\/i/);
+  assert.equal(outside.split('<details>').length, outside.split('</details>').length);
+  assert.equal(outside.split('<!--').length, 2, 'only the marker is a comment');
+  assert.doesNotMatch(report, /[\u2028\u202e]/);
+});
+
+test('code() always gives one closed span', () => {
+  for (const value of ['', '`', '\n', ' a ', '😀'.repeat(500), undefined, null, { a: '`' }]) assert.match(code(value), /^`[^`\n]+`$/u);
+});
+
+test('a long report is shortened until it fits, and says so', () => {
+  const run = hostileRun();
+  run.files = Array.from({ length: 5000 }, (_, index) => ({ path: `conformance/${index}`, kind: 'other', status: 'added' }));
+  const report = renderReport({ runs: [run], packages: [] }, 20_000);
+  assert.ok(report.length <= 20_000);
+  assert.match(report, /\*\*All files \(5000\)\*\*/);
+  assert.match(report, /- \d+ more, not shown here/);
+  assert.match(report, /\*\*Decision needed: A2UI\.\*\* .+\n$/);
+  assert.ok(renderReport({ runs: [run], packages: [] }).includes('conformance/4999'), 'without a limit nothing is left out');
+});
+
+// --- The workflow ----------------------------------------------------------
+
+test('the weekly workflow has least permissions, skips forks and gives the token to one step', async () => {
+  const { parse } = await import('yaml');
+  const workflow = parse(readFileSync(new URL('../.github/workflows/agent-ui-upstream.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.permissions, { contents: 'read', issues: 'write' });
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['schedule', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(workflow.jobs), ['report']);
+  const { report } = workflow.jobs;
+  assert.equal(report.if, "github.repository == 'getforma-dev/forma'");
+  assert.equal(report.permissions, undefined);
+  assert.equal(report.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
+  assert.deepEqual(report.steps.filter(step => JSON.stringify(step).includes('github.token')).map(step => step.name), ['Open or update the one report issue']);
+  assert.doesNotMatch(JSON.stringify(workflow), /secrets\./);
+  // An expression inside a script would paste text into the shell.
+  for (const step of report.steps) assert.doesNotMatch(step.run ?? '', /\$\{\{/);
+});
