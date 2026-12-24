@@ -2,11 +2,15 @@
 import { createSignal } from '@getforma/core';
 import type { Component, Metadata, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
+import { indexCallIn, references } from './check.js';
 import type { DataModel } from './data-model.js';
-import type { A2uiReport, ReportCode } from './errors.js';
-import { jsonEquals, own } from './json.js';
+import { A2uiError, type A2uiReport, type ReportCode } from './errors.js';
+import { jsonEquals, own, type Json } from './json.js';
 import { MAX_COMPONENTS } from './limits.js';
 import { Listeners } from './listeners.js';
+import { parsePointer } from './pointer.js';
+import { ComponentTree, type Placed } from './topology.js';
+import type { ValidationConfig } from './validation.js';
 
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
 export interface Environment {
@@ -37,17 +41,6 @@ export interface ResolvedComponent<I = unknown> {
   readonly catalog: Catalog<I>;
 }
 
-/** What a surface would become if a message were applied: the components it brings, laid over the ones that are there. */
-export interface Candidate<I = unknown> {
-  readonly surfaceId: string;
-  /** In the order of the message. `/components/<index>` is the place of each. */
-  readonly incoming: readonly ResolvedComponent<I>[];
-  /** What the surface holds now under an id. */
-  stored(id: string): ResolvedComponent<I> | undefined;
-  /** How many ids the surface would hold: those that were sent, and those that a reader waits for. */
-  readonly idCount: number;
-}
-
 /** What the processor gives a surface it makes. */
 export interface SurfaceHost<I> {
   readonly id: string;
@@ -65,9 +58,16 @@ export interface SurfaceHost<I> {
 /** The processor's own handle on a surface. Nothing else can store a component or end the surface. */
 export interface SurfaceControl<I> {
   readonly surface: SurfaceModel<I>;
-  candidate(incoming: readonly ResolvedComponent<I>[]): Candidate<I>;
-  /** Replaces the component of that id whole, and keeps the object it is given. Call it in a batch: a reader must not see half a component. */
-  store(resolved: ResolvedComponent<I>): void;
+  /**
+   * Stores the components of one message, each whole, and keeps the objects it is given. Throws before anything that
+   * can be read has changed if the surface may not become what they make of it. Call it in a batch: a reader must not
+   * see half a message.
+   */
+  store(incoming: readonly ResolvedComponent<I>[], config: ValidationConfig): void;
+  /** Writes to the data. Throws before anything has changed if it may not. */
+  write(path: string, value: Json | undefined): void;
+  /** What is still open at the end of a run: see ComponentTree. */
+  unresolved: ComponentTree['unresolved'];
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
 }
@@ -148,7 +148,8 @@ export class SurfaceModel<out I = unknown> {
   readonly dataModel: DataModel;
 
   private readonly host: SurfaceHost<I>;
-  /** Every id that was read or sent, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
+  private readonly tree: ComponentTree;
+  /** Every id that was read, sent or named by a component, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
   private readonly models = new Map<string, StoredComponent<I>>();
   /** The codes already reported for a component, until it is sent again. */
   private readonly reported = new Map<string, Set<ReportCode>>();
@@ -162,6 +163,7 @@ export class SurfaceModel<out I = unknown> {
     this.sendDataModel = host.sendDataModel;
     this.environment = host.environment;
     this.dataModel = host.dataModel;
+    this.tree = new ComponentTree(host.dataModel.get('/'), path => host.dataModel.get(path));
   }
 
   /** For the message processor only. */
@@ -169,11 +171,12 @@ export class SurfaceModel<out I = unknown> {
     const surface = new SurfaceModel<I>(host);
     return {
       surface,
-      candidate: incoming => ({
-        surfaceId: surface.id, incoming, stored: id => surface.models.get(id)?.current,
-        idCount: surface.models.size + new Set(incoming.map(({ component }) => component.id).filter(id => !surface.models.has(id))).size,
-      }),
-      store: resolved => surface.store(resolved),
+      store: (incoming, config) => surface.store(incoming, config),
+      write: (path, value) => {
+        surface.tree.acceptData(parsePointer(path), value);
+        surface.dataModel.set(path, value);
+      },
+      unresolved: () => surface.tree.unresolved(),
       dispose: () => surface.dispose(),
     };
   }
@@ -233,10 +236,24 @@ export class SurfaceModel<out I = unknown> {
     return model;
   }
 
-  private store(resolved: ResolvedComponent<I>): void {
-    const model = this.model(resolved.component.id);
-    model.store(resolved);
-    this.reported.delete(model.id);
+  private store(incoming: readonly ResolvedComponent<I>[], config: ValidationConfig): void {
+    const placed = incoming.map(({ component, catalog }): Placed => {
+      const { id, component: type, '@metadata': _, ...settings } = component;
+      const table = own(catalog.components, type)?.table;
+      return { id, type, table, references: table === undefined ? [] : references(table, component), indexCall: indexCallIn(settings) };
+    });
+    // A child that is named costs memory too, whether it comes or not.
+    const ids = new Set(placed.flatMap(({ id, references }) => [id, ...references.map(({ componentId }) => componentId)]));
+    let count = this.models.size;
+    for (const id of ids) if (!this.models.has(id)) count += 1;
+    if (count > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${this.id} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
+    this.tree.accept(placed, config);
+
+    ids.forEach(id => this.model(id));
+    for (const resolved of incoming) {
+      this.model(resolved.component.id).store(resolved);
+      this.reported.delete(resolved.component.id);
+    }
   }
 
   private dispose(): void {

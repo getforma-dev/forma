@@ -1,16 +1,14 @@
 // `validate` and `process_messages`, the one-message cases of the specification's own tests, and the timing cases.
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
-import { MessageProcessor, resolveDynamic, type A2uiReport, type ProcessorOptions } from '../../../src/engine.js';
+import { MessageProcessor, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type ValidationConfig } from '../../../src/engine.js';
+import { checkMessage, refusalOf } from '../../../src/engine/check.js';
+import { settingsOf } from '../../../src/engine/validation.js';
 import { catalogFromDocument } from '../../../src/testing.js';
 import { basicCatalog, catalogAt, catalogsFor } from '../catalogs.js';
 import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CALL } from '../expectations.js';
-import { requirePreset, settingsFor } from '../settings.js';
+import { settingsFor } from '../settings.js';
 import { isFields, LABELS, onlyKeys, readUpstreamJson, type Case, type Fields } from '../suites.js';
-
-/** With the settings of a later ticket, which today's types do not have. */
-const processorWith = (options: ProcessorOptions & { validation?: Fields }): MessageProcessor => new MessageProcessor(options);
-type Process = (messages: unknown, context?: { validationConfig: Fields }) => void;
 
 /** Upstream expects the step to refuse a bad template. Ours costs the one binding, so these cases read every binding first. */
 const READS_BINDINGS = new Set(['test_expression_parser_syntax_error_unclosed_brace', 'test_expression_parser_max_depth_exceeded_error']);
@@ -22,7 +20,9 @@ function readBindings(processor: MessageProcessor): void {
   }
 }
 
-export function processMessages(testCase: Case, rules?: Rules): void {
+type Send = (processor: MessageProcessor, messages: unknown, validationConfig: Partial<ValidationConfig> | undefined) => void;
+
+export function processMessages(testCase: Case, rules?: Rules, send: Send = (processor, messages, validationConfig) => processor.processMessages(messages, validationConfig && { validationConfig })): void {
   const { messages, payload, steps = [], expect, expectError, validationConfig } = testCase;
   onlyKeys(testCase, [...LABELS, 'strictMode', 'catalog', 'catalogs', 'catalogPaths', 'messages', 'payload', 'steps', 'expect', 'expectError', 'validationConfig'], 'the case');
   const input = messages ?? payload;
@@ -31,7 +31,7 @@ export function processMessages(testCase: Case, rules?: Rules): void {
   if (input !== undefined || calls.length === 0) calls.push({ messages: input ?? [], expect, expectError });
   else calls.push({ ...calls.pop(), ...(expect !== undefined && { expect }), ...(expectError !== undefined && { expectError }) });
 
-  const processor = processorWith({ catalogs: catalogsFor(testCase, [input, steps]), ...settingsFor(rules) });
+  const processor = new MessageProcessor({ catalogs: catalogsFor(testCase, [input, steps]), validation: settingsFor(rules) });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   for (const [index, call] of calls.entries()) {
@@ -39,8 +39,7 @@ export function processMessages(testCase: Case, rules?: Rules): void {
     onlyKeys(call, ['messages', 'payload', 'expect', 'expectError', 'validationConfig'], where);
     reports.length = 0;
     const config = call.validationConfig ?? validationConfig;
-    if (config !== undefined) requirePreset('STRICT_VALIDATION');
-    (processor.processMessages as Process).call(processor, call.messages ?? call.payload ?? [], isFields(config) ? { validationConfig: config } : undefined);
+    send(processor, call.messages ?? call.payload ?? [], isFields(config) ? config : undefined);
     if (READS_BINDINGS.has(testCase.name)) readBindings(processor);
     if (call.expectError !== undefined) {
       assertError(call.expectError, reports, where);
@@ -54,11 +53,29 @@ export function processMessages(testCase: Case, rules?: Rules): void {
   processor.dispose();
 }
 
+/** Each message goes through `checkMessage` first, and the processor must say what that said. The tree of the surface is the processor's to judge. */
+export function validate(testCase: Case, rules?: Rules): void {
+  const catalogs = catalogsFor(testCase, [testCase.messages ?? testCase.payload, testCase.steps ?? []]);
+  processMessages(testCase, rules, (processor, messages, config) => {
+    for (const message of [messages].flat()) {
+      const problems = checkMessage(message, { catalog: id => catalogs.find(catalog => catalog.id === id), surface: id => processor.surface(id) });
+      const refusal = refusalOf(problems, config === undefined ? settingsFor(rules) : settingsOf(config));
+      const reports: A2uiReport[] = [];
+      const stop = processor.onReport(report => reports.push(report));
+      processor.processMessages(message, config && { validationConfig: config });
+      stop();
+      if (refusal !== undefined && reports[0]?.code !== 'RECURSION_LIMIT_EXCEEDED') {
+        assert.deepEqual(reports.map(({ code, message, path }) => [code, message, path]), [[refusal.code, refusal.message, refusal.path]], 'the processor says what checkMessage said');
+      }
+    }
+  });
+}
+
 /** One message that a JSON Schema validator accepts or refuses. The surface it updates is there, and it has the catalog of the file. */
 export function schemaCase(testCase: Case, rules?: Rules): void {
   onlyKeys(testCase, [...LABELS, 'schema', 'catalog', 'valid', 'data'], 'the case');
   const catalog = testCase.catalog === undefined ? basicCatalog() : catalogFromDocument(readUpstreamJson(`specification/v1_0/test/${String(testCase.catalog)}`));
-  const processor = processorWith({ catalogs: [catalog], ...settingsFor(rules) });
+  const processor = new MessageProcessor({ catalogs: [catalog], validation: settingsFor(rules) });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   const { data } = testCase;
@@ -90,12 +107,12 @@ export function measureGrowth(testCase: Case): void {
   onlyKeys(rest, [], 'args');
   assert(config === 'none' || config === 'relaxed', `the harness does not know the validation_config ${String(config)}`);
   const validation = config === 'relaxed'
-    ? { ...requirePreset('STRICT_VALIDATION'), allowDanglingReferences: true, allowOrphanComponents: true, allowMissingRoot: true, allowUnknownElements: true }
-    : undefined;
+    ? { ...STRICT_VALIDATION, allowDanglingReferences: true, allowOrphanComponents: true, allowMissingRoot: true, allowUnknownElements: true }
+    : settingsFor('permissive');
   const catalogs = (testCase.catalogPaths as string[]).map(catalogAt);
   const [small, large] = (testCase.sizes as number[]).map(size => JSON.parse(expand(testCase.payload as unknown[], size)) as unknown[]);
   const time = (messages: unknown[]): number => {
-    const processor = processorWith({ catalogs, ...(validation && { validation }) });
+    const processor = new MessageProcessor({ catalogs, validation });
     const errors: A2uiReport[] = [];
     processor.onReport(report => errors.push(report));
     const start = performance.now();

@@ -1,20 +1,21 @@
 // The message processor. Each message is read, checked against what its surface would become, and only then written.
 import { batch, untrack } from '@getforma/core';
-import { check } from '../../../shared/check.js';
-import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE } from '../generated/schema.js';
 import type { AgentToRendererMessage, Component, CreateSurface, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
+import { checkMessage, refusalOf } from './check.js';
 import { DataModel } from './data-model.js';
-import { A2uiError, describeIssue, reportOf, type A2uiReport } from './errors.js';
-import { copyJson, isObject, isPrototypeKey, nestsDeeper, type Json } from './json.js';
-import { MAX_COMPONENTS, MAX_NESTING, MAX_SURFACES, MAX_WARNINGS } from './limits.js';
+import { A2uiError, reportOf, type A2uiReport } from './errors.js';
+import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
+import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS } from './limits.js';
 import { Listeners } from './listeners.js';
-import { isPointer } from './pointer.js';
-import { SurfaceModel, type Candidate, type Environment, type SurfaceControl } from './surface.js';
+import { SurfaceModel, type Environment, type SurfaceControl } from './surface.js';
+import { FORMA_VALIDATION, settingsOf, type ValidationConfig } from './validation.js';
 
 export interface ProcessorOptions<I = unknown> {
   /** Every catalog a surface may use, in order of preference: of two with one id the first counts. The list never changes. */
   catalogs: readonly Catalog<I>[];
+  /** What is let through. The default is FORMA_VALIDATION. */
+  validation?: ValidationConfig;
   /** The default is the language of the document. */
   locale?: string;
   timeZone?: string;
@@ -24,8 +25,14 @@ export interface ProcessorOptions<I = unknown> {
   onOpenUrl?(url: string): boolean;
 }
 
+export interface ExecutionContext {
+  /** The settings of this one call, in place of the processor's own. A rule that is left out is strict. */
+  validationConfig?: Partial<ValidationConfig>;
+}
+
 export class MessageProcessor<out I = unknown> {
   private readonly catalogs: ReadonlyMap<string, Catalog<I>>;
+  private readonly validation: ValidationConfig;
   private readonly environment: Environment;
   private readonly surfaces = new Map<string, SurfaceControl<I>>();
   private readonly created = new Listeners<[surface: SurfaceModel<I>]>();
@@ -36,10 +43,11 @@ export class MessageProcessor<out I = unknown> {
   private readonly warnings = new Set<string>();
   private disposed = false;
 
-  constructor({ catalogs, locale = pageLanguage(), timeZone, now, onOpenUrl }: ProcessorOptions<I>) {
+  constructor({ catalogs, validation = FORMA_VALIDATION, locale = pageLanguage(), timeZone, now, onOpenUrl }: ProcessorOptions<I>) {
     const byId = new Map<string, Catalog<I>>();
     for (const catalog of catalogs) if (!byId.has(catalog.id)) byId.set(catalog.id, catalog);
     this.catalogs = byId;
+    this.validation = settingsOf(validation);
     this.environment = { locale, timeZone, now: () => now?.() ?? new Date(), ...(onOpenUrl && { onOpenUrl }) };
   }
 
@@ -48,7 +56,8 @@ export class MessageProcessor<out I = unknown> {
    * that is refused is reported, and the next is checked against what is there. The call is one batch, so an effect
    * that reads what several messages change runs once, after the last.
    */
-  processMessages(messages: unknown): void {
+  processMessages(messages: unknown, { validationConfig }: ExecutionContext = {}): void {
+    const config = validationConfig === undefined ? this.validation : settingsOf(validationConfig);
     batch(() => untrack(() => {
       const list: readonly unknown[] = Array.isArray(messages) ? messages : [messages];
       for (let index = 0; index < list.length; index += 1) {
@@ -59,12 +68,25 @@ export class MessageProcessor<out I = unknown> {
           if (nestsDeeper(message, MAX_NESTING)) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Global recursion limit exceeded: a message may nest ${MAX_NESTING} levels deep.`);
           // The caller's object may be live. From here on it is not read again, so what was checked is what is stored.
           message = copyJson(message);
-          this.apply(readMessage(message));
+          this.apply(message, config);
         } catch (error) {
           this.report({ ...reportOf(error), surfaceId: surfaceIdOf(message) });
         }
       }
     }));
+  }
+
+  /**
+   * The end of a run, for one surface or for all: what is still unresolved is reported. That is a missing root, a child
+   * that did not arrive, and a component sent since the last call that the root does not reach. A component that a later
+   * message left behind is not reported, because no message can delete one.
+   */
+  complete(surfaceId?: string): void {
+    if (!this.validation.requireComplete) return;
+    for (const id of surfaceId === undefined ? this.surfaceIds() : [surfaceId]) {
+      const control = this.surfaces.get(id);
+      for (const problem of control?.unresolved() ?? []) control?.surface.report({ ...problem, code: 'INTEGRITY_ERROR', level: 'error', origin: 'message' });
+    }
   }
 
   surface(id: string): SurfaceModel<I> | undefined {
@@ -110,18 +132,26 @@ export class MessageProcessor<out I = unknown> {
     for (const listeners of [this.created, this.deleted, this.reports, this.actions]) listeners.close();
   }
 
-  private apply(sent: AgentToRendererMessage): void {
-    if ('createSurface' in sent) this.createSurface(sent.createSurface);
-    else if ('updateComponents' in sent) this.updateComponents(sent.updateComponents);
+  /** Checks a message and applies it, or throws why it may not be applied. Until every check has passed nothing changes. */
+  private apply(message: unknown, config: ValidationConfig): void {
+    const problems = checkMessage(message, { catalog: id => this.catalogs.get(id), surface: id => this.surfaces.get(id)?.surface });
+    const refusal = refusalOf(problems, config);
+    if (refusal !== undefined) throw refusal;
+    for (const { rule, ...problem } of problems) {
+      // For an unknown element the renderer draws a fallback, and reports that.
+      if (rule !== 'allowUnknownElements') this.report({ ...problem, level: 'warning', origin: 'message', surfaceId: surfaceIdOf(message) });
+    }
+
+    const sent = message as AgentToRendererMessage;
+    if ('createSurface' in sent) this.createSurface(sent.createSurface, config);
+    else if ('updateComponents' in sent) this.updateComponents(sent.updateComponents, config);
     else if ('updateDataModel' in sent) this.updateDataModel(sent.updateDataModel);
     else if ('deleteSurface' in sent) this.deleteSurface(sent.deleteSurface.surfaceId);
-    else this.report({ code: 'VALIDATION_FAILED', level: 'warning', origin: 'message', message: 'Function calls between agent and renderer are not supported. The message was ignored.', surfaceId: surfaceIdOf(sent) });
+    else if ('callRendererFunction' in sent || 'agentFunctionResponse' in sent) this.report({ code: 'VALIDATION_FAILED', level: 'warning', origin: 'message', message: 'Function calls between agent and renderer are not supported. The message was ignored.', surfaceId: surfaceIdOf(sent) });
   }
 
-  private createSurface({ surfaceId, catalogId, sendDataModel = false, dataModel = {}, components = [], metadata }: CreateSurface): void {
-    if (isPrototypeKey(surfaceId)) throw new A2uiError('VALIDATION_FAILED', 'surfaceId is not valid.', { path: '/surfaceId' });
+  private createSurface({ surfaceId, catalogId, sendDataModel = false, dataModel = {}, components, metadata }: CreateSurface, config: ValidationConfig): void {
     if (this.surfaces.has(surfaceId)) throw new A2uiError('INTEGRITY_ERROR', `Surface already exists: ${surfaceId}.`);
-    if (catalogId !== undefined && !this.catalogs.has(catalogId)) throw new A2uiError('CATALOG_NOT_FOUND', `Catalog not found: ${catalogId}.`, { path: '/catalogId' });
     if (this.surfaces.size >= MAX_SURFACES) throw new A2uiError('INTEGRITY_ERROR', `Surface ${surfaceId} is one too many: ${MAX_SURFACES} may be live.`);
 
     // Nobody can see the surface until it is in the table, so its data is laid down as its first state.
@@ -134,20 +164,17 @@ export class MessageProcessor<out I = unknown> {
       dispatch: action => this.actions.emit(hostFailed, action),
       report: report => this.report(report),
     });
-    const candidate = this.candidate(control, components);
+    if (components !== undefined) this.store(control, components, config);
     this.surfaces.set(surfaceId, control);
-    candidate.incoming.forEach(control.store);
     this.created.emit(hostFailed, control.surface);
   }
 
-  private updateComponents({ surfaceId, components }: UpdateComponents): void {
-    const control = this.existing(surfaceId);
-    this.candidate(control, components).incoming.forEach(control.store);
+  private updateComponents({ surfaceId, components }: UpdateComponents, config: ValidationConfig): void {
+    this.store(this.existing(surfaceId), components, config);
   }
 
   private updateDataModel({ surfaceId, path = '/', value }: UpdateDataModel): void {
-    if (!isPointer(path)) throw new A2uiError('VALIDATION_FAILED', `Invalid path syntax: "${path}".`, { path: '/path' });
-    this.existing(surfaceId).surface.dataModel.set(path, value as Json);
+    this.existing(surfaceId).write(path, value as Json);
   }
 
   /** Deleting a surface that does not exist does nothing. */
@@ -165,28 +192,17 @@ export class MessageProcessor<out I = unknown> {
     return control;
   }
 
-  /** What the surface would become with these components. Throws if it may not. */
-  private candidate(control: SurfaceControl<I>, components: readonly Component[]): Candidate<I> {
-    const candidate = control.candidate(components.map((component, index) => ({ component, catalog: this.catalogOf(component, index, control.surface) })));
-    this.check(candidate);
-    return candidate;
-  }
-
-  /** The catalog a component belongs to: the one it names, else the surface's default. There is no other fallback. */
-  private catalogOf({ id, '@catalogId': named }: Component, index: number, surface: SurfaceModel<I>): Catalog<I> {
-    const catalog = surface.resolveCatalog(named);
-    if (catalog !== undefined) return catalog;
-    throw new A2uiError('CATALOG_NOT_FOUND', named === undefined
-      ? `Component "${id}" names no catalog, and surface "${surface.id}" has no default catalogId.`
-      : `Catalog not found: ${named} (named by component "${id}").`, { path: `/components/${index}`, componentId: id });
-  }
-
-  /** The check phase: every rule about the candidate as a whole. A rule throws, and nothing was written yet. */
-  private check({ surfaceId, incoming, idCount }: Candidate<I>): void {
-    incoming.forEach(({ component: { id } }, index) => {
-      if (isPrototypeKey(id)) throw new A2uiError('VALIDATION_FAILED', `components/${index}/id is not valid.`, { path: `/components/${index}/id` });
-    });
-    if (idCount > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${surfaceId} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
+  /** The components of one message that checkMessage let through. */
+  private store(control: SurfaceControl<I>, components: readonly Component[], config: ValidationConfig): void {
+    const seen = new Set<string>();
+    control.store(components.map((component, index) => {
+      const { id, '@catalogId': named } = component;
+      if (seen.has(id)) throw new A2uiError('INTEGRITY_ERROR', `Duplicate component ID: '${id}'.`, { path: `/components/${index}/id`, componentId: id });
+      seen.add(id);
+      const catalog = control.surface.resolveCatalog(named);
+      if (catalog === undefined) throw new A2uiError('CATALOG_NOT_FOUND', `Component "${id}" has no catalog.`, { path: `/components/${index}`, componentId: id });
+      return { component, catalog };
+    }), config);
   }
 
   private report(report: A2uiReport): void {
@@ -204,28 +220,6 @@ export class MessageProcessor<out I = unknown> {
   private hostFailed(surfaceId: string, detail: unknown): void {
     this.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: 'A callback of the application threw.', surfaceId, detail });
   }
-}
-
-/** The message, if it follows the protocol's schema. An unknown property is passed over. */
-function readMessage(message: unknown): AgentToRendererMessage {
-  const issues = check(A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, message).filter(({ kind }) => kind !== 'unknown');
-  // Of a message in another version nothing else can be said.
-  const issue = issues.find(({ path }) => path === '/version') ?? issues[0];
-  if (issue === undefined) return message as AgentToRendererMessage;
-
-  const { path, kind } = issue;
-  if (path === '/version') {
-    const { version } = message as { version?: unknown };
-    throw new A2uiError('VALIDATION_FAILED', kind === 'missing' ? 'Missing required version field.' : `Unsupported protocol version${typeof version === 'string' ? ` '${version}'` : ''}.`, { path });
-  }
-  if (path === '' && kind === 'conflict') throw new A2uiError('VALIDATION_FAILED', `Message contains multiple conflicting update actions: ${[issue.expected].flat().join(', ')}.`);
-  if (path === '' && kind === 'variant') {
-    const unknown = Object.keys(message as object).find(key => key !== 'version');
-    throw new A2uiError('VALIDATION_FAILED', unknown === undefined ? 'The message holds no action.' : `action '${unknown}' is not supported in protocol version 1.0.`);
-  }
-  // A path is given from the body of the operation, as the standard gives it.
-  const place = path.replace(/^\/[^/]*/, '');
-  throw new A2uiError('VALIDATION_FAILED', describeIssue(issue, place), { path: place });
 }
 
 /** The surface a message is about, or "" when it names none, or more than one. */

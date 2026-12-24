@@ -1,87 +1,4 @@
 {
-  "FORMA-477": {
-    "conformance/core/catalog.yaml": [
-      "test_v10_published_basic_catalog_validates_function_calls",
-      "test_v10_published_basic_catalog_rejects_function_call_extra_key",
-      "test_v10_published_basic_catalog_requires_text_field_value",
-      "test_v10_published_basic_catalog_validates_nested_calls",
-      "test_v10_published_basic_catalog_rejects_nested_call_bad_identifiers",
-      "test_v10_catalog_from_json_leaf_defs"
-    ],
-    "conformance/core/reserved_keys.yaml": [
-      "test_disallowed_unknown_single_at_key",
-      "test_disallowed_bare_at_key",
-      "test_disallowed_nested_at_envelope_keys_in_dynamic_object"
-    ],
-    "specification/v1_0/test/cases/button_checks.json": [
-      "Button with deprecated enabled property (should fail)",
-      "Button with invalid check structure (invalid returnType)",
-      "Button with invalid nested structure (extra property)",
-      "Button with deprecated 'primary' property (should fail)"
-    ],
-    "specification/v1_0/test/cases/checkable_components.json": [
-      "TextField with invalid function returnType in check",
-      "Slider with invalid steps property (string)",
-      "Slider with invalid steps property (less than 1)"
-    ],
-    "specification/v1_0/test/cases/dynamic_value_validation.json": [
-      "DynamicValue: Invalid DataBinding with extra properties",
-      "DynamicValue: Invalid FunctionCall with extra properties",
-      "DynamicValue: Invalid dynamic object with unknown single-@ key"
-    ],
-    "specification/v1_0/test/cases/function_catalog_validation.json": [
-      "required: Invalid args (empty)",
-      "required: Invalid returnType",
-      "regex: Invalid args (missing pattern)",
-      "length: Invalid value type (number)",
-      "length: Invalid constraint (empty object)",
-      "formatString: Invalid returnType",
-      "formatNumber: Invalid args (wrong type for precision)",
-      "formatCurrency: Missing currency code",
-      "pluralize: Invalid (missing 'other')",
-      "openUrl: Invalid args (string instead of object)",
-      "openUrl: Invalid returnType",
-      "length: Invalid min type (string)",
-      "length: Invalid max value (negative)",
-      "numeric: Invalid min type (string)",
-      "numeric: Invalid max type (string)",
-      "regex: Invalid pattern type (number)",
-      "email: Invalid args count (too many)",
-      "formatString: Invalid format string type (number)",
-      "formatNumber: Invalid precision type (boolean)",
-      "formatCurrency: Invalid currency code type (number)",
-      "formatDate: Invalid pattern type (null)",
-      "openUrl: Invalid URL format (not a URI)",
-      "and: Invalid (single value)",
-      "or: Invalid (single value)",
-      "not: Invalid argument type (string)",
-      "not: Invalid returnType",
-      "required: Too many arguments",
-      "regex: Invalid returnType",
-      "and: Invalid returnType",
-      "@index: Invalid args (string offset)",
-      "@index: Invalid returnType",
-      "@index: Invalid call with catalogId (system function cannot have catalogId)"
-    ],
-    "specification/v1_0/test/cases/icon_checks.json": [
-      "Icon: Invalid custom SVG icon with type mismatch on svgPath (should fail)",
-      "Icon: Invalid custom SVG icon with extra fields in svgPath binding (should fail)"
-    ],
-    "specification/v1_0/test/cases/initial_state_validation.json": [
-      "Invalid: createSurface contains additional unexpected properties",
-      "Invalid: createSurface carries a pre-v1.0 theme property",
-      "Invalid: createSurface metadata contains unrecognized property (additionalProperties: false)",
-      "Invalid: component with bare legacy metadata on envelope",
-      "Invalid: component with unexpected property on envelope"
-    ],
-    "specification/v1_0/test/cases/tabs_checks.json": [
-      "Tabs with empty tabs array (should fail)"
-    ],
-    "specification/v1_0/test/cases/text_variants.json": [
-      "Text with h1 variant (should fail)",
-      "Text with invalid variant (should fail)"
-    ]
-  },
   "FORMA-478": {
     "conformance/core/actions.yaml": [
       "test_action_v10_event_with_at_path_and_at_call_context",
@@ -103,7 +20,6 @@
       "test_function_format_currency_locale_and_symbol",
       "test_function_pluralize_categories",
       "test_function_logical_and_or_not",
-      "test_function_invalid_argument_schema_error",
       "test_evaluate_function_required_string_valid",
       "test_evaluate_function_required_string_empty",
       "test_evaluate_function_required_null",
@@ -252,27 +168,17 @@
     "conformance/core/index_function.yaml": [
       "test_index_function_in_collection_loop",
       "test_index_function_with_offset",
-      "test_index_function_nested_path",
-      "test_index_function_outside_loop_error"
+      "test_index_function_nested_path"
     ],
     "conformance/core/message_processor_v1_0.yaml": [
-      "test_v10_function_call_naming_catalog_without_that_function_errors",
-      "test_v10_function_call_naming_catalog_with_invalid_args_errors",
-      "test_v10_function_call_naming_unknown_catalog_errors",
-      "test_v10_function_call_with_empty_catalog_id_errors",
-      "test_v10_function_call_without_catalog_id_to_unknown_function_errors",
       "test_v10_function_call_without_catalog_id_on_surface_without_default_errors",
-      "test_v10_nested_call_in_args_resolves_its_own_catalog",
       "test_v10_nested_call_in_args_on_surface_without_default_errors",
-      "test_v10_call_in_index_args_is_checked",
       "test_v10_call_in_index_args_on_surface_without_default_errors",
       "test_v10_call_in_list_without_catalog_id_uses_surface_default",
       "test_v10_call_in_list_with_invalid_args_errors",
       "test_v10_undefined_system_function_errors",
       "test_v10_function_call_with_empty_name_errors",
-      "test_v10_call_with_non_string_catalog_id_errors",
-      "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode",
-      "test_v10_call_naming_unknown_catalog_errors_without_strict_mode"
+      "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode"
     ],
     "conformance/core/validation_result.yaml": [
       "test_validation_result_dynamic_object_return",
@@ -307,7 +213,6 @@
       "test_v10_update_components_stores_component_metadata",
       "test_v10_update_components_replaces_component_metadata",
       "test_v10_update_components_omitted_metadata_clears_component_metadata",
-      "test_v10_update_components_metadata_extension_key_must_be_identifier",
       "test_v10_update_components_metadata_extension_key_must_be_identifier_on_update",
       "test_v10_update_components_stores_at_prefixed_component_metadata",
       "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id",
@@ -318,13 +223,13 @@
       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
       "test_v10_function_call_without_catalog_id_uses_surface_default",
       "test_v10_calls_in_lists_naming_their_catalog",
-      "test_v10_update_components_rejects_null_legacy_catalog_id",
       "test_v10_components_naming_catalogs_on_surface_without_default",
       "test_v10_component_from_named_catalog_with_closed_schema_accepted",
-      "test_v10_component_with_non_string_catalog_id_errors",
       "test_v10_index_function_on_surface_without_default",
       "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
-      "test_v10_call_naming_catalog_of_other_protocol_version_errors"
+      "test_v10_call_naming_catalog_of_other_protocol_version_errors",
+      "test_v10_component_update_without_catalog_id_uses_surface_default",
+      "test_v10_component_naming_catalog_is_checked_against_that_catalog"
     ],
     "conformance/core/multi_catalog.yaml": [
       "test_multi_catalog_explicit_catalog_id_resolution",
@@ -332,80 +237,6 @@
       "test_multi_catalog_cross_catalog_component_composition",
       "test_multi_catalog_function_call_catalog_id_override",
       "test_multi_catalog_format_string_index_and_catalog_call_without_default"
-    ]
-  },
-  "FORMA-554": {
-    "conformance/core/composition_constraints.yaml": [
-      "test_composition_surface_implicit_parent_container",
-      "test_composition_unallowed_parent_error",
-      "test_composition_unallowed_parent_root_error",
-      "test_composition_unallowed_child_error",
-      "test_composition_dropped_child_is_not_checked_against_surface",
-      "test_composition_dropped_child_is_not_checked_against_surface_when_references_may_dangle",
-      "test_composition_dropped_child_is_reported_as_orphan",
-      "test_composition_root_referenced_by_another_component_checked_against_surface",
-      "test_composition_multiple_parents_disallowed_first",
-      "test_composition_multiple_parents_disallowed_second"
-    ],
-    "conformance/core/error_responses.yaml": [
-      "test_error_response_update_components_duplicate_id_in_batch",
-      "test_error_response_update_components_unknown_type_strict",
-      "test_error_response_update_components_invalid_property_type",
-      "test_error_response_update_components_extra_forbidden_property",
-      "test_error_response_update_components_unallowed_parent",
-      "test_error_response_update_components_unallowed_parent_root",
-      "test_error_response_update_components_unallowed_child",
-      "test_error_response_update_components_circular_reference",
-      "test_error_response_update_components_dangling_child_strict",
-      "test_error_response_update_components_orphaned_component_strict"
-    ],
-    "conformance/core/message_processor_scaling.yaml": [
-      "test_scaling_process_single_component_messages_relaxed_v10",
-      "test_scaling_process_single_component_messages_composition_v10"
-    ],
-    "conformance/core/message_processor_v1_0.yaml": [
-      "test_batch_duplicate_component_ids_in_same_message_error",
-      "test_batch_atomic_rollback_on_candidate_topology_cycle",
-      "test_v10_call_validation_config_relaxes_strict_processor",
-      "test_v10_component_update_without_catalog_id_uses_surface_default",
-      "test_v10_component_naming_catalog_is_checked_against_that_catalog",
-      "test_v10_create_surface_theme_rejected_strict",
-      "test_v10_call_validation_config_tightens_permissive_processor",
-      "test_v10_call_validation_config_leaves_out_rules_as_strict"
-    ],
-    "conformance/core/validator_v1_0.yaml": [
-      "test_custom_catalog_1_0",
-      "test_v10_topology_circular_reference_error",
-      "test_v10_topology_dangling_child_reference_error",
-      "test_v10_topology_self_reference_error",
-      "test_v10_topology_orphaned_component_error",
-      "test_v10_topology_missing_root_component_error",
-      "test_v10_unknown_component_type",
-      "test_v10_unknown_component_property",
-      "test_v10_unknown_nested_function",
-      "test_v10_topology_template_dangling_reference_error",
-      "test_v10_invalid_binding_path_error",
-      "test_v10_component_nesting_depth_limit_exceeded_error",
-      "test_v10_multi_surface_missing_root_error",
-      "test_v10_incremental_update_self_reference_error",
-      "test_v10_incremental_update_circular_reference_error",
-      "test_v10_incremental_update_duplicate_component_id_error",
-      "test_v10_topology_structured_array_item_dangling_child_error",
-      "test_v10_topology_plain_string_property_not_treated_as_child_ref",
-      "test_v10_topology_component_id_array_dangling_reference_error",
-      "test_v10_topology_component_id_array_partial_dangling_reference_error",
-      "test_v10_topology_component_id_array_circular_reference_error",
-      "test_v10_child_list_template_missing_path_error",
-      "test_v10_child_list_template_rejects_at_path_error",
-      "test_v10_function_argument_schema_mismatch_error",
-      "test_v10_component_nesting_depth_one_past_limit_error",
-      "test_v10_agent_only_function_in_binding_error",
-      "test_v10_agent_only_function_in_action_error",
-      "test_v10_agent_only_function_cross_catalog_and_nested_error",
-      "test_v10_validate_component_metadata_invalid_extension_key_error",
-      "test_v10_validate_component_envelope_conflict_at_and_bare_error",
-      "test_v10_validate_at_checks_on_non_checkable_component_error",
-      "test_v10_uax31_astral_non_identifier_component_type_error"
     ]
   },
   "FORMA-556": {
