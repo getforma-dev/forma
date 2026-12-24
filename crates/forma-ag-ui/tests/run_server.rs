@@ -194,3 +194,62 @@ async fn a_thread_that_was_asked_takes_nothing_but_the_whole_answer() {
     assert!(!json!(again).to_string().contains("Deleted"));
     assert_eq!(again.last().unwrap()["outcome"]["type"], "success");
 }
+
+/// A request to the guarded route, the way a page sends it.
+async fn ask(app: &Router, session: &str, run_id: &str, message: Value) -> Response {
+    let tools = json!([{"name": "confirm", "description": "Asks the person"}]);
+    let input = json!({"threadId": "t", "runId": run_id, "messages": [message], "tools": tools});
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .header("cookie", format!("theme=dark; session={session}"))
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_guarded_route_keeps_a_conversation_for_the_one_who_is_signed_in() {
+    let app = server::app();
+    let words = |id: &str, text: &str| json!({"id": id, "role": "user", "content": text});
+    let first = events(ask(&app, "demo-ada", "r1", words("m1", "Please send it")).await).await;
+    let call = &first.last().unwrap()["outcome"]["pendingToolCallIds"][0];
+    let answer =
+        json!({"id": "m2", "role": "tool", "toolCallId": call, "content": "{\"yes\":true}"});
+
+    let stranger = ask(&app, "demo-ben", "r2", answer.clone()).await;
+    assert_eq!(stranger.status(), StatusCode::CONFLICT);
+    let nobody = ask(&app, "guessed", "r2", answer.clone()).await;
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+    let second = events(ask(&app, "demo-ada", "r2", answer).await).await;
+    assert_eq!(second[2]["delta"], "It is sent.");
+    let third = events(ask(&app, "demo-ada", "r3", words("m3", "Thanks")).await).await;
+    assert_eq!(third[2]["delta"], "This conversation has 5 messages.");
+}
+
+#[tokio::test]
+async fn the_guarded_route_calls_no_tool_the_page_does_not_have() {
+    let app = server::app();
+    let input = json!({
+        "threadId": "t",
+        "runId": "r1",
+        "messages": [{"id": "m1", "role": "user", "content": "Please send it"}],
+    });
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .header("cookie", "session=demo-ada")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let events = events(app.clone().oneshot(request).await.unwrap()).await;
+    assert_eq!(
+        events[2]["delta"],
+        "This page cannot confirm it, so it is not sent."
+    );
+    assert_eq!(
+        events.last().unwrap()["outcome"],
+        json!({"type": "success"})
+    );
+}

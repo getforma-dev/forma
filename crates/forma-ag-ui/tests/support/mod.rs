@@ -3,6 +3,8 @@
 
 #![allow(dead_code)] // each test file uses its part
 
+#[cfg(feature = "axum")]
+pub(crate) mod http;
 pub(crate) mod reader;
 
 use std::convert::Infallible;
