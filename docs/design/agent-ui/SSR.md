@@ -58,7 +58,16 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 
 With scripts off, the surface can be read. It cannot be used: a button does nothing, and a field keeps what is typed to itself.
 
-Where the parser does not leave a `div` in its parent, a child position cannot be served: core refuses and the page mounts. These parents are `p`, `svg`, `textarea`, `title`, and the elements of a table outside a cell or a `caption` (tried in Chrome 159, Firefox 157 and WebKit 27.2). Older browsers add `select`. `Views` refuses at startup a view whose module shows a child position directly in one of them. A `button` or a `span` is not one: HTML's rules for authors allow no `div` there, but the parser keeps it. What only the agent's arrangement brings about, such as a Button inside a Button, cannot be seen at startup. The parser takes the two apart, and the page mounts.
+Where the parser does not leave a `div` in its place, a child position cannot be served: core refuses and the page mounts. The parser looks at every element around the place, not only at the parent: a `div` in a `span` in a `p` is moved too. So `Views` looks at all of them, and refuses at startup a view whose module shows a child position inside one of these, at any depth (tried in Chrome 159, Firefox 157 and WebKit 27.2):
+
+| Inside | Unless one of these stands between |
+|---|---|
+| `p` | `button`, `object`, `td`, `th`, `caption`, or one of the next row |
+| `svg`, `math` | Where HTML begins again: `foreignObject`, `desc` and the `title` of an `svg`; `mi`, `mo`, `mn`, `ms` and `mtext`; `annotation-xml` with an HTML `encoding` |
+| `table` | `td`, `th`, `caption` |
+| `textarea`, the `title` of HTML, and `select`, where older browsers drop the `div` | None |
+
+A `button` or a `span` moves nothing by itself: HTML's rules for authors allow no `div` there, but the parser keeps it. The compiler refuses the same fault in a view's own markup (BUILD-618, and its rule for `p` is this one), but it cannot see what will stand in a child position. What only the agent's arrangement brings about, such as a Button inside a Button, cannot be seen at startup. The parser takes the two apart, and the page mounts.
 
 ### Values the server cannot know
 
@@ -126,7 +135,7 @@ One `<script type="application/json">`, a direct child of the frame, after the c
 | `messages` | What draws the surface in a fresh renderer (S, [BRIDGE.md](BRIDGE.md) 2.3): one `createSurface` with its components and data, from `Surface::paint` | The page's engine |
 | `computed` | Names of functions of the Basic Catalog | Section 3 |
 | `locale`, `timeZone`, `mediaOrigins` | What the server drew with. `timeZone` may be absent | Compared with the page's own |
-| `messageId`, `shows` | Only from `PageSurfaces::serve`: the activity the paint belongs to, and the run state it was drawn from | `SurfaceBridge.served` |
+| `messageId`, `shows` | Only from `PageSurfaces::serve`: the activity the paint belongs to, and the run state it was drawn from. No `shows` when the server keeps the state to itself | `SurfaceBridge.served`; the state of the first request (4.4) |
 
 | Question | Answer |
 |---|---|
@@ -146,9 +155,10 @@ export function hydrateSurfaces(
 export interface Served {
   readonly surfaceId: string;
   readonly refusal?: 'repeated' | 'block' | 'version' | 'messages' | 'settings' | 'html';   // absent: every served node was kept
+  readonly shows?: unknown;                    // the run state it was drawn from: there whenever the block could be read and names one, also after a refusal (4.4)
   readonly paint?: Paint;                      // there when the page now shows exactly what the server painted, and the block named an activity
 }
-export interface Paint { readonly messageId: string; readonly messages: readonly unknown[]; readonly shows?: unknown }
+export interface Paint { readonly messageId: string; readonly messages: readonly unknown[] }
 // bridge/index.ts gains one member, and writes the shape of a paint out: it imports nothing of the renderer (D1). The application hands the paint over
 interface SurfaceBridge { served(paint: Paint): void }             // a full paint that came in the document. Before the first input()
 // engine/dynamic.ts gains one member
@@ -176,7 +186,9 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 | Later, while live | A hand-written component described what core cannot adopt | Mounted again. Core tells the page's `onError` and not which tree it was. So every surface that this call adopted is mounted again, until core tells its caller |
 
 - A mount in place of adoption loses focus, caret, scroll and what was typed before it, in that surface. Nothing else.
-- **An inert surface must be asked for.** Nothing else brings it: a person cannot press in it, and a page that arrived drawn has no reason to start a run. So when `served` has a refusal and `view(surfaceId)` gives nothing, the application asks for a paint, once for all of them: `input({ paint: true })` of the bridge, which is `forma.paint` ([BRIDGE.md](BRIDGE.md) 4.2). Every surface that the request does not name then comes whole. A page without an agent endpoint offers the person to load it again. It does not do so by itself: a stored script that stays old would load the page without end. `hydrateSurfaces` cannot do this, because it knows no bridge (D1). The example of FORMA-512 shows both.
+- **An inert surface must be asked for.** Nothing else brings it: a person cannot press in it, and a page that arrived drawn has no reason to start a run. So when `served` has a refusal and `view(surfaceId)` gives nothing, the application asks for a paint, once for all of them: `input({ paint: true })` of the bridge, which is `forma.paint` ([BRIDGE.md](BRIDGE.md) 4.2). Every surface that the request does not name then comes whole.
+- **The paint is of the state in the request, so the request carries the served one (4.4).** Without it, a server that leaves the state to the page draws the surface of an empty state. After `messages` the block has named the state. After `block` or `version` it has not. The paint is then right only if the server keeps the state itself, or if the page has the state from its store or from another served surface of the same thread.
+- In every other case, and on a page without an agent endpoint, the application offers the person to load the page again. It does not do so by itself: a stored script that stays old would load the page without end. `hydrateSurfaces` cannot do this, because it knows no bridge (D1). The example of FORMA-512 shows both.
 - A refusal is in `served`, and core writes its code to the console. It is the page's own matter and never goes to the agent.
 - **Whole or not at all** (C). Public adoption cannot rebuild one component, as FORMA-511 was filed. That needs a change to core's strict contract, and none is planned.
 
@@ -187,9 +199,26 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 | A person typed before the page took over | Core refuses a tree with an edited field that a binding reads (`FORMA_E_HYDRATE_INPUT_TARGET`). So, in three rounds over all fields of the frame: read every edit; set every edited field back to what the server wrote; and after adoption give each its value again, with an `input` and a `change` event, so the component's handler writes the data. For text, checked boxes, radio buttons and selects. **Of a radio group only the button that the person chose is replayed.** Field by field in one round the choice is lost: setting the served button back unchecks the chosen one before it is read | Measured for text: 139 of 139 nodes kept, and the text, the focus and the caret are where they were. For radio buttons only the order was tried: one round leaves none checked, three leave the chosen one. No change to core |
 | A composition is under way (an input method) | It is cut when the field is set back | Not measured. FORMA-511 tests it and records what is lost |
 | A press before the page took over | Lost. The person presses again, as during a run ([BRIDGE.md](BRIDGE.md) 3.1) | The gap is 330 to 600 ms on the slow profile of section 8 |
-| The agent went on while the page loaded | The page shows the served state and names it in its first request: `forma.surface` with `shows`. The server sends what changed since | [BRIDGE.md](BRIDGE.md) 4.1 |
+| The first request of the page | It carries the served state as `state`: see below. `forma.surface` then needs no `shows` | Tried with the example server of `forma-a2ui`, with milk and eggs served and a press that adds bread. With the state: all three, and a change of one row. With `forma.surface.shows` alone: bread, and the others are gone |
+| The agent went on while the page loaded | The page shows the served state, and its first request says so. A server that has a later state draws the new surface from that one and the old surface from the request, and sends the later state and what changed since | [BRIDGE.md](BRIDGE.md) 4.1 |
 | Events arrive before `hydrateSurfaces` ran | The processor has the surface already, so step 2 refuses and the live surface is mounted in the frame's place | By the rule |
 | The first run brings a full paint all the same | The bridge keeps the live surface, under the keep rule of [BRIDGE.md](BRIDGE.md) 2.3, because `served` made it sure. The nodes stay | By the rule |
+
+**The run state starts from the served one.** (F) A page that arrived drawn has an empty run store, and the store sends only what it holds. Where the page holds the state, the server builds the new surface from the request's `state`, and `forma.surface.shows` serves only to find the difference. So a first press without `state` would throw the served state away. Only the application knows both the takeover and the client, so it hands the state over:
+
+```ts
+const { served } = hydrateSurfaces(processor, host);
+const drawnFrom = served.find(({ shows }) => shows !== undefined)?.shows;   // one thread has one state, so any of its surfaces names it
+for (const { paint } of served) if (paint) bridge.served(paint);
+// for each run
+const held = selectState(client.store);
+await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, ...await bridge.input(asks) }, bridge.hooks(client.store));   // a `state` in `request` wins
+```
+
+- **With each request until one has started a run**, and not with the first alone. The store adopts the state of a request at `RUN_STARTED`. A request that fails before that leaves the store empty, and the next one needs the state as much. After it the store sends what it holds, and `drawnFrom` is old.
+- Until then `drawnFrom` is also what the surface was drawn from. A first request that is about another state, such as Undo, gives it to the bridge as `shows`.
+- The state is a claim, like any state that a page sends. The server's policy judges it.
+- **A server that keeps the state to itself gives `serve` no `shows`.** Its policy takes no state and refuses a request that has one. Nor can such a request say what the page shows, so that server paints in full, and the page keeps its nodes by the last row above.
 
 ## 5. What it shares with every server-drawn page
 
@@ -219,12 +248,12 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 
 | Case | What happens | Why no wrong screen |
 |---|---|---|
-| The page's script knows another `v` than the server wrote | `version`: the served surface is inert, and the application asks for a paint (4.3) | Nothing is taken over that the page cannot read |
+| The page's script knows another `v` than the server wrote | `version`: the served surface is inert, and the application asks for a paint or offers to load the page again (4.3) | Nothing is taken over that the page cannot read |
 | The crate and the package are of different versions, and a key, a placeholder or a view differs | `html`: the page mounts its own | Strict adoption compares every node |
 | The catalog changed | Its id carries its version. A page that lacks the new one gets `messages`, and asks for a paint (4.3). That request is refused with 422 `A2UI_CATALOG_MISMATCH`, which asks the person to reload ([BRIDGE.md](BRIDGE.md) 6). Within one build it cannot happen | The engine draws only from its own catalogs (AS-2) |
 | A view changed and its catalog id did not | The server's view and the page's are of one build, listed in one manifest. If they are not: `html` | As above |
 | A function moved between computed and late | The block says which it is. No refusal | |
-| A page that was stored against `no-store`, or that a browser restored | It holds its own state, block and script addresses, so it takes itself over. Its first request names an old state, and the server answers with the changes or a full paint | The server decides from its own record |
+| A page that was stored against `no-store`, or that a browser restored | It holds its own state, block and script addresses, so it takes itself over. Its first request carries the old state it was drawn from, and the server answers with the changes or a full paint | What the page shows and what it says it shows are one state. Where the page holds the state, the run goes on from there, as in a tab that stayed open |
 | A tab that stayed open across a release | Not a matter of this file: [BRIDGE.md](BRIDGE.md) 6 | |
 
 ## 7. Security
@@ -342,7 +371,7 @@ pub fn render(surface: &Surface, views: &[Views], page: &Page) -> Result<Surface
 pub struct SurfaceHtml { /* private: only this module makes one */ }
 impl SurfaceHtml { pub fn as_str(&self) -> &str; pub fn surface_id(&self) -> &str; pub fn locale(&self) -> &str; }   // as_str: one person's data. Without `server`, whoever sends it sends `Cache-Control: no-store`
 pub enum RenderError { Surface(Vec<Problem>), View { component_id: String }, TooLarge }   // never a word of the surface (AS-8). TooLarge: a cap on size, or the budget is spent
-// with `agui` too: the same HTML, and it records what `show(None, new)` records
+// with `agui` too: the same HTML, and it records what `show(None, new)` records. `shows`: the state as the page is to send it back, or `None` when the server keeps it to itself (4.4)
 impl PageSurfaces { pub fn serve(&mut self, new: &Surface, shows: Option<&Value>, views: &[Views], page: &Page) -> Result<SurfaceHtml, RenderError>; }
 
 // crates/forma-a2ui/src/server.rs, feature `server`: turns on `ssr`, depends on forma-server (FORMA-512)
@@ -356,7 +385,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 | FORMA-509 | In `forma-ir` alone: a walk of one component for a caller that arranges. The caller gives attributes for the root and names the slots that are child positions; the walker writes nothing for such a slot and asks the caller. All walks of one surface share one budget. The two escapers are exported | The walker composes as it is (spike). No token is put into finished HTML and replaced: a text equal to the token would be replaced by a child. No change to the compiler. **The ticket's design check is open**: a maintainer confirms the reading in section 5 before the ticket starts |
 | FORMA-510 | `ssr.rs` as above: the frame, the tree, the block, the two caps on size, the `Budget` of each drawing, `Views` with its check at startup | `weight` is written. Add the block, `PageSurfaces::serve`, the placeholder, `@accessibility` and the caps. It needs FORMA-495 too. A surface that a model wrote needs a `Surface` made of its messages |
 | FORMA-511 | `adopt.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |
-| FORMA-512 | `server.rs` in `forma-a2ui`, and in `forma-server` only `RenderCtx::with_place(name, RawHtml)`, which adds to what the place holds, `with_lang` and `lang`. An example that saves its `PageSurfaces` before it answers, gives each `Served.paint` to the bridge, and asks for a paint when a surface was refused and nothing is drawn (4.3) | The helper is in `forma-a2ui`: a published crate cannot depend on one that is not. The headers are those of `PageResponse`, and nothing is set. It records the three times of section 8, not one |
+| FORMA-512 | `server.rs` in `forma-a2ui`, and in `forma-server` only `RenderCtx::with_place(name, RawHtml)`, which adds to what the place holds, `with_lang` and `lang`. An example that saves its `PageSurfaces` before it answers, gives each `Served.paint` to the bridge and the served state to its requests (4.4), and asks for a paint when a surface was refused and nothing is drawn (4.3) | The helper is in `forma-a2ui`: a published crate cannot depend on one that is not. The headers are those of `PageResponse`, and nothing is set. It records the three times of section 8, not one |
 | FORMA-513 | For every entry of the gallery's corpus: the server's HTML against the page's tree while `adopting()`, node by node; every node kept and none written; and the page after it took over against a page that only mounted | Three comparisons, not one. It also records, for each component, what was late |
 | **A new ticket**, before FORMA-512 | The build writes one compiled module for each view and lists it in the manifest with its integrity. The package ships the modules of its 18 views | FORMA-500 was built without it, and no ticket has it. FORMA-510's own tests compile the views themselves |
 

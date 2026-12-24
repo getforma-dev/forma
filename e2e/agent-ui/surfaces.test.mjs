@@ -36,12 +36,13 @@ function fresh(messages) {
 const browserHeaders = (origin, visitor) => ({ Origin: origin, Cookie: `visitor=${visitor}` });
 
 let threads = 0;
+/** An id counts once on a thread, and two pages may share one. */
+let runIds = 0;
 /**
  * A page of the list. `change` may rewrite a request on its way, as if the page were of another version, and `hear`
  * the response.
  */
-function openPage({ change = request => request, hear = response => response, catalogs = [catalog], origin = () => server.origin } = {}) {
-  const threadId = `list-${++threads}`;
+function openPage({ change = request => request, hear = response => response, catalogs = [catalog], origin = () => server.origin, threadId = `list-${++threads}` } = {}) {
   const processor = new MessageProcessor({ catalogs });
   const reports = [];
   processor.onReport(report => reports.push(report));
@@ -61,7 +62,7 @@ function openPage({ change = request => request, hear = response => response, ca
   const { store } = client;
   /** One run, as an application makes it. */
   const run = async (asks = {}, members = {}) => {
-    const result = await client.run({ threadId, runId: `run-${runs.length + 1}`, messages: store.conversation(), ...await bridge.input(asks), ...members }, bridge.hooks(store));
+    const result = await client.run({ threadId, runId: `run-${++runIds}`, messages: store.conversation(), ...await bridge.input(asks), ...members }, bridge.hooks(store));
     bridge.settled(result);
     return result;
   };
@@ -69,7 +70,7 @@ function openPage({ change = request => request, hear = response => response, ca
   const pressed = [];
   processor.onAction(action => pressed.push(action));
   return {
-    processor, bridge, store, runs, reports, run, surface,
+    threadId, processor, bridge, store, runs, reports, run, surface,
     say: words => run({}, { messages: [...store.conversation(), { id: `said-${runs.length}`, role: 'user', content: words }] }),
     type: words => surface().dataModel.set('/draft', words),
     /** What a press of the button sends. */
@@ -249,6 +250,32 @@ test('a press that the server did not offer does nothing, and the page gets its 
   page.type('Bread');
   await page.press();
   assert.deepEqual(page.rows(), ['Milk', 'Bread']);
+});
+
+test('a page that was loaded with a surface goes on from the state it was drawn from, which it sends until a run has started', async () => {
+  const before = openPage();
+  await before.run();
+  await before.say('Milk');
+  await before.say('Eggs');
+  const drawnFrom = selectState(before.store);
+  const [{ content }] = selectActivities(before.store);
+
+  let isDown = true;
+  const page = openPage({ threadId: before.threadId, change: request => (isDown ? assert.fail('no connection') : request) });
+  // The same surface, and a run store that is empty.
+  page.processor.processMessages(content.a2ui_operations);
+  const press = () => page.run({ action: page.action() }, selectState(page.store) === undefined ? { state: drawnFrom } : {});
+  page.type('Bread');
+  assert.equal((await press()).status, 'rejected');
+  assert.equal(selectState(page.store), undefined, 'a request that started no run leaves the store empty');
+  isDown = false;
+  await press();
+  assert.deepEqual(page.rows(), ['Milk', 'Eggs', 'Bread']);
+  page.type('Tea');
+  await press();
+  assert.deepEqual(page.rows(), ['Milk', 'Eggs', 'Bread', 'Tea']);
+  assertShowsItsState(page);
+  assert.deepEqual(page.reports, []);
 });
 
 test('a server that was started again does not know the page, and the page can go on', async () => {

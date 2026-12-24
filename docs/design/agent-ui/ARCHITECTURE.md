@@ -825,7 +825,7 @@ export interface SurfaceBridge {
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
-  served(paint: { messageId: string; messages: readonly unknown[]; shows?: unknown }): void;   // a full paint that came in the document (FORMA-511; SSR.md 4.2)
+  served(paint: { messageId: string; messages: readonly unknown[] }): void;   // a full paint that came in the document (FORMA-511; SSR.md 4.2). The state it was drawn from goes to client.run (SSR.md 4.4)
   dispose(): void;
 }
 export interface BridgeRequest {
