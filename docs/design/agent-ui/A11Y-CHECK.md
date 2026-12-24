@@ -38,13 +38,14 @@ The words that VoiceOver adds differ from version to version: "edit text" or "te
 | 4.2 | Press Tab three times | "Close", "Remark", and then "Close" again |
 | 4.3 | Try to read past its end with VO and the right arrow | None of the form that is behind it |
 | 4.4 | Press Escape | "More details", the button that you pressed |
-| **5** | **The agent changes something while you work** (7 minutes) * | For each: press the button above the form, then go to the field "Your name" within five seconds and stay there |
+| **5** | **The agent changes something while you work** (8 minutes) * | For each: press the button above the form, then go to the field "Your name" within five seconds and stay there |
 | 5.1 | "Paint everything again". Type while it happens | You are still in the field, what you typed is there, and you can go on typing. Once, when you pause: "Travel helper: new content" |
 | 5.2 | "Send fifty updates". Do nothing | A first sentence such as "1 of 50 trips compared", and then only "All 50 trips are compared". Not fifty |
 | 5.3 | "Add an offer". Do nothing | "Travel helper: new content", once |
 | 5.4 | Find the offer: read on with VO and the right arrow from the last button | "An offer: Porto for 90 euros" |
 | 5.5 | "Take the name away" | "Travel helper". You are not at the top of the page: the next Tab goes to "Day" |
+| 5.6 | "Write a long answer". Do nothing for half a minute | "Here is what the agent found" and a first train, and then, every few seconds, only the trains that were added. Never "Here is what the agent found" again |
 
 ## What to write down
 
-The date, the versions of macOS and the browser, and for each number "right", "wrong" with what you heard, or "not sure". A wrong one is a ticket. If 5.1 or 5.2 is wrong in one browser and right in the other, say so: these two rest on what the reader does and not on what the page says.
+The date, the versions of macOS and the browser, and for each number "right", "wrong" with what you heard, or "not sure". A wrong one is a ticket. If 5.1, 5.2 or 5.6 is wrong in one browser and right in the other, say so: these rest on what the reader does and not on what the page says.

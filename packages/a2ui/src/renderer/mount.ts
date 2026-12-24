@@ -64,7 +64,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const changed = new MutationObserver(changes => {
       focus.seen(changes);
       regions.seen(changes, used);
-      if (!isTheirs && hasNew(changes)) voice.news(element);
+      if (!isTheirs && hasNew(view, changes)) voice.news(element);
     });
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
@@ -85,7 +85,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     content.append(node);
     if (!gone) {
       host.append(element);
-      changed.observe(content, { subtree: true, childList: true, characterData: true, attributeFilter: ['inert'] });
+      changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert'] });
     }
     return { element, instances, dispose, leave: focus.leave };
   }));

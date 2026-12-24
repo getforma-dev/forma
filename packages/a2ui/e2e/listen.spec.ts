@@ -37,5 +37,11 @@ test('each step of the manual check finds what it names', async ({ page }) => {
   await page.clock.runFor(12_000);
   await expect(page.locator('.a2ui-surface-news')).toHaveText('Travel helper: new content');
   await expect(page.getByText('Porto')).toBeVisible();
+
+  await press('Write a long answer in 5 seconds');
+  await page.clock.runFor(5_000 + 12 * 2_000);
+  await expect(page.locator('[data-a2ui-id=status]')).toContainText('Here is what the agent found');
+  await page.clock.runFor(10_000);
+  await expect(page.locator('.a2ui-surface-news')).toHaveText(/^(There is a train to \w+ every day\. ?)+$/);
   expect(problems).toEqual([]);
 });

@@ -261,7 +261,7 @@ test('a text in many live regions is said once, only a part of a long one, and n
     await page.clock.runFor(100);
   }
   await page.clock.runFor(1_200);
-  expect(await news()).toBe('step 19 step 19');
+  expect(await news()).toBe('step 19. step 19');
   expect((await toldOf(page, '.a2ui-surface-news')).states.live).toBe('polite');
   await page.clock.runFor(10_000);
   for (let step = 0; step < 5; step += 1) {
@@ -271,6 +271,73 @@ test('a text in many live regions is said once, only a part of a long one, and n
   await page.clock.runFor(1_200);
   expect((await news())!.slice(0, 5)).toBe('4xxxx');
   expect((await news())!.length).toBe(1_000);
+});
+
+test('in a long conversation a person hears the new messages, and never the beginning again', async ({ page }) => {
+  const long = (index: number): string => `Message ${index}: ${'lorem ipsum '.repeat(8)}end.`;
+  const ids = Array.from({ length: 15 }, (_, index) => `m${index}`);
+  const talk = (): Body => ({ ...column('root', ...ids), ...live('polite') });
+  const add = (words: string): Promise<void> => {
+    ids.push(`m${ids.length}`);
+    return send(page, update(talk(), text(ids.at(-1)!, words)));
+  };
+  await draw(page, [talk(), ...ids.map((id, index) => text(id, long(index)))]);
+  await page.clock.runFor(10_000);
+  await heard(page);
+
+  // One alone: the region is live when it comes, so the browser reads it. The page says nothing more, not even that there is something new.
+  for (const words of ['The first.', 'The second.']) {
+    await add(words);
+    await page.clock.runFor(0);
+    const [said = '', ...more] = await heard(page);
+    expect([said.endsWith(words), more]).toEqual([true, []]);
+    await page.clock.runFor(10_000);
+    expect(await heard(page)).toEqual([]);
+  }
+  // Quick ones: the page says them, and nothing that stood there.
+  for (const words of ['A third.', 'A fourth.', 'A fifth.']) {
+    await add(words);
+    await page.clock.runFor(200);
+  }
+  await heard(page);
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['A fourth. A fifth.']);
+  // A long one alone is cut, and its own beginning is what is heard.
+  await add(`Long: ${'x'.repeat(5_000)}`);
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual([`Long: ${'x'.repeat(994)}`]);
+});
+
+test('of a long text that goes on a person hears what was added, and a short one as a whole', async ({ page }) => {
+  const start = 'An answer that is written while a person waits for it. '.repeat(30);
+  await draw(page, [text('root', at('/t'), live('polite'))], { t: `${start}It sto` });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  let now = `${start}It sto`;
+  for (const more of ['pped in a word, ', 'went on, ', 'and went on ag']) {
+    now += more;
+    await send(page, data('/t', now));
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(1_300);
+  // It is long, so not even the first change is left to the browser.
+  expect(await heard(page)).toEqual(['stopped in a word,', 'went on, and went on ag']);
+  await page.clock.runFor(10_000);
+  await send(page, data('/t', `${now}ain.`));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['again.']);
+  await page.clock.runFor(10_000);
+  await send(page, data('/t', `${now}ain. Then it ended.`));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['Then it ended.']);
+
+  await page.clock.runFor(10_000);
+  for (const words of ['step 1', 'step 10', 'step 100']) {
+    await send(page, data('/t', words));
+    await page.clock.runFor(140);
+  }
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['step 1', 'step 100']);
 });
 
 test('a live setting that an agent changes with each text is held back too', async ({ page }) => {

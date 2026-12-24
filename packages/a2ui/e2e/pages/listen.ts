@@ -45,6 +45,15 @@ const AGENT: Record<string, () => void> = {
       if (count === 50) clearInterval(timer);
     }, 100);
   }),
+  'Write a long answer in 5 seconds': () => later(() => {
+    const cities = [...CITIES];
+    let said = 'Here is what the agent found for a trip in the second week of June, with the trains and without the flights.';
+    const timer = setInterval(() => {
+      said += ` There is a train to ${cities.shift()} every day.`;
+      data('/status', said);
+      if (cities.length === 0) clearInterval(timer);
+    }, 2_000);
+  }),
   'Add an offer in 5 seconds': () => later(() => components(text('offer', 'An offer: Porto for 90 euros'), { ...FORM[0], children: [...FORM[0]!.children as string[], 'offer'] })),
   'Start again': () => paint(DATA),
 };

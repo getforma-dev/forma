@@ -61,7 +61,7 @@ const BUTTON = 'button, [role=button]';
  * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
  * `name` may give an element other words. In a server's HTML an empty text is a space of no width.
  */
-export const wordsIn = (node: Node, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined): string => Array.from(node.childNodes, child => {
+export const wordsIn = (node: { readonly childNodes: ArrayLike<Node> }, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined): string => Array.from(node.childNodes, child => {
   if (child instanceof Text) return child.data;
   if (!(child instanceof Element) || child.matches(`${left}, [hidden], input, select, textarea`)) return '';
   const words = name?.(child) ?? wordsIn(child, left, name);
