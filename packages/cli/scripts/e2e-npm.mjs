@@ -1,9 +1,11 @@
-// What the two end-to-end scripts share (e2e.mjs and agent-e2e.mjs): npm run
-// without a shell, the environment their children get, and the packed tarball.
+// What the end-to-end scripts (e2e.mjs and agent-e2e.mjs) and the release check
+// (qualify-bridge.mjs) share: npm run without a shell, the environment their
+// children get, and the packed tarball.
 // Node built-ins only.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,12 +70,34 @@ export function npm(args, cwd, extraEnv = {}) {
 // The tarball
 // ---------------------------------------------------------------------------
 
+/**
+ * Packs the built packages/cli into `out` as it is published; the tarball's path.
+ * The committed npm-shrinkwrap.json also locks the development tools, which
+ * `npm ci` needs here. npm installs every entry of a published lock for each
+ * user of the package, so the packed copy keeps the runtime entries only
+ * (FORMA-550).
+ */
+export function packCli(out) {
+  const stage = mkdtempSync(path.join(tmpdir(), 'forma-cli-pack-'));
+  try {
+    const { files } = JSON.parse(readFileSync(path.join(CLI_DIR, 'package.json'), 'utf8'));
+    for (const name of ['package.json', ...files]) cpSync(path.join(CLI_DIR, name), path.join(stage, name), { recursive: true });
+    const lockFile = path.join(stage, 'npm-shrinkwrap.json');
+    const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+    for (const [key, entry] of Object.entries(lock.packages)) if (entry.dev) delete lock.packages[key];
+    writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
+    const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', out], stage));
+    return path.join(out, packed.filename);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
 /** Builds packages/cli and packs it into <work>/pack; the tarball's path. */
 export function buildAndPack(work) {
   npm(['run', 'build'], CLI_DIR);
   const packDir = path.join(work, 'pack');
   rmSync(packDir, { recursive: true, force: true });
   mkdirSync(packDir, { recursive: true });
-  const out = JSON.parse(npm(['pack', '--json', '--pack-destination', packDir], CLI_DIR));
-  return path.join(packDir, out[0].filename);
+  return packCli(packDir);
 }

@@ -352,7 +352,9 @@ code, `forma verify` reports a `VERIFY` finding and exits 2.
 Run these commands in `packages/cli` in the
 [Forma repository](https://github.com/getforma-dev/forma/tree/main/packages/cli).
 This package has its own `npm-shrinkwrap.json`, CI job and test suites
-outside the root npm workspaces.
+outside the root npm workspaces. The committed lock includes the
+development tools and the published one leaves them out, so pack with
+`packCli` in `scripts/e2e-npm.mjs`, not with `npm pack`.
 
 ```sh
 npm ci --ignore-scripts

@@ -7,15 +7,16 @@
 //   node packages/cli/scripts/qualify-bridge.mjs [--tag cli-v3.2.N] [--out <dir>]
 //        [--e2e-apps <a,b>] [--skip-e2e] [--no-install]
 //
-// It installs packages/cli's locked graph with scripts off, builds it, runs
-// `npm pack`, and asserts on the packed tarball:
+// It installs packages/cli's locked graph with scripts off, builds it, packs it
+// (packCli in scripts/e2e-npm.mjs), and asserts on the packed tarball:
 //   1. npm-shrinkwrap.json is inside, and the packed package.json is publishable;
 //   2. no locked runtime package has hasInstallScript;
 //   3. no runtime dependency on the MCP SDK (D38: it is bundled into dist);
 //   4. dist/THIRD-PARTY-NOTICES.txt is present and names the bundled SDK;
-//   5. a clean install of the tarball follows the shrinkwrap, and the count and
-//      total unpacked size of its runtime packages stay within BUDGET;
-//   6. `npm audit signatures` passes on that clean install;
+//   5. a clean install from a registry, as users do it (scripts/user-install.mjs,
+//      FORMA-550), puts exactly the shrinkwrap's runtime packages on disk, and
+//      their count and total unpacked size stay within BUDGET;
+//   6. `npm audit signatures` passes on the locked graph;
 //   7. the bundled knowledge/3.2.0 is the byte-identical regeneration of tag
 //      v3.2.0 (bundle-knowledge --check --dir <the packed copy>);
 //   8. the bug bash harness scripts/e2e.mjs passes, and a re-pack afterwards
@@ -47,6 +48,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { packCli } from './e2e-npm.mjs';
+import { installAsUser } from './user-install.mjs';
 
 export const CLI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NAME = '@getforma/cli';
@@ -350,8 +353,7 @@ async function main() {
     }
     step('build and pack');
     must(run(process.execPath, [npm, 'run', 'build'], CLI_DIR), 'npm run build');
-    const pack = must(run(process.execPath, [npm, 'pack', '--json', '--ignore-scripts', '--pack-destination', out], CLI_DIR, { capture: true }), 'npm pack');
-    const tarball = path.join(out, JSON.parse(pack.stdout)[0].filename);
+    const tarball = packCli(out);
     const bytes = readFileSync(tarball);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     console.log(`${path.basename(tarball)} sha256 ${sha256}`);
@@ -363,25 +365,17 @@ async function main() {
 
     let install = null;
     if (packed.shrinkwrap) {
-      step('clean install of the tarball: shrinkwrap and dependency budget');
-      const app = path.join(work, 'install');
-      mkdirSync(app);
-      writeFileSync(path.join(app, 'package.json'), '{"name":"qualify-bridge-install","version":"0.0.0","private":true}\n');
-      must(run(process.execPath, [npm, 'install', '--ignore-scripts', '--no-audit', '--no-fund', tarball], app), 'npm install <tarball>');
-      const lock = JSON.parse(readFileSync(path.join(app, 'package-lock.json'), 'utf8'));
-      const installed = [];
-      for (const [key, entry] of Object.entries(lock.packages ?? {})) {
-        if (key === '' || key === `node_modules/${NAME}` || entry.link) continue;
-        installed.push({ name: pkgName(key), version: entry.version, bytes: treeBytes(path.join(app, ...key.split('/'))) });
-      }
+      step('clean install from a registry, as users do it: shrinkwrap and dependency budget');
+      const found = await installAsUser({ manifest: packed.manifest, tarball: bytes, app: path.join(work, 'install') });
+      const installed = found.map((p) => ({ ...p, bytes: treeBytes(p.dir) }));
       install = checkInstall({ installed, shrinkwrap: packed.shrinkwrap });
       const max = limits();
       console.log(`runtime packages: ${install.count} (limit ${max.packages.toFixed(1)}), unpacked bytes: ${install.bytes} (limit ${Math.floor(max.bytes)})`);
       fail(install.problems);
 
-      step('npm audit signatures on the clean install');
-      const audit = run(process.execPath, [npm, 'audit', 'signatures'], app);
-      if (audit.status !== 0) fail([`npm audit signatures failed on the clean install (exit ${audit.status})`]);
+      step('npm audit signatures on the locked graph');
+      const audit = run(process.execPath, [npm, 'audit', 'signatures'], CLI_DIR);
+      if (audit.status !== 0) fail([`npm audit signatures failed on the locked graph (exit ${audit.status})`]);
     }
 
     step(`bundled knowledge/3.2.0 against tag ${KNOWLEDGE_TAG}`);
@@ -419,8 +413,7 @@ async function main() {
       if (bash.status !== 0) fail([`the bug bash failed (exit ${bash.status}); see ${path.join(out, 'e2e-report.json')}`]);
       // e2e.mjs builds and packs packages/cli itself. The same tree must pack
       // the same bytes, so the bash ran on exactly the qualified tarball.
-      const again = must(run(process.execPath, [npm, 'pack', '--json', '--ignore-scripts', '--pack-destination', work], CLI_DIR, { capture: true }), 'npm pack (after the bug bash)');
-      const repacked = createHash('sha256').update(readFileSync(path.join(work, JSON.parse(again.stdout)[0].filename))).digest('hex');
+      const repacked = createHash('sha256').update(readFileSync(packCli(work))).digest('hex');
       if (repacked !== sha256) fail([`after the bug bash the tree packs ${repacked}, not the qualified ${sha256}`]);
     }
 
