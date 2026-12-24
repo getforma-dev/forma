@@ -592,3 +592,203 @@ test.describe('the largest honest surfaces draw whole, and nothing is reported',
     expect(seen).toEqual([[500, 'n499', []], [5000, ['4999'], 'Option 4999', []], [1000, ['Needed', 'Small letters', ''], '', []], [ROWS, []]]);
   });
 });
+
+test.describe('a list that was cut is whole as soon as there is room, in the same write', () => {
+  // Seen with two counts of components, of which this is the one that stayed: 100 or 191 of 9,001 on the page.
+  for (const [rows, cells] of [[190, 100], [250, 100]] as const) for (const byKey of [false, true]) {
+    test(`${rows} rows of ${cells} cells each, then 9,000 rows without cells${byKey ? ', told apart by a key' : ''}: 9,001 components, and nothing is said to be missing`, async ({ page }) => {
+      const seen = await page.evaluate(async ([rows, cells, byKey]) => {
+        const hint = byKey ? { '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } } : {};
+        const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: [] }, components: [
+          { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' }, ...hint }, { id: 'row', component: 'List', children: { path: 'cells', componentId: 'cell' } }, { id: 'cell', component: 'Text', text: 'c' }] });
+        const made = (count: number, inside: number): object[] => Array.from({ length: count }, (_, id) => ({ id, cells: Array.from({ length: inside }, () => 0) }));
+        const look = async (): Promise<unknown[]> => {
+          await new Promise(resolve => setTimeout(resolve));
+          return [set.findAll('.a2ui-list').length, set.findAll('.a2ui-text').length, set.view.element.querySelector('.a2ui-surface-notice')?.textContent ?? null, set.codes()];
+        };
+        // The page's own code writes both. A message is refused for more than ten thousand nodes, and a list without rows is one to it.
+        set.surface.dataModel.set('/rows', made(rows, cells));
+        const cut = await look();
+        // One write. The rows that are there keep their places while it is drawn, and their cells leave only then.
+        set.surface.dataModel.set('/rows', made(9000, 0));
+        return [cut, await look()];
+      }, [rows, cells, byKey] as const);
+      const reported = ['RECURSION_LIMIT_EXCEEDED cell'];
+      // The list and its rows have a place, and as many cells as are left of ten thousand.
+      expect(seen).toEqual([[1 + rows, 10_000 - 1 - rows, 'Part of this could not be shown.', reported], [9001, 0, null, reported]]);
+    });
+  }
+});
+
+test('a person is told while a setting is left out for room or for the work of one drawing, and no longer when it is there', async ({ page }) => {
+  const seen = await page.evaluate(async rows => {
+    const { messages } = rig;
+    const turn = (): Promise<void> => new Promise(resolve => setTimeout(resolve));
+    const steps: unknown[] = [];
+    const told = (set: ReturnType<typeof rig.show>): unknown => set.view.element.querySelector('.a2ui-surface-notice')?.textContent ?? null;
+
+    // Text: two that are more than ten million characters together.
+    const text = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { a: '', b: '' }, components: [
+      { id: 'root', component: 'Column', children: ['a', 'b'] }, { id: 'a', component: 'Text', text: { '@path': '/a' } }, { id: 'b', component: 'Text', text: { '@path': '/b' } }] });
+    const lengths = (): number[] => text.findAll('.a2ui-text').map(({ textContent }) => textContent!.length);
+    await turn();
+    steps.push([lengths(), told(text)]);
+    text.surface.dataModel.set('/a', 'a'.repeat(6_000_000));
+    text.surface.dataModel.set('/b', 'b'.repeat(6_000_000));
+    await turn();
+    steps.push([lengths(), told(text), text.codes()]);
+    text.send(messages.data('/a', 'short'));
+    await turn();
+    steps.push([lengths(), told(text)]);
+    text.view.dispose();
+
+    // Work: each row resolves a list of 40,000 literals, and one drawing looks at a million values.
+    const row = (value: unknown): object => ({ id: 'row', component: 'CheckBox', label: 'l', value });
+    const work = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [
+      { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, row({ '@call': 'and', args: { values: Array.from({ length: 40_000 }, () => true) } })] });
+    const checked = (): number => (work.findAll('input') as HTMLInputElement[]).filter(box => box.checked).length;
+    await turn();
+    steps.push([checked(), told(work), work.codes()]);
+    work.send(messages.components([row(true)]));
+    await turn();
+    steps.push([checked(), told(work)]);
+    return steps;
+  }, ROWS);
+  const said = 'Part of this could not be shown.';
+  expect(seen).toEqual([
+    [[0, 0], null], [[6_000_000, 0], said, ['RECURSION_LIMIT_EXCEEDED b']], [[5, 6_000_000], null],
+    [24, said, ['RECURSION_LIMIT_EXCEEDED row']], [ROWS, null],
+  ]);
+});
+
+test.describe('what the name, the stand-in and the voice of a row ask for again has a bound on the sum', () => {
+  test('the name of a row: of 9,998 rows that take one object of five million characters as their label, one has it, and its text is made once', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: 't', '@accessibility': { label: { '@path': '/big' } } }] }));
+      // Six messages bring it, each under the cap on one event.
+      const part = Object.fromEntries(Array.from({ length: 17_000 }, (_, index) => [`k${index}`, 'x'.repeat(40)]));
+      for (let index = 0; index < 6; index += 1) set.send(messages.data(`/big/p${index}`, part));
+      const toJson = JSON.stringify;
+      let made = 0;
+      JSON.stringify = ((...given: Parameters<typeof toJson>) => {
+        const text = toJson(...given);
+        if (typeof text === 'string' && text.length > 5_000_000) made += 1;
+        return text;
+      }) as typeof toJson;
+      const view = rig.mountSurface(set.processor.surface('s')!, set.host);
+      await new Promise(resolve => setTimeout(resolve));
+      JSON.stringify = toJson;
+      const named = [...view.element.querySelectorAll('.a2ui-text[aria-label]')];
+      return [view.element.querySelectorAll('.a2ui-text').length, named.length, named[0]!.getAttribute('aria-label')!.length > 5_000_000, made, set.codes()];
+    }, ROWS);
+    // Two of them would be more text than a surface holds.
+    expect(seen).toEqual([ROWS, 1, true, 1, ['RECURSION_LIMIT_EXCEEDED row']]);
+  });
+
+  test('the words on a button: forty buttons around 4,950 named texts and 4,950 fields each read their first thousand nodes and characters, and look for their control in their own markup', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const deep = 40;
+      const buttons = Array.from({ length: deep }, (_, index) => ({ id: `b${index}`, component: 'Button', child: index + 1 < deep ? `b${index + 1}` : 'both', action: { event: { name: 'go' } } }));
+      const list = (id: string, componentId: string): object => ({ id, component: 'Column', children: { path: '/rows', componentId } });
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 4950 }, (_, index) => ({ t: `row ${index} ` })) }, components: [
+        { id: 'root', component: 'Column', children: ['b0'] }, ...buttons, { id: 'both', component: 'Column', children: ['texts', 'fields'] }, list('texts', 'text'), list('fields', 'field'),
+        { id: 'text', component: 'Text', text: { '@path': 't' }, '@accessibility': { label: 'Take it' } }, { id: 'field', component: 'CheckBox', label: 'l', value: false }] });
+      await new Promise(resolve => setTimeout(resolve));
+      const outer = set.findAll('button')[0]!;
+      const steps: unknown[] = [set.findAll('button').length, set.findAll('.a2ui-text').length, set.findAll('input').length, outer.getAttribute('aria-description')];
+      // What a button asks of the page while one row changes: every question about an element is counted.
+      let asked = 0;
+      const prototype = Element.prototype as unknown as Record<string, (...given: unknown[]) => unknown>;
+      const real = Object.fromEntries(['matches', 'closest', 'hasAttribute', 'querySelectorAll'].map(name => [name, prototype[name]!]));
+      for (const [name, ask] of Object.entries(real)) prototype[name] = function (this: Element, ...given: unknown[]) { asked += 1; return ask.apply(this, given); };
+      set.send(messages.data('/rows/0/t', 'other words '));
+      await new Promise(resolve => setTimeout(resolve));
+      Object.assign(prototype, real);
+      steps.push(outer.getAttribute('aria-description'), asked, set.codes());
+      return steps;
+    });
+    const [buttons, texts, fields, before, after, asked, codes] = seen as [number, number, number, string, string, number, string[]];
+    const words = (first: string): string => `${first}${Array.from({ length: 30 }, (_, index) => `row ${index + 1}`).join(' ')}`.slice(0, 200);
+    // The name of a text is not what it says, so a person who hears the button is told the words too: the first 200 characters.
+    expect([buttons, texts, fields, before, after, codes]).toEqual([40, 4950, 4950, words('row 0 '), words('other words '), []]);
+    // Forty buttons, each read twice: a thousand nodes and characters, with at most two questions for a node. It is
+    // 89,001. Without the bounds each reads all 4,950 texts, and asks each of the 4,950 fields whose it is.
+    expect(asked).toBeLessThan(40 * 2 * 1000 * 2);
+  });
+
+  test('what stands in: 9,998 rows whose component never arrives each have one box or what the application gives, and a fallback that throws is reported once', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      const results: unknown[] = [];
+      const throws = (): never => { throw new Error('no'); };
+      const all = [undefined, { pending: () => document.createElement('i'), error: () => document.createElement('b') }, { pending: throws, error: throws }];
+      for (const fallbacks of all) {
+        const set = rig.stage();
+        set.count.stop();
+        set.send(rig.messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [
+          { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' }, '@metadata': { extensions: { dev_getforma_placeholder: { version: 1, lines: { row: 2 } } } } }] }));
+        const view = rig.mountSurface(set.processor.surface('s')!, set.host, fallbacks && { fallbacks });
+        const count = (): number[] => ['.a2ui-placeholder', 'i', 'b'].map(selector => view.element.querySelectorAll(selector).length);
+        await new Promise(resolve => setTimeout(resolve));
+        const pending = count();
+        // The run ends without the component.
+        set.processor.settle();
+        await new Promise(resolve => setTimeout(resolve));
+        results.push([pending, count(), view.element.querySelector('.a2ui-surface-notice')?.textContent ?? null, set.codes().filter(code => code.startsWith('EXECUTION_ERROR'))]);
+        view.dispose();
+      }
+      return results;
+    }, ROWS);
+    const said = 'Part of this could not be shown.';
+    expect(seen).toEqual([
+      [[ROWS, 0, 0], [0, 0, 0], said, []],
+      [[0, ROWS, 0], [0, 0, ROWS], null, []],
+      [[0, 0, 0], [0, 0, 0], said, ['EXECUTION_ERROR row']],
+    ]);
+  });
+
+  test('a player that waits for its address reads it twice, and both count: of 300 rows that each read 200 places, 249 are whole', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const places = Array.from({ length: 200 }, (_, index) => `p${index}`);
+      const url = { '@call': 'formatString', args: { value: places.map(name => `\${/${name}}`).join('') } };
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { ...Object.fromEntries(places.map(name => [name, ''])), rows: Array.from({ length: 300 }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Video', url }] });
+      await new Promise(resolve => setTimeout(resolve));
+      const steps: unknown[] = [set.findAll('video').length, set.processor.activeSubscriptions(), set.codes()];
+      set.view.dispose();
+      steps.push(set.processor.activeSubscriptions());
+      return steps;
+    });
+    // The list listens to one place, so 99,999 are left: 249 rows that listen twice, and of the next one the address and a part of the wait.
+    expect(seen).toEqual([300, 100_000, ['RECURSION_LIMIT_EXCEEDED row'], 0]);
+  });
+
+  test('what waits to be said: of the rows of a live list that are other rows thirty times before it is quiet, none that has left is kept', async ({ page }) => {
+    await page.evaluate(async () => {
+      const { messages } = rig;
+      const rows = Array.from({ length: 2000 }, (_, index) => ({ t: `row ${index}` }));
+      const list = (path: string): object => ({ id: 'root', component: 'List', children: { path, componentId: 'row' }, '@accessibility': { live: 'polite' } });
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { a: rows, b: rows }, components: [list('/a'), { id: 'row', component: 'Text', text: { '@path': 't' } }] });
+      await new Promise(resolve => setTimeout(resolve));
+      const left: WeakRef<Element>[] = [];
+      for (let round = 1; round <= 30; round += 1) {
+        left.push(new WeakRef(set.findAll('.a2ui-text')[0]!));
+        // A row is at another place in the data, so it is another row.
+        set.send(messages.components([list(round % 2 === 1 ? '/b' : '/a')]));
+        await new Promise(resolve => setTimeout(resolve));
+      }
+      Object.assign(globalThis, { leftRows: () => [set.findAll('.a2ui-text').length, left.filter(each => each.deref()).length] });
+    });
+    const session = await page.context().newCDPSession(page);
+    await session.send('HeapProfiler.collectGarbage');
+    const seen = await page.evaluate(() => (globalThis as unknown as { leftRows(): number[] }).leftRows());
+    // Nothing was said yet: a second has not passed. Without the bound all thirty are held until it is quiet. The last
+    // one may still be in use by the drawing that took it away.
+    expect(seen[0]).toBe(2000);
+    expect(seen[1]).toBeLessThan(2);
+  });
+});

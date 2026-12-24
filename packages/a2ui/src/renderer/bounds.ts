@@ -5,8 +5,6 @@ import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../engine/limi
 
 /** The most of each thing. */
 const MOST = { nodes: MAX_NODES, characters: MAX_TEXT, rows: MAX_ROWS, subscriptions: MAX_SUBSCRIPTIONS };
-/** What a report calls each. */
-const NAMES = { nodes: 'components', characters: 'characters of text', rows: 'rows in the lists of its components', subscriptions: 'places in the data to read' };
 
 /** What is counted: components in their places, characters of text, rows of the lists in settings, and data subscriptions. */
 export type Counted = keyof typeof MOST;
@@ -15,27 +13,37 @@ export type Holds = Record<Counted, number>;
 export const noHolds = (): Holds => ({ nodes: 0, characters: 0, rows: 0, subscriptions: 0 });
 
 /** The surface holds as much as it may. It ends a setting as a whole: nothing is drawn in part. */
-export class Full extends A2uiError {}
+export class FullError extends A2uiError {}
 
 /** The counts of one view. */
 export class Bounds {
   readonly holds = noHolds();
   /** Each tries again what was left out. */
   private readonly waiting = new Set<() => void>();
+  /** Those of them whose thing is still left out: a try empties `waiting`, and this only loses what fits or is gone. */
+  private readonly short = new Set<() => void>();
   /** What to run after the next try. */
   private later: (() => void)[] = [];
   /** A try is asked for, or under way. */
   private busy = false;
 
-  /** `commit` runs what writes the lists of the view, so that one try draws each list once. */
-  constructor(private readonly surfaceId: string, private readonly commit: (write: () => void) => void) {}
+  /**
+   * `commit` runs what writes the lists of the view, so that one try draws each list once. `changed` is called when
+   * `isShort` may be another, once the drawing is done.
+   */
+  constructor(private readonly surfaceId: string, private readonly commit: (write: () => void) => void, private readonly changed: () => void = () => {}) {}
+
+  /** Something is left out, so a person does not see all that the agent sent. */
+  get isShort(): boolean {
+    return this.short.size > 0;
+  }
 
   /** How many more fit. */
   room(what: Counted): number {
     return MOST[what] - this.holds[what];
   }
 
-  /** Counts `amount` more for `holder`, or fewer. Throws `Full`, and counts nothing, when that is more than fit. Every text of every row comes through here. */
+  /** Counts `amount` more for `holder`, or fewer. Throws a `FullError`, and counts nothing, when that is more than fit. Every text of every row comes through here. */
   take(what: Counted, amount: number, holder: Holds): void {
     const held = this.holds[what] + amount;
     if (held > MOST[what] && amount > 0) throw this.full(what);
@@ -52,13 +60,21 @@ export class Bounds {
     holder.characters = holder.rows = holder.subscriptions = 0;
   }
 
-  full(what: Counted): Full {
-    return new Full('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" has more than ${MOST[what]} ${NAMES[what]}. What does not fit is left out.`);
+  full(what: Counted): FullError {
+    return new FullError('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" has more than ${MOST[what]} ${{ nodes: 'components', characters: 'characters of text', rows: 'rows in the lists of its components', subscriptions: 'places in the data to read' }[what]}. What does not fit is left out.`);
   }
 
   /** Notes that something was left out. `again` is called once, when there may be room for it. For what is gone by then it must do nothing. */
   wait(again: () => void): void {
     this.waiting.add(again);
+    if (this.short.size === 0) this.after(this.changed);
+    this.short.add(again);
+  }
+
+  /** What `again` tries is left out no more: it is drawn, or gone. */
+  fits(again: () => void): void {
+    this.waiting.delete(again);
+    if (this.short.delete(again) && this.short.size === 0) this.after(this.changed);
   }
 
   /**

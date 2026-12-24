@@ -58,24 +58,40 @@ const INLINE = 'b, code, em, i, small, strong';
 /** What a person presses. A name that they do not see must not hide what stands on it. */
 const BUTTON = 'button, [role=button]';
 /**
- * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
- * `name` may give an element other words. In a server's HTML an empty text is a space of no width.
+ * How much of a button is read to tell what stands on it, where a node is one and a character is one. An agent can put
+ * ten thousand rows into one button and that button into fifty others, and each of them looks again when one row changes.
  */
-export const wordsIn = (node: { readonly childNodes: ArrayLike<Node> }, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined): string => Array.from(node.childNodes, child => {
-  if (child instanceof Text) return child.data;
-  if (!(child instanceof Element) || child.matches(`${left}, [hidden], input, select, textarea`)) return '';
-  const words = name?.(child) ?? wordsIn(child, left, name);
-  return child.matches(INLINE) ? words : ` ${words} `;
-}).join('').replace(/[\s\u200b]+/g, ' ').trim();
+const READ = 1_000;
+/**
+ * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
+ * `name` may give an element other words. In a server's HTML an empty text is a space of no width. With `room` it reads
+ * no more nodes and characters than that, and takes them from it.
+ */
+export function wordsIn(node: { readonly childNodes: ArrayLike<Node> }, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined, room = { more: Infinity }): string {
+  let words = '';
+  for (let index = 0; index < node.childNodes.length && room.more > 0; index += 1) {
+    const child = node.childNodes[index];
+    room.more -= 1;
+    if (child instanceof Text) {
+      words += child.data.slice(0, room.more);
+      room.more -= child.length;
+    } else if (child instanceof Element && !child.matches(`${left}, [hidden], input, select, textarea`)) {
+      const inner = name?.(child) ?? wordsIn(child, left, name, room);
+      words += child.matches(INLINE) ? inner : ` ${inner} `;
+    }
+  }
+  return words.replace(/[\s\u200b]+/g, ' ').trim();
+}
 /** What a view hides is the view's business. What an agent hides is still drawn, so a person sees it: only that is `inert` too. */
 const UNSEEN = '[aria-hidden=true]:not([inert])';
 export const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
 
-/** The words that stand on a control, or beside it as its label. */
+/** The words that stand on a control, or beside it as its label: the first of them, see `READ`. */
 function shownOn(control: Element, left?: string): string {
   const around = control.closest('label') ?? [...control.children].find(({ localName }) => localName === 'legend');
   const sources = control.matches(BUTTON) ? [control] : around ? [around] : (control as Partial<HTMLInputElement>).labels ?? [];
-  return Array.from(sources, source => wordsIn(source, left)).join(' ');
+  const room = { more: READ };
+  return Array.from(sources, source => wordsIn(source, left, undefined, room)).join(' ');
 }
 
 /** Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". */
@@ -97,7 +113,7 @@ export function keepAccessible(view: View, instance: Held, context: Context, ele
 /** What writes the settings: `follow` for the effect that follows them, `recheck` when something in a button of the component's own markup has another name. */
 function settle(view: View, instance: Held, context: Context, element: Element): { follow(): void; recheck(button: Element): void } {
   // Made in no owner, because it ends with the instance and not when the effect runs again.
-  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => settingsOf(value, view.label, count))));
+  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => settingsOf(value, view.label, count, view.text))));
   const isServed = untrack(() => context.adopting());
   /** What the view had, where something else is written over it. */
   const over = new Map<Element, Map<string, { readonly before: string | null; readonly now: string | null }>>();
@@ -150,7 +166,7 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     const { label, description } = now;
     const isButton = on.matches(BUTTON);
     const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
-    const name = label ?? (had('aria-label') || wordsIn(on, undefined, nameOf));
+    const name = (label ?? (had('aria-label') || wordsIn(on, undefined, nameOf, { more: READ }))).slice(0, READ);
     const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, 200) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
@@ -218,19 +234,27 @@ function warnOfNoName(instance: Held, context: Context, element: Element): void 
   instance.releases.add(() => clearTimeout(timer));
 }
 
-/** The element that is named: the one that the view marks, else the component's own. */
+/**
+ * The element that is named: the one that the view marks, else the component's own. Only the component's own markup is
+ * looked through: a button may hold ten thousand fields, and stand in fifty other buttons that each ask.
+ */
 export function controlOf(element: Element): Element {
-  return [...element.querySelectorAll(`[${CONTROL}]`)].find(mark => mark.closest(`[${ID}]`) === element) ?? element;
+  const walk = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT, node => ((node as Element).hasAttribute(ID) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+  while (walk.nextNode()) if ((walk.currentNode as Element).hasAttribute(CONTROL)) return walk.currentNode as Element;
+  return element;
 }
 
 /** The content box, for an element that stands directly in it. */
 const boxOf = ({ parentElement }: Element): HTMLElement | undefined => (parentElement?.classList.contains(CONTENT) ? parentElement : undefined);
 
-/** The settings as the table takes them. An empty text is none, and so is the name that the application gave the frame: nothing in a surface can say that it is one. */
-export function settingsOf(value: unknown, frame: string, count: Count = () => {}): Settings {
+/**
+ * The settings as the table takes them. An empty text is none, and so is the name that the application gave the frame:
+ * nothing in a surface can say that it is one. `textOf` is `View.text`: every row may name itself by the same object.
+ */
+export function settingsOf(value: unknown, frame: string, count: Count = () => {}, textOf: (value: unknown) => string = toText): Settings {
   if (!isObject(value)) return {};
   const text = (value: unknown): string | undefined => {
-    const text = toText(value).trim();
+    const text = textOf(value).trim();
     count(text.length);
     return text || undefined;
   };

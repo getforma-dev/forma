@@ -1,7 +1,7 @@
 // The counts of one drawing of a surface, apart from any page: SECURITY.md section 6.
 import { describe, expect, it } from 'vitest';
 import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../../src/engine/limits.js';
-import { Bounds, Full, noHolds, type Counted } from '../../src/renderer/bounds.js';
+import { Bounds, FullError, noHolds, type Counted } from '../../src/renderer/bounds.js';
 
 const CAPS: [Counted, number][] = [['nodes', MAX_NODES], ['characters', MAX_TEXT], ['rows', MAX_ROWS], ['subscriptions', MAX_SUBSCRIPTIONS]];
 /** Counts that run a try at once, as a view does that is not drawing. */
@@ -15,8 +15,8 @@ describe('what one drawing of a surface holds', () => {
     counts.take(what, 1, other);
     expect([counts.room(what), one[what], other[what]]).toEqual([0, most - 1, 1]);
     const refused = (() => { try { counts.take(what, 1, other); } catch (error) { return error; } })();
-    expect(refused).toBeInstanceOf(Full);
-    expect([(refused as Full).code, (refused as Full).message]).toEqual(['RECURSION_LIMIT_EXCEEDED', expect.stringMatching(new RegExp(`^Surface "s" has more than ${most} \\w.* What does not fit is left out\\.$`))]);
+    expect(refused).toBeInstanceOf(FullError);
+    expect([(refused as FullError).code, (refused as FullError).message]).toEqual(['RECURSION_LIMIT_EXCEEDED', expect.stringMatching(new RegExp(`^Surface "s" has more than ${most} \\w.* What does not fit is left out\\.$`))]);
     expect([counts.holds[what], other[what]]).toEqual([most, 1]);
     // What one holder gives back is there for another.
     counts.take(what, -1, other);

@@ -132,7 +132,7 @@ export interface View {
   readonly messages: Messages | undefined;
   /** The instances that are not drawn: those that may still arrive, and those of which nobody has told the person. */
   readonly absent: Set<Held>;
-  /** Called when `absent` has changed, once the drawing is done. */
+  /** Called when `absent` has changed, or whether something is left out for room or for work (`Bounds.isShort`), once the drawing is done. */
   told?: () => void;
   /** Tracked: whether the surface is still what the server drew. */
   readonly adopting: () => boolean;
@@ -163,7 +163,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write)), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, owners: new WeakMap(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.()), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.
@@ -268,7 +268,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     }
     now.reverse();
     if (long !== undefined) view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} characters is not drawn.`), { componentId: long.id });
-    if (out !== undefined) {
+    if (out === undefined) bounds.fits(retry);
+    else {
       bounds.wait(retry);
       bounds.after(() => { if (out !== undefined) view.surface.report(reportOf(bounds.full('nodes'), out.id)); });
     }
@@ -293,6 +294,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   createEffect(() => () => {
     over = true;
     out = undefined;
+    bounds.fits(retry);
     for (const instance of untrack(instances)) leave(view, instance);
     gone = gone.concat(placed);
     placed = [];
@@ -379,7 +381,8 @@ function askStandIn(view: View, instance: Held): Element | null {
     }
   } catch (detail) {
     found = undefined;
-    queueMicrotask(() => view.surface.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: `A fallback of the application threw, for component "${instance.componentId}".`, detail }));
+    // With the id, so that it is reported once for a component and not for each of its rows.
+    queueMicrotask(() => view.surface.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', componentId: instance.componentId, message: `A fallback of the application threw, for component "${instance.componentId}".`, detail }));
   }
   view.miss(instance, instance.state === 'pending' || found === undefined);
   return found ?? null;

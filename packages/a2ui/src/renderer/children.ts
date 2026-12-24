@@ -57,8 +57,8 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): Refe
     // which is never long: every DOM id below repeats it.
     const base = resolvePath(value.path, around ?? scope.path);
     if (isLong(base)) return { componentId: value.componentId, path, rows };
-    // Each row is looked at, in every list that reads this one.
-    spend(budget, 'values', rows);
+    // Each row is looked at, in every list that reads this one. A list without rows looks at nothing.
+    if (rows > 0) spend(budget, 'values', rows);
     return { componentId: value.componentId, path, rows, places: placesOf(all.slice(0, rows), field, base) };
   }, sameList);
 

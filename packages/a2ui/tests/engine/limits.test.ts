@@ -22,7 +22,8 @@ it('every cap of the threat model is here with its number', () => {
     'What one action carries, its context and its sentence': [limits.MAX_ACTION_VALUES, limits.MAX_ACTION_BYTES],
     'List index in a data path': [limits.MAX_LIST_INDEX],
     'Expanded nodes in one surface': [limits.MAX_NODES],
-    'Components that one drawing of a surface holds': [limits.MAX_HELD],
+    // FORMA-565: a drawing has one count, of the components that have a place. It was a second cap, of 20,000 held.
+    'Components that one drawing of a surface holds': [limits.MAX_NODES],
     'Text drawn by one surface': [limits.MAX_TEXT],
     'Rows of the lists in the settings of one surface': [limits.MAX_ROWS],
     'Data subscriptions of one drawing of a surface': [limits.MAX_SUBSCRIPTIONS],

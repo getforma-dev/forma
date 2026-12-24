@@ -125,8 +125,9 @@ export interface CheckResults {
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
   const all: readonly unknown[] = Array.isArray(rules) ? rules : [];
-  // Every row of a template judges every rule again.
-  spend(evaluation.budget, 'values', all.length);
+  // Every row of a template judges every rule again. A component without rules has nothing to judge, also in a drawing
+  // that has done all its work: it is not left out.
+  if (all.length > 0) spend(evaluation.budget, 'values', all.length);
   const validationResults = all.flatMap(rule => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
   const errors = validationResults.filter(({ severity }) => severity === 'error');
   return { isValid: errors.length === 0, validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };

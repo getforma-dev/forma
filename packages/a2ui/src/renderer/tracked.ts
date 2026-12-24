@@ -36,7 +36,8 @@ export interface Tracked<T> {
  * A getter for what `compute` makes of the instance's component and the data. It computes again when a property or a
  * path that it read last time changes, and wakes its readers unless the result is the `same`. What `compute` throws is
  * reported, and the value is then undefined. When that was a limit of the surface, it computes again once something else
- * has left the surface, and it is reported if that did not help.
+ * has left the surface, and it is reported if that did not help. `release` ends it before its instance does: it gives
+ * back what it holds, and what waits for room is tried.
  *
  * What `compute` spends of the `budget` it is given is the drawing's. When it runs again in the same drawing it first
  * gives back what it spent before: so many small writes to one long list do not add up.
@@ -95,6 +96,7 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
         bounds.after(() => { if (short !== undefined) view.surface.report(reportOf(short, instance.componentId)); });
       } else view.report(error, instance);
     }
+    if (again !== undefined && short === undefined) bounds.fits(again);
     spent = own.input === input && own.values === values ? undefined : { of: budget, input: input - own.input, values: values - own.values };
     if (spent !== undefined) {
       budget.input -= spent.input;
@@ -114,10 +116,16 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
     over = true;
     instance.releases.delete(release);
     // An instance that has left gave back what it counted for them.
-    held?.forEach(subscription => subscription.unsubscribe());
+    const isAlone = !instance.released;
+    held?.forEach((subscription, path) => {
+      subscription.unsubscribe();
+      if (isAlone) bounds.take('subscriptions', -weightOf(path), instance.holds);
+    });
+    if (again !== undefined) bounds.fits(again);
     // A signal holds on to a computed until its last reader ends, and one that was read outside a binding never had a
     // reader. So it gets one, which ends at once.
     runWithOwner(null, () => createEffect(() => { cell(); }))();
+    if (isAlone) bounds.freed();
   };
   instance.releases.add(release);
   const getter: Tracked<T> = () => cell().value;

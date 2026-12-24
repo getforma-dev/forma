@@ -9,7 +9,7 @@ import { copyJson, isObject, type Json } from '../engine/json.js';
 import { isLong, resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
-import { Full } from './bounds.js';
+import { FullError } from './bounds.js';
 import { childOf, childrenOf } from './children.js';
 import { openDialog } from './dialog.js';
 import { DoubleClicks, happensElsewhere } from './double-click.js';
@@ -255,7 +255,7 @@ export class Context implements RenderContext {
         rows += lists;
       }
     };
-    return tracked(view, instance, (read, own) => {
+    const getter = tracked(view, instance, (read, own) => {
       budget = own;
       const before = characters;
       const lists = rows;
@@ -270,6 +270,13 @@ export class Context implements RenderContext {
         if (characters < before || rows < lists) bounds.freed();
       }
     });
+    // One that ends before its instance gives its texts and rows back too.
+    const { release } = getter;
+    getter.release = () => {
+      drop();
+      release?.();
+    };
+    return getter;
   }
 
   private resolve(value: unknown, read: Read, budget: Budget, made: Count): unknown {
@@ -283,7 +290,7 @@ export class Context implements RenderContext {
       failed(error) {
         // One binding that fails stands for nothing, and the others go on. But when the surface is full, or this drawing
         // has done all the work that it may, the setting is left out as a whole: half of it would say something else.
-        if (error instanceof Full || budget.input < 0 || budget.values < 0) throw error;
+        if (error instanceof FullError || budget.input < 0 || budget.values < 0) throw error;
         view.report(error, instance);
       },
     };

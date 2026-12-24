@@ -198,6 +198,13 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
   });
   return {
     seen(changes, used) {
+      // What has left the page again is never said, and is not kept for it: an agent can bring other rows a thousand times before it is quiet.
+      if (changes.some(({ removedNodes }) => removedNodes.length > 0)) {
+        for (const [region, came] of unheard) {
+          for (const node of came.keys()) if (!node.isConnected) came.delete(node);
+          if (came.size === 0) unheard.delete(region);
+        }
+      }
       const changed = new Map<Element, Came>();
       const add = (to: typeof changed, region: Element, came: Iterable<readonly [Node, string | null]>): void => {
         const had = to.get(region) ?? new Map<Node, string | null>();
