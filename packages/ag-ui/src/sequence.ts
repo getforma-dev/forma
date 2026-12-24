@@ -1,3 +1,4 @@
+import { ReaderError } from './failure.js';
 import type { Event as AgUiEvent } from './generated/types.js';
 import { lists, type EventFamily, type RunStore } from './store.js';
 
@@ -9,9 +10,9 @@ export type SequenceRule =
   // A chunk that opens an item without a field it needs, and one that contradicts its opener.
   | 'incomplete-chunk' | 'conflicting-chunk';
 
-export class ProtocolViolation extends Error {
+export class ProtocolViolation extends ReaderError {
   constructor(readonly rule: SequenceRule, message: string) {
-    super(message);
+    super({ kind: 'protocol', message, rule });
   }
 }
 

@@ -1,3 +1,4 @@
+import { ReaderError } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
 import type { Limits } from './limits.js';
 import type { RunFailure } from './store.js';
@@ -5,13 +6,6 @@ import { AG_UI_PROTOCOL_VERSION } from './version.js';
 
 /** What one request asks. The client adds the version it speaks. */
 export type RunRequest = Omit<RunAgentInput, 'protocolVersion'>;
-
-/** The request got no event stream. */
-export class RequestError extends Error {
-  constructor(readonly failure: RunFailure) {
-    super(failure.message);
-  }
-}
 
 /** Puts a tool result after the message that holds its call and the results already there, and any other message at the end. */
 export function place(messages: Message[], message: Message): void {
@@ -114,11 +108,11 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   return failure;
 }
 
-/** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws `RequestError` for anything else. */
+/** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else. */
 export async function openStream(
   url: string, body: string, send: typeof fetch, limits: Limits, signal: AbortSignal, heard: () => void,
 ): Promise<ReadableStream<Uint8Array> | null> {
-  if (!isSameOrigin(url)) throw new RequestError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
+  if (!isSameOrigin(url)) throw new ReaderError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
   let response: Response;
   try {
     response = await untilAborted(send(url, {
@@ -130,9 +124,9 @@ export async function openStream(
       signal,
     }), signal);
   } catch (error) {
-    throw new RequestError({ kind: 'network', message: error instanceof Error ? error.message : 'the request failed' });
+    throw new ReaderError({ kind: 'network', message: error instanceof Error ? error.message : 'the request failed' });
   }
   const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();
-  if (!response.ok || type !== 'text/event-stream') throw new RequestError(await refusal(response, limits, signal, heard));
+  if (!response.ok || type !== 'text/event-stream') throw new ReaderError(await refusal(response, limits, signal, heard));
   return response.body;
 }

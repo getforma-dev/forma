@@ -1,10 +1,15 @@
 import { check } from '../../shared/check.js';
+import { ReaderError } from './failure.js';
 import { AG_UI_SCHEMA, EVENT, RUN_AGENT_INPUT } from './generated/schema.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { LimitError, nestsDeeper } from './limits.js';
 
 /** Something the standard describes is missing or holds a wrong value. Its message names the place, never the value. */
-export class MalformedEventError extends Error {}
+export class MalformedEventError extends ReaderError {
+  constructor(message: string) {
+    super({ kind: 'malformed', message });
+  }
+}
 
 const parentOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
 

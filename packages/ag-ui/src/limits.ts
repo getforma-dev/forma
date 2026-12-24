@@ -1,3 +1,5 @@
+import { ReaderError } from './failure.js';
+
 /**
  * The caps of the reader. Each default is a row of docs/design/agent-ui/SECURITY.md, section 6.
  * An application may change a number. It cannot remove a cap.
@@ -48,9 +50,9 @@ const DEFAULTS: Limits = {
 const LONGEST_TIMER = 2 ** 31 - 2;
 
 /** A cap was passed. The run ends with a failure that names it. */
-export class LimitError extends Error {
-  constructor(readonly limit: keyof Limits, value: number) {
-    super(`over ${limit} (${value})`);
+export class LimitError extends ReaderError {
+  constructor(limit: keyof Limits, value: number, kind: 'limit' | 'timeout' = 'limit') {
+    super({ kind, message: `over ${limit} (${value})`, limit });
   }
 }
 

@@ -1,13 +1,14 @@
 import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
+import { ReaderError } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { LimitError, resolveLimits, type Limits } from './limits.js';
-import { ProtocolViolation, createRunSequence } from './sequence.js';
+import { createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
 import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
-import { RequestError, buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
+import { buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
 import { versionWarning } from './version.js';
 
 /**
@@ -66,14 +67,10 @@ const LONGEST_STRETCH_MS = 50;
 type Settled = Settlement & RunResult;
 
 function rejected(error: unknown): Settled {
-  const message = error instanceof Error ? error.message : 'a stage of the reader failed';
-  const failure: RunFailure = error instanceof RequestError ? error.failure
-    : error instanceof LimitError ? { kind: 'limit', message, limit: error.limit }
-    : error instanceof ProtocolViolation ? { kind: 'protocol', message, rule: error.rule }
-    : { kind: error instanceof MalformedEventError ? 'malformed' : 'internal', message };
-  // Only an internal failure is a defect in the page, so only it needs its stack.
-  if (failure.kind === 'internal') globalThis.reportError?.(error);
-  return { status: 'rejected', failure };
+  if (error instanceof ReaderError) return { status: 'rejected', failure: error.failure };
+  // Only a defect in the page needs its stack.
+  globalThis.reportError?.(error);
+  return { status: 'rejected', failure: { kind: 'internal', message: error instanceof Error ? error.message : 'a stage of the reader failed' } };
 }
 
 export function createAgUiClient(options: ClientOptions): AgUiClient {
@@ -193,9 +190,9 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       // Whoever ended the request decides how the run settles, not the error the ending caused. A run that had ended stays as it was.
       if (current.signal.aborted && settled.status !== 'finished' && settled.status !== 'failed') {
         const { reason } = current.signal as { reason: unknown };
-        if (!(reason instanceof LimitError)) settled = { status: 'aborted' };
+        if (!(reason instanceof ReaderError)) settled = { status: 'aborted' };
         // The server had refused the request, and only its reason was still coming.
-        else if (settled.failure?.kind !== 'http') settled = { status: 'truncated', failure: { kind: 'timeout', message: reason.message, limit: reason.limit } };
+        else if (settled.failure?.kind !== 'http') settled = { status: 'truncated', failure: reason.failure };
       }
       timeouts.clear();
       current.release();
