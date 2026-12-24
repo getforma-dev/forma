@@ -31,8 +31,38 @@ async fn answer(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
   and when a `Canceller` says so.
 - The response closes with the run. What the work does after that, such as saving
   the thread, goes on without the page.
+- The run types need only serde. `RunStream` is behind the `axum` feature.
 
-The run types need only serde. `RunStream` is behind the `axum` feature.
+## Ask before you act
+
+```rust
+let (sink, pending) = run
+    .interrupt(vec![Interrupt {
+        id: new_id(), // never used before on this thread
+        reason: "approval".into(),
+        message: Some("Delete the spring report?".into()),
+        expires_at: Some(rfc3339(SystemTime::now() + Duration::from_secs(600))),
+        ..Default::default()
+    }])
+    .await?;
+threads.keep(&thread_id, pending); // before the response ends
+drop(sink);
+```
+
+Every later request of the thread goes through `pending.answer(&resume, now)`, under the thread's
+lock. It gives each interrupt as you kept it, with its entry, or the reason to refuse the request:
+one is left out, unknown, answered twice or expired. A refusal changes nothing, and an answer counts
+once. The payload is what the page sent. It is not checked against the response schema.
+
+A page can miss what the server did, because a connection was lost or a run failed:
+
+- **It missed that its answer arrived**, and sends it again. Nothing is pending any more, so the entries
+  come back in `ignored` and approve nothing. Write a warning to your log and go on with the run.
+- **It missed the question**, so every request it sends is refused. Start a run and ask again, with
+  `run.interrupt(pending.interrupts().to_vec())`, and keep what that returns.
+
+## Run the example
+
 [`examples/run_server.rs`](examples/run_server.rs) has a route for each way a
 run can go:
 
@@ -40,7 +70,9 @@ run can go:
 cargo run -p forma-ag-ui --features axum --example run_server
 ```
 
-Before the first release, depend on a commit you name:
+## Use it before the first release
+
+Depend on a commit you name:
 
 ```toml
 [dependencies]

@@ -8,6 +8,7 @@
 #[cfg(feature = "axum")]
 mod channel;
 mod generated;
+mod interrupt;
 mod patch;
 mod run;
 mod sequence;
@@ -16,6 +17,7 @@ pub mod sse;
 #[cfg(feature = "axum")]
 pub use channel::{Canceller, ChannelError, ChannelSink, RunStream};
 pub use generated::{check, schema, types};
+pub use interrupt::{rfc3339, Answer, PendingInterrupts, ResumeError, Resumed};
 pub use run::{Run, RunError, RunIds, Sink, RUN_ABANDONED};
 pub use sequence::{SequenceError, Sequencer};
 

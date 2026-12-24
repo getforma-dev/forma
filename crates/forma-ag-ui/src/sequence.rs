@@ -6,6 +6,7 @@ use std::{fmt, io};
 use serde_json::Value;
 
 use crate::check::check;
+use crate::interrupt::has_readable_expiry;
 use crate::patch::{self, PatchError};
 use crate::schema::{EVENT, SCHEMA};
 use crate::sse::write_json;
@@ -21,7 +22,7 @@ use crate::PROTOCOL_VERSION;
 /// check events that come from somewhere else. It keeps a copy of the state and
 /// of each activity, because a change is only legal against a value the page has.
 ///
-/// It is stricter than the standard in four places, each to rule out a stream
+/// It is stricter than the standard in five places, each to rule out a stream
 /// whose reading is in doubt:
 ///
 /// - A change that does not apply is refused. The page would skip it and go on
@@ -30,6 +31,8 @@ use crate::PROTOCOL_VERSION;
 ///   also when it is reopened.
 /// - A chunk without an id continues the main run's stream, or that of the
 ///   subagent it names. It never means "the only subagent that is talking".
+/// - The `expiresAt` of an interrupt is an RFC 3339 time. With any other text,
+///   the page and the server could disagree on when it ends.
 /// - Reasoning events and the subagent lifecycle are refused until the crate
 ///   checks their order (FORMA-522). `subagentRunId` on other events is checked.
 #[derive(Debug, Default)]
@@ -210,6 +213,16 @@ pub enum SequenceError {
         /// The id of the call.
         id: String,
     },
+    /// Two interrupts of the run have one id, so an answer could mean either.
+    RepeatedInterrupt {
+        /// The id.
+        id: String,
+    },
+    /// `expiresAt` is not an RFC 3339 time.
+    InterruptExpiry {
+        /// The id of the interrupt.
+        id: String,
+    },
     /// `pendingToolCallIds` holds the calls without a result, all of them, in order.
     PendingCalls {
         /// What the list has to be.
@@ -248,6 +261,8 @@ impl fmt::Display for SequenceError {
             Self::ActivityNotAnObject { id } => write!(f, "the content of the activity `{id}` stays an object"),
             Self::PageToolAnswered { id } => write!(f, "the call `{id}` is to a tool the page runs, so only the page answers it"),
             Self::PageToolInterrupted { id } => write!(f, "the call `{id}` waits for the page, so the run ends as success, not as interrupted"),
+            Self::RepeatedInterrupt { id } => write!(f, "two interrupts have the id `{id}`"),
+            Self::InterruptExpiry { id } => write!(f, "the interrupt `{id}` expires at something that is not an RFC 3339 time"),
             Self::PendingCalls { expected } => write!(f, "pendingToolCallIds lists exactly the calls without a result: {expected:?}"),
         }
     }
@@ -482,7 +497,17 @@ impl Sequencer {
                     return Err(SequenceError::PendingCalls { expected });
                 }
             }
-            Some(RunFinishedOutcome::Interrupt(_)) => {
+            Some(RunFinishedOutcome::Interrupt(outcome)) => {
+                let mut ids = BTreeSet::new();
+                for interrupt in &outcome.interrupts {
+                    let id = interrupt.id.clone();
+                    if !has_readable_expiry(interrupt) {
+                        return Err(SequenceError::InterruptExpiry { id });
+                    }
+                    if !ids.insert(&interrupt.id) {
+                        return Err(SequenceError::RepeatedInterrupt { id });
+                    }
+                }
                 for id in self.pending_calls() {
                     if self.is_page_call(&id) {
                         return Err(SequenceError::PageToolInterrupted { id });

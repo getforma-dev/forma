@@ -81,6 +81,28 @@ conversation, make another client.
 `run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
 every try needs a new `runId`. `limits` changes a cap and cannot remove one.
 
+## Answer what the agent asks
+
+An agent that needs an approval ends its run with interrupts. With `interrupts()` among the families, the
+store holds them, and nothing but an answer to all of them is sent.
+
+```ts
+import { resume, selectInterrupts } from '@getforma/ag-ui';
+
+const entries = selectInterrupts(client.store).map(({ id, expired }) => (!expired && approved.has(id)
+  ? { interruptId: id, status: 'resolved' as const, payload: { approved: true } }
+  : { interruptId: id, status: 'cancelled' as const }));
+await client.run({ threadId, runId: crypto.randomUUID(), ...resume(client.store, entries) });
+```
+
+- A request that leaves one out, answers one twice, names another or resolves an expired one settles
+  `rejected`. `failure.message` names the interrupt, and all of them still wait.
+- `expired` goes by the page's clock when it is read. No event says when, so set a timer for `expiresAt`
+  if you draw it. An expired interrupt can only be cancelled.
+- If the connection is lost before the next run starts, the interrupts still wait here. Send the answers
+  again with a new `runId`: the server counts an answer once and goes on.
+- Without `interrupts()` the client does not hold the next request back, and the server has to.
+
 The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).
 
 ## Use it before the first release

@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgUiClient, interrupts, resume, selectInterrupts, text, type AgUiClient, type ResumeEntry, type RunAgentInput } from '../../src/index.js';
+import { FINISHED, STARTED, frame, message, server } from '../support.js';
+
+const NOW = Date.parse('2027-01-15T08:00:00Z');
+const asks = (...list: object[]) => ({ ...FINISHED, outcome: { type: 'interrupt', interrupts: list.map(each => ({ reason: 'approval', ...each })) } });
+const SPRING = { id: 'spring', message: 'Delete it?', responseSchema: { type: 'object' } };
+const AUTUMN = { id: 'autumn', expiresAt: '2027-01-15T10:01:00+02:00' };
+const yes = (interruptId: string): ResumeEntry => ({ interruptId, status: 'resolved', payload: { approved: true } });
+const no = (interruptId: string): ResumeEntry => ({ interruptId, status: 'cancelled' });
+
+/** A client whose requests are answered with these streams in turn. */
+function talk(...streams: unknown[][]): { client: AgUiClient; sent: RunAgentInput[] } {
+  const sent: RunAgentInput[] = [];
+  const client = createAgUiClient({
+    url: '/run', families: [text(), interrupts()],
+    fetch: (url, init) => {
+      const source = server();
+      source.send(frame(...streams[sent.length] ?? []));
+      source.end();
+      sent.push(JSON.parse(String(init?.body)) as RunAgentInput);
+      return source.fetch(url, init);
+    },
+  });
+  return { client, sent };
+}
+const ASKING = [STARTED, ...message('m1', 'This deletes two reports.'), asks(SPRING, AUTUMN)];
+const DONE = [{ ...STARTED, runId: 'r2' }, ...message('m2', 'Done.'), { ...FINISHED, runId: 'r2' }];
+const ids = (client: AgUiClient) => selectInterrupts(client.store).map(({ id }) => id);
+
+async function asked(...then: unknown[][]) {
+  const talking = talk(ASKING, ...then);
+  const user = { id: 'u1', role: 'user' as const, content: 'Delete them' };
+  expect(await talking.client.run({ threadId: 't', runId: 'r', messages: [user] })).toEqual({ status: 'finished' });
+  expect(ids(talking.client)).toEqual(['spring', 'autumn']);
+  return talking;
+}
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('what waits for an answer', () => {
+  it('is in the store as the agent asked it, and says when it can no longer be answered', async () => {
+    const { client } = await asked();
+    const [spring, autumn] = selectInterrupts(client.store);
+    expect(spring).toEqual({ ...SPRING, reason: 'approval', expired: false });
+    expect(autumn?.expired).toBe(false);
+    vi.setSystemTime(NOW + 59_999);
+    expect(autumn?.expired).toBe(false);
+    vi.setSystemTime(NOW + 60_000);
+    expect(autumn?.expired).toBe(true);
+    expect(spring?.expired).toBe(false);
+  });
+
+  it('is the same list until a run changes it', async () => {
+    const { client } = await asked();
+    expect(selectInterrupts(client.store)).toBe(selectInterrupts(client.store));
+    const fresh = talk().client;
+    expect(selectInterrupts(fresh.store)).toBe(selectInterrupts(fresh.store));
+    expect(ids(fresh)).toEqual([]);
+  });
+
+  it('waits on when an error is reported late, and when a request gets no run', async () => {
+    const { client, sent } = talk([...ASKING, { type: 'RUN_ERROR', message: 'the log is full' }], [{ type: 'RUN_ERROR', message: 'busy' }], DONE);
+    expect((await client.run({ threadId: 't', runId: 'r', messages: [] })).status).toBe('failed');
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    const answer = () => resume(client.store, [yes('spring'), no('autumn')]);
+    expect((await client.run({ threadId: 't', runId: 'busy', ...answer() })).status).toBe('failed');
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    expect((await client.run({ threadId: 't', runId: 'r2', ...answer() })).status).toBe('finished');
+    expect(ids(client)).toEqual([]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('is refused when two have one id, because one answer would count for both', async () => {
+    const { client } = talk([STARTED, asks({ id: 'i', message: 'Delete the draft?' }, { id: 'i', message: 'Delete everything?' })]);
+    const { status, failure } = await client.run({ threadId: 't', runId: 'r', messages: [] });
+    expect({ status, ...failure }).toEqual({ status: 'rejected', kind: 'malformed', message: 'RUN_FINISHED/outcome/interrupts: two have the id i' });
+    expect(ids(client)).toEqual([]);
+  });
+});
+
+describe('the request that answers', () => {
+  it('carries the conversation and every entry as it was given', async () => {
+    const { client, sent } = await asked(DONE);
+    const entries = [no('autumn'), { ...yes('spring'), metadata: { by: 'person' } }];
+    expect(await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, entries) })).toEqual({ status: 'finished' });
+    expect(sent[1]).toEqual({
+      threadId: 't', runId: 'r2', protocolVersion: '1.0', resume: entries,
+      messages: [{ id: 'u1', role: 'user', content: 'Delete them' }, { id: 'm1', role: 'assistant', content: 'This deletes two reports.' }],
+    });
+    expect(ids(client)).toEqual([]);
+  });
+
+  /** Nothing is sent, the interrupts still wait, and the whole answer goes through with the same run id. */
+  async function refused(entries: ResumeEntry[] | undefined, why: string): Promise<void> {
+    const { client, sent } = await asked(DONE);
+    const { status, failure } = await client.run({ threadId: 't', runId: 'r2', messages: client.store.conversation(), ...(entries && resume(client.store, entries)) });
+    expect({ status, ...failure }).toEqual({ status: 'rejected', kind: 'malformed', message: `request/resume: interrupt ${why}` });
+    expect(client.store.failure()).toEqual(failure);
+    expect(sent).toHaveLength(1);
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    expect((await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, [yes('spring'), no('autumn')]) })).status).toBe('finished');
+    expect(sent).toHaveLength(2);
+  }
+
+  it('resume() without an entry for every interrupt sends nothing', async () => {
+    await refused([yes('spring')], 'autumn has no entry');
+    await refused([], 'spring has no entry');
+    // A new message is no answer either.
+    await refused(undefined, 'spring has no entry');
+  });
+
+  it('an entry for an interrupt of another run is refused', () => refused([yes('spring'), yes('autumn'), yes('winter')], 'winter is not pending'));
+
+  it('an interrupt that was answered is not answered again', async () => {
+    const { client, sent } = await asked(DONE);
+    const answer = resume(client.store, [yes('spring'), yes('autumn')]);
+    await client.run({ threadId: 't', runId: 'r2', ...answer });
+    const { failure } = await client.run({ threadId: 't', runId: 'r3', ...answer });
+    expect(failure?.message).toBe('request/resume: interrupt spring is not pending');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('two entries for one interrupt are refused', () => refused([yes('spring'), no('autumn'), no('spring')], 'spring has two entries'));
+
+  it('an expired interrupt can be cancelled and not resolved', async () => {
+    vi.setSystemTime(NOW + 60_000);
+    await refused([yes('spring'), yes('autumn')], 'autumn has expired, so it can only be cancelled');
+  });
+
+  it('a page that has read no run leaves the judging to the server', async () => {
+    const { client, sent } = talk(DONE);
+    expect((await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, [yes('kept elsewhere')]) })).status).toBe('finished');
+    expect(sent[0]?.resume).toEqual([yes('kept elsewhere')]);
+    const twice = talk(DONE);
+    expect((await twice.client.run({ threadId: 't', runId: 'r2', ...resume(twice.client.store, [yes('i'), no('i')]) })).status).toBe('rejected');
+    expect(twice.sent).toEqual([]);
+  });
+});

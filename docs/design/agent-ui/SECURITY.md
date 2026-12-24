@@ -224,7 +224,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-6 | FORMA-478 | upstream `functions.yaml` > `test_evaluate_function_open_url_disallowed_scheme`, `actions.yaml` > `test_action_function_call_open_url_without_user_activation_denied`; then `packages/a2ui/tests/functions/open-url.test.ts` > "openUrl refuses %s"; "openUrl opens nothing when the application's onOpenUrl says no" |
 | AS-6 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "Image, Video and AudioPlayer leave the address absent for %s" |
 | AS-7 | FORMA-518 | `packages/ag-ui/tests/tools/consent.test.ts` > "a tool with side effects does not run until the consent callback answers yes"; "only application code can grant a remembered scope"; "state or text from the stream cannot mark a call approved" |
-| AS-7 | FORMA-517 | `crates/forma-ag-ui/tests/interrupts.rs` > "a_resume_for_an_interrupt_this_server_did_not_issue_is_refused"; "an_approval_is_accepted_once"; "the_server_runs_what_it_stored_not_what_came_back" |
+| AS-7 | FORMA-517 | `crates/forma-ag-ui/tests/interrupts.rs` > "a_resume_for_an_interrupt_this_server_did_not_issue_never_counts_as_an_approval"; "an_approval_is_accepted_once"; "the_server_runs_what_it_stored_not_what_came_back" |
 | AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" |
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" |
