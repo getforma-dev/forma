@@ -66,7 +66,7 @@ From 3.3.0 the coordinated set is nine packages.
      rounds on 2026-12-12. The last round found one defect, fixed in #285.
      For 3.2.4 only, the owner accepted one round on 2026-12-24 that confirmed
      nine defects: 3.2.4 has the program files of 3.2.3, so none was new, and
-     it stopped the downloads of FORMA-550. The nine are fixed in 3.2.5.
+     it stopped the downloads of FORMA-550. The nine are for 3.2.5.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
