@@ -329,7 +329,7 @@ fn red_each_thing_the_gate_is_there_for_stops_it() {
     one(&|facts| facts.page.clear(), "counts: ");
 }
 
-/// A check of the harness that looks at nothing would let a case pass whose expectation was changed.
+/// A case that nothing checks would still pass with another expectation.
 #[test]
 fn every_pass_that_counts_fails_when_what_its_case_expects_is_changed() {
     let profile = g2();
@@ -341,17 +341,22 @@ fn every_pass_that_counts_fails_when_what_its_case_expects_is_changed() {
     let mut unchanged = Vec::new();
     let mut held = 0;
     let mut survived = Vec::new();
+    let mut unread = Vec::new();
     for case in counted {
         let changed = little::spoiled(case);
         if changed.fields == case.fields {
             unchanged.push(case.name.clone());
-        } else if run(&changed).is_ok() {
-            survived.push(case.name.clone());
         } else {
-            held += 1;
+            match run(&changed) {
+                Ok(()) => survived.push(case.name.clone()),
+                // It has to fail because something was compared, not because the harness cannot read the change.
+                Err(reason) if reason.contains("knows no error category") => unread.push(reason),
+                Err(_) => held += 1,
+            }
         }
     }
     assert_eq!(survived, [""; 0]);
+    assert_eq!(unread, [""; 0]);
     assert_eq!(unchanged, [""; 0]);
     assert!(held > 0);
 }

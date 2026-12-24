@@ -66,9 +66,9 @@ What stops either half:
 
 A test of each half plants each of these and expects the gate to stop.
 
-**Passes that check little.** A pass checks little when the case refuses nothing, and all it expects is that what was sent is there. `checksLittle` in the engine's harness and `checks_little` in the validator's read that from the case. `weak.json` beside each harness names these passes, so no case joins or leaves them unnoticed. The validator does not compare a surface's `sendDataModel` and `metadata`, so there they are no check.
+**Passes that check little.** A pass checks little when the case refuses nothing, and all it expects is that what was sent is there. `checksLittle` in the engine's harness and `checks_little` in the validator's read that from the case. An expected `null` stands for a key that is gone, so it is a real check. `weak.json` beside each harness names these passes, so no case joins or leaves them unnoticed. The validator does not compare a surface's `sendDataModel` and `metadata`, so there they are no check.
 
-**The harness has to look.** Each half runs every other pass a second time with its expectation changed: every value under a member `expect...`, and `valid`, and the components that must be valid change places with those that must not. Each such case has to fail. A check of the harness that returns nothing would let it pass. The three timing cases expect a ratio and no value, so they are not changed.
+**The harness has to look.** Each half runs every other pass a second time with its expectation changed: every value under a member `expect...`, and `valid`, and the components that must be valid change places with those that must not. An expected category becomes another known one, so the case fails on the comparison and not on a word the harness cannot read. Each such case has to fail, so a case that nothing checks is found. A single check that stops looking may not be: everything the case expects is changed at once, and another check can still fail it. The tests of the harness give the checks of errors, surfaces and catalogs one wrong value at a time: `harness.test.ts` for the engine, and `surfaces.rs` for the validator. The three timing cases expect a ratio and no value, so they are not changed.
 
 **A newer peer.** Each half sends the messages of its passing cases twice, plain and decorated. The places are written in the test, not read from our tables.
 
@@ -78,7 +78,7 @@ A test of each half plants each of these and expects the gate to stop.
 | An unknown property on the message or its body | Ignored with a warning | Same result | Same result | Refused |
 | A message of an unknown kind beside it | Ignored with a warning | Same result | Refused | Refused |
 | A key beside `extensions` in `metadata` | Refused | Refused | Refused | Refused |
-| A setting the catalog does not give a component | Refused | Refused | Not tried: an unknown component takes any | Refused |
+| A setting the catalog does not give a component | Refused | Refused | Refused, for a component the catalog has | Refused |
 | `"version": "1.1"` | Refused: any version but `1.0` ([`BRIDGE.md`](BRIDGE.md), section 6) | Refused | Refused | Refused |
 
 A newer 1.x peer therefore still works when it adds kinds and properties and goes on to say `1.0`. The validator has no permissive settings. Its half also reads what a page sends:

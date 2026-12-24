@@ -11,10 +11,11 @@ fn list(value: Option<&Value>) -> &[Value] {
     list.map(Vec::as_slice).unwrap_or_default()
 }
 
-/// Whether each property of each component is in what was sent.
+/// Whether each property of each component is in what was sent. `null` is upstream's word for a key that is
+/// gone, so it is a real check.
 fn all_sent<'a>(components: impl Iterator<Item = &'a Value>, sent: &str) -> bool {
     let mut properties = components.flat_map(|it| it.as_object().into_iter().flat_map(Map::values));
-    properties.all(|value| sent.contains(&value.to_string()))
+    properties.all(|value| !value.is_null() && sent.contains(&value.to_string()))
 }
 
 /// What a surface is expected to be, where that is more than what was sent. `sendDataModel` and `metadata`
@@ -100,6 +101,15 @@ fn find(value: &mut Value) {
     }
 }
 
+/// Another category that the harness knows. A word it does not know would fail before anything is compared.
+fn other_category(category: &Value) -> &'static str {
+    if category == "DataError" {
+        "CatalogError"
+    } else {
+        "DataError"
+    }
+}
+
 fn spoil(value: &mut Value) {
     match value {
         Value::Null => *value = json!({ "~": "~" }),
@@ -118,10 +128,45 @@ fn spoil(value: &mut Value) {
             let valid = object.remove("validComponents");
             let invalid = object.remove("invalidComponents");
             if valid.is_none() && invalid.is_none() {
-                object.values_mut().for_each(spoil);
+                for (key, value) in &mut *object {
+                    if key == "category" {
+                        *value = json!(other_category(value));
+                    } else {
+                        spoil(value);
+                    }
+                }
             }
             object.extend(valid.map(|it| ("invalidComponents".to_owned(), it)));
             object.extend(invalid.map(|it| ("validComponents".to_owned(), it)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::suites::Rules;
+
+    #[test]
+    fn a_key_that_has_to_be_gone_is_a_real_check() {
+        let case = |properties: Value| {
+            let components = json!([{ "id": "root", "component": "Text", "text": null }]);
+            let fields = json!({
+                "action": "validate",
+                "messages": [{ "updateComponents": { "surfaceId": "s", "components": components } }],
+                "expect": { "surfaces": { "s": { "components": { "root": properties } } } },
+            });
+            Case {
+                name: "x".to_owned(),
+                rules: Rules::None,
+                fields: fields.as_object().expect("fields").clone(),
+                suite: Map::new(),
+            }
+        };
+        assert!(checks_little(&case(json!({ "component": "Text" }))));
+        assert!(!checks_little(&case(json!({ "component": "Badge" }))));
+        assert!(!checks_little(&case(
+            json!({ "component": "Text", "@metadata": null })
+        )));
     }
 }

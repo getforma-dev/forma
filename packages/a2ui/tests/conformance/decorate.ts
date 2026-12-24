@@ -50,11 +50,11 @@ export function alwaysRefused(message: unknown): Record<string, Fields> {
   };
 }
 
-/** Refused where components must be known: the catalog does not give a component this setting. */
-export function unknownSetting(message: unknown): Fields | undefined {
+/** Refused by any settings where the catalog has the first component: it does not give it this setting. */
+export function unknownSetting(message: unknown): Fields {
   const body = bodyOf(message);
   const [first, ...rest] = components(body);
-  return first && withBody(message, { ...body, components: [{ ...first, futureSetting: FUTURE }, ...rest] });
+  return withBody(message, { ...body, components: [{ ...first, futureSetting: FUTURE }, ...rest] });
 }
 
 /** A snapshot without the planted extensions, and without the places that only they made. */

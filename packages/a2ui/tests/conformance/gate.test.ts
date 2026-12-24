@@ -138,6 +138,9 @@ it('red: each thing that the gate is there for stops it', () => {
   expect(problems({ page: '' })).toEqual([expect.stringMatching(/says nothing$/)]);
 });
 
+/** A category becomes another one that the harness knows. A word it does not know would fail before anything is compared. */
+const otherCategory = (category: unknown): string => (category === 'DataError' ? 'CatalogError' : 'DataError');
+
 /**
  * The case with another expectation. Each value under a member `expect...` is changed, and so is the case's `valid`.
  * The components that must be valid and those that must not change places.
@@ -149,7 +152,7 @@ function spoil(value: unknown, inside = false, top = true): unknown {
     const { validComponents, invalidComponents, ...members } = value;
     const swapped = { ...members, ...(invalidComponents !== undefined && { validComponents: invalidComponents }), ...(validComponents !== undefined && { invalidComponents: validComponents }) };
     if (validComponents !== undefined || invalidComponents !== undefined) return swapped;
-    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, spoil(member, inside || key.startsWith('expect') || (top && key === 'valid'), false)]));
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, inside && key === 'category' ? otherCategory(member) : spoil(member, inside || key.startsWith('expect') || (top && key === 'valid'), false)]));
   }
   if (!inside) return value;
   if (value === null) return { '~': '~' };
@@ -157,7 +160,7 @@ function spoil(value: unknown, inside = false, top = true): unknown {
 }
 
 it('every pass that counts fails when what its case expects is changed', async () => {
-  // A check of the harness that looks at nothing would let the changed case pass.
+  // A case that nothing checks would still pass.
   const unchanged: string[] = [];
   const spoiled = suites.map(({ path, cases }) => ({ path, cases: cases.flatMap(testCase => {
     if (run.outcomes[path]?.[testCase.name] !== 'passed' || run.thin.includes(`${path} > ${testCase.name}`)) return [];
@@ -166,8 +169,10 @@ it('every pass that counts fails when what its case expects is changed', async (
     unchanged.push(testCase.action === 'measure_growth' ? testCase.action : testCase.name);
     return [];
   }) }));
-  const { outcomes } = await runSuites(spoiled);
+  const { outcomes, failures } = await runSuites(spoiled);
   expect(Object.entries(outcomes).flatMap(([path, cases]) => Object.entries(cases).filter(([, outcome]) => outcome === 'passed').map(([name]) => `${path} > ${name}`))).toEqual([]);
+  // Each has to fail because something was compared, and not because the harness cannot read the change.
+  expect([...failures].filter(([, why]) => why.includes('knows no error category'))).toEqual([]);
   // A timing case expects a ratio and no value.
   expect(unchanged).toEqual(Array(3).fill('measure_growth'));
 }, 120_000);
@@ -193,11 +198,13 @@ function scenarioOf(testCase: Case): Scenario | undefined {
 }
 
 /** PROFILE.md, "Validation, rule by rule", written out: what each settings of the engine survive. Reading it from them would test nothing. */
-const SETTINGS: [string, ValidationConfig, { kinds: boolean; properties: boolean; knownComponents: boolean }][] = [
-  ['the default', FORMA_VALIDATION, { kinds: true, properties: true, knownComponents: true }],
-  ['permissive', PERMISSIVE_VALIDATION, { kinds: false, properties: true, knownComponents: false }],
-  ['strict', STRICT_VALIDATION, { kinds: false, properties: false, knownComponents: true }],
+const SETTINGS: [string, ValidationConfig, { kinds: boolean; properties: boolean }][] = [
+  ['the default', FORMA_VALIDATION, { kinds: true, properties: true }],
+  ['permissive', PERMISSIVE_VALIDATION, { kinds: false, properties: true }],
+  ['strict', STRICT_VALIDATION, { kinds: false, properties: false }],
 ];
+
+const UNKNOWN_SETTING = 'a setting the catalog does not give (PROFILE.md)';
 
 function open(catalogs: Catalog[], validation: ValidationConfig) {
   const processor = new MessageProcessor({ catalogs, validation, locale: 'en-US' });
@@ -209,6 +216,12 @@ function open(catalogs: Catalog[], validation: ValidationConfig) {
     processor.processMessages(message);
     return { errors: reports.filter(({ level }) => level === 'error'), warnings: reports.filter(({ level }) => level === 'warning').map(({ message }) => message) };
   };
+  /** Whether the catalog of the first component of a message that was taken has its type. Only permissive settings take one that it has not. */
+  const knowsFirst = (message: unknown): boolean => {
+    const { surfaceId, components } = (message as Record<string, Fields>)[operationOf(message)]!;
+    const component = Array.isArray(components) && components.length > 0 ? processor.surface(String(surfaceId))?.component(String((components[0] as Fields).id)) : undefined;
+    return component?.catalog()?.components[String(component.type())] !== undefined;
+  };
   /** All that an application can see of the surfaces, after the run has ended. */
   const seen = () => {
     reports.length = 0;
@@ -219,7 +232,7 @@ function open(catalogs: Catalog[], validation: ValidationConfig) {
     });
     return { surfaces, sent: processor.getRendererDataModel(), open: [...reports] };
   };
-  return { send, seen };
+  return { send, knowsFirst, seen };
 }
 
 it('messages decorated with what a newer peer adds give the same result, and what is refused is refused', () => {
@@ -247,8 +260,8 @@ it('messages decorated with what a newer peer adds give the same result, and wha
         }
         valid += 1;
         kinds.set(operationOf(message), (kinds.get(operationOf(message)) ?? 0) + 1);
-        const setting = survives.knownComponents ? unknownSetting(message) : undefined;
-        for (const [what, each] of Object.entries({ ...alwaysRefused(message), ...(setting && { 'a setting the catalog does not give (PROFILE.md)': setting }) })) refuse(what, each);
+        for (const [what, each] of Object.entries(alwaysRefused(message))) refuse(what, each);
+        if (plain.knowsFirst(message)) refuse(UNKNOWN_SETTING, unknownSetting(message));
         if (!survives.properties) refuse('an unknown property', decorate(message, { properties: true }));
         if (survives.kinds) {
           const beside = decorated.send(unknownKind(message));
@@ -270,6 +283,7 @@ it('messages decorated with what a newer peer adds give the same result, and wha
       if (valid > 0 && survives.kinds) expect(warnings.join('\n'), where).toContain('futureSurfaceOperation');
     }
     expect([...kinds.keys()].sort(), label).toEqual(expect.arrayContaining(['createSurface', 'deleteSurface', 'updateComponents', 'updateDataModel']));
+    expect(refused.get(UNKNOWN_SETTING), `${label}: ${UNKNOWN_SETTING}`).toBeGreaterThan(0);
     summary.push(`  ${label}: ${[...kinds.values()].reduce((sum, count) => sum + count, 0)} valid messages decorated, ${[...refused.values()].reduce((sum, count) => sum + count, 0)} refusals held`);
   }
   print(`G2: the messages of ${scenarios.length} cases, with what a newer peer adds`, ...summary);
