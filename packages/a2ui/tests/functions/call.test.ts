@@ -138,6 +138,11 @@ describe('one evaluation', () => {
     const nested = (depth: number): unknown => format(`\${${'not(value: '.repeat(depth)}/yes${')'.repeat(depth)}}`);
     expect(evaluate(nested(100))).toBe('true');
     expect(failureOf(() => evaluate(nested(101)))).toMatch(recursion);
+    // The same for a function that calls itself.
+    let runs = 0;
+    const again = local((_, { resolve }) => { runs += 1; return resolve(call('again')); });
+    expect(failureOf(() => page({}, { catalogs: [withFunctions({ again })] }).evaluate(call('again')))).toMatch(recursion);
+    expect(runs).toBe(101);
   });
 
   it('may read 10,000 characters of templates in all, however they are brought in', () => {

@@ -47,7 +47,7 @@ export function evaluateFunction(testCase: Case): void {
   onlyKeys(testCase, [...LABELS, 'function', 'catalogId', 'args', 'surface', 'catalogPaths', 'dataModel', 'expect', 'expectError'], 'the case');
   const { surface: described, catalogPaths, dataModel = {}, catalogId, expect, expectError } = testCase;
   const name = String(testCase.function);
-  const args = { ...(testCase.args as Fields), ...(testCase.name === WITHOUT_BOUND && { min: 0 }) };
+  const args: Fields = { ...(testCase.args as Fields), ...(testCase.name === WITHOUT_BOUND && { min: 0 }) };
   const alone = described === undefined;
   if (!alone) onlyKeys(described as Fields, ['catalogId'], 'surface');
   const catalogs = alone ? [basicCatalog()] : (catalogPaths as string[]).map(catalogAt);

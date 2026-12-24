@@ -52,7 +52,7 @@ export function processMessages(testCase: Case, rules?: Rules): void {
       readBindings(processor);
       // The sentence says which rule it was.
       assertError({ message: (call.expectError as Fields).message }, reports, where);
-      assert.equal(reports[0]?.code, reported);
+      assert.deepEqual(reports.map(({ code }) => code), [reported]);
     } else if (call.expectError !== undefined) {
       assertError(call.expectError, reports, where);
       if (REFUSES_THE_CALL.has(testCase.name)) assert.match(reports[0]?.path ?? '', /^\/components\/\d+\/./, `${where}: the call is refused, not the component`);

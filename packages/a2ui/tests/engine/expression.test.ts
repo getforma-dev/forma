@@ -39,8 +39,8 @@ it.each([
 });
 
 it('a name that reaches an object\'s prototype is an ordinary argument', () => {
-  const [part] = parseTemplate("${f(__proto__: 1, constructor: 'c')}") as [{ args: object }];
-  expect([Object.entries(part.args), Object.getPrototypeOf(part.args)]).toEqual([[['__proto__', 1], ['constructor', 'c']], Object.prototype]);
+  const { args } = parseTemplate("${f(__proto__: 1, constructor: 'c')}")[0] as { args: object };
+  expect([Object.entries(args), Object.getPrototypeOf(args)]).toEqual([[['__proto__', 1], ['constructor', 'c']], Object.prototype]);
 });
 
 it('a path, a system function and blanks are read as the standard writes them', () => {

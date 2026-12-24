@@ -238,8 +238,9 @@ All paths are under `packages/a2ui/src/`.
 | `engine/check.ts` | The one reader of a table: properties, calls, child references | FORMA-477 |
 | `engine/topology.ts` | The candidate graph: duplicates, composition, cycles, depth, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
-| `engine/expression.ts` | The `${...}` template parser and its budget | FORMA-556 |
-| `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; the evaluation of checks | FORMA-478 |
+| `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
+| `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; `evaluateChecks`: the check rules of a component | FORMA-478 |
+| `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
 | `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
@@ -414,10 +415,11 @@ export interface Evaluation {
   readonly templateCatalogId?: string;       // set only while a `${...}` template is resolved (D10)
   readonly isUserActivated: boolean;         // true only inside an action's handler, for a trusted event
   readonly inAction: boolean;                // only then may a function write data
-  budget: { steps: number; depth: number };
+  readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one
   readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
-export function newBudget(): Evaluation['budget'];                          // full, from engine/limits.ts
+export interface Budget { steps: number; depth: number; text: number; output: number }
+export function newBudget(): Budget;                                        // full, from engine/limits.ts
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
 export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined;   // throws A2uiError
@@ -432,10 +434,24 @@ export interface FunctionEntry {
 export interface FunctionContext extends Environment {
   readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
   resolve(part: unknown): unknown;           // one part of a template: a literal, `@path` or `@call`, in this call's scope and catalog
+  spend(what: 'steps' | 'text' | 'output', amount: number): void;   // from the budget of the whole evaluation; throws when it is used up
+  once<T>(key: string, make: () => T): T;    // something slow to make, such as an Intl formatter, kept with the surface
 }
 
 // engine/functions.ts
 export function callFunction(call: FunctionCall, evaluation: Evaluation): unknown;   // throws A2uiError
+export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults;   // the value of `@checks`; never throws
+export interface CheckResults {              // upstream's names
+  readonly isValid: boolean;                 // false when a rule failed as an error: it disables what depends on it. A warning does not
+  readonly validationErrors: readonly string[];              // the sentence of each error
+  readonly validationResults: readonly ValidationResult[];   // every rule that did not pass, each with its severity
+}
+
+// engine/coerce.ts — `value` may hold some of the members: coerce(table, { text }).text
+export function coerce(table: FunctionTable, value: Readonly<Record<string, unknown>>): Record<string, unknown>;
+
+// engine/address.ts
+export function checkAddress(address: unknown, use: 'navigation' | 'media'): address is string;
 ```
 
 **D10. A call resolves in the same three steps for the standard functions and an application's own.** A name that starts with `@` is a system function and needs no catalog: `@index` is the only one. Otherwise the call runs in the catalog its `catalogId` names, else in the surface default, else it fails. There is no other fallback, so a mistake in a `catalogId` cannot reach a function of the same name elsewhere.
@@ -452,6 +468,16 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | The budget runs out, in steps or in depth | `callFunction`, `expression.ts` | `RECURSION_LIMIT_EXCEEDED` |
 | The catalog resolves but does not declare the function, or the function has no `execute` | `callFunction` | `EXPRESSION_ERROR`, until FORMA-523 sends such a call to the agent |
 | `openUrl` with an address that AS-6 refuses, or that `onOpenUrl` refuses | `basic/functions.ts` | `EXPRESSION_ERROR` |
+| An argument that the function's table does not allow, as it is written | `callFunction` | `EXPRESSION_ERROR` |
+| A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
+
+**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text and 100,000 characters written by templates. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
+
+**Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on calls `coerce` with the table: `callFunction` for arguments, and the renderer for a property. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
+
+**`regex` does not match with the browser's `RegExp`.** The standard's safety check lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class.
+
+**`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
 
 A failure is always a report at level error. The binding that asked becomes `null` and the other bindings keep resolving. A failed action stops (`a2ui_protocol.md`, "Failure Propagation & Recovery Rules").
 
@@ -599,7 +625,8 @@ All paths are under `packages/a2ui/src/`.
 | `basic/display.ts`, `basic/icons.ts` | Text, Image, Icon, Divider, Video, AudioPlayer; the default icon set and the provider an application replaces | FORMA-489 |
 | `basic/layout.ts` | Row, Column, List, Card, Tabs, Modal | FORMA-490 |
 | `basic/choice.ts`, `basic/text-input.ts` | Button, CheckBox, ChoicePicker, Slider; TextField, DateTimeInput | FORMA-491; FORMA-492 |
-| `basic/functions.ts` | The 14 standard functions of the catalog | FORMA-478 |
+| `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
+| `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
 | `bridge/index.ts`, `bridge/carriage.ts` | `createSurfaceBridge`; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |

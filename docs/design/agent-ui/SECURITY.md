@@ -149,6 +149,8 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Events kept by the inspector | 1,000 | Inspector, development only | Chosen | A ring. Absent from production builds |
 | `forma.input.dropped` | One event a request, 32 names, names only | `forma-ag-ui` | Chosen | Tells a developer what was dropped without echoing the values |
 
+The three caps on expressions hold for one evaluation as a whole, with every template and call inside it. Two more follow from that: an evaluation makes at most 1,000 calls inside its outermost one, and its templates write at most 100,000 characters (`MAX_EXPRESSION_OUTPUT`, chosen: ten times what they may read). Without the second, 900 parts that each name one large text in the data would build a text of any size. `packages/a2ui/tests/functions/call.test.ts` > "one evaluation" holds both sides of each.
+
 A cap changes only together with its test, in one pull request. FORMA-533 puts the memory and log bounds in CI.
 
 ## 7. Requirements
