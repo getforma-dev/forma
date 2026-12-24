@@ -1,7 +1,7 @@
 // ChoicePicker of the Basic Catalog: one or several of a list, as a list of texts in the data.
 import type { Page } from '@playwright/test';
-import { expect, test } from './support/page.js';
-import { at, data, draw, model, reports, send, spoken, watch, written, type Body } from './support/choices.js';
+import { at, data, draw, expect, model, reports, send, test, type Body } from './support/page.js';
+import { spoken, watch, written } from './support/basic.js';
 
 const options = (...values: string[]): Body[] => values.map(value => ({ value, label: value.toUpperCase() }));
 const picker = (more: Body = {}): Body => ({ id: 'root', component: 'ChoicePicker', label: 'Fruit', value: at('/fruit'), options: options('apple', 'pear', 'plum'), ...more });

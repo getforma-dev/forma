@@ -1,8 +1,8 @@
 // Button of the Basic Catalog: one press is one action, and a failed rule says why nothing is sent.
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
-import { expect, test } from './support/page.js';
-import { at, data, draw, model, send, sent, spoken, text } from './support/choices.js';
+import { at, data, draw, expect, model, send, sent, test, text } from './support/page.js';
+import { spoken } from './support/basic.js';
 
 const button = (more = {}) => ({ id: 'root', component: 'Button', child: 'label', action: { event: { name: 'order', context: { size: at('/size') } } }, ...more });
 const LABEL = text('label', 'Order');

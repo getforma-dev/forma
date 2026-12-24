@@ -1,21 +1,8 @@
-// What the tests of the components that only show something do again and again: draw, send, and hand out media files.
+// What the tests of the Basic Catalog's components need beside a page: media files, the writes to a path of the data, and
+// what a screen reader is told of a component by its role and its name.
 import type { Page, Route } from '@playwright/test';
 import type { Rig } from '../pages/rig.js';
-declare const rig: Rig;
-declare global { var stage: ReturnType<Rig['draw']> }
-
-export type Body = Record<string, unknown>;
-export const at = (path: string): Body => ({ '@path': path });
-/** The page of the tests, and the one other place that `test.use({ media })` lets media come from. */
-export const HERE = 'https://page.test';
-export const CDN = 'https://cdn.example';
-
-/** Draws with the Basic Catalog, or with the one that has parts replaced, and leaves the stage for the steps of the test. */
-export const draw = (page: Page, components: Body[], dataModel: Body = {}, catalog: 'basicCatalog' | 'replaced' = 'basicCatalog'): Promise<void> =>
-  page.evaluate(([body, options, catalog]) => { globalThis.stage = rig.draw({ catalogId: rig[catalog].id, ...body }, options); }, [{ components, dataModel }, { mediaOrigins: [HERE, CDN] }, catalog] as const);
-export const data = (page: Page, path: string, value: unknown): Promise<void> => page.evaluate(([path, value]) => globalThis.stage.send(rig.messages.data(path, value)), [path, value] as const);
-export const send = (page: Page, ...components: Body[]): Promise<void> => page.evaluate(components => globalThis.stage.send(rig.messages.components(components)), components);
-export const reports = (page: Page): Promise<string[]> => page.evaluate(() => globalThis.stage.codes());
+declare global { var stage: ReturnType<Rig['draw']>; var written: unknown[] }
 
 /** A picture of 8 by 4 points. */
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><path d="M0 0h8v4H0z" fill="#07c"/></svg>';
@@ -59,11 +46,39 @@ export async function serve(page: Page): Promise<Files> {
   return { asked, release };
 }
 
-/** What a screen reader comes past in the surface: the role and the name of each thing it stops at, and the texts. */
-export async function heard(page: Page): Promise<string[]> {
+/** Notes each write to a path from here on, also one that changes nothing. `written` gives them, and starts anew. */
+export const watch = (page: Page, path: string): Promise<void> => page.evaluate(path => {
+  globalThis.written = [];
+  const { dataModel } = globalThis.stage.surface;
+  const set = dataModel.set.bind(dataModel);
+  dataModel.set = (target, value) => {
+    if (target === path) globalThis.written.push(structuredClone(value));
+    set(target, value);
+  };
+}, path);
+export const written = (page: Page): Promise<unknown[]> => page.evaluate(() => globalThis.written.splice(0));
+
+/** All that Chrome tells a screen reader of the page. */
+async function told(page: Page) {
   const session = await page.context().newCDPSession(page);
   const { nodes } = await session.send('Accessibility.getFullAXTree');
   await session.detach();
+  return nodes.filter(({ ignored }) => !ignored);
+}
+
+/** What a screen reader comes past in the surface: the role and the name of each thing it stops at, and the texts. */
+export async function heard(page: Page): Promise<string[]> {
   const skipped = new Set(['RootWebArea', 'none', 'generic', 'InlineTextBox', 'region', 'paragraph', 'LineBreak', 'main']);
-  return nodes.filter(({ ignored, role, name }) => !ignored && !skipped.has(String(role?.value)) && name?.value !== 'Assistant').map(({ role, name }) => `${String(role?.value)}: ${String(name?.value ?? '')}`);
+  return (await told(page)).filter(({ role, name }) => !skipped.has(String(role?.value)) && name?.value !== 'Assistant').map(({ role, name }) => `${String(role?.value)}: ${String(name?.value ?? '')}`);
+}
+
+export interface Spoken { role: string; name: string; description: string; value: unknown; states: Record<string, unknown> }
+
+/** What a screen reader is told of the one thing that has this role and this name. */
+export async function spoken(page: Page, role: string, name: string): Promise<Spoken> {
+  const nodes = await told(page);
+  const found = nodes.filter(node => node.role?.value === role && node.name?.value === name);
+  if (found.length !== 1) throw new Error(`${found.length} of role ${role} are named "${name}": ${JSON.stringify(nodes.map(node => [node.role?.value, node.name?.value]))}`);
+  const { description, value, properties = [] } = found[0]!;
+  return { role, name, description: String(description?.value ?? ''), value: value?.value, states: Object.fromEntries(properties.map(({ name, value }) => [name, value.value])) };
 }

@@ -367,7 +367,7 @@ The adapter does the rest of section 7, so a component is one file, one line les
 1. **Write `packages/a2ui/src/basic/Image.tsx`.** It exports `Image(props: ImageProps)`, which returns one element with the class `a2ui-image`. If it needs them, also `on: ImageHandlers` and `derive: ImageDerive`. The types are in `../generated/basic-props`, imported without `.js`.
 2. **Take its line out of `pending`** in `basic/catalog.ts`. Its keys, states and rules are there already (the table above). A view that needs another value may add a rule to its own entry there.
 3. **Run `node scripts/agent-ui-codegen/basic.mjs`** and commit `generated/basic-page.ts`. When it conflicts in a merge, run it again. Never edit it.
-4. **Test it**, and take its cases out of `packages/a2ui/tests/conformance/pending-renderer.json`.
+4. **Test it.** Upstream's cases for it run in `packages/a2ui/e2e/conformance.spec.ts`, and each of them has to pass.
 
 | | |
 |---|---|
