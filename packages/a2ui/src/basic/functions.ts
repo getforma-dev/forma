@@ -18,8 +18,11 @@ const check = (passes: (args: Args, context: FunctionContext) => boolean, failed
 
 /** The text of an argument that may be anything. A text was counted when it was handed over, and one made from an object is counted here. */
 function textOf(value: unknown, { spend }: FunctionContext): string {
+  if (typeof value !== 'object') return toText(value);
+  // Asked before too: a thousand rows may each ask for the text of one large object after the limit is reached.
+  spend('input', 0);
   const text = toText(value);
-  if (typeof value === 'object') spend('input', text.length);
+  spend('input', text.length);
   return text;
 }
 
@@ -97,7 +100,7 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
     const template = toText(value);
     context.spend('text', template.length);
     return parseTemplate(template).map(part => {
-      const text = toText(typeof part === 'object' ? context.resolve(part) : part);
+      const text = textOf(typeof part === 'object' ? context.resolve(part) : part, context);
       context.spend('output', text.length);
       return text;
     }).join('');

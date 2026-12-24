@@ -29,7 +29,7 @@ export function toNumber(value: unknown): number {
 /**
  * The resolved members of a component or of a call, each in the type its table asks for where that is text or a boolean.
  * `value` may hold only some of them: `coerce(table, { text })` types one property. A text that is null or nothing stays so.
- * `read` hears the length of each text as it is handed on, and may throw to stop.
+ * `read` hears the length of each text as it is handed on, and 0 before one is made. It may throw to stop.
  */
 export function coerce({ schema, at }: FunctionTable, value: Readonly<Record<string, unknown>>, read?: (characters: number) => void): Record<string, unknown> {
   const typed = (at: number | string | undefined, value: unknown): unknown => {
@@ -43,7 +43,10 @@ export function coerce({ schema, at }: FunctionTable, value: Readonly<Record<str
       const literals = (node.u ?? []).map(member => schema[member]?.t).filter(type => type !== 'object');
       if (literals.length !== 1) return value;
       if (literals[0] === 'boolean') return toBoolean(value);
-      return literals[0] === 'string' && value !== null && value !== undefined ? toText(value) : value;
+      if (literals[0] !== 'string' || value === null || value === undefined) return value;
+      // Asked before a large object is made into a text: whoever has had enough already throws here.
+      read?.(0);
+      return toText(value);
     }
     if (Array.isArray(value)) return node?.i === undefined ? value : value.map(item => typed(node.i, item));
     if (isObject(value) && node?.p) return members(node.p, value);
