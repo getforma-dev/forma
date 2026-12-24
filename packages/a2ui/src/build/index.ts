@@ -6,7 +6,7 @@ import { buildChecks, tableId } from './checks.ts';
 import { emitPage, emitProps, emitServer } from './emit.ts';
 import { emitInstructions } from './instructions.ts';
 import { readCatalog } from './read.ts';
-import { MARKS, ROOTS } from './standard.ts';
+import { CATALOG_FILE, MARKS, ROOTS } from './standard.ts';
 import { emitTypes } from './typescript.ts';
 
 export { CatalogError } from '../define.ts';
@@ -22,7 +22,7 @@ export function emitCatalog(declared: DeclaredCatalog, folder: string): Map<stri
   const catalog = readCatalog(declared, folder);
   const { model, document, components } = catalog;
   const table = buildChecks(model, components.map(({ name }) => `${name}Component`), { extend: ROOTS, marks: MARKS });
-  const types = emitTypes(model, '', { holds: ({ file }) => file === 'catalog.json', imports: RUNTIME, flat: true }).trimStart();
+  const types = emitTypes(model, '', { holds: ({ file }) => file === CATALOG_FILE, imports: RUNTIME, flat: true }).trimStart();
   const handlers = components.some(({ browserOnly }) => !browserOnly) ? `import type { Handlers } from '${RUNTIME}';\n` : '';
   return new Map([
     ['generated/catalog.json', `${JSON.stringify(document, null, 2)}\n`],

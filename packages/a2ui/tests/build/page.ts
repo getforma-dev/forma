@@ -4,13 +4,15 @@ import { REPORTS } from './support.ts';
 
 const CONTRACT = resolve(__dirname, '../fixtures/renderer-contract.ts');
 
-/** A page of the example catalog as a bundler makes it. `renderer` is what stands in for `@getforma/a2ui`, or nothing to leave it out. */
-export function bundlePage(contents: string, { renderer = CONTRACT, ...options }: BuildOptions & { renderer?: string | undefined } = {}): string {
+/** A page over the catalog in `folder`, as a bundler makes it. */
+export function bundlePage(contents: string, options: BuildOptions = {}, folder = REPORTS): string {
   const [file] = buildSync({
-    stdin: { contents, resolveDir: REPORTS, loader: 'ts' }, bundle: true, write: false, format: 'esm', target: 'es2022', platform: 'browser', logLevel: 'silent',
-    jsx: 'transform', jsxFactory: 'h', external: ['@getforma/core', '*.json'], alias: { '@getforma/a2ui': renderer }, ...options,
+    // As JavaScript: in TypeScript a name that is imported and not used is no import.
+    stdin: { contents, resolveDir: folder, loader: 'js' }, bundle: true, format: 'esm', target: 'es2022', platform: 'browser', logLevel: 'silent',
+    jsx: 'transform', jsxFactory: 'h', external: ['@getforma/core', '*.json'], alias: { '@getforma/a2ui': CONTRACT }, ...options, write: false,
   }).outputFiles;
-  return file?.text ?? '';
+  if (file === undefined) throw new Error('the bundler wrote nothing');
+  return file.text;
 }
 
 type Page = Pick<typeof import('../fixtures/reports/generated/page.ts'), 'parts' | 'catalog'>;

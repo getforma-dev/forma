@@ -45,7 +45,7 @@ it("the document validates against upstream's catalog_definition.json", () => {
 /** Every value that is `value` with one thing about it changed: a member taken away, added, or of another kind. */
 function* changes(value: unknown): Generator<unknown> {
   for (const other of [null, 5, 2.5, 'x', true, [], {}, ['x'], { '@path': '/a' }, { '@path': 5 }, { '@call': 'now', args: {} }, { '@call': 5 }]) yield other;
-  if (Array.isArray(value)) for (const [index, item] of value.entries()) for (const other of changes(item)) yield value.with(index, other);
+  if (Array.isArray(value)) for (const [index, item] of value.entries()) for (const other of changes(item)) yield value.map((each: unknown, at) => (at === index ? other : each));
   else if (typeof value === 'object' && value !== null) {
     yield { ...value, unknown: 1 };
     for (const [name, member] of Object.entries(value)) {
@@ -134,7 +134,7 @@ it("three components declared in the vocabulary are upstream's own entries", () 
         },
       }),
     },
-  }) as { document: { components: Record<string, Json>; $defs: Record<string, Json> } };
+  }) as unknown as { document: { components: Record<string, Json>; $defs: Record<string, Json> } };
   const { ChoicePicker, Row, Column } = upstream.components;
   expect(declared.components).toEqual({ ChoicePicker, Row, Column });
   expect(declared.$defs.Weight).toEqual(upstream.$defs.Weight);

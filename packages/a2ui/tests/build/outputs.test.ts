@@ -101,7 +101,16 @@ it('a page that draws the catalog has none of its sentences, types and event nam
   expect(page).toContain('SummaryTable');
   for (const absent of ['The heading above', 'No two rows', 'select_row', 'dev_getforma', 'DynamicString', 'has no sentence', 'at most one SummaryTable', 'date-time']) expect(page, absent).not.toContain(absent);
   expect(page).toMatch(/import\("\.\/catalog\.json"/);
-  expect(bundlePage("import { catalog } from './generated/page'; globalThis.used = 1;", { minify: true, external: ['@getforma/core', '*.json', '@getforma/a2ui'], alias: {} }).replace(/import"[^"]*";/g, '').trim()).toBe('globalThis.used=1;');
+
+  // Outside this package, whose manifest says that none of its files has a side effect: an application's may not.
+  const application = mkdtempSync(join(tmpdir(), 'forma-a2ui-page-'));
+  try {
+    cpSync(REPORTS, application, { recursive: true });
+    const unused = bundlePage("import { catalog } from './generated/page'; globalThis.used = 1;", { minify: true, external: ['@getforma/core', '*.json', '@getforma/a2ui'], alias: {} }, application);
+    expect(unused.replace(/import(\{[^}]*\}from)?"@getforma\/[^"]*";/g, '').trim()).toBe('globalThis.used=1;');
+  } finally {
+    rmSync(application, { recursive: true, force: true });
+  }
 });
 
 it('what a model gets wrong when it is not told is told, however deep it stands', () => {
