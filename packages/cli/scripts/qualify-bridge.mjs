@@ -10,7 +10,8 @@
 // It installs packages/cli's locked graph with scripts off, builds it, packs it
 // (packCli in scripts/e2e-npm.mjs), and asserts on the packed tarball:
 //   1. npm-shrinkwrap.json is inside, and the packed package.json is publishable;
-//   2. no locked runtime package has hasInstallScript;
+//   2. the shrinkwrap locks no development package, and none with
+//      hasInstallScript;
 //   3. no runtime dependency on the MCP SDK (D38: it is bundled into dist);
 //   4. dist/THIRD-PARTY-NOTICES.txt is present and names the bundled SDK;
 //   5. a clean install from a registry, as users do it (scripts/user-install.mjs,
@@ -165,8 +166,10 @@ export function checkPacked(files) {
     else if (root.name !== manifest.name || root.version !== manifest.version) {
       problems.push(`npm-shrinkwrap.json's root is ${root.name}@${root.version}, the package is ${manifest.name}@${manifest.version}`);
     }
-    // 2. Install scripts. Dev entries (esbuild, fsevents) stay in the lock but a
-    // user's install never fetches them; every runtime entry must be script-free.
+    // 2. npm installs every entry of a published lock for each user (FORMA-550):
+    // no development entry (packCli leaves them out), and no install script.
+    const development = Object.values(shrinkwrap.packages ?? {}).filter((entry) => entry?.dev).length;
+    if (development) problems.push(`npm-shrinkwrap.json locks ${development} development packages, which npm would install for every user; pack with packCli (scripts/e2e-npm.mjs)`);
     for (const [key, entry] of runtimeEntries(shrinkwrap)) {
       if (entry.hasInstallScript) problems.push(`locked runtime package ${pkgName(key)}@${entry.version} has an install script (hasInstallScript)`);
     }

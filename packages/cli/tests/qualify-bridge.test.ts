@@ -1,10 +1,10 @@
 // scripts/qualify-bridge.mjs (FORMA-377, plan step 4.1): each tarball check
 // passes on the real packed CLI and fails on a tarball built to break it.
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { packCli } from '../scripts/e2e-npm.mjs';
 import {
   BUDGET,
   CLI_DIR,
@@ -12,7 +12,6 @@ import {
   checkPacked,
   checkTag,
   limits,
-  npmCli,
   readTarball,
 } from '../scripts/qualify-bridge.mjs';
 import { tempDir } from './fixtures.js';
@@ -56,8 +55,6 @@ const shrinkwrap = {
   packages: {
     '': { name: '@getforma/cli', version: '3.2.1' },
     'node_modules/zod': { version: '4.6.7' },
-    'node_modules/esbuild': { version: '0.28.1', dev: true, hasInstallScript: true },
-    'node_modules/@modelcontextprotocol/sdk': { version: '1.32.2', dev: true },
   },
 };
 const notices = 'Packages bundled into dist.\n\n@modelcontextprotocol/sdk@1.32.2 (MIT)\n';
@@ -73,13 +70,21 @@ function packed(edit: (m: any, s: any, files: Record<string, string>) => void = 
 }
 
 describe('qualify-bridge: the packed tarball', () => {
-  it('passes the built fixture, where dev-only entries may keep their install scripts', () => {
+  it('passes the built fixture', () => {
     expect(packed().problems).toEqual([]);
   });
 
   it('fails a tarball without npm-shrinkwrap.json', () => {
     const r = packed(undefined, false);
     expect(r.problems.join('\n')).toMatch(/npm-shrinkwrap\.json is not in the tarball/);
+  });
+
+  it('fails a lock with development packages, which npm would install for every user', () => {
+    const r = packed((_m, s) => {
+      s.packages['node_modules/esbuild'] = { version: '0.28.1', dev: true };
+      s.packages['node_modules/vitest'] = { version: '4.1.12', dev: true };
+    });
+    expect(r.problems.join('\n')).toMatch(/locks 2 development packages/);
   });
 
   it('fails a locked runtime package with an install script', () => {
@@ -95,7 +100,7 @@ describe('qualify-bridge: the packed tarball', () => {
     });
     expect(declared.problems.join('\n')).toMatch(/dependencies names @modelcontextprotocol\/sdk/);
     const locked = packed((_m, s) => {
-      delete s.packages['node_modules/@modelcontextprotocol/sdk'].dev;
+      s.packages['node_modules/@modelcontextprotocol/sdk'] = { version: '1.32.2' };
     });
     expect(locked.problems.join('\n')).toMatch(/locks @modelcontextprotocol\/sdk as a runtime package/);
   });
@@ -116,14 +121,8 @@ describe('qualify-bridge: the packed tarball', () => {
     expect(packed((m) => delete m.publishConfig).problems.join('\n')).toMatch(/publishConfig/);
   });
 
-  it('passes the real packed CLI (npm pack of this package, as built by npm test)', () => {
-    const out = tempDir();
-    const json = execFileSync(process.execPath, [npmCli(), 'pack', '--json', '--ignore-scripts', '--pack-destination', out], {
-      cwd: CLI_DIR,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const files = readTarball(readFileSync(path.join(out, JSON.parse(json)[0].filename)));
+  it('passes the real packed CLI (packCli on this package, as built by npm test)', () => {
+    const files = readTarball(readFileSync(packCli(tempDir())));
     expect(files.has('package/npm-shrinkwrap.json')).toBe(true);
     expect(files.has('package/knowledge/3.2.0/manifest.json')).toBe(true);
     expect(checkPacked(files).problems).toEqual([]);
