@@ -63,15 +63,28 @@ let app = Router::new()
 
 `Session` is your own sign-in: an extractor that also implements `Owner`. Without
 one the handler does not compile, because threads and limits are kept by owner.
+Your sign-in needs more in the router's state than the endpoint, such as a
+database. Then say where the endpoint is in it:
+
+```rust
+#[derive(Clone)]
+struct App { agent: RunEndpoint, database: Database }
+
+impl FromRef<App> for RunEndpoint {
+    fn from_ref(app: &App) -> Self {
+        app.agent.clone()
+    }
+}
+```
 
 | Of a request | What happens |
 |---|---|
 | From another site, or without a sign of where it comes from | Refused before the body is read |
-| The person's new message | Taken |
+| The person's new message | Taken, with new ones right in front of it: the request that first had them was refused |
 | Any other message | Dropped. The history comes from your `ThreadStore` |
 | State | Refused until you `allow_state` with a check |
 | Tools, context, `forwardedProps` | Dropped until you allow each one by name |
-| The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool |
+| The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool. One that does not refuses the request, or is dropped if a question follows it |
 | More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
 
 - Loosening is a call that says so: `DefaultTrustPolicy::new().allow_context("time zone")`.
@@ -79,11 +92,14 @@ one the handler does not compile, because threads and limits are kept by owner.
 - A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a stream.
 - `RunRequest::respond` saves the conversation. What the page wrote is marked
   `Origin::Page`: give it to a model as data, not as instructions.
+- Call a page tool only if `input.page_tools()` has it. No other one can be answered.
 
 It does not sign anyone in, decide who may do what, or know what a run costs. The
 limits count in one process, and `MemoryThreadStore` loses its threads on a restart.
 Behind several servers, limit at the proxy, ask your ledger in a `RunBudget`, and
-write a `ThreadStore` over your database. Behind a proxy that changes the `Host`
+write a `ThreadStore` over your database, which logs its own failures. If you give
+each visitor a key, limit how many you give: `MemoryThreadStore` has room for 256 MiB
+and lets the threads of the largest owner go first. Behind a proxy that changes the `Host`
 header, name your public origin with `RunEndpoint::allow_origin`.
 
 Before the first release, depend on a commit you name:
