@@ -1,0 +1,71 @@
+// BB-241 (3.2.4 bug hunt, round 1, D.2): forma mcp started from an npx or
+// global copy, in an app whose admin/ has no @getforma/cli, refused with
+// CLI-015 and one next line, which ran the file that is not there (Node's
+// MODULE_NOT_FOUND). The first next line now installs the CLI in admin/ and the
+// second starts the server, each written for the folder it is printed in.
+
+import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CODES } from '../../src/core/codes.js';
+import { makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
+import { forma } from '../scaffold-app.js';
+import { installCli } from './r3-fixtures.js';
+import { CLI } from './r3-verify-app.js';
+
+const INSTALL = `i -D -E @getforma/cli@${CLI}`;
+const LAUNCH = CODES['CLI-015'].next;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** The next lines of `forma mcp` in `cwd`, from this checkout: a copy outside any app, as npx's is. */
+async function refused(cwd: string): Promise<string[]> {
+  const { exit, out } = await forma(cwd, ['mcp', '--json']);
+  expect(exit).toBe(3);
+  const answer = JSON.parse(out);
+  expect(answer.code).toBe('CLI-015');
+  return answer.next;
+}
+
+describe('BB-241: CLI-015 in an app without the CLI', () => {
+  it('installs it first, and then the line that starts the server runs where it was printed', async () => {
+    const root = makeStack(tempDir());
+    const admin = path.join(root, 'admin');
+    mkdirSync(path.join(admin, 'src'));
+    const folders: Array<[string, string]> = [[root, `npm --prefix admin ${INSTALL}`], [admin, `npm ${INSTALL}`], [path.join(admin, 'src'), `npm ${INSTALL}`]];
+    const printed: Array<[string, string[]]> = [];
+    for (const [cwd, install] of folders) {
+      const next = await refused(cwd);
+      expect(next).toEqual([install, expect.stringMatching(/^node .* mcp$/)]);
+      printed.push([cwd, next]);
+    }
+    expect(printed[0][1][1]).toBe(LAUNCH);
+    // What the first line does, without the registry.
+    installCli(root);
+    for (const [cwd, next] of printed) {
+      const started = spawnSync(next[1], { cwd, shell: true, input: '', encoding: 'utf8' });
+      expect(started.status, `${next[1]} in ${cwd}: ${started.stderr}`).toBe(0);
+    }
+  }, 60_000);
+
+  it('an app that declares the CLI gets it with its other packages, at the version it names', async () => {
+    const root = makeStack(tempDir());
+    write(path.join(root, 'admin', 'package.json'), JSON.stringify({ dependencies: { '@getforma/core': '=3.2.0' }, devDependencies: { '@getforma/cli': '3.2.2' } }));
+    write(path.join(root, 'admin', 'package-lock.json'), '{"lockfileVersion":3}');
+    expect(await refused(root)).toEqual(['npm --prefix admin ci', LAUNCH]);
+  });
+
+  it('where npm leaves out dev dependencies, the install includes them (BB-240)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await refused(makeStack(tempDir())))[0]).toBe(`npm --prefix admin ${INSTALL} --include=dev`);
+  });
+
+  it('guard: one line, as before, in an app that has the CLI, in a TypeScript-only app and in none', async () => {
+    const root = makeStack(tempDir());
+    installCli(root);
+    for (const cwd of [root, makeTsOnly(tempDir()), tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH]);
+  });
+});

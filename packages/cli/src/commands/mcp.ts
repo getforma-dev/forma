@@ -28,7 +28,7 @@ export const mcpCommand: CommandSpec<typeof input, null> = {
       throw brokenInstall();
     });
     // A session that ended on a transport error, not the client's end of stdin, is a tool failure.
-    const { error } = await serveStdio({ cliVersion: ctx.cliVersion, docsOnly: args.docsOnly === true });
+    const { error } = await serveStdio({ cliVersion: ctx.cliVersion, cwd: ctx.cwd, docsOnly: args.docsOnly === true });
     return { exit: error === null ? EXIT.ok : EXIT.failure, data: null };
   },
   text: () => '',
