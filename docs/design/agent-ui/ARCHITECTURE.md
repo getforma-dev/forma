@@ -43,7 +43,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./ag-ui` (the bridge), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurface`), for pages that arrive drawn.
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./ag-ui` (the bridge), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
 
 ## 3. `@getforma/ag-ui`
 
@@ -716,7 +716,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
-| `adopt.ts`, `describe.ts` | `hydrateSurface`, exported from `./adopt` only; `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
+| `adopt.ts`, `describe.ts` | `hydrateSurfaces`, exported from `./adopt` only ([SSR.md](SSR.md) 4.2); `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
 
 ```ts
 // renderer/types.ts
@@ -834,6 +834,7 @@ export interface SurfaceBridge {
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
+  served(paint: { messageId: string; messages: readonly unknown[] }): void;   // a full paint that came in the document (FORMA-511; SSR.md 4.2). The state it was drawn from goes to client.run (SSR.md 4.4)
   dispose(): void;
 }
 export interface BridgeRequest {
@@ -1010,7 +1011,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
-| `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
+| `src/eval/`, `src/ssr.rs`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
 | `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
 
@@ -1201,6 +1202,7 @@ What `Validator` gives for a refused message:
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
+| `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
 
@@ -1265,7 +1267,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
-- `./adopt` gets its allowance and its own ratchet from FORMA-507. The final ceiling is set at FORMA-499.
+- `./adopt` has an allowance of 2,000 bytes gzip and a ratchet of its own ([SSR.md](SSR.md) section 8). The final ceiling is set at FORMA-499.
 
 ### 9.1 What the ceiling leaves
 
@@ -1350,11 +1352,11 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
-| FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. A `forma-server` helper sits over the `ssr` feature | The packages, the crates' default features |
+| FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
-| FORMA-513 | Compares the page of `src/ssr.rs` with the browser's, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
-| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
-| FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML | The lists of `kernel.ts` |
+| FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
+| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
+| FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served`, and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4) | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |

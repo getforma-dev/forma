@@ -63,6 +63,8 @@ A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_ren
 - **Keep** the live surface when all of these hold: nothing is in doubt (2.7); the new content is right, message for message; `createSurface` is the same apart from `components` and `dataModel`; and the new content names every component id the live surface has. Focus and typing position survive.
 - **Rebuild** otherwise: delete the surface, then apply the content from the start.
 
+**A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
+
 Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
 
 ### 2.4 Delta: only what changed
@@ -134,6 +136,7 @@ Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinis
 | The engine reports an error, or a patch of the activity does not apply | No, until a later full paint in a run that finishes |
 | A patch of the state does not apply | No, until a full paint in a later run. The page has another state than the one the surface was drawn from |
 | Nobody told the bridge how the last run ended | No |
+| The page took over a surface that came in the document, with its paint ([SSR.md](SSR.md) 4.2) | Yes |
 
 A full paint is of a surface that the server still has. **A removal that was lost needs a repetition of its own (F).** The server remembers the last 32 surfaces it took away, which is as many as a page holds, and saves them with the thread. A request with `forma.surface` comes only from a page whose last run finished, so it ends the wait. With any other request the server sends those removals again, before anything else. They leave nothing on any page (section 5).
 A removal makes its surface before it deletes it, and a page that already has 32 other surfaces refuses that. It then reports each such removal once, as an `INTEGRITY_ERROR` that also goes to the agent, and its surfaces are in doubt until the full paints that follow in the same run. It still ends that run with the right surfaces.
@@ -233,11 +236,13 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 - Sent only while the surface is trusted (2.7). Of several surfaces it names the one the person used, else the one painted last.
 - `shows` is the run `state` the live surface was drawn from, in the same shape as the request's `state`. It is left out when it equals `state`, which is the usual case, so the state is not sent twice.
 - The server rebuilds the old surface from `shows` and the new one from its result, and sends the difference. It may always send a full paint instead. Surfaces that are not named get a full paint.
+- A page that was drawn on the server has a surface before its store has a state. It sends the state that came with the surface as `state`, with each request until one has started a run ([SSR.md](SSR.md) 4.4). `shows` cannot stand in for it: the new surface is built from `state`.
 - `shows` is a claim by the page. The server validates it like `state` and uses it only to compute the difference. A false claim can only spoil that page's own picture.
 
 ### 4.2 `paint`
 
 The server decides what a request asks for in this order: an action, then `paint`, then a last message from the user, then a paint of the current state.
+The state is the one in the request. A request without one asks for the surface of an empty state, unless the server keeps the state itself.
 Undo is done on the page: it sends the earlier state as `state`, the current one as `shows`, and `paint`. The answer is the difference.
 
 ### 4.3 `a2ui`
