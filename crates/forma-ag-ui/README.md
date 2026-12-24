@@ -229,6 +229,7 @@ A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a strea
 | Code | What the page can do |
 |---|---|
 | `THREAD_BUSY`, `THREAD_CHANGED`, `STORE_FAILED` | Try again in a moment. After a lost connection the old run needs one to end |
+| `RUN_ID_USED` | Try again, which makes a new run id. A browser sends a request a second time by itself if the connection dies before the response, and the first one had started the run |
 | `INTERRUPT_UNCOVERED`, `INTERRUPT_REPEATED`, `INTERRUPT_STATUS`, `INTERRUPT_EXPIRED` | Answer again: each question once, and cancel one whose time is over |
 | `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts` |
 | `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |

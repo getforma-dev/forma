@@ -199,6 +199,10 @@ async fn a_thread_that_was_asked_takes_nothing_but_the_whole_answer() {
 async fn ask(app: &Router, session: &str, run_id: &str, message: Value) -> Response {
     let tools = json!([{"name": "confirm", "description": "Asks the person"}]);
     let input = json!({"threadId": "t", "runId": run_id, "messages": [message], "tools": tools});
+    post_agent(app, session, input).await
+}
+
+async fn post_agent(app: &Router, session: &str, input: Value) -> Response {
     let request = Request::post("/agent")
         .header("host", "app.example")
         .header("origin", "https://app.example")
@@ -226,6 +230,43 @@ async fn the_guarded_route_keeps_a_conversation_for_the_one_who_is_signed_in() {
     assert_eq!(second[2]["delta"], "It is sent.");
     let third = events(ask(&app, "demo-ada", "r3", words("m3", "Thanks")).await).await;
     assert_eq!(third[2]["delta"], "This conversation has 5 messages.");
+}
+
+#[tokio::test]
+async fn the_guarded_route_deletes_only_under_an_approval_and_once() {
+    let app = server::app();
+    let words = |id: &str, report: &str| json!({"id": id, "role": "user", "content": format!("delete the {report} report")});
+    let answer = |run_id: &str, question: &str, status: &str| {
+        let entry =
+            json!({"interruptId": question, "status": status, "payload": {"approved": true}});
+        json!({"threadId": "t", "runId": run_id, "messages": [], "resume": [entry]})
+    };
+    for (n, status, first, again) in [
+        (
+            1,
+            "resolved",
+            "The spring report is deleted.",
+            "The spring report was deleted before.",
+        ),
+        (
+            2,
+            "cancelled",
+            "The spring report stays.",
+            "The spring report stays.",
+        ),
+    ] {
+        let run = |step: usize| format!("r{n}-{step}");
+        let asked = ask(&app, "demo-ada", &run(1), words(&format!("m{n}"), "spring")).await;
+        let asked = events(asked).await;
+        let interrupt = &asked.last().unwrap()["outcome"]["interrupts"][0];
+        assert_eq!(interrupt["message"], "Delete the spring report?");
+        let id = interrupt["id"].as_str().unwrap();
+        for (step, said) in [(2, first), (3, again)] {
+            let input = answer(&run(step), id, status);
+            let settled = events(post_agent(&app, "demo-ada", input).await).await;
+            assert_eq!(settled[2]["delta"], said);
+        }
+    }
 }
 
 #[tokio::test]

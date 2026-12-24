@@ -131,7 +131,7 @@ export const tryAgain = async () => sent && goOn(await run(sent));
   `limits` changes a cap and cannot remove one.
 - **After a lost connection, send the same request again**, with a new `runId`. That holds for a question, for tool results and
   for answers: our server counts each of them once. It may say `THREAD_BUSY` in `failure.code` for a moment, until
-  the old run has ended.
+  the old run has ended. The [codes](../../crates/forma-ag-ui/README.md#what-counts-of-a-request) say what helps.
 - What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
 
 ## Tools the page runs

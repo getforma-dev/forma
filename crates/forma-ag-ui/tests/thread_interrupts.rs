@@ -296,6 +296,22 @@ async fn the_same_answers_again_are_a_retry_and_other_ones_are_refused() {
     assert!(app.server.last_input().repeated_answers().is_empty());
 }
 
+/// Chrome sends a request again by itself when the connection dies before the response.
+#[tokio::test]
+async fn a_request_that_the_browser_sends_twice_runs_once() {
+    let app = app();
+    let ids = app.asked("t").await;
+    let answer = resume("t", &[yes(&ids[0]), no(&ids[1])]);
+    app.server.run("ada", &answer).await;
+    let runs = app.server.runs();
+    refused(app.server.post("ada", &answer).await, 409, "RUN_ID_USED").await;
+    assert_eq!(app.server.runs(), runs);
+    // With a run id of its own it is a retry.
+    let again = resume("t", &[yes(&ids[0]), no(&ids[1])]);
+    app.server.run("ada", &again).await;
+    assert_eq!(app.server.last_input().repeated_answers().len(), 2);
+}
+
 #[tokio::test]
 async fn an_old_answer_while_the_next_question_is_open_gets_that_question() {
     let app = app();
