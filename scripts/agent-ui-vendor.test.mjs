@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { isVendored, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource } from './agent-ui-vendor.mjs';
+
+// A private copy, so a planted fault never touches the vendored files.
+function copyOf(t, name) {
+  const root = mkdtempSync(join(tmpdir(), 'agent-ui-vendor-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(join(VENDOR_ROOT, name), join(root, name), { recursive: true });
+  return root;
+}
+
+for (const name of SOURCES) {
+  test(`${name}: every vendored file is the pinned upstream file`, () => {
+    assert.deepEqual(verifySource(name), []);
+    assert.ok(readManifest(name).size > 100, 'the manifest lists the whole source, not a stub');
+  });
+}
+
+test('one changed byte in a vendored file is reported', t => {
+  const root = copyOf(t, 'ag-ui');
+  const file = join(root, 'ag-ui/upstream/spec/1.0/schema.json');
+  const bytes = readFileSync(file);
+  bytes[bytes.length - 2] ^= 1;
+  writeFileSync(file, bytes);
+  assert.deepEqual(verifySource('ag-ui', root), ['ag-ui/upstream/spec/1.0/schema.json differs from MANIFEST.sha256']);
+});
+
+test('a deleted file and an unlisted file are both reported', t => {
+  const root = copyOf(t, 'ag-ui');
+  rmSync(join(root, 'ag-ui/upstream/LICENSE'));
+  writeFileSync(join(root, 'ag-ui/upstream/spec/1.0/extra.json'), '{}');
+  assert.deepEqual(verifySource('ag-ui', root).sort(), [
+    'ag-ui/upstream/LICENSE is missing',
+    'ag-ui/upstream/spec/1.0/extra.json is not in MANIFEST.sha256',
+    'ag-ui: the licence upstream/LICENSE is missing',
+  ].sort());
+});
+
+test('a file outside the included paths is reported even when the manifest lists it', t => {
+  const root = copyOf(t, 'ag-ui');
+  writeFileSync(join(root, 'ag-ui/upstream/package.json'), '{}');
+  appendFileSync(join(root, 'ag-ui/MANIFEST.sha256'), '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a  upstream/package.json\n');
+  assert.deepEqual(verifySource('ag-ui', root), ['ag-ui/upstream/package.json is outside the paths PROVENANCE.json includes']);
+});
+
+test('no package manifest is vendored, so nothing can be installed from the folder', () => {
+  for (const name of SOURCES) {
+    const names = [...readManifest(name).keys()].map(path => path.split('/').at(-1));
+    assert.deepEqual(names.filter(file => ['package.json', 'package-lock.json', 'pyproject.toml', 'Cargo.toml', '.gitignore'].includes(file)), []);
+  }
+});
+
+test('an included path is matched as a folder or as an exact file', () => {
+  const provenance = { include: ['LICENSE', 'spec/1.0/'], exclude: ['package.json'] };
+  assert.equal(isVendored('LICENSE', provenance), true);
+  assert.equal(isVendored('LICENSE.txt', provenance), false);
+  assert.equal(isVendored('spec/1.0/schema.json', provenance), true);
+  assert.equal(isVendored('spec/1.0/package.json', provenance), false);
+  assert.equal(isVendored('spec/draft/schema.json', provenance), false);
+  assert.match(readProvenance('a2ui').commit, /^[0-9a-f]{40}$/);
+});

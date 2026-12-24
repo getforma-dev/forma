@@ -1,0 +1,35 @@
+[
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "conformance",
+      "components": [
+        {
+          "component": "Text",
+          "id": "root__text_1",
+          "text": "OK",
+          "variant": "caption"
+        },
+        {
+          "component": "Text",
+          "id": "root__text_2",
+          "text": "Notice",
+          "variant": "h3"
+        },
+        {
+          "component": "Row",
+          "id": "root__row_1",
+          "children": ["root__text_1", "root__text_2"]
+        },
+        {
+          "component": "Card",
+          "id": "root",
+          "child": "root__row_1",
+          "accessibility": {
+            "label": "Notice banner"
+          }
+        }
+      ]
+    }
+  }
+]
