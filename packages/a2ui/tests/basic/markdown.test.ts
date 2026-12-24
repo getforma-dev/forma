@@ -55,7 +55,7 @@ describe('a text without measure', () => {
   const many = (part: string, times = 100_000 / part.length): string => part.repeat(times);
   const ticks = Array.from({ length: 440 }, (_, index) => '`'.repeat(index + 1)).join(' ');
   it.each(Object.entries({
-    stars: many('*'), 'open emphasis': many('*a '), 'open strong': many('**a '), 'shut emphasis': many('a* '), mixed: many('*a_b'), brackets: many('['), 'half links': many('[a]('), 'link of brackets': `](${many('()')}`,
+    stars: many('*'), 'open emphasis': many('*a '), 'open strong': many('**a '), 'shut emphasis': many('a* '), mixed: many('*a_b'), brackets: many('['), 'brackets and shut emphasis': many('[', 50_000) + many('a* ', 16_000), 'half links': many('[a]('), 'link of brackets': `](${many('()')}`,
     'link titles': many('[a](b "'), ticks, spaces: `#${many(' ')}`, 'closing marks': `# ${many('#')}x`, items: many('- '), backslashes: many('\\'), lines: many('\n'), returns: many('\r'), digits: many('1'), code: `\`${many(' ')}x\``, fences: many('```\n'),
   }))('is read in a time that is in proportion: %s', (_, text) => {
     const start = performance.now();

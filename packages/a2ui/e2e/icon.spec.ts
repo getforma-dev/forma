@@ -77,6 +77,69 @@ test.describe('for a screen reader', () => {
     });
   }
 
+  test('each icon of a button without words says its name, and goes on doing so when others come, go or change', async ({ page }) => {
+    await draw(page, button(row('a', 'b'), { id: 'a', component: 'Icon', name: 'calendarToday' }, { id: 'b', component: 'Icon', name: at('/icon') }), { icon: 'add' });
+    await expect.poll(() => heard(page)).toEqual(['button: calendar add', 'image: calendar', 'image: add']);
+    await send(page, row('b'));
+    await expect.poll(() => heard(page)).toEqual(['button: add', 'image: add']);
+    await data(page, '/icon', 'check');
+    await expect.poll(() => heard(page)).toEqual(['button: check', 'image: check']);
+    await send(page, { id: 'words', component: 'Text', text: 'Done' }, row('b', 'words'));
+    await expect.poll(() => heard(page)).toEqual(['button: Done', 'StaticText: Done']);
+    // For a while there is none.
+    await send(page, row('words'));
+    await send(page, row());
+    await expect.poll(() => heard(page)).toEqual(['button: ']);
+    await send(page, row('b'));
+    await expect.poll(() => heard(page)).toEqual(['button: check', 'image: check']);
+    // A path has no name.
+    await send(page, { id: 'b', component: 'Icon', name: { svgPath: 'M1 1z' } });
+    await expect.poll(() => heard(page)).toEqual(['button: ']);
+  });
+
+  test('a button inside another is asked for its own words', async ({ page }) => {
+    await draw(page, button(row('icon', 'words', 'inner'), { id: 'icon', component: 'Icon', name: 'home' }, { id: 'words', component: 'Text', text: at('/words') }, { id: 'inner', component: 'Button', child: 'own', action: press }, { id: 'own', component: 'Icon', name: 'close' }), { words: 'Go' });
+    const labels = (): Promise<(string | null)[]> => page.locator('.a2ui-icon').evaluateAll(icons => icons.map(icon => icon.getAttribute('aria-label')));
+    await expect.poll(labels).toEqual([null, 'close']);
+    await data(page, '/words', 'Went');
+    await page.waitForTimeout(50);
+    expect(await labels()).toEqual([null, 'close']);
+  });
+
+  test('thousands of icons in one button cost what they cost anywhere, when they are drawn and when its words change', async ({ page }) => {
+    const { times, labels, shown, codes } = await page.evaluate(async () => {
+      const many = <T>(value: T): T[] => Array.from({ length: 4_000 }, () => value);
+      const times: number[] = [];
+      const timed = async (work: () => void): Promise<void> => {
+        const start = performance.now();
+        work();
+        // Behind what waits for the end of the turn.
+        await new Promise(resolve => setTimeout(resolve));
+        times.push(performance.now() - start);
+      };
+      const list = (id: string): object => ({ id, component: 'Row', children: { componentId: `${id}_row`, path: `/${id}` } });
+      await timed(() => {
+        globalThis.stage = rig.draw({
+          catalogId: rig.basicCatalog.id,
+          components: [
+            { id: 'root', component: 'Button', child: 'row', action: { event: { name: 'press' } } }, { id: 'row', component: 'Row', children: ['words', 'icons'] },
+            list('words'), { id: 'words_row', component: 'Text', text: { '@path': '' } }, list('icons'), { id: 'icons_row', component: 'Icon', name: { '@path': '' } },
+          ],
+          dataModel: { words: many('a'), icons: many('check') },
+        });
+      });
+      const { send, findAll, codes } = globalThis.stage;
+      await timed(() => send(rig.messages.data('/words/0', 'b')));
+      await timed(() => send(rig.messages.data('/words', many('c'))));
+      const labels = [findAll('.a2ui-icon[aria-label]').length];
+      await timed(() => send(rig.messages.data('/words', [])));
+      labels.push(findAll('[aria-label=check]').length);
+      return { times, labels, shown: findAll('.a2ui-icon').length, codes: codes() };
+    });
+    expect({ labels, shown, codes }).toEqual({ labels: [0, 4_000], shown: 4_000, codes: [] });
+    for (const time of times) expect(time, times.join(', ')).toBeLessThan(1_000);
+  });
+
   test('outside a button it is decoration', async ({ page }) => {
     await draw(page, [{ id: 'root', component: 'Row', children: ['icon', 'words'] }, { id: 'icon', component: 'Icon', name: 'check' }, { id: 'words', component: 'Text', text: 'Paid' }]);
     await expect.poll(() => drawn(page)).toEqual([null, CHECK]);

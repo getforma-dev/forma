@@ -1251,7 +1251,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | The first four are not built. The others are in the two rows above, and are at most 800 of them |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
 | Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 2,939. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 520, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |
+| Display set | 1 of its 6 is in the proof | 2,200 | 2,975. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 554, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |
 | Layout set | 4 of its 6 | 3,100 | 61, for four |
 | Choice inputs | 1 of its 4 | 2,200 | 43, for Button |
 | Text inputs | new | 1,700 | not built |
