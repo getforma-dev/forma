@@ -49,6 +49,14 @@ fn question(id: String, report: &str, expires: SystemTime) -> Interrupt {
     }
 }
 
+fn question_without_end(id: String) -> Interrupt {
+    Interrupt {
+        id,
+        reason: "approval".into(),
+        ..Default::default()
+    }
+}
+
 fn approves(answer: &Answer) -> bool {
     answer.entry.status == ResumeEntryStatus::Resolved
         && answer.entry.payload == Some(json!({"approved": true}))
@@ -381,13 +389,7 @@ async fn an_interrupt_id_is_used_once_on_a_thread() {
         };
         let id = serde_json::to_value(&question.content).unwrap();
         let id = id.as_str().unwrap().to_owned();
-        let asked = run
-            .interrupt(vec![Interrupt {
-                id: id.clone(),
-                reason: "approval".into(),
-                ..Default::default()
-            }])
-            .await;
+        let asked = run.interrupt(vec![question_without_end(id.clone())]).await;
         if let Err(error) = asked {
             assert!(
                 matches!(&error, RunError::Sink(ThreadSinkError::IdUsed { id: used }) if *used == id),
@@ -416,6 +418,47 @@ async fn an_interrupt_id_is_used_once_on_a_thread() {
         open_after(&server.run("ada", &ask("t", "four")).await),
         ["four"]
     );
+}
+
+#[tokio::test]
+async fn a_thread_remembers_a_bounded_number_of_interrupt_ids() {
+    let store = Arc::new(MemoryThreadStore::new());
+    // This agent asks what the person numbered: `0-600` is 600 questions.
+    let server = Server::new(
+        RunEndpoint::new(Arc::clone(&store)),
+        |input, run| async move {
+            let Some(question) = input.question() else {
+                run.complete().await.unwrap();
+                return;
+            };
+            let range = serde_json::to_value(&question.content).unwrap();
+            let (from, to) = range.as_str().unwrap().split_once('-').unwrap();
+            let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+            let ask = |n| question_without_end(format!("ask-{n}"));
+            // A refusal ends the run, which the events tell.
+            let _ = run.interrupt((from..to).map(ask).collect()).await;
+        },
+    );
+    for (range, count) in [("0-600", 600), ("600-1200", 600)] {
+        let ids = open_after(&server.run("ada", &ask("t", range)).await);
+        assert_eq!(ids.len(), count);
+        let entries: Vec<_> = ids.iter().map(|id| no(id)).collect();
+        server.run("ada", &resume("t", &entries)).await;
+        assert_eq!(server.last_input().answers().len(), count);
+    }
+    let thread = store.load("ada", "t").await.unwrap().unwrap().thread;
+    let kept = serde_json::to_value(&thread).unwrap()["interruptIds"].take();
+    let newest: Vec<_> = (200..1_200).map(|n| format!("ask-{n}")).collect();
+    assert_eq!(kept, json!(newest));
+    // The oldest and the newest it remembers are taken, and the one before is forgotten.
+    for (range, end) in [
+        ("1199-1200", "RUN_ERROR"),
+        ("200-201", "RUN_ERROR"),
+        ("199-200", "RUN_FINISHED"),
+    ] {
+        let events = server.run("ada", &ask("t", range)).await;
+        assert_eq!(events.last().unwrap()["type"], end, "{range}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
