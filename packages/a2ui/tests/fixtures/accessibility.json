@@ -21,6 +21,7 @@
     {"name": "The name of the frame", "frame": "Assistant", "sent": {"label": "Assistant"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
     {"name": "The name of the frame in another case, with other signs", "frame": "Trip helper", "sent": {"label": " TRIP\u200b-Helper. ", "description": "Yours"}, "tag": "div", "role": null, "alt": null, "control": {"aria-description": "Yours", "aria-describedby": null, "role": "group"}, "element": {}},
     {"name": "The name of the frame in letters of another width", "frame": "Trip helper", "sent": {"label": "\uff34\uff52\uff49\uff50 helper"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "The name of the frame with a character that is not seen", "frame": "Assistant", "sent": {"label": "Assistant\u3164"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
     {"name": "A part of the name of the frame", "frame": "Trip helper", "sent": {"label": "Trip"}, "tag": "div", "role": null, "alt": null, "control": {"aria-label": "Trip", "aria-labelledby": null, "aria-hidden": null, "role": "group"}, "element": {}},
     {"name": "Signs alone are not the name of a frame that has only signs", "frame": "***", "sent": {"label": "!"}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "!", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
     {"name": "Empty texts", "frame": "Assistant", "sent": {"label": "", "description": "   "}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},

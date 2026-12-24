@@ -1,4 +1,5 @@
 // A surface's data: a plain JSON tree with subscriptions by path.
+import { batch } from '@getforma/core';
 import { A2uiError } from './errors.js';
 import { copyJson, hasPrototypeKey, isObject, jsonEquals, nestsDeeper, own, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, type Work } from './limits.js';
@@ -55,6 +56,7 @@ export class DataModel {
   readonly #listenerFailed: (error: unknown) => void;
   readonly #work: Work;
   #live = 0;
+  #version = 0;
   #disposed = false;
 
   /**
@@ -100,7 +102,13 @@ export class DataModel {
       if (jsonEquals(before, value)) return;
       this.#write(segments, copyJson(value), path);
     }
+    this.#version += 1;
     if (this.#live > 0) this.#notify(segments, before, readAt(this.#root, segments));
+  }
+
+  /** Another number after each write that changed something. Data is changed in place, so this is what tells that a value read before may hold something else now. */
+  get version(): number {
+    return this.#version;
   }
 
   /** Calls `onChange` with the new value whenever a write changes what `path` holds or anything inside it. Throws like get. */
@@ -217,10 +225,13 @@ export class DataModel {
     if (watch !== undefined) below(watch, before, after);
 
     const failures: unknown[] = [];
-    for (const { path, listeners } of changed) {
-      this.#work.done += listeners.size;
-      if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.#root, path));
-    }
+    // One write is one change: what reads many of the places in it computes once, and not for each of them.
+    batch(() => {
+      for (const { path, listeners } of changed) {
+        this.#work.done += listeners.size;
+        if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.#root, path));
+      }
+    });
     failures.forEach(this.#listenerFailed);
   }
 }

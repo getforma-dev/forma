@@ -62,7 +62,7 @@ export interface FunctionContext extends Environment {
    * The texts among the arguments are taken from `input` already. Work that takes longer than reading them once is not.
    */
   spend(what: 'steps' | 'text' | 'output' | 'input', amount: number): void;
-  /** What `make` gives, kept with the surface for this function: for something slow to make, such as an Intl formatter. The key says all that went into it. */
+  /** What `make` gives, kept with the surface for this function: for something slow to make, such as an Intl formatter. The key says all that went into it. To make one counts as fifty values. */
   once<T>(key: string, make: () => T): T;
 }
 

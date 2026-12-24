@@ -7,7 +7,7 @@ import { isObject, own } from '../engine/json.js';
 import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
-import type { CatalogParts, Parts } from './parts.js';
+import type { CatalogParts, Has, Parts } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 
@@ -50,12 +50,19 @@ export const contextOf = (props: object): RenderContext => (props as { readonly 
 function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;
   const { p: settings = {} } = schema[at] ?? {};
-  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object) => unknown>).map(([target, work]): Rule => {
+  /** What is in each list that a rule asked about. A list that a view reads is another one when it holds something else. */
+  const sets = new WeakMap<readonly unknown[], ReadonlySet<unknown>>();
+  const has: Has = (list, value, field) => {
+    let set = sets.get(list);
+    if (set === undefined) sets.set(list, set = new Set<unknown>(field === undefined ? list : list.map(each => each[field])));
+    return set.has(value);
+  };
+  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
       work({ context, props }, row) {
-        if (!Object.hasOwn(first, target)) return work(props, row);
+        if (!Object.hasOwn(first, target)) return work(props, row, has);
         if (context.adopting()) return first[target];
         try {
           return work(props, row);

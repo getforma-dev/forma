@@ -50,38 +50,91 @@ export function attributesOf({ label, description, live, hidden }: Settings, tag
   };
 }
 
-/** What is left of a name for the question whether two are the same. */
-const fold = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const plain = (text: string): string => text.normalize('NFKC').toLowerCase();
+/**
+ * To normalize puts a run of marks in order, which takes the square of its length: of a hundred thousand, three seconds.
+ * No language has more than thirty (UAX 15, stream-safe text), so of a name what is behind them is not looked at. The
+ * two signs are marks once they are written plainly. It takes a short run too, or it would look at each mark of one up to
+ * thirty times.
+ */
+const MARKS = /([\p{M}\uff9e\uff9f]{1,30})[\p{M}\uff9e\uff9f]*/gu;
+/**
+ * Whether two names have the same letters and digits, and any. What is not seen is taken out of the agent's first: some of
+ * it counts as letters, and some keeps a letter and its accent apart. It reads on only while they agree, because every
+ * row may have a long name of its own, and one character may stand for eighteen.
+ */
+function isAlike(text: string, name: string): boolean {
+  const wanted = plain(name).replace(/[^\p{L}\p{N}]/gu, '');
+  let at = 0;
+  if (wanted !== '') for (const [sign] of plain(text.replace(/\p{DI}/gu, '').replace(MARKS, '$1')).matchAll(/[\p{L}\p{N}]/gu)) {
+    if (!wanted.startsWith(sign, at)) return false;
+    at += sign.length;
+  }
+  return at > 0 && at === wanted.length;
+}
 /** A word or a number, and not a sign such as the "X" on a button that closes something. */
 const WORD = /\p{L}{2}|\p{N}|(?!\p{Script=Latin})\p{L}/u;
 const INLINE = 'b, code, em, i, small, strong';
 /** What a person presses. A name that they do not see must not hide what stands on it. */
 const BUTTON = 'button, [role=button]';
 /**
- * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
- * `name` may give an element other words. In a server's HTML an empty text is a space of no width.
+ * How much of a button is read to tell what stands on it, where a node is one and a character is one. An agent can put
+ * ten thousand rows into one button and that button into fifty others, and each of them looks again when one row changes.
  */
-export const wordsIn = (node: { readonly childNodes: ArrayLike<Node> }, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined): string => Array.from(node.childNodes, child => {
-  if (child instanceof Text) return child.data;
-  if (!(child instanceof Element) || child.matches(`${left}, [hidden], input, select, textarea`)) return '';
-  const words = name?.(child) ?? wordsIn(child, left, name);
-  return child.matches(INLINE) ? words : ` ${words} `;
-}).join('').replace(/[\s\u200b]+/g, ' ').trim();
+const READ = 1_000;
+/**
+ * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
+ * `name` may give an element other words. In a server's HTML an empty text is a space of no width. With `room` it reads
+ * no more nodes and characters than that, and takes them from it.
+ */
+export function wordsIn(node: { readonly childNodes: ArrayLike<Node> }, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined, room = { more: Infinity }): string {
+  let words = '';
+  for (let index = 0; index < node.childNodes.length && room.more > 0; index += 1) {
+    const child = node.childNodes[index];
+    room.more -= 1;
+    if (child instanceof Text) {
+      words += child.data.slice(0, room.more);
+      room.more -= child.length;
+    } else if (child instanceof Element && !child.matches(`${left}, [hidden], input, select, textarea`)) {
+      const named = name?.(child)?.slice(0, room.more);
+      room.more -= named?.length ?? 0;
+      const inner = named ?? wordsIn(child, left, name, room);
+      words += child.matches(INLINE) ? inner : ` ${inner} `;
+    }
+  }
+  return words.replace(/[\s\u200b]+/g, ' ').trim();
+}
 /** What a view hides is the view's business. What an agent hides is still drawn, so a person sees it: only that is `inert` too. */
 const UNSEEN = '[aria-hidden=true]:not([inert])';
 export const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
 
-/** The words that stand on a control, or beside it as its label. */
+/** The words that stand on a control, or beside it as its label: the first of them, see `READ`. */
 function shownOn(control: Element, left?: string): string {
   const around = control.closest('label') ?? [...control.children].find(({ localName }) => localName === 'legend');
   const sources = control.matches(BUTTON) ? [control] : around ? [around] : (control as Partial<HTMLInputElement>).labels ?? [];
-  return Array.from(sources, source => wordsIn(source, left)).join(' ');
+  const room = { more: READ };
+  return Array.from(sources, source => wordsIn(source, left, undefined, room)).join(' ');
 }
 
-/** Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". */
+/** How much of the words on a control is read after its name, and how much of a text is looked at for that. */
+const SAID = 200;
+/**
+ * Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". To find the words
+ * takes long, and every row may ask. So of a longer name only the start counts, and of longer words on a control it is
+ * not known. Something is then read twice at worst.
+ */
 function says(told: string, shown: string): boolean {
-  const words = (text: string): string => ` ${Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '')), ({ segment, isWordLike }) => (isWordLike ? segment : '')).filter(Boolean).join(' ')} `;
-  return words(told).includes(words(shown));
+  if (told === shown) return true;
+  const words = (text: string): { isWhole: boolean; line: string } => {
+    const all = plain(text.slice(0, SAID + 1)).replace(/\p{Cf}/gu, '');
+    const isWhole = text.length <= SAID && all.length <= SAID;
+    const found = Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(all.slice(0, SAID)), ({ segment, isWordLike }) => (isWordLike ? segment : '')).filter(Boolean);
+    // It may be a part of a word.
+    if (!isWhole) found.pop();
+    return { isWhole, line: ` ${found.join(' ')} ` };
+  };
+  const needed = words(shown);
+  return needed.isWhole && words(told).line.includes(needed.line);
 }
 
 /** Keeps the settings of an instance on its element, and on its control. */
@@ -97,7 +150,7 @@ export function keepAccessible(view: View, instance: Held, context: Context, ele
 /** What writes the settings: `follow` for the effect that follows them, `recheck` when something in a button of the component's own markup has another name. */
 function settle(view: View, instance: Held, context: Context, element: Element): { follow(): void; recheck(button: Element): void } {
   // Made in no owner, because it ends with the instance and not when the effect runs again.
-  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => settingsOf(value, view.label, count))));
+  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => settingsOf(value, view.label, count, view.text))));
   const isServed = untrack(() => context.adopting());
   /** What the view had, where something else is written over it. */
   const over = new Map<Element, Map<string, { readonly before: string | null; readonly now: string | null }>>();
@@ -150,8 +203,8 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     const { label, description } = now;
     const isButton = on.matches(BUTTON);
     const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
-    const name = label ?? (had('aria-label') || wordsIn(on, undefined, nameOf));
-    const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, 200) : undefined;
+    const name = (label ?? (had('aria-label') || wordsIn(on, undefined, nameOf, { more: READ }))).slice(0, READ);
+    const words = shown !== '' && WORD.test(shown) && !says(name, shown) ? shown.slice(0, SAID) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
       const note = id && element.querySelector(`#${CSS.escape(id)}`);
@@ -218,27 +271,35 @@ function warnOfNoName(instance: Held, context: Context, element: Element): void 
   instance.releases.add(() => clearTimeout(timer));
 }
 
-/** The element that is named: the one that the view marks, else the component's own. */
+/**
+ * The element that is named: the one that the view marks, else the component's own. Only the component's own markup is
+ * looked through: a button may hold ten thousand fields, and stand in fifty other buttons that each ask.
+ */
 export function controlOf(element: Element): Element {
-  return [...element.querySelectorAll(`[${CONTROL}]`)].find(mark => mark.closest(`[${ID}]`) === element) ?? element;
+  const walk = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT, node => ((node as Element).hasAttribute(ID) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+  while (walk.nextNode()) if ((walk.currentNode as Element).hasAttribute(CONTROL)) return walk.currentNode as Element;
+  return element;
 }
 
 /** The content box, for an element that stands directly in it. */
 const boxOf = ({ parentElement }: Element): HTMLElement | undefined => (parentElement?.classList.contains(CONTENT) ? parentElement : undefined);
 
-/** The settings as the table takes them. An empty text is none, and so is the name that the application gave the frame: nothing in a surface can say that it is one. */
-export function settingsOf(value: unknown, frame: string, count: Count = () => {}): Settings {
+/**
+ * The settings as the table takes them. An empty text is none, and so is the name that the application gave the frame:
+ * nothing in a surface can say that it is one. `textOf` is `View.text`: every row may name itself by the same object.
+ */
+export function settingsOf(value: unknown, frame: string, count: Count = () => {}, textOf: (value: unknown) => string = toText): Settings {
   if (!isObject(value)) return {};
-  const text = (value: unknown): string | undefined => {
-    const text = toText(value).trim();
+  // Both are counted, as they came, before either is looked at: a row that finds no room for them does no work on them.
+  const [label = '', description = ''] = [value.label, value.description].map(value => {
+    const text = textOf(value);
     count(text.length);
-    return text || undefined;
-  };
+    return text;
+  });
   const { live, hidden } = value;
-  const label = text(value.label);
   return {
-    label: label !== undefined && fold(label) !== '' && fold(label) === fold(frame) ? undefined : label,
-    description: text(value.description),
+    label: isAlike(label, frame) ? undefined : label.trim() || undefined,
+    description: description.trim() || undefined,
     live: live === 'off' || live === 'polite' || live === 'assertive' ? live : undefined,
     hidden: toBoolean(hidden),
   };

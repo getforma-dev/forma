@@ -85,6 +85,17 @@ function draw(body: Body, options?: MountOptions) {
   return { ...set, surface, view, first, find: (selector: string) => set.host.querySelector<HTMLElement>(selector)!, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
 }
 
+/** The surface `s` drawn on a stage, with nothing counted: for a surface of many thousand nodes. */
+function show(body: Body, options?: MountOptions) {
+  const set = stage();
+  set.count.stop();
+  set.send(messages.create(body));
+  const surface = set.processor.surface('s');
+  if (surface === undefined) throw new Error(JSON.stringify(set.reports));
+  const view = mountSurface(surface, set.host, options);
+  return { ...set, surface, view, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
+}
+
 /**
  * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list, each
  * part that comes and goes and each bound text, and the key on each row. `keyOf` gives the key of a row that a
@@ -141,6 +152,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

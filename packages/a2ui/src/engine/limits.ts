@@ -10,13 +10,18 @@ export const MAX_LIST_INDEX = 10_000;
 export const MAX_COMPONENTS = 10_000;
 /** Nodes one surface draws, with every row of every template counted. */
 export const MAX_NODES = 10_000;
-/**
- * Components that one drawing of a surface holds, drawn or not, with every row. Twice as many as are drawn: while one
- * message replaces a whole surface, what leaves and what comes are both there.
- */
-export const MAX_HELD = 20_000;
-/** Characters of text in everything one surface draws: ten of the largest event. */
+/** Characters of text in everything one surface draws: ten of the largest event. An entry of a list, a failed check and each member of its result that the standard does not name count as one each. */
 export const MAX_TEXT = 10_000_000;
+/** Rows that the lists in the settings of one surface hold: the options of a choice, the rows of a table. As many as nodes, and counted apart from them. */
+export const MAX_ROWS = 10_000;
+/** Places in the data that one drawing of a surface listens to: ten for each node. One by a path of many parts, or a long one, counts as several. */
+export const MAX_SUBSCRIPTIONS = 100_000;
+/**
+ * Characters in a data path that is read while a surface is drawn, in the place of a row of a list, in the id of a
+ * component that is drawn, and in the start of a DOM id. A row repeats all of them. A character is one unit of a JavaScript string, so this is never
+ * less than the 1,024 bytes that `forma-a2ui` lets through.
+ */
+export const MAX_PATH = 1_024;
 /** Surfaces that are live at once. */
 export const MAX_SURFACES = 32;
 /** Levels of nested calls and arguments in an expression. */
@@ -29,6 +34,12 @@ export const MAX_EXPRESSION_PARTS = 1_000;
 export const MAX_EXPRESSION_OUTPUT = 100_000;
 /** Characters of the texts that the functions of one evaluation may be given, or make from an object: ten of the largest event. */
 export const MAX_EXPRESSION_INPUT = 10_000_000;
+/**
+ * JSON values that one evaluation looks at: each one that is resolved, brought to a type or judged as a rule, ten for a
+ * step of work on a pattern, and fifty for something that a function makes and keeps. Like the input, it is one for all that a drawing of a surface resolves in one turn.
+ * A surface of 10,000 components with ten settings each takes a tenth of it.
+ */
+export const MAX_VALUES = 1_000_000;
 /** Code points in the pattern and in the value that `regex` takes. */
 export const MAX_REGEX_PATTERN = 256;
 export const MAX_REGEX_VALUE = 4_096;

@@ -36,6 +36,19 @@ describe('the data model', () => {
     expect(model.get('/')).toEqual({ nested: { k: 1 }, written: { k: 1 } });
   });
 
+  it('has another version after each write that changed something, and the same after one that did not', () => {
+    const model = new DataModel({ list: [{ a: 1 }] });
+    const seen = [model.version];
+    // In place: the list is the same object, and only the version tells that its text is another one now.
+    const list = model.get('/list');
+    for (const [path, value] of [['/list/0/a', 2], ['/list/0/a', 2], ['/list/0/b', null], ['/list/0/a', null], ['/gone', undefined], ['/', { list: [] }]] as const) {
+      model.set(path, value);
+      seen.push(model.version);
+    }
+    expect(model.get('/list')).not.toBe(list);
+    expect(seen).toEqual([0, 1, 1, 1, 2, 2, 3]);
+  });
+
   it('treats a write of null as a deletion, and one that finds nothing as no write', () => {
     const model = new DataModel({ user: { name: 'Ada', token: 't' }, list: ['a', 'b', 'c'] });
     const told: string[] = [];

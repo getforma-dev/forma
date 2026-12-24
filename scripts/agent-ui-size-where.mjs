@@ -30,7 +30,7 @@ export const ROWS = [
   ['a2ui engine: check.ts, topology.ts, validation.ts, limits.ts, the message table and the checker', /^a2ui:(src\/engine\/(check|topology|validation|limits)\.ts|src\/generated\/schema\.ts|\.\.\/shared\/check\.ts)$/],
   ['a2ui engine: dynamic values, expressions, functions.ts, actions', /^a2ui:src\/engine\/(dynamic|expression|functions|action|coerce|address)\.ts$/],
   ['a2ui engine: reports, capabilities, metadata', /^a2ui:src\/engine\/(errors|capabilities|metadata)\.ts$/],
-  ['a2ui renderer: kernel, context with binding and checks, media, child lists, mount', /^a2ui:src\/renderer\/(kernel|context|dialog|media|tracked|children|element|mount)\.ts$/],
+  ['a2ui renderer: kernel, context with binding and checks, media, child lists, mount', /^a2ui:src\/renderer\/(kernel|context|bounds|dialog|media|tracked|children|element|mount)\.ts$/],
   ['a2ui renderer: compiled.ts, values.ts, gestures.ts with the editing rule, parts.ts', /^a2ui:src\/renderer\/(compiled|values|gestures|double-click|parts)\.ts$/],
   ['a2ui renderer: accessibility, focus, fallbacks, statuses, words', /^a2ui:src\/renderer\/(accessibility|announce|focus|fallbacks|messages|status)\.ts$/],
   ['a2ui basic: the tables and the catalog', /^a2ui:src\/(generated\/basic-|basic\/index\.ts$)/],

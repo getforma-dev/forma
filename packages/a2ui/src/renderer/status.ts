@@ -56,18 +56,19 @@ export function renderStatuses(statuses: () => readonly Status[], host: Element,
 }
 
 /**
- * Keeps one sentence at the end of the frame while something in the surface cannot be shown and nobody has said so.
+ * Keeps one sentence at the end of the frame while something in the surface cannot be shown and nobody has said so,
+ * or is left out because the surface holds as much as it may.
  * Outside the box that components are drawn in, so none of them can cover it, and none of its words are the agent's.
  */
 export function watchAbsent(view: View, frame: Element, messages?: Messages): void {
   let words: HTMLElement | undefined;
   let before: Key | undefined;
   view.told = () => {
-    const { absent } = view;
+    const { absent, bounds: { isShort } } = view;
     const all = [...absent];
-    // While a component may still arrive nothing is said. The root is the one without a parent.
-    const now = all.every(({ state }) => state === 'pending') ? undefined : all.some(({ parent }) => parent === undefined) ? 'failed' : 'incomplete';
-    if (absent.size === 0) {
+    // While a component may still arrive nothing is said. What found no room will not arrive by itself. The root is the one without a parent.
+    const now = !isShort && all.every(({ state }) => state === 'pending') ? undefined : all.some(({ parent }) => parent === undefined) ? 'failed' : 'incomplete';
+    if (absent.size === 0 && !isShort) {
       words?.remove();
       words = before = undefined;
       return;

@@ -100,7 +100,7 @@ test('rows with keys that leave let go of their data and their elements, also on
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(5);
 });
 
-test('rows with keys are cut like the others when a surface holds twenty thousand components, and come back when there is room', async ({ page }) => {
+test('rows with keys are cut like the others when a surface holds ten thousand components, and come back when there is room', async ({ page }) => {
   const draw = (extra: object): Promise<unknown> => page.evaluate(async root => {
     type Instances = ReturnType<ReturnType<typeof rig.draw>['view']['instances']>;
     const held = (instances: Instances): number => instances.reduce((sum, { positions }) => [...positions.values()].reduce((sum, position) => sum + held(position()), sum + 1), 0);
@@ -122,12 +122,14 @@ test('rows with keys are cut like the others when a surface holds twenty thousan
     set.view.dispose();
     return { steps, subscriptions: set.processor.activeSubscriptions() };
   }, list(extra));
-  const cut = 'RECURSION_LIMIT_EXCEEDED cell';
-  const both = [cut, 'RECURSION_LIMIT_EXCEEDED row'];
+  const both = ['RECURSION_LIMIT_EXCEEDED row', 'RECURSION_LIMIT_EXCEEDED cell'];
   const whole = 1 + 99 + 99 * 99;
-  // Of the ten thousand lists that are drawn one is the list around them, so of its ten thousand rows one is not.
+  // FORMA-565: there is one count. A cell that is never sent has a place like a row that is drawn, and 10,000 have one,
+  // where 20,000 were held and 10,000 of them drawn. So the second step was [20,000, 251] and the fourth [20,000, 10,000].
+  // In the second step the 99 rows that were there keep their cells, and 99 of those that come find a place. In the
+  // fourth one row of the ten thousand finds none, because the list around them has one.
   for (const extra of [HINT, {}]) expect(await draw(extra)).toEqual({ steps: [
-    [whole, 100, []], [20_000, 251, [cut]], [1, 1, [cut]], [20_000, 10_000, both], [whole, 100, both], [whole, 100, both],
+    [whole, 100, []], [10_000, 199, both], [1, 1, both], [10_000, 10_000, both], [whole, 100, both], [whole, 100, both],
   ], subscriptions: 0 });
 });
 
@@ -141,6 +143,8 @@ test('five thousand rows that each show all five thousand again are cut before e
     await null;
     return { isQuick: time < 4000, lists: set.findAll('.a2ui-list').length, codes: set.codes() };
   }, [list(HINT), { ...list(HINT), id: 'row', children: { path: '/rows', componentId: 'cell' } }] as const);
-  // It takes 0.2 s, and 9 s when each of them does.
-  expect(seen).toEqual({ isQuick: true, lists: 5001, codes: ['RECURSION_LIMIT_EXCEEDED cell'] });
+  // It takes 0.2 s, and 9 s when each of them does. FORMA-565: what stops them is the work of one drawing. A list spends
+  // a value for each key that it reads, so 200 lists read theirs and the others are left out and reported as `row`.
+  // It was a guard on a surface that held 20,000 components, which reported nothing.
+  expect(seen).toEqual({ isQuick: true, lists: 5001, codes: ['RECURSION_LIMIT_EXCEEDED cell', 'RECURSION_LIMIT_EXCEEDED row'] });
 });

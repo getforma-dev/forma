@@ -101,7 +101,8 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
       if (v !== undefined) return v.find(each => each === value);
       if (t === 'boolean') return toBoolean(value);
       if (t === 'string') {
-        const text = toText(value);
+        // Every row of a template may show the same object, and its text is made once for all of them.
+        const text = typeof value === 'object' ? context.text(value) : toText(value);
         count(text.length);
         // A table may hold a choice of words as a pattern.
         return (x?.test(text) ?? true) ? (mark === undefined ? text : context.media(text)) : undefined;
@@ -159,7 +160,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
     return {
       fit(value, reading) {
         const found = new Map<string, Raw>();
-        entries(value, reading, path).forEach((row, index) => {
+        entries(value, reading, path, true).forEach((row, index) => {
           const id = named === undefined ? String(index) : isObject(row) ? named[1].fit(own(row, named[0]), reading) as string | undefined : undefined;
           if (isObject(row) && id !== undefined && !found.has(id)) found.set(id, fitted(fields, row, reading));
           // A null stands where a row was taken away.
@@ -194,12 +195,19 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
 /** The view names the component by a member of its own. What it holds is no value for a view. */
 const childKind = (child: 'child' | 'children'): Kind => ({ child, fit: value => value, show: (now, { context }, way) => () => context[child](way, now) });
 
-const fitted = (fields: Fields, value: Raw, reading: Reading): Raw => Object.fromEntries(fields.map(([name, kind]) => [name, kind.fit(own(value, name), reading)]));
+function fitted(fields: Fields, value: Raw, reading: Reading): Raw {
+  // Each field is brought to its type, whether the entry has it or not.
+  reading.count(0, fields.length);
+  return Object.fromEntries(fields.map(([name, kind]) => [name, kind.fit(own(value, name), reading)]));
+}
 
-/** The entries of a list. Each counts as a character at least, because every row of a template may read the same long list of numbers. */
-function entries(value: unknown, reading: Reading, path: string): readonly unknown[] {
+/**
+ * The entries of a list. Each is looked at, and counts as a character at least, because every row of a template may read
+ * the same long list of numbers. Where each becomes a row of a list in the view, it counts as one of those too.
+ */
+function entries(value: unknown, reading: Reading, path: string, rows = false): readonly unknown[] {
   if (Array.isArray(value)) {
-    reading.count(value.length);
+    reading.count(value.length, value.length, rows ? value.length : 0);
     return value;
   }
   if (value !== null && value !== undefined) misfit(reading, path, () => 'a list');

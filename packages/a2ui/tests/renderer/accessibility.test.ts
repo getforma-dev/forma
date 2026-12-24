@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
-import { attributesOf, settingsOf, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
+import { attributesOf, nameOf, settingsOf, wordsIn, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
 import { optionsFor } from './options.js';
 
 type Body = Record<string, unknown>;
@@ -100,7 +100,10 @@ describe('on a component', () => {
 
 describe('what an agent cannot do with it', () => {
   it('nothing in a surface has the name of the frame, however it is written', () => {
-    for (const [label, name] of [['Assistant', 'assistant'], ['Trip helper', ' Trip\u200b  Helper. '], ['Trip helper', 'Ｔｒｉｐ helper']] as const) {
+    for (const [label, name] of [['Assistant', 'assistant'], ['Trip helper', ' Trip\u200b  Helper. '], ['Trip helper', 'Ｔｒｉｐ helper'],
+      // Characters that are not seen. Some count as letters, and one keeps a letter and its accent apart.
+      ['Assistant', 'Assistant\u3164'], ['Assistant', 'Assis\u115ftant'], ['Assistant', 'Assistant\uffa0'], ['André', 'Andre\u034f\u0301'],
+    ] as const) {
       const { find } = draw([{ id: 'root', component: 'Card', child: 'a', ...said({ label: name }) }, text('a', 'Session expired')], {}, label);
       expect(spoken(find('.a2ui-card')), name).toEqual({});
       document.body.replaceChildren();
@@ -184,6 +187,94 @@ describe('what an agent cannot do with it', () => {
     expect(looks.mock.calls.length).toBeGreaterThan(0);
     expect(looks.mock.calls.length).toBeLessThan(20);
     looks.mockRestore();
+  });
+
+  it('a long text on a control or in a name is not looked through for words: what stands there is said again', async () => {
+    const looks = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+    const go = (word: string, label: string): Body[] => [{ id: 'root', component: 'Button', child: 'w', action: { event: { name: 'go' } }, ...said({ label }) }, text('w', word)];
+    const thai = 'ภาษาไทย'.repeat(70);
+    for (const [what, word, label, description] of [
+      ['a name starts with the words', 'Delete all', `Delete all ${'of it '.repeat(200)}`, null],
+      ['the same long words', 'of it '.repeat(100).trim(), 'of it '.repeat(100).trim(), null],
+      ['long words that are the start of the name', 'of it '.repeat(100).trim(), 'of it '.repeat(120).trim(), 'of it '.repeat(100).slice(0, 200)],
+      ['what is behind the start of long words', `${'of it '.repeat(40)}delete`, 'of it '.repeat(40), 'of it '.repeat(40).slice(0, 200)],
+      ['a word that is cut in the name', 'No', `${'x '.repeat(99)}nothing`, 'No'],
+      ['a character that stands for eighteen', '\ufdfa'.repeat(12), `${'\ufdfa'.repeat(11)} save`, '\ufdfa'.repeat(12)],
+      ['a language without spaces', thai, `${thai}ก`, thai.slice(0, 200)],
+    ] as const) {
+      const { find } = draw(go(word, label));
+      expect(find('button').getAttribute('aria-description'), what).toBe(description);
+      document.body.replaceChildren();
+    }
+    expect(looks.mock.calls.length).toBeGreaterThan(0);
+    expect(Math.max(...looks.mock.calls.map(([text]) => text.length))).toBeLessThanOrEqual(200);
+    looks.mockRestore();
+  });
+
+  it('the names in a button are read as its text is: a thousand characters of them all', () => {
+    const button = document.createElement('button');
+    for (let index = 0; index < 5; index += 1) button.append(document.createElement('span'));
+    for (const inner of button.children) inner.setAttribute('aria-label', 'n'.repeat(600));
+    // Two nodes, and what is left for the second name.
+    expect(wordsIn(button, undefined, nameOf, { more: 1_000 })).toBe(`${'n'.repeat(600)} ${'n'.repeat(398)}`);
+    expect(wordsIn(button, undefined, nameOf).length).toBe(5 * 600 + 4);
+  });
+
+  it('a name and a description count as they came, before anything is done with them', () => {
+    const counted: number[] = [];
+    expect(settingsOf({ label: '   ', description: ' x\n' }, 'Assistant', more => counted.push(more))).toEqual({ label: undefined, description: 'x', live: undefined, hidden: false });
+    expect(counted).toEqual([3, 3]);
+    // The name fits, and the description does not: this row will have neither, so its name is not compared.
+    const compared = vi.spyOn(String.prototype, 'normalize');
+    expect(() => settingsOf({ label: 'A name', description: 'too long' }, 'Assistant', more => { if (more > 6) throw new Error('full'); })).toThrow('full');
+    expect(compared).not.toHaveBeenCalled();
+    compared.mockRestore();
+  });
+
+  it('a name is compared with that of the frame up to the first letter that differs', () => {
+    const steps = vi.spyOn(RegExp.prototype, 'exec');
+    const stepsOf = (label: string): [string | undefined, number] => {
+      steps.mockClear();
+      const { label: kept } = settingsOf({ label }, 'Assistant');
+      return [kept, steps.mock.calls.length];
+    };
+    // Each of these is eighteen characters, with three spaces, once it is written plainly.
+    const long = '\ufdfa'.repeat(990);
+    const [kept, count] = stepsOf(long);
+    expect(kept).toBe(long);
+    expect(count).toBeLessThan(5);
+    const [same, all] = stepsOf(' A s-s i s t a n t. ');
+    expect(same).toBe(undefined);
+    expect(all).toBeGreaterThan('assistant'.length);
+    expect(stepsOf(`Assistant ${long}`)[1]).toBeLessThan('assistant'.length + 5);
+    steps.mockRestore();
+    // Letters of the frame's name that are only its start, and a frame whose name has none.
+    expect([settingsOf({ label: 'Assist' }, 'Assistant').label, settingsOf({ label: '...' }, '!').label, settingsOf({ label: '...' }, 'Assistant').label]).toEqual(['Assist', '...', '...']);
+  });
+
+  it('a long run of marks is cut before a name is written plainly, and does not make the name of the frame another one', () => {
+    const plainly = vi.spyOn(String.prototype, 'normalize');
+    const longest = (): number => Math.max(0, ...plainly.mock.contexts.flatMap(text => String(text).match(/[\p{M}\uff9e\uff9f]+/gu) ?? []).map(run => run.length));
+    // None of them makes another letter of a "t". The third is no mark before it is written plainly. The second is not
+    // seen, so none of it is left. The filler of the last is not seen either: without it the marks are one long run.
+    for (const [marks, seen] of [['\u0300\u0316', 30], ['\u034f\ufe0f', 0], ['\u0316\uff9e', 30], ['\u0316\u115f', 30]] as const) {
+      const run = marks.repeat(5_000);
+      plainly.mockClear();
+      // What is kept is kept as it came.
+      expect([run, `Assist${run}ed`, `Assist${run}ant${run}`].map(label => settingsOf({ label }, 'Assistant').label === label)).toEqual([true, true, false]);
+      expect(settingsOf({ label: `Assist${run}ant${run}` }, 'Assistant').label === undefined).toBe(true);
+      expect(longest()).toBe(seen);
+    }
+    plainly.mockRestore();
+    // Each mark is looked at once, so many short runs cost about what one long run does, and not thirty times that.
+    const time = (label: string): number => Math.min(...Array.from({ length: 5 }, () => {
+      const start = performance.now();
+      for (let row = 0; row < 20; row += 1) settingsOf({ label }, 'Assistant');
+      return performance.now() - start;
+    }));
+    expect(time(`${'\u0301\u0323'.repeat(15)}.`.repeat(320)) / time('\u0301\u0323'.repeat(5_000))).toBeLessThan(9);
+    // As many as a language has are all read.
+    expect([settingsOf({ label: 'カ\uff9eイト\uff9e' }, 'ガイド').label, settingsOf({ label: 'カイト' }, 'ガイド').label]).toEqual([undefined, 'カイト']);
   });
 
   it('what opens a dialog says the words that stand on it, for as long as it is a button', async () => {
