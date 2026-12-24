@@ -220,6 +220,111 @@ test('Escape closes one dialog: of two surfaces the one a person is in, and none
   })).toEqual([true, false]);
 });
 
+test('Escape closes it after a click on the label or on the dimmed surface, whatever around it takes the focus', async ({ page }) => {
+  await draw(page);
+  const [label, dimmed] = [page.locator('.a2ui-surface-label'), page.locator('.a2ui-surface-content')];
+  const steps = async (takes: string): Promise<void> => {
+    for (const [where, at] of [['label', label], ['surface', dimmed]] as const) {
+      await openByMouse(page);
+      await expect(dialogs(page)).toBeFocused();
+      // The dialog has a size of its own, so the corner at the far end is what is under it.
+      const { width, height } = (await at.boundingBox())!;
+      await at.click({ position: { x: width - 2, y: height - 2 } });
+      expect(await focused(page), `${where}, ${takes}`).toBe(takes);
+      await page.keyboard.press('Escape');
+      await expect(dialogs(page), `${where}, ${takes}`).toHaveCount(0);
+      await expect.poll(() => focused(page)).toBe('Open details');
+    }
+  };
+  await steps('<body>');
+  // The surface itself gets the focus when an open dialog is taken away, and only then.
+  await openByMouse(page);
+  await send(page, column('root', 'before', 'after'));
+  await expect(page.locator('.a2ui-surface')).toBeFocused();
+  await send(page, column('root', 'before', 'modal', 'after'));
+  await openByMouse(page);
+  await expect(page.locator('.a2ui-surface')).not.toHaveAttribute('tabindex');
+  await page.keyboard.press('Escape');
+  await steps('<body>');
+  // Where a skip link leads.
+  await page.evaluate(() => { document.querySelector('main')!.tabIndex = -1; });
+  await steps('<main>');
+});
+
+test('Escape in a field of the page is the page\'s, also in the shadow root that the surface is in', async ({ page }) => {
+  // A panel of the page: the surface is in its slot, or in its shadow root beside the page's own field.
+  await page.evaluate(() => {
+    const catalogId = rig.controls.id;
+    const components = [{ id: 'root', component: 'Modal', trigger: 'open', content: 'text' }, { id: 'open', component: 'Button', child: 'text', action: { event: { name: 'open' } } }, { id: 'text', component: 'Text', text: 'Open' }];
+    const { host, processor, send } = rig.stage();
+    host.tabIndex = -1;
+    const panels = ['slot', 'beside'].map(where => {
+      send(rig.messages.create({ catalogId, components }, where));
+      const panel = host.appendChild(document.createElement('div'));
+      const inside = panel.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+      const [field, slot] = [document.createElement('input'), document.createElement('slot')];
+      inside.append(field, slot);
+      const around = where === 'slot' ? slot : inside;
+      if (where === 'slot') inside.tabIndex = -1;
+      const { element } = rig.mountSurface(processor.surface(where)!, where === 'slot' ? panel : around);
+      const root = element.getRootNode() as Document | ShadowRoot;
+      return { open: () => element.querySelector<HTMLElement>('[data-a2ui-id=open]')!.click(), field: () => field.focus(), inside: () => inside.focus(), page: () => host.focus(), dialog: () => element.querySelector('dialog')?.focus(), count: () => root.querySelectorAll('dialog').length };
+    });
+    Object.assign(globalThis, { panels });
+  });
+  type Step = 'open' | 'field' | 'inside' | 'page' | 'dialog' | 'count';
+  const step = (panel: number, name: Step): Promise<unknown> => page.evaluate(([panel, name]) => (globalThis as unknown as { panels: Record<Step, () => unknown>[] }).panels[panel]![name](), [panel, name] as const);
+  for (const panel of [0, 1]) {
+    await step(panel, 'open');
+    expect(await step(panel, 'count')).toBe(1);
+    await step(panel, 'field');
+    await page.keyboard.press('Escape');
+    // Longer than the event that would have closed it.
+    await page.evaluate(() => new Promise(done => setTimeout(done, 50)));
+    expect(await step(panel, 'count'), `field of panel ${panel}`).toBe(1);
+    // What is only around the surface does not take the key away, wherever it is. The second one's div cannot take the focus.
+    for (const around of ['inside', 'page'] as const) {
+      await step(panel, 'dialog');
+      await step(panel, around);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => step(panel, 'count'), { message: `${around} of panel ${panel}` }).toBe(0);
+      await step(panel, 'open');
+    }
+    await page.keyboard.press('Escape');
+    await expect.poll(() => step(panel, 'count')).toBe(0);
+  }
+});
+
+test('a dialog ends with an element around it that leaves, and stays open when that only moves', async ({ page }) => {
+  await page.evaluate(() => {
+    globalThis.stage = rig.draw({ components: [{ id: 'root', component: 'Column', children: ['drawer', 'text'] }, { id: 'drawer', component: 'Drawer', text: 'here' }, { id: 'text', component: 'Text', text: 'text' }] });
+  });
+  await openByMouse(page, 'Open drawer');
+  await expect(page.getByRole('dialog', { name: 'Drawer' })).toBeFocused();
+  await send(page, column('root', 'text', 'drawer'));
+  await expect(dialogs(page)).toHaveCount(1);
+  await send(page, { id: 'drawer', component: 'Drawer', text: 'gone' });
+  await expect(page.locator('dialog, .a2ui-surface-layer, [inert]')).toHaveCount(0);
+  await expect(page.locator('.a2ui-surface')).toBeFocused();
+});
+
+test('a dialog that grows while it is open stays in its surface, and what is below on the page stays free', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await draw(page, [column('root', 'modal'), modal('modal', 'open', 'body'), ...button('open', 'Open'), column('body', 'line'), text('line', 'short')]);
+  await openByMouse(page, 'Open');
+  const look = (): Promise<unknown> => page.evaluate(() => {
+    const [box, dialog] = ['.a2ui-surface-content', 'dialog'].map(each => globalThis.stage.find(each).getBoundingClientRect()) as [DOMRect, DOMRect];
+    const below = [...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Below')!;
+    const { left, top } = below.getBoundingClientRect();
+    return { inside: dialog.bottom <= box.bottom + 1, below: document.elementFromPoint(left + 2, top + 2) === below, tall: dialog.height > 200 };
+  });
+  await expect.poll(look).toEqual({ inside: true, below: true, tall: false });
+  // What was measured for the opening is over by then, so that only the growth itself can be what is noticed.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await send(page, text('line', 'Enter your password. '.repeat(30)));
+  await expect.poll(look).toEqual({ inside: true, below: true, tall: true });
+});
+
 test('forty dialogs in one another cost no more than their number, and each one closes', async ({ page }) => {
   const depth = 40;
   await draw(page, [modal('root', 'open0', 'modal1'), ...Array.from({ length: depth }, (_, n) => [...button(`open${n}`, `Open ${n}.`), modal(`modal${n + 1}`, `open${n + 1}`, n + 2 > depth ? 'end' : `modal${n + 2}`)]).flat(), ...button(`open${depth}`, 'Last'), text('end', 'end')]);
@@ -286,43 +391,62 @@ test('a surface that is deleted while a dialog in a dialog is open leaves nothin
   }).toBe(0);
 });
 
-/** The first and the last thing that Tab reaches inside, whatever it is. */
 test('Tab goes round where the ends are a group of radio buttons, a closed part or a player with controls of its own', async ({ page }) => {
   await draw(page);
   await openByMouse(page);
-  await page.evaluate(() => {
-    // An application's own components may have any of these.
-    const end = document.createElement('fieldset');
-    for (const value of ['one', 'two', 'three']) end.append(Object.assign(document.createElement('input'), { type: 'radio', name: 'end', value, checked: value === 'two' }));
-    end.append(Object.assign(document.createElement('button'), { disabled: true }), Object.assign(document.createElement('button'), { hidden: true }));
-    document.querySelector('.a2ui-modal-content')!.append(end);
-  });
-  const value = (): Promise<unknown> => page.evaluate(() => (document.activeElement as HTMLInputElement).value || document.activeElement!.textContent);
-  await page.keyboard.press('Shift+Tab');
-  expect(await value()).toBe('two');
-  await page.keyboard.press('Tab');
-  expect(await value()).toBe('Close');
-  await page.keyboard.press('Shift+Tab');
-  expect(await value()).toBe('two');
+  // An application's own components may have any of these.
+  const end = (kind: 'radios' | 'details' | 'audio'): Promise<void> => page.evaluate(kind => {
+    const make = (name: string, set: object): HTMLElement => Object.assign(document.createElement(name), set);
+    const part = make(kind === 'radios' ? 'fieldset' : kind, { id: 'end' });
+    if (kind === 'radios') for (const value of ['one', 'two', 'three']) part.append(make('input', { type: 'radio', name: 'end', value, checked: value === 'two' }));
+    if (kind === 'details') part.append(make('summary', { textContent: 'More' }), make('button', { textContent: 'in the closed part' }));
+    if (part instanceof HTMLAudioElement) part.controls = true;
+    document.querySelector('#end')?.remove();
+    document.querySelector('.a2ui-modal-content')!.append(part, ...(kind === 'radios' ? [make('button', { disabled: true }), make('button', { hidden: true })] : []));
+  }, kind);
+  const value = (): Promise<unknown> => page.evaluate(() => (document.activeElement as HTMLInputElement).value || document.activeElement!.textContent || document.activeElement!.localName);
+  for (const [kind, last] of [['radios', 'two'], ['details', 'More'], ['audio', 'audio']] as const) {
+    await end(kind);
+    await page.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await value(), kind).toBe(last);
+    // A player may have several controls, and the page sees one element.
+    await expect(async () => {
+      await page.keyboard.press('Tab');
+      expect(await value(), kind).not.toBe(last);
+    }).toPass({ intervals: [0] });
+    expect(await value(), kind).toBe('Close');
+    await page.keyboard.press('Shift+Tab');
+    expect(await value(), kind).toBe(last);
+  }
 });
 
 test('the label stays in sight and uncovered, whatever the size of the window, the zoom and the dialog', async ({ page }) => {
   const long = Array.from({ length: 60 }, (_, n) => text(`line${n}`, `Your session has expired. Enter your password. ${n}`));
   const components = (above: number): Body[] => [column('root', ...long.slice(0, above).map(({ id }) => `above_${String(id)}`), 'modal'), ...long.map(({ id }) => ({ ...field(`above_${String(id)}`, 'x') })), modal('modal', 'open', 'body'), ...button('open', 'Sign in again')];
-  for (const { above = 60, lines, size, label } of [
+  for (const { above = 60, lines, size, label, header = 0 } of [
     // A surface that is nothing but the button.
     { above: 0, lines: 1, size: [1280, 720], label: 'Assistant' }, { above: 0, lines: 60, size: [640, 400], label: 'Assistant' },
     { lines: 1, size: [1280, 720], label: 'Assistant' }, { lines: 60, size: [1280, 720], label: 'Assistant' }, 
     // What a window of 1280 by 720 is at a zoom of 400 %.
     { lines: 60, size: [320, 180], label: 'The assistant of Example Company' },
     { lines: 60, size: [320, 256], label: 'The assistant of Example Company, which can be wrong' }, { lines: 1, size: [200, 100], label: 'Assistant' },
-  ] as { above?: number; lines: number; size: [number, number]; label: string }[]) {
+    // A page with a header that stays at the top of the window, and says so.
+    { lines: 60, size: [800, 500], label: 'Assistant', header: 64 }, { above: 0, lines: 1, size: [640, 400], label: 'Assistant', header: 64 },
+  ] as { above?: number; lines: number; size: [number, number]; label: string; header?: number }[]) {
     await page.setViewportSize({ width: size[0], height: size[1] });
-    await page.evaluate(() => document.body.replaceChildren());
+    await page.evaluate(header => {
+      document.body.replaceChildren();
+      document.documentElement.style.setProperty('--a2ui-top', header ? `${header}px` : null);
+      const bar = document.createElement('header');
+      bar.append('Example Bank');
+      Object.assign(bar.style, { position: 'sticky', top: '0', height: `${header}px`, zIndex: '10', background: 'Canvas' });
+      if (header) document.body.append(bar);
+    }, header);
     await draw(page, [...components(above), column('body', 'last', ...long.slice(0, lines).map(({ id }) => String(id))), field('last'), ...long], label);
     await openByMouse(page, 'Sign in again');
-    const where = JSON.stringify({ above, lines, size });
-    const look = (): Promise<Record<string, unknown>> => page.evaluate(() => {
+    const where = JSON.stringify({ above, lines, size, header });
+    const look = (): Promise<Record<string, unknown>> => page.evaluate(header => {
       const [label, box, dialog] = ['.a2ui-surface-label', '.a2ui-surface-content', 'dialog'].map(each => globalThis.stage.find(each)) as [HTMLElement, HTMLElement, HTMLElement];
       const [name, around, own] = [label, box, dialog].map(each => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
       // Every corner of it is seen, and the middle.
@@ -330,10 +454,10 @@ test('the label stays in sight and uncovered, whatever the size of the window, t
       return {
         label: points.map(([x, y]) => document.elementFromPoint(x, y) === label),
         inside: own.top >= around.top - 1 && own.bottom <= around.bottom + 1 && own.left >= around.left - 1 && own.right <= around.right + 1,
-        fits: own.height <= Math.max(innerHeight / 2, innerHeight - name.height) + 1,
+        fits: own.height <= Math.max(innerHeight / 2, innerHeight - header - name.height) + 1,
         opaque: getComputedStyle(label).backgroundColor !== 'rgba(0, 0, 0, 0)',
       };
-    });
+    }, header);
     const well = { label: [true, true, true, true, true], inside: true, fits: true, opaque: true };
     expect(await look(), where).toEqual(well);
     // The close button is there and is not behind the label.
@@ -342,6 +466,13 @@ test('the label stays in sight and uncovered, whatever the size of the window, t
       await page.keyboard.press(key);
       expect(await look(), `${where} ${key}`).toEqual(well);
     }
+    // With the top of the surface at the top of the window, the dialog begins where the label ends.
+    expect(await page.evaluate(() => {
+      globalThis.stage.find('.a2ui-surface').scrollIntoView();
+      const [name, own] = ['.a2ui-surface-label', 'dialog'].map(each => globalThis.stage.find(each).getBoundingClientRect()) as [DOMRect, DOMRect];
+      return own.top >= name.bottom - 1;
+    }), where).toBe(true);
+    expect(await look(), `${where}, at the top`).toEqual(well);
     await page.evaluate(() => scrollTo(0, 0));
     await page.setViewportSize({ width: Math.max(180, size[0] / 2), height: size[1] });
     await page.getByRole('button', { name: 'Close' }).focus();
@@ -385,6 +516,12 @@ test('a trigger that is no button is one for the keyboard, for as long as it is 
   expect(await page.evaluate(() => globalThis.stage.findAll('[tabindex], button').length)).toBe(1);
   await send(page, text('open', 'Read more'));
   await expect(trigger).toHaveAttribute('tabindex', '0');
+  // And while it has not arrived there is nothing to press.
+  await send(page, modal('root', 'later', 'body'));
+  await expect(page.locator('.a2ui-modal-trigger')).not.toHaveAttribute('role');
+  await expect(page.locator('.a2ui-modal-trigger')).not.toHaveAttribute('tabindex');
+  await send(page, text('later', 'Read on'));
+  await expect(page.getByRole('button', { name: 'Read on' })).toHaveAttribute('tabindex', '0');
 });
 
 test('a page that took over what a server drew opens it, closes it and opens it again', async ({ page }) => {

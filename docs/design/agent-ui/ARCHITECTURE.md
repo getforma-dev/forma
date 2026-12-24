@@ -1253,7 +1253,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
-| Layout set | 4 of its 6 | 3,100. Built: 2,370. Tabs 415, Modal 244, `openDialog` 966, a trigger that is no button 151, the key hint 539, the four boxes 50 |
+| Layout set | 4 of its 6 | 3,100. Built: 2,520. Tabs 415, Modal 244, `openDialog` 1,105, a trigger that is no button 161, the key hint 539, the four boxes 50 |
 | Choice inputs | 1 of its 4 | 2,200 |
 | Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |

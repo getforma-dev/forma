@@ -10,6 +10,8 @@ import type { Held } from './kernel.js';
 export const CONTENT = 'a2ui-surface-content';
 /** The class of the box around an open dialog. Each stands at the end of the content box, the one opened last at the very end. */
 export const LAYER = 'a2ui-surface-layer';
+/** How much of the top of the window the page covers itself, with a header that stays there. Only the application knows. */
+const TOP = 'var(--a2ui-top, 0px)';
 
 export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   const owner = dialog.parentElement;
@@ -31,12 +33,12 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   dialog.open = true;
   box.append(layer);
 
-  /** Whether the focus is in the dialog, or was when what had it left the page. */
+  /** Whether the focus is in the dialog, or was before it went to nothing or to something around the dialog. */
   let inside = false;
   const over = new AbortController();
   const { signal } = over;
   const sizes = new ResizeObserver(() => arrange(box));
-  const left = new MutationObserver(() => { if (place.parentNode !== owner) end(); });
+  const left = new MutationObserver(() => { if (!box.contains(place)) end(); });
 
   const end = (): void => {
     if (signal.aborted) return;
@@ -53,18 +55,24 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
     // When the message that took the dialog away is done: a page may answer the focus with another one.
     queueMicrotask(() => {
       const { activeElement: now } = root;
-      if (!inside || (now !== null && now !== document.body)) return;
+      if (!inside || (now !== null && !around(box).includes(now))) return;
       if (owner.contains(before) && focusOn(before)) return;
       if (focusAmong(owner)) return;
       const next = box.querySelector<HTMLElement>(`:scope > .${LAYER}:last-child > dialog`) ?? box.parentElement;
       if (next === null) return;
-      next.tabIndex = -1;
+      if (!next.hasAttribute('tabindex')) {
+        // Only for now: with it, each later click on the surface would give the surface the focus.
+        next.tabIndex = -1;
+        next.addEventListener('blur', () => next.removeAttribute('tabindex'), { once: true });
+      }
       next.focus();
     });
   };
 
-  // The page hears of each focus first. It does not say where it is when the surface is in a closed shadow root.
-  document.addEventListener('focusin', () => { inside = false; }, { signal, capture: true });
+  // The page hears of each focus first, but not of one that moves within a shadow root. A click on the label, or on what is
+  // inert, gives the focus to whatever around it takes one, such as a <main> that a skip link leads to.
+  const move = ({ target }: Event): void => { if (!around(dialog).includes(target as Node)) inside = false; };
+  for (const each of around(dialog)) if (each.parentNode === null) each.addEventListener('focusin', move, { signal, capture: true });
   dialog.addEventListener('focusin', () => { inside = true; }, { signal });
   const press = (event: Event): void => {
     const { key, isComposing, defaultPrevented } = event as KeyboardEvent;
@@ -76,7 +84,8 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   // The page's own is for when what had the focus has left, and nothing has it.
   for (const target of [dialog, document]) target.addEventListener('keydown', press, { signal });
   dialog.addEventListener('close', end, { signal });
-  left.observe(owner, { childList: true });
+  // An element around the dialog may leave. One that only moves is back when this is heard.
+  left.observe(box, { childList: true, subtree: true });
   instance.releases.push(end);
   arrange(box);
   sizes.observe(dialog);
@@ -94,13 +103,19 @@ function arrange(box: HTMLElement): void {
 
   const label = box.previousElementSibling as HTMLElement | null;
   if (label !== null) {
-    Object.assign(label.style, isOpen ? { position: 'sticky', top: '0', zIndex: '1' } : { position: '', top: '', zIndex: '', color: '', backgroundColor: '' });
+    Object.assign(label.style, isOpen ? { position: 'sticky', top: TOP, zIndex: '1' } : { position: '', top: '', zIndex: '', color: '', backgroundColor: '' });
     // The dialog passes behind it.
     if (isOpen && getComputedStyle(label).backgroundColor === 'rgba(0, 0, 0, 0)') Object.assign(label.style, { color: 'CanvasText', backgroundColor: 'Canvas' });
   }
   const above = label?.offsetHeight ?? 0;
-  for (const { style } of dialogs) Object.assign(style, { top: `${above}px`, maxHeight: `max(50dvh, 100dvh - ${above}px)` });
+  for (const { style } of dialogs) Object.assign(style, { top: `calc(${TOP} + ${above}px)`, maxHeight: `max(50dvh, 100dvh - ${TOP} - ${above}px)` });
   box.style.minHeight = isOpen ? `${Math.max(...dialogs.map(({ offsetHeight }) => offsetHeight))}px` : '';
+}
+
+/** Everything around a node as it is drawn, out of each shadow root and up to the page. */
+function around(node: Node): Node[] {
+  const next = (node as Element).assignedSlot ?? node.parentNode ?? (node as Partial<ShadowRoot>).host;
+  return next ? [next, ...around(next)] : [];
 }
 
 /** Where the Tab key arrives when it leaves the dialog, or comes to it from the page around the surface. It passes the focus on. */
