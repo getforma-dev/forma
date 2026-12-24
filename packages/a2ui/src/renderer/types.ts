@@ -110,7 +110,7 @@ export interface RenderContext {
    * goes into an attribute only through here.
    */
   media(address: unknown): string | undefined;
-  /** The application's words, for `wordsFor`. A component writes none of its own that a person cannot have in their language. */
+  /** The words that the application gave in place of the package's own: `MountOptions.messages`. */
   readonly messages: Messages | undefined;
   /** An id for an element of this instance. No other instance on the page gets the same one. */
   domId(part?: string): string;

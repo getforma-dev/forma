@@ -113,6 +113,9 @@ Before a surface is painted, and when one fails, the middleware sends a snapshot
 - Any state replaces a painted surface. `failed` can arrive after a valid paint and wins (`mw/src/index.ts:1188`).
 - Content with neither operations nor a known status draws nothing and gives a development warning (F).
 - If the run ends while an activity still says `building` or `retrying`, the page treats it as `failed` (F). A cut stream never delivers the final state.
+- The same goes for an activity whose surface the engine refused, when the run ends without one (F). There is no frame then in which anybody could say that it is missing.
+- A surface that is there with a part missing has no status. However the run ended, its own frame says so ([ARCHITECTURE.md](ARCHITECTURE.md) D31) (F).
+- No state says that all is well (F).
 - Our own server does not send these states: it validates before it sends (F).
 
 Three more objects have a `status` but sit in tool results: `rendered` (`mw/src/index.ts:1379`), `failed` with code `a2ui_render_failed` (`mw/src/index.ts:1382`) and `cancelled` with code `a2ui_unanswered_call` (`mw/src/index.ts:1515`). They are for the model. The page does not read them.

@@ -251,6 +251,35 @@ describe('a status', () => {
     expect(seen).toHaveLength(5);
   });
 
+  it('is failed after a run whose surface the page refused, until there is one', async () => {
+    const { run, bridge, processor } = page();
+    const bad = create('s', { components: [{ id: 'root', component: 'Nope' }] });
+    const failed = [{ messageId: 'a', status: 'failed' }];
+    await run([snapshot([bad]), { type: 'STATE_SNAPSHOT', snapshot: {} }]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], failed]);
+    await run([append([surface('Well')])]);
+    expect([processor.surfaceIds(), bridge.statuses()]).toEqual([['s'], []]);
+    // One that is mended in the same run was never lost.
+    const mended = page();
+    const seen: number[] = [];
+    mended.client.store.subscribe(() => seen.push(mended.bridge.statuses().length));
+    await mended.run([snapshot([bad]), append([surface('Well')])]);
+    expect([Math.max(...seen), mended.bridge.statuses()]).toEqual([0, []]);
+    // A surface that is there with a part refused has a frame, and one that was to go has nothing to show.
+    await run([snapshot([surface('One', 'one'), components([{ id: 'root', component: 'Nope' }], 'one')], 'b'), snapshot([create('s', { components: 7 }), remove('s')], 'a')]);
+    expect(bridge.statuses()).toEqual([]);
+  });
+
+  it('is not the word for a surface of which a part is missing: that is marked, however the run ends', async () => {
+    for (const end of [{ type: 'RUN_FINISHED' }, CANCELLED, { type: 'RUN_ERROR', message: 'x' }, null]) {
+      const { run, bridge, processor, errors } = page();
+      await run({ events: [snapshot([create('s', { components: [{ id: 'root', component: 'Card', child: 'late' }] })])], end });
+      expect([processor.surface('s')!.isUnresolved('late'), bridge.statuses()]).toEqual([true, []]);
+      // The agent hears of it only when it came to its end.
+      expect(errors()).toEqual(end?.type === 'RUN_FINISHED' && !('outcome' in end) ? [['INTEGRITY_ERROR', 's']] : []);
+    }
+  });
+
   it('that nobody knows, or content that is no list, draws nothing and warns the developer', async () => {
     for (const content of [{ status: 'pondering' }, {}, { a2ui_operations: { 0: surface('x') } }, { messages: [surface('x')] }, { a2ui_operations: JSON.stringify([surface('x')]) }]) {
       const { run, bridge, processor, reports } = page();

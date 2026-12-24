@@ -61,6 +61,29 @@ const path: IconDerive['path'] = ({ name = '', svgPath }) => svgPath ?? paths[na
 const catalog = createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path } } } });
 ```
 
+## While a surface arrives
+
+A component that has not arrived takes no space, and appears in its place without touching what is there. What is still
+missing when the run ends, or cannot be drawn at all, is said in one sentence below the surface. Why goes to `onReport`.
+
+```ts
+import { renderStatuses, renderSurfaces } from '@getforma/a2ui';
+
+renderSurfaces(processor, main, {
+  fallbacks: { error: ({ componentId }) => myNote(componentId) },   // in its place, instead of the sentence. Null shows nothing
+  messages: { lang: 'de', close: 'Schließen', incomplete: 'Ein Teil fehlt.', icons: { shoppingCart: 'Warenkorb' } },
+});
+renderStatuses(bridge.statuses, main);   // one sentence while surfaces are being made, or when one failed
+```
+
+| | |
+|---|---|
+| The end of a run | The bridge knows it. Without the bridge call `processor.complete()`, or `processor.settle()` when the run broke off, or nobody can say that something is missing |
+| `fallbacks` | `pending` for what may still come, `error` for the rest. Each gives one element or null. One that throws is reported, and the page stands |
+| `messages` | Every word that the package says by itself. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
+| Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
+| One line for the last question | `statuses()` also holds what failed earlier in the conversation. Filter it by `messageId` to leave that out |
+
 ## Carry it on AG-UI
 
 `createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a
@@ -104,7 +127,7 @@ await run(); // the first paint
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
-| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. The words are yours |
+| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
 

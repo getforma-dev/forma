@@ -1,0 +1,74 @@
+// @vitest-environment node
+// One table for everything that the package itself says to a person (src/renderer/messages.ts), and nothing beside it.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import ts from 'typescript';
+import { expect, it } from 'vitest';
+import { iconWords, wordsFor } from '../../src/renderer/messages.js';
+
+const SOURCE = resolve(import.meta.dirname, '../../src');
+/** What reads a text out or shows it. A single word in one of these is enough. */
+const SAYS = /^(?:textContent|innerText|title|alt|placeholder|aria-label|aria-description|aria-roledescription|aria-valuetext)$/;
+/** Two words, or one that starts like a sentence. */
+const READS_LIKE_WORDS = /\p{L}{2,}[ ,.!?:]+\p{L}|^\p{Lu}\p{Ll}{2,}[.!?…]*$/u;
+const KEYS = new Set(['Enter', 'Escape', 'Home', 'End', 'Arrow']);
+/** For the browser, or for the build. */
+const NOT_SAID = new Set(['a2ui:failed:', 'noopener,noreferrer', 'Canvas', 'audio, video', 'a, audio, button, input, label, select, textarea, video', 'dialog, [tabindex], [contenteditable]']);
+
+/** The texts in a file that a person could be shown. What is thrown or reported is for the developer and the agent. */
+function said(code: string, name = 'view.tsx'): string[] {
+  const found: string[] = [];
+  const file = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true, name.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const visit = (node: ts.Node, isShown: boolean): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
+    if (ts.isNewExpression(node) && /Error$/.test(node.expression.getText())) return;
+    if (ts.isCallExpression(node)) {
+      const called = node.expression.getText().split('.').at(-1);
+      if (called === 'report' || called === 'misfit') return;
+      const [first, ...rest] = node.arguments;
+      if (called === 'setAttribute' && first !== undefined && ts.isStringLiteral(first)) return rest.forEach(each => visit(each, SAYS.test(first.text)));
+    }
+    if (ts.isJsxText(node)) { if (/\p{L}/u.test(node.text)) found.push(node.text.trim()); return; }
+    if (ts.isJsxAttribute(node)) return node.initializer && visit(node.initializer, SAYS.test(node.name.getText()));
+    if (ts.isPropertyAssignment(node)) return visit(node.initializer, SAYS.test(node.name.getText().replace(/^'|'$/g, '')));
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) return visit(node.right, SAYS.test(node.left.name.text));
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
+      const { text } = node;
+      if ((isShown ? /\p{L}/u : READS_LIKE_WORDS).test(text) && !KEYS.has(text) && !NOT_SAID.has(text)) found.push(text);
+      return;
+    }
+    node.forEachChild(child => visit(child, isShown));
+  };
+  visit(file, false);
+  return found;
+}
+
+it('no other file of the renderer or the Basic Catalog has a word for a person', () => {
+  // `basic/catalog.ts` runs in a build, in Node.
+  const files = ['renderer', 'basic'].flatMap(folder => readdirSync(join(SOURCE, folder)).map(name => `${folder}/${name}`)).filter(name => !['renderer/messages.ts', 'basic/catalog.ts'].includes(name));
+  expect(files.length).toBeGreaterThan(45);
+  expect(Object.fromEntries(files.map(name => [name, said(readFileSync(join(SOURCE, name), 'utf8'), name)] as const).filter(([, texts]) => texts.length > 0))).toEqual({});
+});
+
+it('finds the next one, wherever it is written', () => {
+  const next: Record<string, string> = {
+    'const View = () => <button>Undo</button>;': 'Undo', 'const View = () => <img alt="chart" />;': 'chart', "const View = () => <p>{() => (failed ? 'Try again later.' : '')}</p>;": 'Try again later.',
+    "h('button', { 'aria-label': 'next' });": 'next', "label.textContent = 'busy';": 'busy', "element.setAttribute('aria-label', open ? 'open' : '');": 'open', "const NAME = 'Dialog';": 'Dialog', 'say(`Page ${page} of many`);': 'of many',
+    "const what = name ?? 'Untitled';": 'Untitled',
+  };
+  for (const [code, word] of Object.entries(next)) expect(said(code).map(each => each.trim()), code).toEqual([word]);
+  for (const code of ["throw new A2uiError('X', 'No such thing.');", "view.report({ message: `Component ${id} threw.` });", "if (key === 'Escape') close();", "const View = () => <p class='a2ui-text'>{() => props.text}</p>;", "type Word = 'Dialog';"]) expect(said(code), code).toEqual([]);
+});
+
+it('the words of an application replace those of the package one by one, each marked with its language', () => {
+  expect(wordsFor('close')).toEqual({ text: 'Close', lang: 'en' });
+  const messages = { lang: 'de', close: 'Schließen', icons: { shoppingCart: 'Warenkorb' } };
+  expect(wordsFor('close', messages)).toEqual({ text: 'Schließen', lang: 'de' });
+  // What it left out is still English, and says so.
+  expect(wordsFor('dialog', messages)).toEqual({ text: 'Dialog', lang: 'en' });
+  // Without a language they are in the page's.
+  expect(wordsFor('close', { close: 'Fermer' })).toEqual({ text: 'Fermer', lang: undefined });
+  expect([iconWords('shoppingCart', messages), iconWords('shoppingCart'), iconWords('moreVert', messages)]).toEqual([{ text: 'Warenkorb', lang: 'de' }, { text: 'shopping cart', lang: 'en' }, { text: 'more', lang: 'en' }]);
+  // The name is the agent's.
+  expect([iconWords('constructor', messages).text, iconWords('__proto__', messages).lang]).toEqual(['constructor', 'en']);
+});
