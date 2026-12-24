@@ -117,6 +117,26 @@ test('a double click answers one question, and not the next one that comes in it
   await expect.poll(() => last(page)).toEqual([{ interruptId: 'j', status: 'resolved' }]);
 });
 
+test('a double click on an answer keeps it, and one on Change only opens the question again', async ({ page }) => {
+  await asks(page, { id: 'i', reason: 'approval', message: 'Delete the spring report?' }, { id: 'j', reason: 'approval', message: 'Delete the autumn report?' });
+  const first = page.getByRole('region', { name: 'question 1 of 2' });
+  const twice = async (name: string): Promise<void> => {
+    const button = first.getByRole('button', { name });
+    await expect(button).toBeEnabled();
+    const box = (await button.boundingBox())!;
+    await page.mouse.dblclick(box.x + 5, box.y + 5);
+  };
+  await twice('Approve');
+  await expect(first.getByText('Approve: this is sent when every question has its answer.')).toBeVisible();
+  // Approve stands where Change stood.
+  await twice('Change');
+  await expect(first.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  await expect(first.getByText('this is sent when')).toHaveCount(0);
+  await page.getByRole('region', { name: 'question 2 of 2' }).getByRole('button', { name: 'Decline' }).click();
+  await first.getByRole('button', { name: 'Decline' }).click();
+  await expect.poll(() => last(page)).toEqual([{ interruptId: 'i', status: 'cancelled' }, { interruptId: 'j', status: 'cancelled' }]);
+});
+
 test('the form fits a narrow screen, and after a run that failed it stands again with what was entered', async ({ page }) => {
   await page.setViewportSize({ width: 280, height: 700 });
   await asks(page, BOOKING, { id: 'j', reason: 'approval', message: 'And back?' });

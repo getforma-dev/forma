@@ -23,7 +23,12 @@ export interface Field {
   readonly start: Json;
   read(entered: Json | undefined): Entry;
 }
-export interface Form { readonly notes: readonly string[]; readonly fields: readonly Field[] }
+export interface Form {
+  readonly notes: readonly string[];
+  readonly fields: readonly Field[];
+  /** Whether the agent wrote a title or a description, of the whole or of a property. The name of a property is a code. */
+  readonly isNamed: boolean;
+}
 
 const NOTES = ['type', 'title', 'description', 'default'];
 const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
@@ -45,8 +50,12 @@ function need(isInside: unknown): asserts isInside {
   if (!isInside) throw new Outside();
 }
 
-/** What a person can tell two texts apart by: without what takes no room, and without the ways to write one letter. */
-export const seen = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}]/gu, '');
+/**
+ * What a person can tell two texts apart by: without what shows nothing, and without the ways to write one letter. The
+ * empty pattern of Braille is a sign to Unicode. Letters of two scripts that look alike, as the Latin and the Cyrillic a,
+ * are still two.
+ */
+export const seen = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
 
 function textOf(value: unknown): string {
   need(typeof value === 'string' && value.length <= MAX_LENGTH && seen(value) !== '');
@@ -116,7 +125,7 @@ function fieldOf(name: string, schema: unknown, isRequired: boolean, say: (key: 
       control: { component: 'ChoicePicker', label, variant: isList ? 'multipleSelection' : 'mutuallyExclusive', options: options.map(([label], index) => ({ label, value: String(index) })) },
       read(entered) {
         const picked = options.filter((_, index) => Array.isArray(entered) && entered.includes(String(index))).map(([, value]) => value);
-        if (isList) return { value: picked as Json[] };
+        if (isList) return picked.length > 0 || isRequired ? { value: picked as Json[] } : {};
         if (picked.length === 0) return { problem: say('needed') };
         return picked[0] === undefined ? {} : { value: picked[0] };
       },
@@ -176,7 +185,8 @@ export function formOf(schema: unknown, messages: Messages | undefined): Form | 
     need(names.length <= MAX_ENTRIES && [...needed].every(name => typeof name === 'string' && Object.hasOwn(properties, name)));
     const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), (key, values) => wordsFor(key, messages, values).text));
     need(areDistinct(fields.map(field => seen(field.title))));
-    return { fields, notes: [noteOf(title), noteOf(description)].filter(note => note !== undefined) };
+    const notes = [noteOf(title), noteOf(description)].filter(note => note !== undefined);
+    return { fields, notes, isNamed: notes.length > 0 || Object.values(properties).some(each => isObject(each) && (each.title ?? each.description) !== undefined) };
   } catch (error) {
     if (error instanceof Outside) return undefined;
     throw error;

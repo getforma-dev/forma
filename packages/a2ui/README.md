@@ -174,7 +174,8 @@ cannot name the button that a person presses. No message of the agent reaches a 
 | No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
 | A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
 | Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
-| Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it |
+| No `message`, and no `title` or `description` in a schema of the table below | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
+| Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it. The time does not count for an answer that a run already had |
 
 A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If that is
 not enough, it does not do the thing, and says so. It checks each payload too, because a request need not come from a form.
@@ -187,17 +188,19 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 | `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
 | `type: "boolean"` | Yes or No, and neither until the person picks one |
 | `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
-| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list |
+| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
 | Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
 
 - **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so. That
   holds for `pattern`, `anyOf`, `$ref`, `null`, an object in the object, a list of free text, a name or a text of more than 1,000
-  characters, and two names or two options that look the same.
+  characters, and two names or two options that look the same. Letters of two scripts that look alike, such as the Latin
+  and the Cyrillic a, are not taken for the same.
 - What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
 - Several questions are answered together, as the standard asks. Each has its own form, and an answer can be changed until
   the last one has its own. More than 32 at once can only be declined.
 - After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
-- A form takes no press in its first half second, so the second click of a double click never answers the next question.
+- No form takes a press for half a second after one of them came or changed, so the second click of a double click never
+  answers a question.
 
 ## When the page is loaded again, and Back and Forward
 

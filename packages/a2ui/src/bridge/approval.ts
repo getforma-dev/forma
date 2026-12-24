@@ -29,9 +29,11 @@ interface Question {
   readonly id: string;
   /** More than one only when there are too many to show, and then they can only be declined. */
   readonly interrupts: readonly PendingInterrupt[];
-  /** What the agent says. Without it there is nothing that a person could agree to. */
-  readonly message: string | undefined;
+  /** What the agent says: its message, or else its reason. */
+  readonly said: string | undefined;
   readonly form: Form | undefined;
+  /** Whether there are words that a person could agree to. A reason is a code, such as "tool_call", and does not count. */
+  readonly isAsked: boolean;
   isOver?: boolean;
   /** Whether what is wrong with the entries is shown. */
   isTried?: boolean;
@@ -40,7 +42,7 @@ interface Question {
   view?: SurfaceView | undefined;
 }
 
-/** A form that has just come takes no press for this long, in milliseconds: the second click of a double click was meant for what stood there before. */
+/** When a form has come or changed, none takes a press for this long, in milliseconds: the second click of a double click was meant for what stood there before. */
 const SETTLES = 500;
 /** The longest time that a timer can wait. */
 const LONGEST = 2 ** 31 - 1;
@@ -84,9 +86,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
   /** The form as it stands now. */
-  const componentsOf = ({ message, form, interrupts, isOver, given }: Question): object[] => {
+  const componentsOf = ({ said, form, isAsked, interrupts, isOver, given }: Question): object[] => {
     const words = (key: MessageKey, values = {}): string => wordsFor(key, messages, values).text;
-    const texts = [...(isNamed(message) ? [message as string] : [words('failed')]), ...(form?.notes ?? [])];
+    const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
     if (given) {
@@ -95,7 +97,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     } else if (isOver) {
       texts.push(words('expired'));
       presses = ['proceed'];
-    } else if (isNamed(message)) {
+    } else if (isAsked) {
       if (!form && interrupts[0]?.responseSchema) texts.push(words('unseen'));
       presses = [form?.fields.length ? 'send' : 'approve', 'decline'];
       form?.fields.forEach(({ description, control }, index) => {
@@ -103,9 +105,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
         if (description) inputs.push({ id: `about${index}`, ...{ component: 'Text', variant: 'caption', text: description } });
       });
     }
-    const said = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
+    const lines = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
     return [
-      { id: 'root', component: 'Column', children: [...said, ...inputs, { id: 'buttons' }].map(({ id }) => id) }, ...said, ...inputs,
+      { id: 'root', component: 'Column', children: [...lines, ...inputs, { id: 'buttons' }].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
         { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isReady') }] },
@@ -113,10 +115,14 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       ]),
     ];
   };
-  /** Keeps the answer to a question, or takes it back, and draws the form for that. */
+  /**
+   * Keeps the answer to a question, or takes it back, and draws the form for that. Another button then stands under the
+   * pointer, in this form or in one below that moved, so no form takes the second click of a double click.
+   */
   const keep = (question: Question, given?: Question['given']): void => {
     question.given = given;
     processor.processMessages({ version: '1.0', updateComponents: { surfaceId: question.id, components: componentsOf(question) } });
+    arm();
   };
 
   /** Takes no press until the forms have stood for a moment, and none while an answer is on its way. */
@@ -130,17 +136,20 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     if (!isSending) settles = setTimeout(ready, SETTLES, true);
   };
 
-  /** Ends the questions whose time is over, and says whether there was one. */
+  /** Ends the questions whose time is over, and says whether there was one. An answer on its way may be in time: that is known once its run began, or failed to. */
   const expire = (): boolean => {
     clearTimeout(ends);
-    const live = shown.filter(({ isOver }) => !isOver);
-    const over = live.filter(({ interrupts }) => interrupts.some(({ expired }) => expired));
+    if (isSending) return false;
+    const now = Date.now();
+    const open = untrack(questions);
+    const late = new Set(open.filter(({ expired }) => expired).map(({ id }) => id));
+    const over = shown.filter(({ isOver, interrupts }) => !isOver && interrupts.some(({ id }) => late.has(id)));
     for (const question of over) {
       question.isOver = true;
       keep(question);
     }
-    // Text that is no date never ends, as in the client.
-    const next = Math.min(...live.filter(({ isOver }) => !isOver).flatMap(({ interrupts }) => interrupts.map(({ expiresAt = '' }) => Date.parse(expiresAt) || Infinity)));
+    // Text that is no date never ends, as in the client, and a time that is over and did not count needs no timer.
+    const next = Math.min(...open.map(({ expiresAt = '' }) => Date.parse(expiresAt)).filter(end => end > now));
     if (next < Infinity) ends = setTimeout(expire, Math.min(next - Date.now(), LONGEST));
     return over.length > 0;
   };
@@ -186,7 +195,8 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const { code = '' } = result?.failure ?? {};
     // The run may have asked something else since, and that is not to be written over.
     for (const question of shown) if (isDone || question === last) keep(question);
-    if (untrack(questions).length > 0) tell(isDone ? 'asked' : code === 'INTERRUPT_EXPIRED' ? 'expired' : 'unsent');
+    const isLate = expire() || code === 'INTERRUPT_EXPIRED';
+    if (untrack(questions).length > 0) tell(isDone ? 'asked' : isLate ? 'expired' : 'unsent');
     else tell(isDone ? 'sent' : ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
   };
@@ -210,11 +220,12 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   /** Makes the questions anew. Nothing of an earlier one is kept, however alike it looks. */
   const ask = (now: readonly PendingInterrupt[]): void => {
     for (const { id } of shown) processor.processMessages({ version: '1.0', deleteSurface: { surfaceId: id } });
-    asked = now;
+    asked = timeless(now);
     shown = (now.length > MAX_SURFACES ? [now] : now.map(each => [each])).map((interrupts): Question => {
       const [first, second] = interrupts;
       const one = second ? undefined : first;
-      return { id: `question-${(count += 1)}`, interrupts, message: [one?.message, one?.reason].find(isNamed), form: formOf(one?.responseSchema, messages) };
+      const form = formOf(one?.responseSchema, messages);
+      return { id: `question-${(count += 1)}`, interrupts, said: [one?.message, one?.reason].find(isNamed), form, isAsked: isNamed(one?.message) || form?.isNamed === true };
     });
     for (const question of shown) {
       const { id, form } = question;
@@ -236,7 +247,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
         question.view = undefined;
       }
       tell(isSending ? 'sent' : undefined);
-    } else if (!jsonEquals(now, asked)) ask(now);
+    } else if (!jsonEquals(timeless(now), asked)) ask(now);
     // Where the form stood that the person was in, and never on a button of the next one.
     if (isThere && !element.contains((element.getRootNode() as Document | ShadowRoot).activeElement)) rest(sentence);
     if (now.length === 0) return;
@@ -268,4 +279,6 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   });
 }
 
+/** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */
+const timeless = (interrupts: readonly PendingInterrupt[]): PendingInterrupt[] => interrupts.map(each => ({ ...each, expired: false }));
 const cancelled = ({ id }: PendingInterrupt): ResumeEntry => ({ interruptId: id, status: 'cancelled' });

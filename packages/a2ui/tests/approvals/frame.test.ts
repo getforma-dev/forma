@@ -59,6 +59,7 @@ it('every word but the question can be replaced, in each state of a form', async
   page.buttons(0)[0]!.click();
   // Its answer waits for the others.
   expect([page.buttons(0).length, letters()]).toEqual([1, '']);
+  await page.settle();
   page.buttons(1)[0]!.click();
   await vi.waitFor(() => expect(page.requests).toHaveLength(2));
   await page.settle();
@@ -69,7 +70,7 @@ it('no id on the page is there twice beside a surface of the agent, whatever tha
   const { MessageProcessor, mountSurface } = await import('../../src/index.js');
   const { basicCatalog } = await import('../../src/basic.js');
   const page = openPage();
-  await page.asks({ id: 'i', responseSchema: APPROVED });
+  await page.asks({ id: 'i', message: 'Delete it?', responseSchema: APPROVED });
   const processor = new MessageProcessor({ catalogs: [basicCatalog] });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 'question-1', catalogId: basicCatalog.id, components: [
     { id: 'root', component: 'Column', children: ['field0'] }, { id: 'field0', component: 'ChoicePicker', label: 'approved', options: [{ label: 'Yes', value: '0' }], value: ['0'] }] } });

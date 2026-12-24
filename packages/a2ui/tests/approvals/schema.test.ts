@@ -53,12 +53,15 @@ describe('inside of the subset', () => {
   });
 
   it('what need not be answered may be left out, and says so', () => {
-    const schema = object({ a: { type: 'string', title: 'Name', minLength: 2 }, b: { type: 'number' }, c: { type: 'boolean' }, d: { enum: ['x'] }, e: { type: 'string', format: 'date' } });
+    const schema = object({ a: { type: 'string', title: 'Name', minLength: 2 }, b: { type: 'number' }, c: { type: 'boolean' }, d: { enum: ['x'] }, e: { type: 'string', format: 'date' }, f: { type: 'array', items: { enum: ['x'] } } });
     const form = formFor(schema);
     expect(answered(form)).toEqual({ payload: {} });
     expect(form.fields[0]!.control.label).toBe('Name (optional)');
     expect((form.fields[2]!.control.options as { label: string }[]).map(({ label }) => label)).toEqual(['Yes', 'No', 'No answer']);
     expect(ajv.validate(schema, {})).toBe(true);
+    // A default that the person took out again is left out too. A list that has to be there is empty.
+    const list = { type: 'array', items: { enum: ['x', 'y'] }, default: ['x'] };
+    expect([answered(formFor(one(list, false))), answered(formFor(one(list, false)), [[]]), answered(formFor(one(list)), [[]])]).toEqual([{ payload: { a: ['x'] } }, { payload: {} }, { payload: { a: [] } }]);
   });
 
   it('an object that asks for nothing is answered with an empty one', () => {
@@ -125,8 +128,8 @@ const OUTSIDE: [string, unknown][] = [
   ['other properties of one kind', { ...one({ type: 'string' }), additionalProperties: { type: 'string' } }], ['a schema that is true', object({ a: true })], ['limits that nothing fits', one({ type: 'number', minimum: 2, maximum: 1 })], ['a length that is none', one({ type: 'string', minLength: -1 })], ['a limit that is a text', one({ type: 'number', minimum: '1' })],
   ['an empty list to pick from', one({ enum: [] })], ['an option of another type', one({ type: 'string', enum: ['a', 1] })], ['an option that is an object', one({ enum: [{ a: 1 }] })], ['an option that is null', one({ enum: ['a', null] })], ['an option without a title', one({ oneOf: [{ const: 1 }] })], ['an option with more in it', one({ oneOf: [{ const: 1, title: 'a', description: 'b' }] })], ['two lists', one({ enum: ['a'], oneOf: [{ const: 'a', title: 'a' }] })],
   // A person sees the two as one.
-  ['a name that hides another', object({ a: { type: 'boolean', title: 'Delete the draft' }, b: { type: 'boolean', title: 'Delete the\u200b draft' } })], ['the same word, needed or not', object({ a: { type: 'string', title: 'Name' }, b: { type: 'string', title: 'Ｎame' } }, ['a'])], ['two options with one name', one({ oneOf: [{ const: 1, title: 'Keep' }, { const: 2, title: 'keep ' }] })], ['two names for one option', one({ oneOf: [{ const: 1, title: 'a' }, { const: 1, title: 'b' }] })],
-  ['an option called as ours', one({ enum: ['a', 'No answer'] }, false)], ['a name that nobody sees', one({ type: 'string', title: ' \u200b\u202e' })], ['an empty name', object({ '': { type: 'string' } })], ['a title that is a number', one({ type: 'string', title: 5 })],
+  ['a name that hides another', object({ a: { type: 'boolean', title: 'Delete the draft' }, b: { type: 'boolean', title: 'Delete the\u200b draft' } })], ['the same word, needed or not', object({ a: { type: 'string', title: 'Name' }, b: { type: 'string', title: 'Ｎame' } }, ['a'])], ['two options with one name', one({ oneOf: [{ const: 1, title: 'Keep' }, { const: 2, title: 'keep ' }] })], ['two options that a sign without a look tells apart', one({ oneOf: [{ const: false, title: 'Yes' }, { const: true, title: 'Yes\ufe0f' }] })], ['two names for one option', one({ oneOf: [{ const: 1, title: 'a' }, { const: 1, title: 'b' }] })],
+  ['an option called as ours', one({ enum: ['a', 'No answer'] }, false)], ['a name that nobody sees', one({ type: 'string', title: ' \u200b\u202e' })], ...['\u2800', '\u3164', '\uffa0', '\u115f', '\u034f', '\ufe0f', '\u{e0100}', '\u00ad'].map((sign): [string, unknown] => [`a name of U+${sign.codePointAt(0)!.toString(16)}`, one({ type: 'string', title: sign })]), ['an empty name', object({ '': { type: 'string' } })], ['a title that is a number', one({ type: 'string', title: 5 })],
   ['51 properties', object(Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`p${index}`, { type: 'string' }])))], ['10,000 properties', object(Object.fromEntries(Array.from({ length: 10_000 }, (_, index) => [`p${index}`, { type: 'string' }])))], ['51 options', one({ enum: Array.from({ length: 51 }, (_, index) => index) })],
   ['a title of 1 MB', one({ type: 'string', title: 'a'.repeat(1_048_576) })], ['a description of 1,001 characters', { ...one({ type: 'string' }), description: 'a'.repeat(1_001) }], ['5,000 levels', NESTED],
   ['__proto__ as a property', JSON.parse('{"type":"object","properties":{"__proto__":{"type":"boolean"},"a":{"type":"string"}},"required":["__proto__"]}')], ['constructor as a property', object({ constructor: { type: 'boolean' } })], ['__proto__ as a keyword', JSON.parse('{"type":"object","properties":{"a":{"type":"string","__proto__":{"title":"b"}}}}')],
