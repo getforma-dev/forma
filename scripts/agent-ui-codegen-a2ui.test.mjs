@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
+import { buildSync } from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { A2UI, errorCodes } from './agent-ui-codegen/a2ui.mjs';
-import { buildChecks } from './agent-ui-codegen/checks.mjs';
-import { generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
-import { readModel, SchemaError } from './agent-ui-codegen/model.mjs';
+import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
+import { functionsOf, generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
+import { readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
 
 const text = path => readFileSync(join(REPOSITORY, A2UI.vendor, path), 'utf8');
 const documents = () => A2UI.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(text(path)) }));
@@ -46,6 +47,11 @@ test('a constraint left out, or an inline schema given a name, that is no longer
   const min = 'catalog.json#/components/DateTimeInput/allOf/1/properties/min/allOf/1';
   refusal('catalog.json', schema => { schema.components.DateTimeInput.allOf[1].properties.min = { type: 'string' }; }, min, /listed as left out and is not in the schema/);
   refusal('common_types.json', schema => { schema.$defs.Checkable.properties = {}; }, 'common_types.json#/$defs/Checkable/properties/@checks', /is given a name and is not in the schema/);
+  // A constraint that took the place of the one left out was not decided on.
+  refusal('catalog_definition.json', schema => { schema.$defs.FunctionDefinition.allOf[2] = { required: ['description'] }; },
+    'catalog_definition.json#/$defs/FunctionDefinition/allOf/2', /listed as left out and has changed: it is now \{"required":\["description"\]\}/);
+  refusal('catalog.json', schema => { schema.components.DateTimeInput.allOf[1].properties.max.allOf[1].then.oneOf.pop(); },
+    'catalog.json#/components/DateTimeInput/allOf/1/properties/max/allOf/1', /has changed/);
   // One name for two places means one shape.
   refusal('agent_to_renderer.json', schema => { schema.$defs.CreateSurfaceMessage.properties.createSurface.properties.metadata.properties.owner = { type: 'string' }; },
     'agent_to_renderer.json#/$defs/CreateSurfaceMessage/properties/createSurface/properties/metadata', /is named Metadata, which has another shape/);
@@ -61,6 +67,9 @@ test('a way of composing schemas that the generator does not read stops the run'
   refusal('common_types.json', common(defs => { defs.FunctionResponse.oneOf[1].properties = {}; }), `common_types.json${at}/FunctionResponse/oneOf/1`, /only required names are read/);
   refusal('common_types.json', common(defs => { defs.Checkable.properties['@checks'].uniqueItems = true; }), `common_types.json${at}/Checkable/properties/@checks/uniqueItems`, /unknown keyword/);
   refusal('common_types.json', common(defs => { defs.ComponentCommon.properties.id.$ref = 'elsewhere.json#/$defs/Id'; }), `common_types.json${at}/ComponentCommon/properties/id/$ref`, /is read, not "elsewhere/);
+  refusal('common_types.json', common(defs => { defs.DynamicValue.oneOf[4].not.maxLength = 3; }), `common_types.json${at}/DynamicValue/oneOf/4/not`, /only a list of names that must be absent/);
+  refusal('catalog_definition.json', schema => { schema.$defs.FunctionCallValidationSchema.properties.properties.properties.args.required = ['a']; },
+    `catalog_definition.json${at}/FunctionCallValidationSchema/properties/properties/properties/args/required`, /"required" is not read beside "\$ref"/);
   refusal('renderer_to_agent.json', schema => { schema.maxProperties = 3; }, 'renderer_to_agent.json#/maxProperties', /not the number of properties each branch requires/);
   refusal('agent_to_renderer.json', schema => { schema.$defs.CallRendererFunctionMessage.properties.callRendererFunction.properties.callFunction.allOf[1].required = ['nothing']; },
     'agent_to_renderer.json#/$defs/CallRendererFunctionMessage/properties/callRendererFunction/properties/callFunction/allOf/1', /no value satisfies/);
@@ -103,7 +112,24 @@ test('a page pays for the Basic Catalog only through its own entry', () => {
   const source = join(REPOSITORY, 'packages/a2ui/src');
   const importers = readdirSync(source, { recursive: true }).filter(file => file.endsWith('.ts') && !file.startsWith('generated'))
     .filter(file => /generated\/basic-/.test(readFileSync(join(source, file), 'utf8')));
-  assert.deepEqual(importers, ['basic.ts']);
+  assert.deepEqual(importers.sort(), ['basic.ts', 'basic/functions.ts']);
+
+  // One file with every table in it, as a bundler writes a shared chunk, and then a page that uses one of them.
+  const bundle = contents => buildSync({ stdin: { contents, resolveDir: REPOSITORY, loader: 'ts' }, bundle: true, write: false, format: 'esm', target: 'es2022' }).outputFiles[0].text;
+  const chunk = bundle(A2UI.tables.map(({ file }) => `export * from './packages/a2ui/src/generated/${file}';`).join('\n'));
+  const page = constant => bundle(`${chunk}\n`.replace(/export \{[^}]*\};\s*$/, '') + `globalThis.used = ${constant};`);
+  assert.match(page('A2UI_BASIC_SCHEMA'), /accountCircle/);
+  assert.match(page('A2UI_CAPABILITIES_SCHEMA'), /supportedCatalogIds/);
+  assert.match(page('A2UI_SCHEMA'), /createSurface/);
+  assert.doesNotMatch(page('A2UI_SCHEMA'), /accountCircle|supportedCatalogIds|rendererFunctionResponse/);
+});
+
+test('a catalog function that does not say what it returns stops the run', () => {
+  const generated = generate().get('packages/a2ui/src/generated/basic-schema.ts');
+  assert.equal([...generated.split('export const BASIC_FUNCTIONS')[1].matchAll(/^ {2}\w+: \[[A-Z_]+_CALL, '\w+'(, 1)?\],$/gm)].length, 14);
+  const changed = documents();
+  delete changed.find(({ file }) => file === 'catalog.json').schema.functions.openUrl.returnType;
+  assert.throws(() => functionsOf(readModel(changed, { ...A2UI.model, enumerations: {} })), /the function openUrl does not say what it returns/);
 });
 
 test('the marks reach the browser tables, and Rust and AG-UI have none', () => {

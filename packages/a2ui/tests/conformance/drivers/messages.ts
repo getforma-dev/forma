@@ -1,24 +1,29 @@
 // `validate` and `process_messages`, the one-message cases of the specification's own tests, and the timing cases.
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
-import { MessageProcessor, resolveDynamic, type A2uiReport, type ProcessorOptions } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveDynamic, type A2uiReport, type ProcessorOptions } from '../../../src/engine.js';
 import { catalogFromDocument } from '../../../src/testing.js';
 import { basicCatalog, catalogAt, catalogsFor } from '../catalogs.js';
 import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CALL } from '../expectations.js';
 import { requirePreset, settingsFor } from '../settings.js';
 import { isFields, LABELS, onlyKeys, readUpstreamJson, type Case, type Fields } from '../suites.js';
 
-/** With the settings of a later ticket, which today's types do not have. */
-const processorWith = (options: ProcessorOptions & { validation?: Fields }): MessageProcessor => new MessageProcessor(options);
+/** With the settings of a later ticket, which today's types do not have. Upstream writes every formatted value in American English. */
+const processorWith = (options: ProcessorOptions & { validation?: Fields }): MessageProcessor => new MessageProcessor({ locale: 'en-US', ...options });
 type Process = (messages: unknown, context?: { validationConfig: Fields }) => void;
 
-/** Upstream expects the step to refuse a bad template. Ours costs the one binding, so these cases read every binding first. */
-const READS_BINDINGS = new Set(['test_expression_parser_syntax_error_unclosed_brace', 'test_expression_parser_max_depth_exceeded_error']);
+/**
+ * Upstream expects the step to refuse a bad template, as a ValidationError. Ours costs the one binding, so these cases read
+ * every binding first, and expect the code that the engine reports for it.
+ */
+const READS_BINDINGS: ReadonlyMap<string, string> = new Map([
+  ['test_expression_parser_syntax_error_unclosed_brace', 'EXPRESSION_ERROR'], ['test_expression_parser_max_depth_exceeded_error', 'RECURSION_LIMIT_EXCEEDED'],
+]);
 
 function readBindings(processor: MessageProcessor): void {
   for (const surface of processor.surfaceIds().map(id => processor.surface(id))) for (const id of surface?.componentIds() ?? []) {
     const { id: _, component: __, ...properties } = surface!.component(id).definition()!;
-    for (const value of Object.values(properties)) resolveDynamic(value, evaluationOf(surface!));
+    for (const value of Object.values(properties)) resolveDynamic(value, evaluationOf(surface!, { failed: error => surface!.report(reportOf(error, id)) }));
   }
 }
 
@@ -41,8 +46,14 @@ export function processMessages(testCase: Case, rules?: Rules): void {
     const config = call.validationConfig ?? validationConfig;
     if (config !== undefined) requirePreset('STRICT_VALIDATION');
     (processor.processMessages as Process).call(processor, call.messages ?? call.payload ?? [], isFields(config) ? { validationConfig: config } : undefined);
-    if (READS_BINDINGS.has(testCase.name)) readBindings(processor);
-    if (call.expectError !== undefined) {
+    const reported = READS_BINDINGS.get(testCase.name);
+    if (reported !== undefined) {
+      assert.deepEqual(reports, [], `${where}: the message itself is accepted`);
+      readBindings(processor);
+      // The sentence says which rule it was.
+      assertError({ message: (call.expectError as Fields).message }, reports, where);
+      assert.deepEqual(reports.map(({ code }) => code), [reported]);
+    } else if (call.expectError !== undefined) {
       assertError(call.expectError, reports, where);
       if (REFUSES_THE_CALL.has(testCase.name)) assert.match(reports[0]?.path ?? '', /^\/components\/\d+\/./, `${where}: the call is refused, not the component`);
     } else {

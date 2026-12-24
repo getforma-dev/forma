@@ -1,16 +1,25 @@
 // `dispatch_action`: what leaves the page when a person uses a component. `select_catalog`: which catalog a name belongs to.
 import assert from 'node:assert/strict';
-import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type UserAction } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveAction, type A2uiReport, type Catalog, type FunctionEntry, type UserAction } from '../../../src/engine.js';
 import { basicCatalog } from '../catalogs.js';
 import { assertError, evaluationOf } from '../expectations.js';
 import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../suites.js';
+import { recordOpened } from './functions.js';
+
+/** The local functions that the cases call and leave to the harness. Neither has a schema. */
+const local = (execute: FunctionEntry['execute']): FunctionEntry => ({ returnType: 'void', table: { schema: [{}], at: 0 }, execute });
+const LOCAL: Catalog['functions'] = {
+  incrementCounter: local(({ path, step }, { data }) => data.set(String(path), Number(data.get(String(path))) + Number(step))),
+  failingAction: local(() => { throw new Error('It always fails.'); }),
+};
 
 export function dispatchAction(testCase: Case): void {
   const { surfaceId = 's', sourceComponentId = 'c', scope = '/', dataModel = {}, actionPayload, userActivation = false, expectDispatched, expectError, metadata } = testCase;
   onlyKeys(testCase, [...LABELS, 'surfaceId', 'sourceComponentId', 'scope', 'dataModel', 'actionPayload', 'userActivation', 'expectDispatched', 'expectError', 'expectDataModel', 'metadata'], 'the case');
   // FORMA-480 gives an action the metadata of its component. Until then there is nowhere to put it.
   assert.equal(metadata, undefined, 'an action takes no metadata yet');
-  const catalog = basicCatalog();
+  const basic = basicCatalog();
+  const catalog = { ...basic, functions: { ...basic.functions, ...LOCAL } };
   const processor = new MessageProcessor({ catalogs: [catalog] });
   const reports: A2uiReport[] = [];
   const actions: UserAction[] = [];
@@ -20,15 +29,21 @@ export function dispatchAction(testCase: Case): void {
   const surface = processor.surface(String(surfaceId))!;
 
   // As the renderer does it: resolve, then dispatch, and report a failure on the surface.
-  try {
-    const row = /\/(\d+)$/.exec(String(scope));
-    const action = resolveAction(actionPayload, String(sourceComponentId), evaluationOf(surface, {
-      scope: { path: String(scope), ...(row && { index: Number(row[1]) }) }, isUserActivated: userActivation === true, inAction: true,
-    }));
-    if (action) surface.dispatch(action);
-  } catch (error) {
-    surface.report(reportOf(error, String(sourceComponentId)));
-  }
+  const use = (): void => {
+    try {
+      const row = /\/(\d+)$/.exec(String(scope));
+      const action = resolveAction(actionPayload, String(sourceComponentId), evaluationOf(surface, {
+        scope: { path: String(scope), ...(row && { index: Number(row[1]) }) }, isUserActivated: userActivation === true, inAction: true,
+      }));
+      if (action) surface.dispatch(action);
+    } catch (error) {
+      surface.report(reportOf(error, String(sourceComponentId)));
+    }
+  };
+  const opened = recordOpened(use);
+  const { functionCall } = isFields(actionPayload) ? actionPayload : {};
+  const asked = isFields(functionCall) && functionCall['@call'] === 'openUrl' && expectError === undefined ? [(functionCall.args as Fields).url] : [];
+  assert.deepEqual(opened, asked, 'what was opened');
 
   if (expectError === undefined) assert.deepEqual(reports, [], 'no error was expected');
   else {

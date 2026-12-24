@@ -14,6 +14,8 @@ const VALID = readdirSync(FIXTURES).filter(name => name.endsWith('Event') && exi
 
 const FAMILIES = [text(), steps(), activities(), state()];
 const CHUNK = { type: 'TEXT_MESSAGE_CHUNK', messageId: 'c', role: 'assistant', delta: 'x' };
+const EXPANDED = [{ type: 'TEXT_MESSAGE_START', messageId: 'c', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'c', delta: 'x' }, { type: 'TEXT_MESSAGE_END', messageId: 'c' }];
+const STATE = { type: 'STATE_SNAPSHOT', snapshot: 1 };
 
 describe('what passes the reader', () => {
   it('every valid event of every type passes a client that lists no family', async () => {
@@ -21,23 +23,32 @@ describe('what passes the reader', () => {
     for (const { name, event } of VALID) {
       const stream = event.type === 'RUN_STARTED' ? [event, FINISHED] : event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR' ? [STARTED, event] : [STARTED, event, FINISHED];
       const { events, result } = await respond([frame(...stream)]);
+      if (event.type === 'TEXT_MESSAGE_CHUNK' || event.type === 'TOOL_CALL_CHUNK') {
+        // The schema asks a chunk for nothing, and the standard asks the first one for what opens its item.
+        const kind = event.type.slice(0, -'CHUNK'.length);
+        const opens = event.type === 'TEXT_MESSAGE_CHUNK' ? 'messageId' in event : 'toolCallId' in event && 'toolCallName' in event;
+        expect(result.failure?.rule, name).toBe(opens ? undefined : 'incomplete-chunk');
+        expect(events.map(({ type }) => type), name).toEqual(opens
+          ? ['RUN_STARTED', `${kind}START`, ...('delta' in event ? [kind === 'TOOL_CALL_' ? 'TOOL_CALL_ARGS' : `${kind}CONTENT`] : []), `${kind}END`, 'RUN_FINISHED'] : ['RUN_STARTED']);
+        continue;
+      }
       expect(result.failure?.kind, name).toBe(event.type === 'RUN_ERROR' ? 'run-error' : undefined);
       expect(events, name).toEqual(stream);
     }
   });
 
   it('an event no family reduces is handed on as it is, with one warning for its type', async () => {
-    const { events, client } = await respond([frame(STARTED, CHUNK, CHUNK, { type: 'RAW', event: 1 }, { type: 'CUSTOM', name: 'n', value: 1 }, ...message('m', 'x'), FINISHED)], { families: [text()] });
-    expect(events.filter(({ type }) => type === CHUNK.type)).toEqual([CHUNK, CHUNK]);
-    expect(client.store.warnings()).toEqual(['unreduced-event:TEXT_MESSAGE_CHUNK']);
+    const { events, client } = await respond([frame(STARTED, STATE, STATE, { type: 'RAW', event: 1 }, { type: 'CUSTOM', name: 'n', value: 1 }, ...message('m', 'x'), FINISHED)], { families: [text()] });
+    expect(events.filter(({ type }) => type === STATE.type)).toEqual([STATE, STATE]);
+    expect(client.store.warnings()).toEqual(['unreduced-event:STATE_SNAPSHOT']);
   });
 
   it('a family that looks at every event does not count as reducing it', async () => {
     const seen: string[] = [];
     const all: EventFamily<undefined> = { name: 'all', types: 'all', init: () => undefined, reduce: event => void seen.push(event.type) };
-    const { client } = await respond([frame(STARTED, CHUNK, FINISHED)], { families: [all] });
-    expect(seen).toEqual(['RUN_STARTED', 'TEXT_MESSAGE_CHUNK', 'RUN_FINISHED']);
-    expect(client.store.warnings()).toEqual(['unreduced-event:TEXT_MESSAGE_CHUNK']);
+    const { client } = await respond([frame(STARTED, STATE, FINISHED)], { families: [all] });
+    expect(seen).toEqual(['RUN_STARTED', 'STATE_SNAPSHOT', 'RUN_FINISHED']);
+    expect(client.store.warnings()).toEqual(['unreduced-event:STATE_SNAPSHOT']);
   });
 });
 
@@ -48,8 +59,8 @@ describe('the order of the stages', () => {
     const watch: Middleware = payload => { seen.push(payload); return payload; };
     const { events, client } = await respond([frame(STARTED, future, { ...CHUNK, extra: true }, FINISHED)], { middleware: [watch] });
     expect(seen).toEqual([STARTED, future, { ...CHUNK, extra: true }, FINISHED]);
-    expect(events).toEqual([STARTED, CHUNK, FINISHED]);
-    expect(client.store.warnings()).toEqual(['dropped-event:FUTURE_EVENT', 'stripped:TEXT_MESSAGE_CHUNK/extra', 'unreduced-event:TEXT_MESSAGE_CHUNK']);
+    expect(events).toEqual([STARTED, ...EXPANDED, FINISHED]);
+    expect(client.store.warnings()).toEqual(['dropped-event:FUTURE_EVENT', 'stripped:TEXT_MESSAGE_CHUNK/extra', ...EXPANDED.map(({ type }) => `unreduced-event:${type}`)]);
   });
 
   it('middleware translates a shape, one after the other, and null drops an event', async () => {
@@ -126,16 +137,27 @@ describe('enforcement', () => {
     ]));
   });
 
-  it('strips a hundred thousand unknown things in one pass each', async () => {
-    const messages = Array.from({ length: 50_000 }, () => ({ role: 'ghost' }));
-    const more = Object.fromEntries(Array.from({ length: 50_000 }, (_, index) => [`x${index}`, 1]));
+  // The checker's answer is bounded (packages/shared/check.ts, MAX_ISSUES), so an event has room for ten thousand unknown things.
+  const unknowns = (inList: number, asKeys: number) => ({
+    type: 'MESSAGES_SNAPSHOT', messages: Array.from({ length: inList }, () => ({ role: 'ghost' })),
+    ...Object.fromEntries(Array.from({ length: asKeys }, (_, index) => [`x${index}`, 1])),
+  });
+
+  it('strips ten thousand unknown things in one pass each', async () => {
     const began = performance.now();
-    const { events, client } = await respond([frame(STARTED, { type: 'MESSAGES_SNAPSHOT', messages, ...more }, FINISHED)], { limits: { maxEventBytes: 1e7, maxLineBytes: 1e7, maxBufferedBytes: 1e7 } });
+    const { events, client, result } = await respond([frame(STARTED, unknowns(5_000, 5_000), FINISHED)]);
+    expect(result.status).toBe('finished');
     expect(events[1]).toEqual({ type: 'MESSAGES_SNAPSHOT', messages: [] });
     expect(client.store.warnings()).toHaveLength(100);
     // Well under a second. One pass for each of them would take minutes.
     expect(performance.now() - began).toBeLessThan(20_000);
   }, 30_000);
+
+  it('an event with more unknown things than that is refused, and nothing of it is seen', async () => {
+    const { events, result } = await respond([frame(STARTED, unknowns(5_000, 5_001), FINISHED)]);
+    expect([result.status, result.failure?.kind]).toEqual(['rejected', 'malformed']);
+    expect(events.map(({ type }) => type)).toEqual(['RUN_STARTED']);
+  });
 
   it('a key or a type named after a built-in member is unknown, and touches no prototype', async () => {
     const names = ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty'];

@@ -19,6 +19,65 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+# Only behind the `axum` feature, and only what a response body needs.
+axum = { version = "0.8", default-features = false, optional = true }
+futures-core = { version = "0.3", default-features = false, optional = true }
+tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"], optional = true }
+
+[features]
+default = []
+# A run as an Axum response, through a bounded channel.
+axum = ["dep:axum", "dep:futures-core", "dep:tokio"]
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "test-util"] }
+futures-core = { version = "0.3", default-features = false }
+tower = { version = "0.5", features = ["util"] }
+
+[[test]]
+name = "backpressure"
+required-features = ["axum"]
+
+[[test]]
+name = "response_headers"
+required-features = ["axum"]
+
+[[test]]
+name = "run_server"
+required-features = ["axum"]
+
+[[test]]
+name = "cross_site"
+required-features = ["axum"]
+
+[[test]]
+name = "input"
+required-features = ["axum"]
+
+[[test]]
+name = "limits"
+required-features = ["axum"]
+
+[[test]]
+name = "no_fetch"
+required-features = ["axum"]
+
+[[test]]
+name = "thread_store"
+required-features = ["axum"]
+
+[[test]]
+name = "tool_results"
+required-features = ["axum"]
+
+[[test]]
+name = "trust_policy"
+required-features = ["axum"]
+
+[[example]]
+name = "run_server"
+required-features = ["axum"]
 
 [lints]
 workspace = true

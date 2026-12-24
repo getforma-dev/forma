@@ -1,4 +1,4 @@
-// What happens when a person uses a component: an event for the agent.
+// What happens when a person uses a component: an event for the agent, or a function that runs here.
 import type { UserAction } from '../generated/types.js';
 import { resolveDynamic, type Evaluation } from './dynamic.js';
 import { A2uiError } from './errors.js';
@@ -8,6 +8,7 @@ import { copyJson, isObject } from './json.js';
  * The action to dispatch for a component's `action` property, with its context read from the data now. Undefined when
  * the action ran here and nothing leaves the page.
  *
+ * A `functionCall` runs in the page, and what it returns goes nowhere.
  * An action is an object whose one property is `event` or `functionCall`: an object that only has an `event` among
  * other things is data. A context entry that stands for nothing is left out.
  *
@@ -17,9 +18,11 @@ export function resolveAction(action: unknown, componentId: string, evaluation: 
   const { surface } = evaluation;
   const invalid = (problem: string): A2uiError => new A2uiError('INVALID_ACTION', `The action of component "${componentId}" ${problem}.`, { componentId });
   if (!isObject(action) || Object.keys(action).length !== 1) throw invalid('must be an object with one property, event or functionCall');
-  if (isObject(action.functionCall)) throw new A2uiError('EXPRESSION_ERROR', `The action of component "${componentId}" calls a function, and this renderer has none.`, { componentId });
-
-  const { event } = action;
+  const { event, functionCall } = action;
+  if (isObject(functionCall) && Object.hasOwn(functionCall, '@call')) {
+    resolveDynamic(functionCall, evaluation);
+    return undefined;
+  }
   if (!isObject(event) || typeof event.name !== 'string') throw invalid('must have an event with a name');
   const { name, context = {} } = event;
   if (!isObject(context)) throw invalid('must have an object for its context');

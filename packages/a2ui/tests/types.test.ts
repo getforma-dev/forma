@@ -9,10 +9,11 @@ const VIRTUAL = resolve(__dirname, 'values-as-typed-constants.ts');
 
 interface Line { type: string; text: string }
 
-/** The lines the compiler refuses. Line n + 2 of the compiled file is entry n. */
+/** The lines the compiler refuses. Line n + 3 of the compiled file is entry n. */
 function refused(lines: Line[]): Line[] {
   const source = [
     "import type * as T from '../src/generated/types.js';", "import type * as B from '../src/generated/basic-types.js';",
+    "import { check } from '../../shared/check.js'; import * as S from '../src/generated/schema.js'; import * as C from '../src/generated/basic-schema.js'; import * as U from '../src/generated/renderer-to-agent-schema.js';",
     ...lines.map(({ type, text }, index) => `export const d${index}: ${type} = ${text};`),
   ].join('\n');
   const options: ts.CompilerOptions = {
@@ -31,7 +32,7 @@ function refused(lines: Line[]): Line[] {
     // A fault outside the lines (an import, the types themselves) is a failure of the test, not a verdict.
     const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
     expect(diagnostic.file?.fileName, text).toBe(VIRTUAL);
-    const line = lines[(virtual?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line ?? 0) - 2];
+    const line = lines[(virtual?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line ?? 0) - 3];
     expect(line, text).toBeDefined();
     if (line) found.add(line);
   }
@@ -82,6 +83,38 @@ it('a setting that may be bound takes the standard\'s dynamic type, and one that
     { type: 'T.FunctionResponse', text: '{ functionCallId: "c" }' },
     { type: 'T.ErrorCode', text: '"SOMETHING_ELSE"' },
   ];
+  const found = refused([...accepted, ...wrong]);
+  expect(found.filter(line => accepted.includes(line))).toEqual([]);
+  expect(wrong.filter(line => !found.includes(line))).toEqual([]);
+}, 60_000);
+
+it('what is typed with the catalog goes into a message, and a setting it does not have is still refused', () => {
+  const accepted: Line[] = [
+    { type: 'T.ComponentsList', text: '[] as B.BasicComponent[]' },
+    { type: 'T.Component', text: '({} as B.TabsComponent)' },
+    { type: 'T.UpdateComponentsMessage', text: '{ version: "1.0", updateComponents: { surfaceId: "s", components: [] as B.BasicComponent[] } }' },
+    { type: 'T.FunctionCall', text: '({} as B.BasicFunctionCall)' },
+    { type: 'T.DynamicString', text: '({} as B.FormatNumberCall)' },
+  ];
+  const wrong: Line[] = [
+    { type: 'T.Component', text: '({} as { component: "Text"; id: number })' },
+    { type: 'B.BasicComponent', text: '{ id: "a", component: "Divider", colour: "red" }' },
+    { type: 'B.BasicFunctionCall', text: '{ "@call": "now" }' },
+  ];
+  const found = refused([...accepted, ...wrong]);
+  expect(found.filter(line => accepted.includes(line))).toEqual([]);
+  expect(wrong.filter(line => !found.includes(line))).toEqual([]);
+}, 60_000);
+
+it('a place is refused beside a table it is not a place of', () => {
+  const accepted = [
+    'check(S.A2UI_SCHEMA, S.CHILD, 1)', 'check(C.A2UI_BASIC_SCHEMA, C.BASIC_COMPONENT, 1)', 'check(C.A2UI_BASIC_SCHEMA, S.CHILD, 1)',
+    // A table a page builds, and a place it works out, have no name.
+    'check([...S.A2UI_SCHEMA, { p: { child: S.CHILD } }], S.A2UI_SCHEMA.length, 1)', 'check(S.A2UI_SCHEMA, 5 as number, 1)',
+  ].map(text => ({ type: 'unknown', text }));
+  const wrong = [
+    'check(S.A2UI_SCHEMA, C.BASIC_COMPONENT, 1)', 'check(S.A2UI_SCHEMA, U.RENDERER_TO_AGENT_MESSAGE, 1)', 'check(C.A2UI_BASIC_SCHEMA, U.RENDERER_TO_AGENT_MESSAGE, 1)',
+  ].map(text => ({ type: 'unknown', text }));
   const found = refused([...accepted, ...wrong]);
   expect(found.filter(line => accepted.includes(line))).toEqual([]);
   expect(wrong.filter(line => !found.includes(line))).toEqual([]);

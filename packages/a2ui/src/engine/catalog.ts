@@ -1,5 +1,6 @@
 // What a page can draw and call: the components and functions of one catalog, each with the table that checks it.
 import type { Schema } from '../../../shared/check.js';
+import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../generated/schema.js';
 import type { FunctionDefinition, Metadata } from '../generated/types.js';
 import type { Json } from './json.js';
 import type { Environment } from './surface.js';
@@ -51,4 +52,20 @@ export interface FunctionContext extends Environment {
   readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
   /** The value of one part of a template: a literal, a `@path` or a `@call`, in this call's scope and catalog. */
   resolve(part: unknown): unknown;
+  /**
+   * Takes work from what the whole evaluation may spend. Throws RECURSION_LIMIT_EXCEEDED when that is used up.
+   * The texts among the arguments are taken from `input` already. Work that takes longer than reading them once is not.
+   */
+  spend(what: 'steps' | 'text' | 'output' | 'input', amount: number): void;
+  /** What `make` gives, kept with the surface for this function: for something slow to make, such as an Intl formatter. The key says all that went into it. */
+  once<T>(key: string, make: () => T): T;
+}
+
+/**
+ * The table of a catalog that was generated apart from this package: `rows` after those of `A2UI_SCHEMA`. `base` names
+ * the rows it was generated over. Over any others, every place in `rows` would mean something else.
+ */
+export function extendSchema(base: string, rows: Schema): Schema {
+  if (base !== A2UI_SCHEMA_ID) throw new Error('This catalog was generated for another version of @getforma/a2ui. Generate it again.');
+  return A2UI_SCHEMA.concat(rows);
 }

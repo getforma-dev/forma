@@ -207,3 +207,15 @@ fn every_invalid_fixture_is_refused_for_the_recorded_reason() {
         "every invalid fixture upstream lists was read"
     );
 }
+
+#[test]
+fn no_struct_is_read_from_an_array() {
+    assert!(typed::STRUCTS.len() > 50);
+    for (name, through) in typed::STRUCTS {
+        for array in ["[]", r#"["a", "b", "c"]"#] {
+            let array = serde_json::from_str(array).expect("JSON");
+            let error = through(array).expect_err(name).to_string();
+            assert!(error.contains("invalid type: sequence"), "{name}: {error}");
+        }
+    }
+}

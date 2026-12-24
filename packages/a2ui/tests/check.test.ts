@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { check, type Role, type Schema, type SchemaNode } from '../../shared/check.js';
-import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT, BUTTON_COMPONENT, IMAGE_COMPONENT, MODAL_COMPONENT, SLIDER_COMPONENT, TABS_COMPONENT } from '../src/generated/basic-schema.js';
+import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT, BASIC_FUNCTIONS, BUTTON_COMPONENT, IMAGE_COMPONENT, MODAL_COMPONENT, SLIDER_COMPONENT, TABS_COMPONENT } from '../src/generated/basic-schema.js';
 import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, CHILD, CHILD_LIST, COMPONENT_COMMON, DYNAMIC_STRING } from '../src/generated/schema.js';
 
 const message = (value: unknown) => check(A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, value);
@@ -145,6 +145,22 @@ describe('the marks', () => {
     expect(Object.keys(catalog.components)).toHaveLength(18);
     expect(settings).toBeGreaterThan(35);
   });
+});
+
+it('the list of functions says what the catalog document says about each', () => {
+  const { functions } = JSON.parse(readFileSync(resolve(__dirname, '../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'), 'utf8')) as {
+    functions: Record<string, { returnType: string; requiresUserActivation?: boolean; allowedCallers?: string }>;
+  };
+  expect(Object.keys(functions)).toHaveLength(14);
+  expect(Object.keys(BASIC_FUNCTIONS)).toEqual(Object.keys(functions));
+  for (const [name, { returnType, requiresUserActivation = false, allowedCallers }] of Object.entries(functions)) {
+    const [at, returns, gesture] = BASIC_FUNCTIONS[name] ?? [];
+    expect([returns, gesture === 1], name).toEqual([returnType, requiresUserActivation]);
+    expect(allowedCallers, 'the list has no place for it').toBeUndefined();
+    // The place is that of this function's own call.
+    expect(A2UI_BASIC_SCHEMA[at ?? -1]?.p?.['@call']).toBe(name);
+  }
+  expect(BASIC_FUNCTIONS.openUrl?.slice(1)).toEqual(['void', 1]);
 });
 
 it('describes a catalog a page declares for itself, on top of the same rows', () => {

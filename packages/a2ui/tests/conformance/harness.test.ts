@@ -143,5 +143,31 @@ it('tells a pass that checks little from one that checks something', () => {
   expect([
     testCase(component({ text: 'computed' })), testCase({ expectError: { category: 'DataError' } }), testCase({ expect: { surfaces: { s: { dataModel: {} } } } }),
     testCase({ expect: { surfaces: { s: { exists: false } } } }), { name: 'x', action: 'schema', valid: false }, { name: 'x', action: 'data_model' },
-  ].map(checksLittle)).toEqual(Array(6).fill(false));
+    testCase({ expect: { surfaces: { s: { isValid: { root: true } } } } }),
+  ].map(checksLittle)).toEqual(Array(7).fill(false));
+});
+
+it('a case about functions, templates, checks or rows fails when what it expects is wrong', async () => {
+  const FUNCTIONS = 'conformance/core/functions.yaml', EXPRESSIONS = 'conformance/core/expressions.yaml', CHECKS = 'conformance/core/validation_result.yaml';
+  const wrong: [string, string, (testCase: Case) => void][] = [
+    [FUNCTIONS, 'test_evaluate_function_email_valid', testCase => { testCase.expect = false; }],
+    [FUNCTIONS, 'test_evaluate_function_format_currency_usd', testCase => { testCase.expect = '$99.9'; }],
+    [FUNCTIONS, 'test_evaluate_function_open_url_disallowed_scheme', testCase => { testCase.args = { url: 'https://example.com' }; }],
+    [FUNCTIONS, 'test_evaluate_function_regex_v10_rejects_nested_quantifier_plus', testCase => { testCase.expectError = { category: 'ExpressionError', message: 'ADJACENT_OVERLAP' }; }],
+    [EXPRESSIONS, 'test_expr_absolute_path', testCase => { testCase.expect = [{ path: '/user' }]; }],
+    [EXPRESSIONS, 'test_expr_error_unclosed_interpolation', testCase => { testCase.input = 'hello ${world}'; }],
+    [EXPRESSIONS, 'test_expression_parser_data_type_coercion_matrix', testCase => { (testCase.expect as { surfaces: { main: { components: { root: { text: string } } } } }).surfaces.main.components.root.text += '.'; }],
+    [CHECKS, 'test_validation_result_boolean_fallback', testCase => { (testCase.expect as { surfaces: { form_surface: { isValid: object } } }).surfaces.form_surface.isValid = { root: true }; }],
+    [CHECKS, 'test_validation_result_multiple_rules_preserve_order', testCase => { (testCase.expect as { surfaces: { form_surface: { validationResults: { root: unknown[] } } } }).surfaces.form_surface.validationResults.root.reverse(); }],
+    ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_1: { text: '1' } }; }],
+    ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_2: { text: '3' } }; }],
+  ];
+  // Read once: a case is found in all the suites.
+  const cases = new Map(engineSuites().flatMap(({ path, cases }) => cases.map(testCase => [`${path} > ${testCase.name}`, testCase] as const)));
+  for (const [path, name, spoil] of wrong) {
+    const testCase = structuredClone(cases.get(`${path} > ${name}`)!);
+    expect(await run(testCase), name).toBeUndefined();
+    spoil(testCase);
+    expect(await run(testCase), `${name}, spoiled`).toBeTypeOf('string');
+  }
 });

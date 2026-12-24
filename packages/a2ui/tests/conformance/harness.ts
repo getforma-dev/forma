@@ -2,6 +2,7 @@
 import vm from 'node:vm';
 import { answerFor, type Outcomes } from '../../../../scripts/agent-ui-profile.mjs';
 import { DRIVERS, type Driver } from './drivers/index.js';
+import { CHECK_RESULTS } from './expectations.js';
 import { isFields, type Case, type Suite } from './suites.js';
 
 /** Long for any case that works: a case that is not built yet may never end. */
@@ -52,7 +53,7 @@ export function checksLittle(testCase: Case): boolean {
   const sent = JSON.stringify(parts.map(({ messages, payload }) => [messages, payload]));
   const isThere = (value: unknown): boolean => sent.includes(JSON.stringify(value));
   return parts.every(({ expect }) => expect === undefined || (isFields(expect) && isFields(expect.surfaces) && Object.values(expect.surfaces).every(surface => {
-    if (!isFields(surface) || surface.exists === false || 'dataModel' in surface || 'metadata' in surface) return false;
+    if (!isFields(surface) || surface.exists === false || CHECK_RESULTS.some(name => name in surface) || 'dataModel' in surface || 'metadata' in surface) return false;
     return Object.values(surface.components ?? {}).every(component => isFields(component) && Object.values(component).every(isThere));
   })));
 }

@@ -24,8 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { A2UI } from './a2ui.mjs';
 import { REPOSITORY } from './index.mjs';
-import { leaveOut } from './model.mjs';
-import { placeName } from './typescript.mjs';
+import { leaveOut } from '../../packages/a2ui/src/build/model.ts';
+import { placeName } from '../../packages/a2ui/src/build/typescript.ts';
 
 const UPSTREAM = join(REPOSITORY, A2UI.vendor, 'upstream');
 const CORPUS = 'spec/derived/a2ui-corpus.json';
@@ -152,7 +152,7 @@ export function readCatalogs() {
  */
 export function rawSchemas() {
   const schemas = new Map(A2UI.documents.map(({ file, path }) => [file, readJson(join(REPOSITORY, A2UI.vendor, path))]));
-  for (const pointer of Object.keys(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer);
+  for (const [pointer, { was }] of Object.entries(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer, was);
   const meta = 'https://json-schema.org/draft/2020-12/schema';
   const loosen = value => {
     if (Array.isArray(value)) return value.map(loosen);

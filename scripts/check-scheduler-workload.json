@@ -132,6 +132,10 @@
     {
       "id": "s32",
       "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
+    },
+    {
+      "id": "s33",
+      "label": "agent UI: the official AG-UI schema and client against our producer and reader"
     }
   ],
   "serial": [
@@ -167,7 +171,8 @@
     "s29",
     "s30",
     "s31",
-    "s32"
+    "s32",
+    "s33"
   ],
   "beforeFork": [
     "s07",
@@ -175,6 +180,7 @@
     "scheduler-controls",
     "s20",
     "s32",
+    "s33",
     "s22",
     "s23",
     "s24",

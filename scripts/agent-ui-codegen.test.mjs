@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildChecks } from './agent-ui-codegen/checks.mjs';
+import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { generate, outdated, REPOSITORY, SOURCES, write } from './agent-ui-codegen/index.mjs';
-import { firstSentence, readModel, SchemaError } from './agent-ui-codegen/model.mjs';
+import { firstSentence, readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
+import { emitSchema } from '../packages/a2ui/src/build/typescript.ts';
 
 const INDEX = fileURLToPath(new URL('./agent-ui-codegen/index.mjs', import.meta.url));
 const SCHEMA = 'spec/vendor/ag-ui/upstream/spec/1.0/schema.json';
@@ -102,7 +103,7 @@ test('a change to the schema reaches every language, and the check sees it befor
 
 test('the command exits 1 and names the file when the check fails, and 2 on an argument it does not know', t => {
   const root = copyOfRepository(t);
-  cpSync(join(REPOSITORY, 'scripts/agent-ui-codegen'), join(root, 'scripts/agent-ui-codegen'), { recursive: true });
+  for (const folder of ['scripts/agent-ui-codegen', 'packages/a2ui/src/build']) cpSync(join(REPOSITORY, folder), join(root, folder), { recursive: true });
   const copy = join(root, 'scripts/agent-ui-codegen/index.mjs');
   assert.equal(execFileSync(process.execPath, [copy, '--check'], { encoding: 'utf8' }), `${generate().size} generated files are up to date\n`);
   const types = join(root, 'packages/ag-ui/src/generated/types.ts');
@@ -190,13 +191,26 @@ test('the table holds each shape once and only what the roots reach', () => {
   assert.throws(() => buildChecks(readModel(schema), ['Tool']), /a union by JSON type has a member that is itself a union/);
 });
 
+test('a property name that an object literal does not keep as written stops the run', () => {
+  const table = name => {
+    const schema = readSchema();
+    Object.defineProperty(schema.$defs.Tool.properties, name, { value: { type: 'string' }, enumerable: true });
+    return emitSchema(buildChecks(readModel(schema), ['Tool']), { header: '', constant: 'TABLE', holds: 'Tools', checkModule: './check.js' });
+  };
+  assert.match(table('note'), /note: \d/);
+  assert.match(table('1.0'), /'1\.0': \d/);
+  assert.throws(() => table('0'), /"0" is a whole number, which would change the order/);
+  assert.throws(() => table('12'), /"12" is a whole number/);
+  assert.throws(() => table('__proto__'), /"__proto__" would set the prototype/);
+});
+
 test('the tables a page loads are split so that capabilities are not paid for by a page that reads events', () => {
   const tables = SOURCES[0].tables.map(table => table.roots);
   assert.deepEqual(tables, [['Event', 'RunAgentInput'], ['AgentCapabilities']]);
   const files = generate();
   assert.doesNotMatch(files.get('packages/ag-ui/src/generated/schema.ts'), /Capabilities/);
-  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES = \d+;/);
-  assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT = \d+;\n(.*\n)*export const RUN_AGENT_INPUT = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES: Place<'AG_UI_CAPABILITIES_SCHEMA'> = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT: Place<'AG_UI_SCHEMA'> = \d+;\n(.*\n)*export const RUN_AGENT_INPUT: Place<'AG_UI_SCHEMA'> = \d+;/);
 });
 
 test('a description is cut to its first sentence, on one line, and cannot close a comment', () => {

@@ -3,9 +3,30 @@
 
 use std::collections::BTreeMap;
 
-use serde::de::{DeserializeOwned, Error};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::{DeserializeOwned, Error, Visitor};
+use serde::{forward_to_deserialize_any, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
+
+/// Reads a struct from an object and from nothing else. What serde derives also takes an array, by position.
+struct Object<D>(D);
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for Object<D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
+        self.0.deserialize_map(visitor)
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map struct enum identifier ignored_any
+    }
+}
+
+/// Writes the members a definition does not describe. A described name among them is left out, or the object would hold it twice.
+fn write_additional<S: Serializer, T: Serialize>(additional: &BTreeMap<String, T>, described: &[&str], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(additional.iter().filter(|(name, _)| !described.contains(&name.as_str())))
+}
 
 /// Reads an optional property that is present. Null is not a way to write "absent", so it is an error.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
@@ -75,7 +96,7 @@ impl<'de> Deserialize<'de> for AgentToRendererMessage {
 }
 
 /// `CreateSurfaceMessage`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateSurfaceMessage {
     /// The `version` property.
@@ -84,8 +105,21 @@ pub struct CreateSurfaceMessage {
     pub create_surface: CreateSurface,
 }
 
+impl<'de> Deserialize<'de> for CreateSurfaceMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CreateSurfaceMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            create_surface: CreateSurface,
+        }
+        let Read { version, create_surface } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, create_surface })
+    }
+}
+
 /// The one value `1.0`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum ProtocolVersion {
     /// `1.0`.
     #[default]
@@ -93,31 +127,63 @@ pub enum ProtocolVersion {
     V1_0,
 }
 
+impl<'de> Deserialize<'de> for ProtocolVersion {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "1.0" => Ok(Self::V1_0),
+            _ => Err(D::Error::custom("expected `1.0`")),
+        }
+    }
+}
+
 /// Signals the renderer to create a new surface and begin rendering it.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateSurface {
     /// The unique identifier for the UI surface to be rendered.
     pub surface_id: String,
     /// A string that uniquely identifies the default catalog for this surface.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     /// If true, the renderer will send the full data model of this surface in the metadata of every A2A message sent to the agent that created the surface.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub send_data_model: Option<bool>,
     /// The `components` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub components: Option<ComponentsList>,
     /// The initial root data model object for the surface.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub data_model: Option<BTreeMap<String, Value>>,
     /// Optional surface-level metadata.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for CreateSurface {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CreateSurface")]
+        struct Read {
+            surface_id: String,
+            #[serde(default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            send_data_model: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            components: Option<ComponentsList>,
+            #[serde(default, deserialize_with = "present")]
+            data_model: Option<BTreeMap<String, Value>>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { surface_id, catalog_id, send_data_model, components, data_model, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id, catalog_id, send_data_model, components, data_model, metadata })
+    }
+}
+
 /// A UI component for the surface, combining baseline envelope properties with a component definition validated against its resolved catalog (via @catalogId or the surface default catalogId).
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Component {
     /// The `component` property.
@@ -125,38 +191,84 @@ pub struct Component {
     /// The `id` property.
     pub id: ComponentId,
     /// The catalog ID for this component, overriding any surface-level default catalogId.
-    #[serde(rename = "@catalogId", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@catalogId", skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     /// The `@accessibility` property.
-    #[serde(rename = "@accessibility", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@accessibility", skip_serializing_if = "Option::is_none")]
     pub accessibility: Option<AccessibilityAttributes>,
     /// Optional component-level metadata for vendor extensions.
-    #[serde(rename = "@metadata", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@metadata", skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "Component::write_additional")]
     pub additional: BTreeMap<String, Value>,
+}
+
+impl Component {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["id", "@catalogId", "@accessibility", "@metadata", "component"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Component {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Component")]
+        struct Read {
+            component: String,
+            id: ComponentId,
+            #[serde(rename = "@catalogId", default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            #[serde(rename = "@accessibility", default, deserialize_with = "present")]
+            accessibility: Option<AccessibilityAttributes>,
+            #[serde(rename = "@metadata", default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { component, id, catalog_id, accessibility, metadata, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { component, id, catalog_id, accessibility, metadata, additional })
+    }
 }
 
 /// The unique identifier for a component, used for both definitions and references within the same surface.
 pub type ComponentId = String;
 
 /// Attributes to enhance accessibility when using assistive technologies like screen readers or model understanding.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessibilityAttributes {
     /// A short string, typically 1 to 3 words, used by assistive technologies to convey the purpose or intent of an element.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<DynamicString>,
     /// Additional information provided by assistive technologies about an element such as instructions, format requirements, or result of an action.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<DynamicString>,
     /// Controls screen reader announcements for dynamic updates (WAI-ARIA aria-live). 'polite' waits for user pause; 'assertive' interrupts immediately for alerts.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub live: Option<AccessibilityAttributesLive>,
     /// Hides the element and its children from assistive technologies when true.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<DynamicBoolean>,
+}
+
+impl<'de> Deserialize<'de> for AccessibilityAttributes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AccessibilityAttributes")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            label: Option<DynamicString>,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<DynamicString>,
+            #[serde(default, deserialize_with = "present")]
+            live: Option<AccessibilityAttributesLive>,
+            #[serde(default, deserialize_with = "present")]
+            hidden: Option<DynamicBoolean>,
+        }
+        let Read { label, description, live, hidden } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { label, description, live, hidden })
+    }
 }
 
 /// Represents a string.
@@ -186,12 +298,25 @@ impl<'de> Deserialize<'de> for DynamicString {
 }
 
 /// `DataBinding`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataBinding {
     /// A JSON Pointer path to a value in the data model.
     #[serde(rename = "@path")]
     pub path: String,
+}
+
+impl<'de> Deserialize<'de> for DataBinding {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DataBinding")]
+        struct Read {
+            #[serde(rename = "@path")]
+            path: String,
+        }
+        let Read { path } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { path })
+    }
 }
 
 /// Invokes a named function, either a reserved system function (such as @index) or a catalog/agent function validated against its resolved catalog.
@@ -216,21 +341,52 @@ impl<'de> Deserialize<'de> for FunctionCall {
 }
 
 /// Returns the 0-based index of the current item when rendering a dynamic list from a template.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "@call", rename = "@index")]
 pub struct IndexSystemFunction {
     /// The `args` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<IndexArguments>,
 }
 
+impl<'de> Deserialize<'de> for IndexSystemFunction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, IndexSystemFunction")]
+        struct Read {
+            #[serde(rename = "@call")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            args: Option<IndexArguments>,
+        }
+        let Read { args, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "@index" {
+            return Err(D::Error::custom("`@call` must be `@index`"));
+        }
+        Ok(Self { args })
+    }
+}
+
 /// `IndexArguments`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexArguments {
     /// An offset to add to the 0-based index (e.g., 1 for 1-based indexing).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<DynamicNumber>,
+}
+
+impl<'de> Deserialize<'de> for IndexArguments {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, IndexArguments")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            offset: Option<DynamicNumber>,
+        }
+        let Read { offset } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { offset })
+    }
 }
 
 /// Represents a value that can be either a literal number, a path to a number in the data model, or a function call returning a number.
@@ -260,22 +416,39 @@ impl<'de> Deserialize<'de> for DynamicNumber {
 }
 
 /// `CatalogFunctionCall`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogFunctionCall {
     /// The `@call` property.
     #[serde(rename = "@call")]
     pub call: String,
     /// The `catalogId` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     /// Arguments passed to the function, validated against the resolved catalog's function schema when declared.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<BTreeMap<String, Value>>,
 }
 
+impl<'de> Deserialize<'de> for CatalogFunctionCall {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CatalogFunctionCall")]
+        struct Read {
+            #[serde(rename = "@call")]
+            call: String,
+            #[serde(default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            args: Option<BTreeMap<String, Value>>,
+        }
+        let Read { call, catalog_id, args } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { call, catalog_id, args })
+    }
+}
+
 /// The values of `AccessibilityAttributesLive`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum AccessibilityAttributesLive {
     /// `off`.
@@ -290,6 +463,18 @@ pub enum AccessibilityAttributesLive {
     /// A value this version does not know, kept as it arrived.
     #[serde(untagged)]
     Unknown(String),
+}
+
+impl<'de> Deserialize<'de> for AccessibilityAttributesLive {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "off" => Self::Off,
+            "polite" => Self::Polite,
+            "assertive" => Self::Assertive,
+            _ => Self::Unknown(text),
+        })
+    }
 }
 
 /// A boolean value that can be a literal, a path, or a function call returning a boolean or a validation result object (coerced to its 'valid' boolean).
@@ -319,12 +504,25 @@ impl<'de> Deserialize<'de> for DynamicBoolean {
 }
 
 /// Optional component-level metadata for vendor extensions.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metadata {
     /// The `extensions` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub extensions: Option<Extensions>,
+}
+
+impl<'de> Deserialize<'de> for Metadata {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Metadata")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            extensions: Option<Extensions>,
+        }
+        let Read { extensions } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { extensions })
+    }
 }
 
 /// Optional extension metadata.
@@ -334,7 +532,7 @@ pub type Extensions = BTreeMap<String, Value>;
 pub type ComponentsList = Vec<Component>;
 
 /// `UpdateComponentsMessage`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateComponentsMessage {
     /// The `version` property.
@@ -343,8 +541,21 @@ pub struct UpdateComponentsMessage {
     pub update_components: UpdateComponents,
 }
 
+impl<'de> Deserialize<'de> for UpdateComponentsMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UpdateComponentsMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            update_components: UpdateComponents,
+        }
+        let Read { version, update_components } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, update_components })
+    }
+}
+
 /// Updates a surface with a new set of components.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateComponents {
     /// The unique identifier for the UI surface to be updated.
@@ -353,8 +564,21 @@ pub struct UpdateComponents {
     pub components: ComponentsList,
 }
 
+impl<'de> Deserialize<'de> for UpdateComponents {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UpdateComponents")]
+        struct Read {
+            surface_id: String,
+            components: ComponentsList,
+        }
+        let Read { surface_id, components } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id, components })
+    }
+}
+
 /// `UpdateDataModelMessage`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateDataModelMessage {
     /// The `version` property.
@@ -363,21 +587,49 @@ pub struct UpdateDataModelMessage {
     pub update_data_model: UpdateDataModel,
 }
 
+impl<'de> Deserialize<'de> for UpdateDataModelMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UpdateDataModelMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            update_data_model: UpdateDataModel,
+        }
+        let Read { version, update_data_model } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, update_data_model })
+    }
+}
+
 /// Updates the data model for an existing surface.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateDataModel {
     /// The unique identifier for the UI surface this data model update applies to.
     pub surface_id: String,
     /// An optional path to a location within the data model (e.g., '/user/name').
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// The data to be updated in the data model.
     pub value: Value,
 }
 
+impl<'de> Deserialize<'de> for UpdateDataModel {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UpdateDataModel")]
+        struct Read {
+            surface_id: String,
+            #[serde(default, deserialize_with = "present")]
+            path: Option<String>,
+            value: Value,
+        }
+        let Read { surface_id, path, value } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id, path, value })
+    }
+}
+
 /// `DeleteSurfaceMessage`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteSurfaceMessage {
     /// The `version` property.
@@ -386,16 +638,41 @@ pub struct DeleteSurfaceMessage {
     pub delete_surface: DeleteSurface,
 }
 
+impl<'de> Deserialize<'de> for DeleteSurfaceMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DeleteSurfaceMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            delete_surface: DeleteSurface,
+        }
+        let Read { version, delete_surface } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, delete_surface })
+    }
+}
+
 /// Signals the renderer to delete the surface identified by 'surfaceId'.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteSurface {
     /// The unique identifier for the UI surface to be deleted.
     pub surface_id: String,
 }
 
+impl<'de> Deserialize<'de> for DeleteSurface {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DeleteSurface")]
+        struct Read {
+            surface_id: String,
+        }
+        let Read { surface_id } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id })
+    }
+}
+
 /// `CallRendererFunctionMessage`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallRendererFunctionMessage {
     /// The `version` property.
@@ -404,12 +681,25 @@ pub struct CallRendererFunctionMessage {
     pub call_renderer_function: CallRendererFunction,
 }
 
+impl<'de> Deserialize<'de> for CallRendererFunctionMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CallRendererFunctionMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            call_renderer_function: CallRendererFunction,
+        }
+        let Read { version, call_renderer_function } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, call_renderer_function })
+    }
+}
+
 /// Signals the renderer to execute a function locally on behalf of the agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallRendererFunction {
     /// Optional ID of the surface whose data model provides the evaluation context for this call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_id: Option<String>,
     /// Unique ID for this instance of the function call.
     pub function_call_id: CallId,
@@ -417,11 +707,26 @@ pub struct CallRendererFunction {
     pub call_function: RendererFunctionCall,
 }
 
+impl<'de> Deserialize<'de> for CallRendererFunction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CallRendererFunction")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            surface_id: Option<String>,
+            function_call_id: CallId,
+            call_function: RendererFunctionCall,
+        }
+        let Read { surface_id, function_call_id, call_function } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id, function_call_id, call_function })
+    }
+}
+
 /// The unique identifier for a function call.
 pub type CallId = String;
 
 /// `RendererFunctionCall`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererFunctionCall {
     /// The `@call` property.
@@ -430,18 +735,47 @@ pub struct RendererFunctionCall {
     /// The `catalogId` property.
     pub catalog_id: String,
     /// Arguments passed to the function, validated against the resolved catalog's function schema when declared.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<BTreeMap<String, Value>>,
 }
 
+impl<'de> Deserialize<'de> for RendererFunctionCall {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererFunctionCall")]
+        struct Read {
+            #[serde(rename = "@call")]
+            call: String,
+            catalog_id: String,
+            #[serde(default, deserialize_with = "present")]
+            args: Option<BTreeMap<String, Value>>,
+        }
+        let Read { call, catalog_id, args } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { call, catalog_id, args })
+    }
+}
+
 /// `AgentFunctionResponseMessage`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentFunctionResponseMessage {
     /// The `version` property.
     pub version: ProtocolVersion,
     /// The `agentFunctionResponse` property.
     pub agent_function_response: FunctionResponse,
+}
+
+impl<'de> Deserialize<'de> for AgentFunctionResponseMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AgentFunctionResponseMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            agent_function_response: FunctionResponse,
+        }
+        let Read { version, agent_function_response } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, agent_function_response })
+    }
 }
 
 /// The return response matching a callAgentFunction or callRendererFunction invocation.
@@ -470,7 +804,7 @@ impl<'de> Deserialize<'de> for FunctionResponse {
 }
 
 /// The return value of the function.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionResult {
     /// The unique ID matching the initiating function call.
@@ -479,8 +813,21 @@ pub struct FunctionResult {
     pub value: Value,
 }
 
+impl<'de> Deserialize<'de> for FunctionResult {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionResult")]
+        struct Read {
+            function_call_id: CallId,
+            value: Value,
+        }
+        let Read { function_call_id, value } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { function_call_id, value })
+    }
+}
+
 /// An error object indicating failure of the function execution.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionFailure {
     /// The unique ID matching the initiating function call.
@@ -489,8 +836,21 @@ pub struct FunctionFailure {
     pub error: FunctionError,
 }
 
+impl<'de> Deserialize<'de> for FunctionFailure {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionFailure")]
+        struct Read {
+            function_call_id: CallId,
+            error: FunctionError,
+        }
+        let Read { function_call_id, error } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { function_call_id, error })
+    }
+}
+
 /// An error object indicating failure of the function execution.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionError {
     /// The `code` property.
@@ -499,12 +859,37 @@ pub struct FunctionError {
     pub message: String,
 }
 
+impl<'de> Deserialize<'de> for FunctionError {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionError")]
+        struct Read {
+            code: String,
+            message: String,
+        }
+        let Read { code, message } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { code, message })
+    }
+}
+
 /// An object wrapping a list of A2UI Agent-to-Renderer messages.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToRendererMessageListWrapper {
     /// The `messages` property.
     pub messages: AgentToRendererMessageList,
+}
+
+impl<'de> Deserialize<'de> for AgentToRendererMessageListWrapper {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AgentToRendererMessageListWrapper")]
+        struct Read {
+            messages: AgentToRendererMessageList,
+        }
+        let Read { messages } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { messages })
+    }
 }
 
 /// A list of A2UI Agent-to-Renderer messages.
@@ -542,7 +927,7 @@ impl<'de> Deserialize<'de> for RendererToAgentMessage {
 }
 
 /// Reports a user-initiated action from a component.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionMessage {
     /// The `version` property.
@@ -551,33 +936,68 @@ pub struct ActionMessage {
     pub action: UserAction,
 }
 
+impl<'de> Deserialize<'de> for ActionMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ActionMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            action: UserAction,
+        }
+        let Read { version, action } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, action })
+    }
+}
+
 /// Reports a user-initiated action from a component.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserAction {
     /// The name of the action, taken from the component's action.event.name property.
     pub name: String,
     /// An optional human-readable string describing the action performed by the user, taken from the component's action.event.userMessage property after resolving bindings.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub user_message: Option<String>,
     /// The id of the surface where the event originated.
     pub surface_id: String,
     /// The id of the component that triggered the event.
     pub source_component_id: String,
     /// Optional identifier of the catalog that owns the source component, included when it differs from the surface default catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     /// An ISO 8601 timestamp of when the event occurred.
     pub timestamp: String,
     /// A JSON object containing the key-value pairs from the component's action.event.context, after resolving all data bindings.
     pub context: BTreeMap<String, Value>,
     /// Optional renderer-side metadata to send back to the agent with the action.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for UserAction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UserAction")]
+        struct Read {
+            name: String,
+            #[serde(default, deserialize_with = "present")]
+            user_message: Option<String>,
+            surface_id: String,
+            source_component_id: String,
+            #[serde(default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            timestamp: String,
+            context: BTreeMap<String, Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { name, user_message, surface_id, source_component_id, catalog_id, timestamp, context, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, user_message, surface_id, source_component_id, catalog_id, timestamp, context, metadata })
+    }
+}
+
 /// Signals the agent to execute a function remotely on behalf of the renderer.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallAgentFunctionMessage {
     /// The `version` property.
@@ -586,8 +1006,21 @@ pub struct CallAgentFunctionMessage {
     pub call_agent_function: CallAgentFunction,
 }
 
+impl<'de> Deserialize<'de> for CallAgentFunctionMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CallAgentFunctionMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            call_agent_function: CallAgentFunction,
+        }
+        let Read { version, call_agent_function } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, call_agent_function })
+    }
+}
+
 /// Signals the agent to execute a function remotely on behalf of the renderer.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallAgentFunction {
     /// The surface ID where the call originated.
@@ -598,8 +1031,22 @@ pub struct CallAgentFunction {
     pub call_function: CatalogFunctionCall,
 }
 
+impl<'de> Deserialize<'de> for CallAgentFunction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CallAgentFunction")]
+        struct Read {
+            surface_id: String,
+            function_call_id: CallId,
+            call_function: CatalogFunctionCall,
+        }
+        let Read { surface_id, function_call_id, call_function } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { surface_id, function_call_id, call_function })
+    }
+}
+
 /// `RendererFunctionResponseMessage`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererFunctionResponseMessage {
     /// The `version` property.
@@ -608,14 +1055,40 @@ pub struct RendererFunctionResponseMessage {
     pub renderer_function_response: FunctionResponse,
 }
 
+impl<'de> Deserialize<'de> for RendererFunctionResponseMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererFunctionResponseMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            renderer_function_response: FunctionResponse,
+        }
+        let Read { version, renderer_function_response } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, renderer_function_response })
+    }
+}
+
 /// Reports a renderer-side error.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorMessage {
     /// The `version` property.
     pub version: ProtocolVersion,
     /// Reports a renderer-side error.
     pub error: RendererError,
+}
+
+impl<'de> Deserialize<'de> for ErrorMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ErrorMessage")]
+        struct Read {
+            version: ProtocolVersion,
+            error: RendererError,
+        }
+        let Read { version, error } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, error })
+    }
 }
 
 /// Reports a renderer-side error.
@@ -640,7 +1113,7 @@ impl<'de> Deserialize<'de> for RendererError {
 }
 
 /// `ValidationFailedError`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationFailedError {
     /// The `code` property.
@@ -653,8 +1126,23 @@ pub struct ValidationFailedError {
     pub message: String,
 }
 
+impl<'de> Deserialize<'de> for ValidationFailedError {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ValidationFailedError")]
+        struct Read {
+            code: ValidationFailedErrorCode,
+            surface_id: String,
+            path: String,
+            message: String,
+        }
+        let Read { code, surface_id, path, message } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { code, surface_id, path, message })
+    }
+}
+
 /// The values of `ValidationFailedErrorCode`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum ValidationFailedErrorCode {
     /// `VALIDATION_FAILED`.
@@ -669,6 +1157,18 @@ pub enum ValidationFailedErrorCode {
     /// A value this version does not know, kept as it arrived.
     #[serde(untagged)]
     Unknown(String),
+}
+
+impl<'de> Deserialize<'de> for ValidationFailedErrorCode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "VALIDATION_FAILED" => Self::ValidationFailed,
+            "UNALLOWED_PARENT" => Self::UnallowedParent,
+            "UNALLOWED_CHILD" => Self::UnallowedChild,
+            _ => Self::Unknown(text),
+        })
+    }
 }
 
 /// The forms of `GenericError`.
@@ -697,7 +1197,7 @@ impl<'de> Deserialize<'de> for GenericError {
 }
 
 /// The id of the surface where the error occurred.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceError {
     /// The `code` property.
@@ -706,13 +1206,35 @@ pub struct SurfaceError {
     pub message: String,
     /// The id of the surface where the error occurred.
     pub surface_id: String,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "SurfaceError::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl SurfaceError {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["code", "message", "surfaceId"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SurfaceError {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SurfaceError")]
+        struct Read {
+            code: String,
+            message: String,
+            surface_id: String,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { code, message, surface_id, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { code, message, surface_id, additional })
+    }
+}
+
 /// The unique ID of the function invocation, which must be identical to the value specified in the function invocation.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallError {
     /// The `code` property.
@@ -721,24 +1243,58 @@ pub struct CallError {
     pub message: String,
     /// The unique ID of the function invocation, which must be identical to the value specified in the function invocation.
     pub function_call_id: CallId,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "CallError::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl CallError {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["code", "message", "functionCallId"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CallError {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CallError")]
+        struct Read {
+            code: String,
+            message: String,
+            function_call_id: CallId,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { code, message, function_call_id, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { code, message, function_call_id, additional })
+    }
+}
+
 /// An object wrapping a list of A2UI Renderer-to-Agent messages.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererToAgentMessageListWrapper {
     /// The `messages` property.
     pub messages: RendererToAgentMessageList,
 }
 
+impl<'de> Deserialize<'de> for RendererToAgentMessageListWrapper {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererToAgentMessageListWrapper")]
+        struct Read {
+            messages: RendererToAgentMessageList,
+        }
+        let Read { messages } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { messages })
+    }
+}
+
 /// A list of A2UI Renderer-to-Agent messages.
 pub type RendererToAgentMessageList = Vec<RendererToAgentMessage>;
 
 /// Schema for conveying the renderer data models for all active surfaces.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererDataModel {
     /// The `version` property.
@@ -747,78 +1303,179 @@ pub struct RendererDataModel {
     pub surfaces: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
+impl<'de> Deserialize<'de> for RendererDataModel {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererDataModel")]
+        struct Read {
+            version: ProtocolVersion,
+            surfaces: BTreeMap<String, BTreeMap<String, Value>>,
+        }
+        let Read { version, surfaces } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { version, surfaces })
+    }
+}
+
 /// A schema for the a2uiRendererCapabilities object, which is sent from the renderer to the agent as part of the A2A metadata to describe the renderer's UI rendering capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererCapabilities {
     /// The capabilities structure for version 1.0 of the A2UI protocol.
     #[serde(rename = "1.0")]
     pub v1_0: RendererCapabilitiesV1_0,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "RendererCapabilities::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl RendererCapabilities {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["1.0"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for RendererCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererCapabilities")]
+        struct Read {
+            #[serde(rename = "1.0")]
+            v1_0: RendererCapabilitiesV1_0,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { v1_0, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { v1_0, additional })
+    }
+}
+
 /// `RendererCapabilitiesV1_0`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RendererCapabilitiesV1_0 {
     /// An array of string identifiers for each of the component and function catalogs supported by the renderer, ordered by renderer preference (preferred first).
     pub supported_catalog_ids: Vec<String>,
     /// An array of inline catalog definitions, which can contain both components and functions.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub inline_catalogs: Option<Vec<CatalogDefinition>>,
 }
 
+impl<'de> Deserialize<'de> for RendererCapabilitiesV1_0 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RendererCapabilitiesV1_0")]
+        struct Read {
+            supported_catalog_ids: Vec<String>,
+            #[serde(default, deserialize_with = "present")]
+            inline_catalogs: Option<Vec<CatalogDefinition>>,
+        }
+        let Read { supported_catalog_ids, inline_catalogs } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported_catalog_ids, inline_catalogs })
+    }
+}
+
 /// A collection of component and function definitions.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogDefinition {
     /// The `$schema` property.
-    #[serde(rename = "$schema", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "$schema", skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
     /// The `$id` property.
-    #[serde(rename = "$id", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "$id", skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// The A2UI specification version of this catalog definition (e.g. '1.0').
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol_version: Option<String>,
     /// Standardized schema definitions referenced from outside the catalog file, and custom leaf definitions.
-    #[serde(rename = "$defs", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "$defs", skip_serializing_if = "Option::is_none")]
     pub defs: Option<CatalogDefinitionDefs>,
     /// The title of the catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// A human-readable description of the catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Unique identifier for this catalog.
     pub catalog_id: String,
     /// Optional catalog-level metadata.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// Markdown-formatted design guidelines or instructions specific to this catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     /// Definitions for UI components supported by this catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub components: Option<BTreeMap<String, ComponentDefinition>>,
     /// Definitions for functions supported by this catalog.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub functions: Option<BTreeMap<String, FunctionDefinition>>,
 }
 
+impl<'de> Deserialize<'de> for CatalogDefinition {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CatalogDefinition")]
+        struct Read {
+            #[serde(rename = "$schema", default, deserialize_with = "present")]
+            schema: Option<String>,
+            #[serde(rename = "$id", default, deserialize_with = "present")]
+            id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            protocol_version: Option<String>,
+            #[serde(rename = "$defs", default, deserialize_with = "present")]
+            defs: Option<CatalogDefinitionDefs>,
+            #[serde(default, deserialize_with = "present")]
+            title: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<String>,
+            catalog_id: String,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            instructions: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            components: Option<BTreeMap<String, ComponentDefinition>>,
+            #[serde(default, deserialize_with = "present")]
+            functions: Option<BTreeMap<String, FunctionDefinition>>,
+        }
+        let Read { schema, id, protocol_version, defs, title, description, catalog_id, metadata, instructions, components, functions } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { schema, id, protocol_version, defs, title, description, catalog_id, metadata, instructions, components, functions })
+    }
+}
+
 /// `CatalogDefinitionDefs`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogDefinitionDefs {
     /// Unified validation schema for all components.
     pub any_component: JsonSchema,
     /// Unified validation schema for all functions.
     pub any_function: JsonSchema,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "CatalogDefinitionDefs::write_additional")]
     pub additional: BTreeMap<String, LeafDefinition>,
+}
+
+impl CatalogDefinitionDefs {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, LeafDefinition>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["anyComponent", "anyFunction"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CatalogDefinitionDefs {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CatalogDefinitionDefs")]
+        struct Read {
+            any_component: JsonSchema,
+            any_function: JsonSchema,
+            #[serde(flatten)]
+            additional: BTreeMap<String, LeafDefinition>,
+        }
+        let Read { any_component, any_function, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { any_component, any_function, additional })
+    }
 }
 
 /// A JSON Schema document.
@@ -845,45 +1502,70 @@ impl<'de> Deserialize<'de> for JsonSchema {
 pub type LeafDefinition = BTreeMap<String, Value>;
 
 /// Describes a component's validation schema and composition constraints.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentDefinition {
     /// The list of parent component type names that can contain this component type.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_parents: Option<Vec<String>>,
     /// The list of child component type names allowed inside this container or slot.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_children: Option<Vec<String>>,
     /// Optional static metadata.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "ComponentDefinition::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl ComponentDefinition {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["allowedParents", "allowedChildren", "metadata"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ComponentDefinition {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ComponentDefinition")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            allowed_parents: Option<Vec<String>>,
+            #[serde(default, deserialize_with = "present")]
+            allowed_children: Option<Vec<String>>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { allowed_parents, allowed_children, metadata, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { allowed_parents, allowed_children, metadata, additional })
+    }
+}
+
 /// Describes a function's validation schema and interface metadata.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionDefinition {
     /// The type of value this function returns.
     pub return_type: FunctionDefinitionReturnType,
     /// Specifies which roles are authorized to invoke this function.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_callers: Option<FunctionDefinitionAllowedCallers>,
     /// Specifies whether this function requires a user activation context to execute.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub requires_user_activation: Option<bool>,
     /// Marks this function as deprecated.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<bool>,
     /// Optional human-readable explanation and migration guidance for a deprecated function.
-    #[serde(rename = "x-deprecated-reason", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "x-deprecated-reason", skip_serializing_if = "Option::is_none")]
     pub x_deprecated_reason: Option<String>,
     /// The `type` property.
     pub r#type: FunctionDefinitionType,
     /// The `description` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// The `properties` property.
     pub properties: FunctionDefinitionProperties,
@@ -891,8 +1573,33 @@ pub struct FunctionDefinition {
     pub required: Vec<String>,
 }
 
+impl<'de> Deserialize<'de> for FunctionDefinition {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionDefinition")]
+        struct Read {
+            return_type: FunctionDefinitionReturnType,
+            #[serde(default, deserialize_with = "present")]
+            allowed_callers: Option<FunctionDefinitionAllowedCallers>,
+            #[serde(default, deserialize_with = "present")]
+            requires_user_activation: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            deprecated: Option<bool>,
+            #[serde(rename = "x-deprecated-reason", default, deserialize_with = "present")]
+            x_deprecated_reason: Option<String>,
+            r#type: FunctionDefinitionType,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<String>,
+            properties: FunctionDefinitionProperties,
+            required: Vec<String>,
+        }
+        let Read { return_type, allowed_callers, requires_user_activation, deprecated, x_deprecated_reason, r#type, description, properties, required } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { return_type, allowed_callers, requires_user_activation, deprecated, x_deprecated_reason, r#type, description, properties, required })
+    }
+}
+
 /// The values of `FunctionDefinitionReturnType`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum FunctionDefinitionReturnType {
     /// `string`.
@@ -924,8 +1631,25 @@ pub enum FunctionDefinitionReturnType {
     Unknown(String),
 }
 
+impl<'de> Deserialize<'de> for FunctionDefinitionReturnType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "string" => Self::String,
+            "number" => Self::Number,
+            "boolean" => Self::Boolean,
+            "array" => Self::Array,
+            "object" => Self::Object,
+            "validationResult" => Self::ValidationResult,
+            "any" => Self::Any,
+            "void" => Self::Void,
+            _ => Self::Unknown(text),
+        })
+    }
+}
+
 /// The values of `FunctionDefinitionAllowedCallers`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum FunctionDefinitionAllowedCallers {
     /// `rendererOnly`.
@@ -942,8 +1666,20 @@ pub enum FunctionDefinitionAllowedCallers {
     Unknown(String),
 }
 
+impl<'de> Deserialize<'de> for FunctionDefinitionAllowedCallers {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "rendererOnly" => Self::RendererOnly,
+            "agentOnly" => Self::AgentOnly,
+            "rendererOrAgent" => Self::RendererOrAgent,
+            _ => Self::Unknown(text),
+        })
+    }
+}
+
 /// The one value `object`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum FunctionDefinitionType {
     /// `object`.
     #[default]
@@ -951,78 +1687,193 @@ pub enum FunctionDefinitionType {
     Object,
 }
 
+impl<'de> Deserialize<'de> for FunctionDefinitionType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "object" => Ok(Self::Object),
+            _ => Err(D::Error::custom("expected `object`")),
+        }
+    }
+}
+
 /// `FunctionDefinitionProperties`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionDefinitionProperties {
     /// The `@call` property.
     #[serde(rename = "@call")]
     pub call: FunctionDefinitionPropertiesCall,
     /// A JSON Schema describing the expected arguments (args) for this function.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<BTreeMap<String, Value>>,
 }
 
+impl<'de> Deserialize<'de> for FunctionDefinitionProperties {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionDefinitionProperties")]
+        struct Read {
+            #[serde(rename = "@call")]
+            call: FunctionDefinitionPropertiesCall,
+            #[serde(default, deserialize_with = "present")]
+            args: Option<BTreeMap<String, Value>>,
+        }
+        let Read { call, args } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { call, args })
+    }
+}
+
 /// `FunctionDefinitionPropertiesCall`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionDefinitionPropertiesCall {
     /// The `const` property.
     pub r#const: String,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "FunctionDefinitionPropertiesCall::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl FunctionDefinitionPropertiesCall {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["const"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for FunctionDefinitionPropertiesCall {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionDefinitionPropertiesCall")]
+        struct Read {
+            r#const: String,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { r#const, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { r#const, additional })
+    }
+}
+
 /// A schema for the agent capabilities object, which is used by an A2UI Agent to advertise its supported UI features to renderers.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
     /// The agent capabilities structure for version 1.0 of the A2UI protocol.
     #[serde(rename = "1.0")]
     pub v1_0: AgentCapabilitiesV1_0,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "AgentCapabilities::write_additional")]
     pub additional: BTreeMap<String, Value>,
+}
+
+impl AgentCapabilities {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["1.0"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for AgentCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AgentCapabilities")]
+        struct Read {
+            #[serde(rename = "1.0")]
+            v1_0: AgentCapabilitiesV1_0,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { v1_0, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { v1_0, additional })
+    }
 }
 
 /// `AgentCapabilitiesV1_0`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilitiesV1_0 {
     /// An array of strings, where each is an ID identifying a Catalog for which the agent can generate content.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported_catalog_ids: Option<Vec<String>>,
     /// A boolean indicating if the agent can accept an 'inlineCatalogs' array in the renderer's a2uiRendererCapabilities.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub accepts_inline_catalogs: Option<bool>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "AgentCapabilitiesV1_0::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl AgentCapabilitiesV1_0 {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["supportedCatalogIds", "acceptsInlineCatalogs"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for AgentCapabilitiesV1_0 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AgentCapabilitiesV1_0")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            supported_catalog_ids: Option<Vec<String>>,
+            #[serde(default, deserialize_with = "present")]
+            accepts_inline_catalogs: Option<bool>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { supported_catalog_ids, accepts_inline_catalogs, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported_catalog_ids, accepts_inline_catalogs, additional })
+    }
+}
+
 /// Dynamic validation result object returned by a validation condition function or data binding.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationResult {
     /// Whether the check passed.
     pub valid: bool,
     /// Machine-readable error code (e.g.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// Human-readable error or warning message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// Severity level of the validation result.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub severity: Option<ValidationResultSeverity>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "ValidationResult::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl ValidationResult {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["valid", "code", "message", "severity"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ValidationResult {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ValidationResult")]
+        struct Read {
+            valid: bool,
+            #[serde(default, deserialize_with = "present")]
+            code: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            message: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            severity: Option<ValidationResultSeverity>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { valid, code, message, severity, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { valid, code, message, severity, additional })
+    }
+}
+
 /// The values of `ValidationResultSeverity`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum ValidationResultSeverity {
     /// `error`.
@@ -1037,6 +1888,18 @@ pub enum ValidationResultSeverity {
     /// A value this version does not know, kept as it arrived.
     #[serde(untagged)]
     Unknown(String),
+}
+
+impl<'de> Deserialize<'de> for ValidationResultSeverity {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "error" => Self::Error,
+            "warning" => Self::Warning,
+            "info" => Self::Info,
+            _ => Self::Unknown(text),
+        })
+    }
 }
 
 /// A value that can be a literal, a path, or a function call returning any type.
@@ -1126,13 +1989,26 @@ impl<'de> Deserialize<'de> for ChildList {
 }
 
 /// A template for generating a dynamic list of children from a data model list.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChildTemplate {
     /// The `componentId` property.
     pub component_id: ComponentId,
     /// The path to the list of component property objects in the data model.
     pub path: String,
+}
+
+impl<'de> Deserialize<'de> for ChildTemplate {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ChildTemplate")]
+        struct Read {
+            component_id: ComponentId,
+            path: String,
+        }
+        let Read { component_id, path } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { component_id, path })
+    }
 }
 
 /// Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.
@@ -1161,56 +2037,131 @@ impl<'de> Deserialize<'de> for Action {
 }
 
 /// Triggers an agent-side event.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventAction {
     /// The event to dispatch to the agent.
     pub event: ActionEvent,
 }
 
+impl<'de> Deserialize<'de> for EventAction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, EventAction")]
+        struct Read {
+            event: ActionEvent,
+        }
+        let Read { event } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { event })
+    }
+}
+
 /// The event to dispatch to the agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionEvent {
     /// The name of the action to be dispatched to the agent.
     pub name: String,
     /// An optional human-readable message describing the action performed by the user, resolved by the renderer and included in the outbound action message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub user_message: Option<DynamicString>,
     /// A JSON object containing the key-value pairs for the action context.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<BTreeMap<String, DynamicValue>>,
 }
 
+impl<'de> Deserialize<'de> for ActionEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ActionEvent")]
+        struct Read {
+            name: String,
+            #[serde(default, deserialize_with = "present")]
+            user_message: Option<DynamicString>,
+            #[serde(default, deserialize_with = "present")]
+            context: Option<BTreeMap<String, DynamicValue>>,
+        }
+        let Read { name, user_message, context } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, user_message, context })
+    }
+}
+
 /// Executes a renderer or agent-side function.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionAction {
     /// The `functionCall` property.
     pub function_call: FunctionCall,
 }
 
+impl<'de> Deserialize<'de> for FunctionAction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionAction")]
+        struct Read {
+            function_call: FunctionCall,
+        }
+        let Read { function_call } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { function_call })
+    }
+}
+
 /// Properties for components that support renderer-side checks.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Checkable {
     /// A list of validation check rules to perform on the component.
-    #[serde(rename = "@checks", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@checks", skip_serializing_if = "Option::is_none")]
     pub checks: Option<Checks>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "Checkable::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl Checkable {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["@checks"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Checkable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Checkable")]
+        struct Read {
+            #[serde(rename = "@checks", default, deserialize_with = "present")]
+            checks: Option<Checks>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { checks, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { checks, additional })
+    }
+}
+
 /// A single validation check rule applied to an input component.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckRule {
     /// Path or function call evaluating to a structured validation result object or a boolean.
     pub condition: CheckRuleCondition,
     /// Optional error message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for CheckRule {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CheckRule")]
+        struct Read {
+            condition: CheckRuleCondition,
+            #[serde(default, deserialize_with = "present")]
+            message: Option<String>,
+        }
+        let Read { condition, message } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { condition, message })
+    }
 }
 
 /// The forms of `CheckRuleCondition`.
@@ -1242,54 +2193,118 @@ impl<'de> Deserialize<'de> for CheckRuleCondition {
 pub type Checks = Vec<CheckRule>;
 
 /// `ComponentCommon`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentCommon {
     /// The `id` property.
     pub id: ComponentId,
     /// The catalog ID for this component, overriding any surface-level default catalogId.
-    #[serde(rename = "@catalogId", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@catalogId", skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     /// The `@accessibility` property.
-    #[serde(rename = "@accessibility", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@accessibility", skip_serializing_if = "Option::is_none")]
     pub accessibility: Option<AccessibilityAttributes>,
     /// Optional component-level metadata for vendor extensions.
-    #[serde(rename = "@metadata", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "@metadata", skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "ComponentCommon::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl ComponentCommon {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["id", "@catalogId", "@accessibility", "@metadata"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ComponentCommon {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ComponentCommon")]
+        struct Read {
+            id: ComponentId,
+            #[serde(rename = "@catalogId", default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            #[serde(rename = "@accessibility", default, deserialize_with = "present")]
+            accessibility: Option<AccessibilityAttributes>,
+            #[serde(rename = "@metadata", default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { id, catalog_id, accessibility, metadata, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { id, catalog_id, accessibility, metadata, additional })
+    }
+}
+
 /// Baseline envelope properties common to all function calls.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionCommon {
     /// The name of the function to call.
     #[serde(rename = "@call")]
     pub call: String,
     /// The catalog ID for this function, overriding any surface-level default catalogId.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "FunctionCommon::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl FunctionCommon {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["@call", "catalogId"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for FunctionCommon {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionCommon")]
+        struct Read {
+            #[serde(rename = "@call")]
+            call: String,
+            #[serde(default, deserialize_with = "present")]
+            catalog_id: Option<String>,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { call, catalog_id, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { call, catalog_id, additional })
+    }
+}
+
 /// The reserved canonical container component representing an A2UI surface.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Surface {
     /// The `component` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub component: Option<SurfaceComponent>,
     /// The `child` property.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub child: Option<SurfaceChild>,
 }
 
+impl<'de> Deserialize<'de> for Surface {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Surface")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            component: Option<SurfaceComponent>,
+            #[serde(default, deserialize_with = "present")]
+            child: Option<SurfaceChild>,
+        }
+        let Read { component, child } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { component, child })
+    }
+}
+
 /// The one value `Surface`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum SurfaceComponent {
     /// `Surface`.
     #[default]
@@ -1297,8 +2312,18 @@ pub enum SurfaceComponent {
     Surface,
 }
 
+impl<'de> Deserialize<'de> for SurfaceComponent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "Surface" => Ok(Self::Surface),
+            _ => Err(D::Error::custom("expected `Surface`")),
+        }
+    }
+}
+
 /// The one value `root`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum SurfaceChild {
     /// `root`.
     #[default]
@@ -1306,8 +2331,18 @@ pub enum SurfaceChild {
     Root,
 }
 
+impl<'de> Deserialize<'de> for SurfaceChild {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "root" => Ok(Self::Root),
+            _ => Err(D::Error::custom("expected `root`")),
+        }
+    }
+}
+
 /// The standard error codes of the wire.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum ErrorCode {
     /// `VALIDATION_FAILED`.
@@ -1355,4 +2390,27 @@ pub enum ErrorCode {
     /// A value this version does not know, kept as it arrived.
     #[serde(untagged)]
     Unknown(String),
+}
+
+impl<'de> Deserialize<'de> for ErrorCode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "VALIDATION_FAILED" => Self::ValidationFailed,
+            "UNALLOWED_PARENT" => Self::UnallowedParent,
+            "UNALLOWED_CHILD" => Self::UnallowedChild,
+            "INTEGRITY_ERROR" => Self::IntegrityError,
+            "CATALOG_NOT_FOUND" => Self::CatalogNotFound,
+            "CATALOG_ERROR" => Self::CatalogError,
+            "EXPRESSION_ERROR" => Self::ExpressionError,
+            "EXECUTION_ERROR" => Self::ExecutionError,
+            "INVALID_FUNCTION_CALL" => Self::InvalidFunctionCall,
+            "UNKNOWN_FUNCTION" => Self::UnknownFunction,
+            "RECURSION_LIMIT_EXCEEDED" => Self::RecursionLimitExceeded,
+            "DATA_ERROR" => Self::DataError,
+            "INVALID_ACTION" => Self::InvalidAction,
+            "INVALID_RESERVED_KEY" => Self::InvalidReservedKey,
+            _ => Self::Unknown(text),
+        })
+    }
 }
