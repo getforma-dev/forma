@@ -11,7 +11,8 @@ import type { Definition, Described, Literal, Model, Property, Type, UnionType }
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const WHOLE_NUMBER = /^(0|[1-9]\d*)$/;
 
-export const literal = (value: Literal): string => (typeof value === 'string' ? `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` : JSON.stringify(value));
+/** A value as the source text of a literal. A text cannot end its quotes or its line. */
+export const literal = (value: Literal): string => (typeof value === 'string' ? `'${JSON.stringify(value).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'` : JSON.stringify(value));
 /** A name as an object literal or a type writes it. */
 export const key = (name: string): string => (IDENTIFIER.test(name) ? name : literal(name));
 /** One property of a value, as an expression reads it. */

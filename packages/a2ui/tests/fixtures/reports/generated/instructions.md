@@ -1,14 +1,14 @@
 # Reports. What the reports page can draw.
 
-Its "catalogId" is "https://example.com/catalogs/reports/v1/catalog.json". The types, components are written as TypeScript-like signatures. `?` marks an optional setting and `=` its default. You write JSON.
+Its "catalogId" is "https://example.com/catalogs/reports/v1/catalog.json". The types and components are written as TypeScript-like signatures. `?` marks an optional setting and `=` its default. You write JSON.
 
 ## Types
+type ComponentId = string  // A letter or _, then letters, digits and _
 type DataBinding = {
   "@path": string  // A JSON Pointer path to a value in the data model.
 }
 type DynamicValue = string | number | boolean | any[] | object | DataBinding | FunctionCall  // A value that can be a literal, a path, or a function call returning any type.
 type DynamicString = string | DataBinding | FunctionCall  // Represents a string
-type DynamicNumber = number | DataBinding | FunctionCall  // Represents a value that can be either a literal number, a path to a number in the data model, or a function call returning a number.
 type DynamicStringList = string[] | DataBinding | FunctionCall  // Represents a value that can be either a literal array of strings, a path to a string array in the data model, or a function call returning a string array.
 type CheckRule = {
   condition: DataBinding | FunctionCall  // Path or function call evaluating to a structured validation result object or a boolean.

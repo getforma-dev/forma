@@ -57,10 +57,10 @@ export const SOURCES = [
 /** What `basic.mjs` writes beside these files. It checks them too. */
 const FROM_BASIC = new Set(BASIC_FILES.map(file => `${A2UI.typescript}/${file}`));
 
-/** The schemas of one source as a model. */
-export function readSource(source, root = REPOSITORY) {
+/** The schemas of one source as a model. `given` are documents to read in place of those on disk, by file name. */
+export function readSource(source, root = REPOSITORY, given = {}) {
   const read = path => readFileSync(join(root, source.vendor, path), 'utf8');
-  const documents = source.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(read(path)) }));
+  const documents = source.documents.map(({ path, ...entry }) => ({ ...entry, schema: given[entry.file] ?? JSON.parse(read(path)) }));
   const enumerations = Object.fromEntries(Object.entries(source.enumerations ?? {}).map(([name, { path, doc, values }]) => [name, { doc, values: values(read(path)) }]));
   return readModel(documents, { ...source.model, enumerations });
 }

@@ -23,25 +23,22 @@ import { headerOf, readSource, REPOSITORY } from './index.mjs';
 
 const COMMAND = 'node scripts/agent-ui-codegen/basic.mjs';
 const FOLDER = 'packages/a2ui/src';
+const DOCUMENT = A2UI.documents.find(({ file }) => file === CATALOG_FILE).path;
 
-/** The files as `path -> text`, with paths relative to `root`. `catalog` is the declaration, with the document of `root` in it. */
-export function generateBasic(root = REPOSITORY, catalog = withDocumentOf(root)) {
+/** The files as `path -> text`, with paths relative to `root`, from the drawing notes and the catalog document of `root`. */
+export function generateBasic(root = REPOSITORY, document = documentOf(root)) {
   const header = headerOf(A2UI, root, COMMAND);
-  const read = readCatalog(catalog, join(root, FOLDER, 'basic'), readSource(A2UI, root));
-  const document = A2UI.documents.find(({ file }) => file === CATALOG_FILE).path;
+  const read = readCatalog({ ...declared, document }, join(root, FOLDER, 'basic'), readSource(A2UI, root, { [CATALOG_FILE]: document }));
   const texts = {
     'basic-props.ts': `${header}\nimport type { Handlers } from '../renderer/parts.js';\n\n${emitProps(read.components)}`,
-    'basic-page.ts': emitPage(read, { header, runtime: '../renderer/parts.js', types: './basic-props.js', views: '../basic', document: `../../../../${A2UI.vendor}/${document}`, rows: './basic-schema.js' }),
+    'basic-page.ts': emitPage(read, { header, runtime: '../renderer/parts.js', types: './basic-props.js', views: '../basic', document: `../../../../${A2UI.vendor}/${DOCUMENT}`, rows: './basic-schema.js' }),
     'basic-server.json': emitServer(read.components),
     'basic-instructions.md': emitInstructions(read.document),
   };
   return new Map(BASIC_FILES.map(file => [`${A2UI.typescript}/${file}`, texts[file]]));
 }
 
-function withDocumentOf(root) {
-  const { path } = A2UI.documents.find(({ file }) => file === CATALOG_FILE);
-  return { ...declared, document: JSON.parse(readFileSync(join(root, A2UI.vendor, path), 'utf8')) };
-}
+const documentOf = root => JSON.parse(readFileSync(join(root, A2UI.vendor, DOCUMENT), 'utf8'));
 
 /** The files that differ from what is on disk. */
 export const outdatedBasic = (root = REPOSITORY) => [...generateBasic(root)].filter(([path, text]) => !existsSync(join(root, path)) || readFileSync(join(root, path), 'utf8') !== text);
