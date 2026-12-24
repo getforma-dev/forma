@@ -161,6 +161,17 @@ describe('a run that did not finish', () => {
     await asksForAll(it);
   });
 
+  it('so does an earlier run that the response replays, although the last one finishes', async () => {
+    const of = (runId: string, ...events: Fields[]): Fields[] => [{ type: 'RUN_STARTED', threadId: 't', runId }, ...events];
+    for (const [name, end] of [['an error', FAILED], ['cancelled', { ...CANCELLED, threadId: 't', runId: 'old' }]] as const) {
+      const it = await painted();
+      const events = [...of('old', end), ...of('r2', { type: 'RUN_FINISHED', threadId: 't', runId: 'r2' })];
+      const result = await it.run({ response: () => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } }) });
+      expect(result.status, name).toBe('finished');
+      await asksForAll(it);
+    }
+  });
+
   it('a run that finished leaves everything as it was, also when it asked something or drew nothing', async () => {
     const it = await painted();
     for (const end of [{ type: 'RUN_FINISHED' }, { type: 'RUN_FINISHED', outcome: { type: 'success' } }]) {

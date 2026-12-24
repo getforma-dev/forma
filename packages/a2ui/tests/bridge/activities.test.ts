@@ -212,6 +212,9 @@ describe('what the next request says', () => {
     expect(asked().forma.surface).toMatchObject({ surfaceId: 'two' });
     await run([], { action: press('gone') });
     expect(asked().forma.surface).toMatchObject({ surfaceId: 'two' });
+    await run([snapshot([surface('One again', 'one')], 'a')]);
+    await run([]);
+    expect(asked().forma.surface).toMatchObject({ surfaceId: 'one' });
     processor.processMessages([remove('one'), remove('two')]);
     expect(bridge.trusted()).toBe(false);
   });
@@ -234,6 +237,18 @@ describe('what the next request says', () => {
     expect(asked().forma.a2ui.messages).toMatchObject([{ error: { code: 'INTEGRITY_ERROR', surfaceId: 'nowhere' } }]);
     await run([]);
     expect(asked().forma.a2ui).not.toHaveProperty('messages');
+  });
+
+  it('a report waits on when the response has only an earlier run', async () => {
+    const { run, asked, client } = page();
+    await run([data('/', 1, 'nowhere')].map(message => snapshot([message])));
+    const events = [{ type: 'RUN_STARTED', threadId: 't', runId: 'old' }, { type: 'RUN_FINISHED', threadId: 't', runId: 'old' }];
+    await run({ response: () => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: {"type"', { headers: { 'Content-Type': 'text/event-stream' } }) });
+    expect(client.store.status()).toBe('truncated');
+    const first = asked().forma.a2ui.messages;
+    await run([]);
+    expect(asked().forma.a2ui.messages).toEqual(first);
+    expect(first).toHaveLength(1);
   });
 
   it('keeps the first 32 reports, and none that would grow every request', async () => {

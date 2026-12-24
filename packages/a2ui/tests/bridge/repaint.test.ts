@@ -62,6 +62,39 @@ describe('a full paint of a live surface', () => {
     expect(shown(processor)).toEqual(fresh(...FORM));
   });
 
+  it('makes it anew for another catalog, with the same components', async () => {
+    const twin = { ...BASIC, id: 'urn:twin' };
+    const { run, processor, reports } = page({ options: { catalogs: [BASIC, twin] } });
+    const under = (catalogId: string): unknown[] => [create('s', { catalogId }), ...FORM.slice(1)];
+    await run([snapshot(under(BASIC.id))]);
+    await run([snapshot(under(twin.id))]);
+    expect([processor.surface('s')!.catalogId, reports]).toEqual([twin.id, []]);
+  });
+
+  it('keeps one surface of an activity and makes the other anew, when only that one is in doubt', async () => {
+    const both = (words: string): unknown[] => [surface(words, 's'), surface(words, 't')];
+    const { run, processor } = page();
+    await run([snapshot(both('One'))]);
+    await run({ end: null });
+    await run([snapshot([surface('Alone')], 'b')]);
+    const [s, t] = [processor.surface('s'), processor.surface('t')];
+    await run([snapshot(both('Two'))]);
+    expect([processor.surface('s') === s, processor.surface('t') === t]).toEqual([true, false]);
+    expect(shown(processor)).toEqual(fresh(...both('Two')));
+  });
+
+  it('makes it anew when the way to the new one would pass a cap that neither of them does', async () => {
+    const rows = (count: number): Fields[] => Array.from({ length: count }, () => ({ name: 'x' }));
+    // Two nodes for a row, so 6,000 rows are too many. The new surface has them and draws the other list.
+    const list = (path: string, more: Fields): unknown[] => [create(), components([{ id: 'root', component: 'List', children: { componentId: 'row', path } }, { id: 'row', component: 'Card', child: 'name' }, label('name', { '@path': 'name' })]), data('/', more)];
+    const next = list('/b', { a: rows(6_000), b: rows(1) });
+    const { run, processor, bridge } = page();
+    await run([snapshot(list('/a', { a: rows(1), b: rows(1) }))]);
+    await run([snapshot(next)]);
+    expect(shown(processor)).toEqual(fresh(...next));
+    expect(bridge.trusted()).toBe(true);
+  });
+
   it('draws nothing in between, whichever way it goes', async () => {
     for (const [, next] of [...kept, ...rebuilt]) {
       const { run, processor } = page();
