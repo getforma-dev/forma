@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAgUiClient, selectMessages, selectPendingToolCalls, selectToolCalls, text, tools, type Message } from '../../src/index.js';
+import { createAgUiClient, selectMessages, selectPendingToolCalls, selectToolCalls, snapshots, text, tools, type Message } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
@@ -159,5 +159,27 @@ describe('the calls that wait for the page', () => {
   it('are not those an interrupt asks about: the resume entry answers them', async () => {
     const outcome = { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval', toolCallId: 'a' }] };
     expect(await pending(...call('a', ''), ...call('b', ''), { ...FINISHED, outcome })).toEqual(['b']);
+  });
+});
+
+describe('a message snapshot between the events of a call', () => {
+  const FAMILIES = [text(), tools(), snapshots()];
+  const holding = (json: string) => ({ id: 'm', role: 'assistant', toolCalls: [made('c', json)] });
+  const restated = (...messages: object[]) => ({ type: 'MESSAGES_SNAPSHOT', messages });
+
+  it('may move the call to another message, and the rest of its arguments follow', async () => {
+    const { client } = await respond([frame(STARTED, start('c'), args('c', '[1'), restated(holding('[1')), args('c', ',2]'), end('c'), FINISHED)], { families: FAMILIES });
+    expect(client.store.conversation()).toEqual([holding('[1,2]')]);
+    expect(selectToolCalls(client.store)).toMatchObject([{ id: 'c', args: [1, 2] }]);
+    expect(client.store.warnings()).toEqual([]);
+  });
+
+  it('may leave out the result, and then the call shows none', async () => {
+    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: replayFetch([STARTED, ...call('c', '1'), result('c'), restated({ ...holding('1'), id: 'c' }), FINISHED]).fetch });
+    const seen: boolean[] = [];
+    client.store.subscribe(() => { for (const { result: answer } of selectToolCalls(client.store)) seen.push(answer !== undefined); });
+    await client.run(REQUEST);
+    expect(new Set(seen)).toEqual(new Set([false, true]));
+    expect(seen.at(-1)).toBe(false);
   });
 });
