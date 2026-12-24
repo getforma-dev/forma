@@ -6,6 +6,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
+  names its own source, so check passes on a clean clone with no build. On an
+  owner of a navigation group it is `BUILD-827`, as the build refuses it.
 - Document the page and island workflow, five MCP tools, client setup,
   static diagnostics and the scope of full verification.
 
