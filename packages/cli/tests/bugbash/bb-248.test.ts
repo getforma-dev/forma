@@ -64,6 +64,12 @@ describe('BB-248: which ends of create-app are a broken install', () => {
     expect(await answer(`console.error(${JSON.stringify(`Error: Cannot find module 'kleur'\nRequire stack:\n${stack}\n\nNode.js v24.22.0`)}); process.exitCode = 1;`)).toMatchObject({ code: 'CLI-003' });
   });
 
+  it('the error is read with the line ends of Windows too', async () => {
+    const modules = /^.*?[\\/]node_modules[\\/]/.exec(createAppBin())![0];
+    const text = `Error: Cannot find module 'kleur'\r\nRequire stack:\r\n- ${modules}prompts/index.js\r\n\r\nNode.js v24.24.0`;
+    expect(await answer(`console.error(${JSON.stringify(text)}); process.exitCode = 1;`)).toMatchObject({ code: 'CLI-003' });
+  });
+
   it.each([
     ['a module that some other program misses', "require('./not-there.js');", 'Node.js'],
     ['an error of its own that speaks of a module', "console.error('The template names a module: Cannot find module x'); process.exitCode = 1;", 'The template names a module'],

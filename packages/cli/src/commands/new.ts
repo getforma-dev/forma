@@ -134,8 +134,8 @@ function pinnedBin(): string {
   return realpathSync.native(path.resolve(path.dirname(pkgFile), rel));
 }
 
-/** Node's error for a module that is not there, with the file that asked for it: the one that imports it, or the first of its require stack. */
-const MODULE_NOT_FOUND = /^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:package|module) .*(?:\nRequire stack:\n.*)?/m;
+/** Node's error for a module that is not there, with the file that asked for it: the one that imports it, or the first of its require stack. Node ends these lines with \r\n on Windows. */
+const MODULE_NOT_FOUND = /^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:package|module) .*(?:\r?\nRequire stack:\r?\n.*)?/m;
 
 /** Whether create-app ended because its own install lacks a module (BB-248): the error names a file of the node_modules that holds its `bin`. */
 function lacksModule(stderr: string, bin: string): boolean {
