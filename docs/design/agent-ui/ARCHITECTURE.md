@@ -1205,7 +1205,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Choice inputs | 1 of its 4 | 2,200 |
 | Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,093. Ownership of surfaces, statuses, the queue and the ways a run can fail are new |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,204. Ownership of surfaces, statuses, the queue and the ways a run can fail are new |
 | **Reserve** | | **500** |
 | **Total** | **38,506 and 13,309** | **48,000** |
 
