@@ -314,7 +314,8 @@ All paths are under `packages/a2ui/src/`.
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
 | `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
-| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488; FORMA-503 adds the refusal of a changed published document |
+| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488 |
+| `build/published.ts` | Compares a document with the released one of its id in `published/`, and refuses any difference | FORMA-503 |
 | `build/read.ts`, `build/derive.ts` | The document and its drawing notes to one model, with every refusal of [DEFINITION.md](DEFINITION.md) section 10; a rule to its type and its expression | FORMA-488 |
 | `build/emit.ts`, `build/instructions.ts` | The files of one catalog; the text for a model | FORMA-488 |
 | `build/model.ts`, `build/checks.ts`, `build/typescript.ts`, `build/standard.ts` | A JSON Schema as a model; the model as a check table; both as TypeScript; the standard's documents that every catalog is read with. `scripts/agent-ui-codegen/` uses them too | FORMA-465, FORMA-475; FORMA-488 moved them here |
@@ -892,10 +893,10 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
 | `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
+| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the returned data model (AS-15) and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
-| `src/capabilities.rs` | Reads the page's capabilities and the returned data model (AS-15); declares the agent's own, with `acceptsInlineCatalogs: false` | FORMA-479; FORMA-503 adds the choice of a catalog |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
@@ -920,6 +921,16 @@ pub fn check_call(call: &Value, scope: &Scope<'_>) -> Vec<Problem>;
 pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference>;   // Reference { path, component_id, template }
 pub fn nested_calls(component: &Value) -> Vec<(String, &Value)>;             // with the JSON Pointer to each
 pub fn read_older_keys(message: &mut Value, scope: &Scope<'_>);              // bare `catalogId`, `metadata`, ... to their `@` keys
+
+/// The catalogs the server draws with, and older versions, each until a moment that the application states.
+pub struct ServedCatalogs { /* private */ }
+impl ServedCatalogs {
+    pub fn new(current: Vec<Arc<Catalog>>) -> Self;                             // preferred first
+    pub fn older(self, catalog: Arc<Catalog>, until: SystemTime) -> Self;       // only for a page that names it
+    /// What both have, in the page's order: create a surface with the first. `None`, for a page that states nothing, gives the current ones.
+    pub fn agree(&self, capabilities: Option<&Value>, now: SystemTime) -> Result<Vec<Arc<Catalog>>, CapabilitiesError>;
+}
+pub struct CapabilitiesError { pub code: ErrorCode, pub path: String, pub message: String }   // CATALOG_NOT_FOUND when nothing is in common
 
 /// The one report a page would send for a message with these problems.
 pub fn refusal_of(problems: &[Problem]) -> Option<Problem>;
@@ -1041,7 +1052,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView` and `MountOptions.observe`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
-| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
+| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. A `forma-server` helper sits over the `ssr` feature | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |

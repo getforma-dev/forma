@@ -1741,7 +1741,7 @@
       "title": "The capabilities report, the returned data model and catalog agreement",
       "status": "adopt",
       "use": "A platform card",
-      "rule": "Catalogs are immutable and versioned by address",
+      "rule": "A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`.",
       "ticket": [
         "FORMA-479",
         "FORMA-503"

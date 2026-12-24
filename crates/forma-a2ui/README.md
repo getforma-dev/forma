@@ -13,6 +13,22 @@ Before the first release, depend on a commit you name:
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
 ```
 
+## Agree on a catalog with a page
+
+```rust
+use forma_a2ui::ServedCatalogs;
+
+// Version 2 is new. Pages built with version 1 are served for another month.
+let served = ServedCatalogs::new(vec![v2]).older(v1, end_of_the_month);
+
+// `capabilities` is the page's `a2uiRendererCapabilities`, or `None` when it sent none.
+let catalogs = served.agree(capabilities, SystemTime::now())?;   // Err: CATALOG_NOT_FOUND
+let scope = Scope::new(&catalogs, Some(catalogs[0].id()));       // the page's preferred one
+```
+
+An older version goes only to a page that names it. A catalog that a page describes itself is never read.
+`catalogs` is empty only when the server has none and the page stated no preference.
+
 ## Check a message before it is sent
 
 ```rust
