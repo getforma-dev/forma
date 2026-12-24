@@ -87,6 +87,36 @@ describe('one event of 1 MB', () => {
   });
 });
 
+describe('a child that thousands name is found as fast after thousands of messages', () => {
+  const shared = list(40, index => `x${index}`);
+  const parents = [create(undefined), ...list(10, part => update(...list(830, index => box(`p${part * 830 + index}`, ...shared))))];
+
+  it('when they are refused and keep it', () => {
+    const { ms, reports, model } = flood(parents, 5_000, () => update(box('p5', ...shared, 'p5')));
+    expect(ms).toBeLessThan(4_000);
+    expect(new Set(reports.map(({ message }) => message))).toEqual(new Set(["Circular reference detected. Self-reference detected: 'p5' is inside itself."]));
+    expect([reports.length, model.get('/last')]).toEqual([5_000, 1]);
+  });
+
+  it('when they are refused and drop it, and what they take out and put back is counted', () => {
+    const { ms, reports, model } = flood(parents, 9_000, () => update(box('p5', 'p5')));
+    expect(ms).toBeLessThan(4_000);
+    expect([reports.at(-1)?.message, model.get('/last')]).toEqual([SPENT, undefined]);
+  });
+
+  it('when they are accepted, and it is one of thousands that did not come', () => {
+    const { ms, reports, model } = flood([create([box('root', ...list(8_300, index => `c${index}`))])], 120_000, index => update(index % 2 === 0 ? box('c5', 'z') : box('c5')));
+    expect(ms).toBeLessThan(5_000);
+    expect([reports, model.get('/last')]).toEqual([[], 1]);
+  });
+});
+
+it('references that take the place of as many others are counted', () => {
+  const [some, others] = ['a', 'b'].map(name => list(2_000, index => `${name}${index}`)) as [string[], string[]];
+  const { reports, model } = flood([create([box('root', ...some, 'p'), box('p', ...others)])], 400, index => update(box('root', ...(index % 2 === 0 ? others : some), 'p')));
+  expect([reports.map(({ message }) => message), model.get('/last')]).toEqual([[SPENT], undefined]);
+});
+
 it('the same call ends at the same message, however long it takes', () => {
   const ends = [0, 1].map(() => {
     const { model } = flood(nested, 2_000, index => data('/k', [index]));

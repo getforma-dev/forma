@@ -39,5 +39,5 @@ export interface Work { done: number }
  * writes that each count the 10,000 nodes of a full surface again fit, by paths of up to five parts.
  */
 export const MAX_WORK = 15_000_000;
-/** What a component or a reference of the tree counts for that is taken out, put back or measured, without its levels of templates. It takes about as long as this many rows. */
+/** What a component or a reference of the tree counts for that is looked through or measured, and half of what one counts for that is taken out or put in, without its levels of templates. It takes about as long as this many rows. */
 export const TREE_WORK = 6;

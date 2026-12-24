@@ -49,6 +49,15 @@ export interface ComponentTree {
 /** How often a parent names a child: as it is, and once for each row of a list. */
 type Edge = [plain: number, repeated: number];
 
+/** Who names a child, and how many were taken out since the Map was made. */
+interface Holders { readonly edges: Map<string, Edge>; gone: number }
+
+/**
+ * A Map leaves a gap where a key was taken out, and finds that key more slowly for each gap it left. A key that comes
+ * and goes in a large Map leaves thousands. A copy has none, so a Map is copied once a key may have left this many.
+ */
+const MAX_GAPS = 512;
+
 /**
  * What a component draws, itself included.
  * - `height` is at least the levels below it. It grows with them at once, and shrinks when all are measured again.
@@ -94,22 +103,22 @@ interface Scope { readonly there: Json | undefined; readonly at: number }
 export function componentTree(data: () => Json | undefined, work: Work): ComponentTree {
   let placed = new Map<string, Placed>();
   /** For each id that is named, who names it. */
-  let parents = new Map<string, Map<string, Edge>>();
+  let parents = new Map<string, Holders>();
   /** The ids that are named and have not arrived. */
   let missing = new Set<string>();
   /** The components, apart from the root, that nothing names. Without a cycle the root reaches all others exactly when there are none. */
   let loose = new Set<string>();
   /** What was sent since the last `unresolved`, less what a later message left behind. */
-  const sent = new Set<string>();
+  let sent = new Set<string>();
   /** Undefined while there is a cycle, which only a setting lets in: then nothing has a size. */
   let sizes: Map<string, Size> | undefined = new Map();
   /** No list in the data is longer than this. */
   let longest = longestList(data());
-  let refused = 0;
+  let accepts = 0;
   /** The place in the message of each component it brings. */
   let places = new Map<string, number>();
 
-  const parentsOf = (id: string): Iterable<[string, Edge]> => parents.get(id) ?? [];
+  const parentsOf = (id: string): Iterable<[string, Edge]> => parents.get(id)?.edges ?? [];
   const placeOf = (id: string, inside = ''): string | undefined => (places.has(id) ? `/components/${places.get(id)}${inside}` : undefined);
   const refuse = (code: ReportCode, message: string, componentId: string, path = placeOf(componentId) ?? '/components'): never => {
     throw new A2uiError(code, message, { path, componentId });
@@ -120,23 +129,39 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     const after = component?.references ?? [];
     // The message brought as many as it has. The others are here for it to take out, or to put back.
     work.done += TREE_WORK * Math.abs(before.length - after.length);
+    const edges = new Map<string, Edge>();
+    for (const { componentId, template } of after) {
+      const edge = edges.get(componentId) ?? [0, 0];
+      edge[template === undefined ? 0 : 1] += 1;
+      edges.set(componentId, edge);
+    }
+    // A child that stays keeps its place.
+    const touched = [id];
     for (const { componentId } of before) {
       const holders = parents.get(componentId);
-      holders?.delete(id);
-      if (holders?.size === 0) parents.delete(componentId);
+      if (edges.has(componentId) || !holders?.edges.delete(id)) continue;
+      touched.push(componentId);
+      holders.gone += 1;
+      if (holders.edges.size === 0) parents.delete(componentId);
+      else if (holders.gone === MAX_GAPS) {
+        work.done += holders.edges.size;
+        parents.set(componentId, { edges: new Map(holders.edges), gone: 0 });
+      }
     }
     if (component === undefined) placed.delete(id);
     else placed.set(id, component);
-    for (const { componentId, template } of after) {
-      const holders = parents.get(componentId) ?? new Map<string, Edge>();
-      const edge = holders.get(id) ?? [0, 0];
-      edge[template === undefined ? 0 : 1] += 1;
-      parents.set(componentId, holders.set(id, edge));
+    for (const [componentId, edge] of edges) {
+      const holders = parents.get(componentId) ?? { edges: new Map<string, Edge>(), gone: 0 };
+      if (!holders.edges.has(id)) touched.push(componentId);
+      holders.edges.set(id, edge);
+      parents.set(componentId, holders);
     }
-    for (const touched of [id, ...[...before, ...after].map(({ componentId }) => componentId)]) {
-      const [named, here] = [parents.has(touched), placed.has(touched)];
-      missing[named && !here ? 'add' : 'delete'](touched);
-      loose[here && !named && touched !== ROOT ? 'add' : 'delete'](touched);
+    // Who names whom is kept twice, so a reference that comes or goes takes twice as long as one that is measured again.
+    work.done += 2 * TREE_WORK * touched.length;
+    for (const id of touched) {
+      const [named, here] = [parents.has(id), placed.has(id)];
+      missing[named && !here ? 'add' : 'delete'](id);
+      loose[here && !named && id !== ROOT ? 'add' : 'delete'](id);
     }
   };
 
@@ -189,7 +214,7 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     const climb = (id: string, depth: number): boolean => {
       const state = climbing.get(id);
       if (state === true && !allowCycles) {
-        refuse('RECURSION_LIMIT_EXCEEDED', `Circular reference detected. ${parents.get(id)?.has(id) ? 'Self-reference detected' : 'Circular component reference'}: '${id}' is inside itself.`, id);
+        refuse('RECURSION_LIMIT_EXCEEDED', `Circular reference detected. ${parents.get(id)?.edges.has(id) ? 'Self-reference detected' : 'Circular component reference'}: '${id}' is inside itself.`, id);
       }
       if (state !== undefined) return !state;
       if (depth > maxDepth) refuse('RECURSION_LIMIT_EXCEEDED', tooDeep(id), id);
@@ -352,6 +377,11 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
 
   return {
     accept(incoming, config) {
+      // One message takes the same key out a few times at most, so this need not count the gaps.
+      if ((accepts += 1) % MAX_GAPS === 0) {
+        work.done += placed.size + parents.size;
+        [placed, parents, missing, loose, sent] = [new Map(placed), new Map(parents), new Set(missing), new Set(loose), new Set(sent)];
+      }
       places = new Map(incoming.map(({ id }, index) => [id, index]));
       const before = incoming.map(({ id }) => placed.get(id));
       const changed = incoming.filter((component, index) => {
@@ -367,8 +397,6 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
         else for (const [id, size] of measured) sizes.set(id, size);
       } catch (error) {
         incoming.forEach(({ id }, index) => put(id, before[index]));
-        // A Map finds a key more slowly for each time that it was taken out before. A copy has forgotten that.
-        if ((refused += 1) % 256 === 0) [placed, parents, missing, loose] = [new Map(placed), new Map(parents), new Set(missing), new Set(loose)];
         throw error;
       }
       // What a message takes out of the tree was in it, and so was what is below. No message can delete it.

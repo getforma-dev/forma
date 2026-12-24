@@ -410,14 +410,17 @@ That count has a cost for data too. The tree knows the length of the longest lis
 | A subscriber that a write to the data reaches, or a place below the written one that somebody watches | 1 |
 | A parent that is asked whether it takes a child, a reference that is looked through for children that did not come, a component that is listed because all are measured again or looked at for a way from the root | 1 |
 | A level of nested templates, each time that the counts of a child are added to those of a parent | 1. A component has one count for each level, so up to about 50 |
-| A reference that is taken out of the tree or put back, a parent on the way up, a component or a reference that is measured again although the message did not bring it | 6 (`TREE_WORK`), because it takes about six times as long |
-| What the message itself brings | Nothing. The size of an event bounds it, at about 0.3 s for each MB |
+| A parent on the way up, a component or a reference that is measured again although the message did not bring it, and each reference that a component has fewer or more than before | 6 (`TREE_WORK`), because it takes about six times as long |
+| A component that changed and is laid over the tree or taken out again, and each child that it names newly or names no more. A child that stays counts nothing | 12, because who names whom is kept twice |
+| An entry of a table that is copied, see below | 1 |
+| What the message itself brings, apart from the children that change | Nothing. The size of an event bounds it, at 0.2 to 0.5 s for each MB. The smaller the messages are, the more it is |
 
 - It is a count and never a time, so the same call ends at the same message on every machine.
 - It is looked at between two messages. So a message is whole or refused, as always, and the last one may go over by what one message can cost.
 - Past it the rest of the call is refused with one `RECURSION_LIMIT_EXCEEDED`, which names the surface of the first message that was not applied. The others may have been for other surfaces. What was applied stays, and the next call starts with a full budget.
 - What a listener of the application sends in between has a budget of its own, and counts in the call that woke it too.
-- The number was chosen by measuring. A full budget is 0.2 to 1.4 s of processor time on Node 24 and an Apple M-series that is busy with other work, for every kind of message that we found.
+- The number was chosen by measuring. A full budget is 0.2 to 1.4 s of processor time on Node 24 and an Apple M-series that is busy with other work, for every kind of message that we found. What the messages bring comes on top of that.
+- A JavaScript Map finds a key more slowly each time that it was taken out before, until the Map is copied. With children that 8,300 components name, 1 MB of small messages took up to 10 s that way, most of it unseen by the budget. So a child that stays keeps its place, and the tree copies a table once a key may have been taken out of it 512 times (`MAX_GAPS`).
 - 200 honest messages fit, which is what one activity may hold. The dearest that we found each add a row to nested lists that nearly fill the surface. A drawn node then counts at most 2, and 1 for each part of its list's path. So 200 writes over 10,000 nodes stay below 14,000,000 when the paths have up to five parts, however deep the lists nest.
 
 | 200 writes that each add a row to a nearly full surface | Three parts | Five parts |
@@ -429,12 +432,13 @@ That count has a cost for data too. The tree knows the length of the longest lis
 | Eight | 9,600,000 | 12,900,000 |
 
 - Longer paths can pass the limit: five lists deep by paths of seven parts take 15,200,000. What is over is then refused, with the report.
-- Upstream's largest scaling case, 4,002 messages in one call, takes 116,000.
+- Upstream's largest scaling case, 4,002 messages in one call, takes 254,000.
 
 | One event of about 1 MB | Messages | Before | Now |
 |---|---|---|---|
 | Updates that nest one level too deep, on 9,500 components | 7,500 | 70 s | 0.6 s. Each is refused by itself, and the budget is not used up |
-| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.6 to 1.0 s, and 139 messages were looked at |
+| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.3 to 0.6 s, and 47 messages were looked at |
+| Refused updates that drop 40 children, each named by 8,300 others | 8,900 | 10 s | 1.3 to 1.9 s, and 7,100 messages were looked at |
 | Writes that bring a row, under nested lists of 4,900 rows | 11,000 | 13 s | 0.7 s, and 1,021 messages were applied |
 
 **Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
@@ -1137,7 +1141,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 14,400, without capabilities. It is 1,600 over its line, and most of that is the tree of `topology.ts`. The older keys, the wrapper and the metadata of an action took 320 of it (FORMA-480), and the budget of a call 390 (FORMA-563) |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 14,500, without capabilities. It is 1,700 over its line, and most of that is the tree of `topology.ts`. The older keys, the wrapper and the metadata of an action took 320 of it (FORMA-480), and the budget of a call 530 (FORMA-563) |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
 | `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |
