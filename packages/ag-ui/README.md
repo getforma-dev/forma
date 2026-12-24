@@ -4,7 +4,9 @@ Reads the event stream an agent sends to a page, by the AG-UI 1.0 standard. The
 base entry has no dependencies.
 
 **Experimental and unpublished.** This package is being built in the open on its
-own 0.x line. It is not part of the coordinated Forma release.
+own 0.x line. It is not part of the coordinated Forma release. The server side for
+Rust is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md). The examples of the two
+pages are one application.
 
 | Entry | What it is |
 |---|---|
@@ -44,7 +46,9 @@ family reads still reaches `onEvent`, checked.
 | `text()` | `selectMessages` | Messages, put together from their pieces |
 | `steps()` | `selectSteps` | The phases of a run |
 | `activities()` | `selectActivities` | Activities and the changes to them |
-| `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request |
+| `tools(registry)` | `selectToolCalls` | Tool calls, and [the tools that the page runs](#tools-the-page-runs) |
+| `interrupts()` | `selectInterrupts` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
+| `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request, so the server has to allow it |
 | `snapshots()` | `store.conversation()` | The conversation as the agent restates it, which is how a thread comes back after a reload |
 | `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
 | `usage()` | `selectUsage` | The tokens the last run used, for each provider and model and in total. An absent count is unknown, not zero |
@@ -73,36 +77,70 @@ createList(ids, id => id, id => {
 
 A mirror ends with the root, effect or component it is made in.
 
-## Rules
+## A chat with a page tool and an approval
 
-One client serves one thread, because its store holds that thread's messages and state. For another
-conversation, make another client.
+This is the whole of it. The agent can book seats with a tool that the page runs, and it asks before it deletes a report.
+`askThePerson` and `decide` are your own dialogs, described below.
 
-`run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
-every try needs a new `runId`. `limits` changes a cap and cannot remove one.
+```ts
+import {
+  createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, text, tools,
+  type RunAgentInput, type RunRequest, type RunResult,
+} from '@getforma/ag-ui';
+
+const registry = createToolRegistry({ consent: askThePerson });
+registry.register({
+  name: 'book', description: 'Books seats.',
+  parameters: { type: 'object', properties: { seats: { type: 'integer', minimum: 1 } }, required: ['seats'] },
+}, args => api.book(args), 'side-effects');
+
+const threadId = crypto.randomUUID();
+const client = createAgUiClient({ url: '/agent', families: [text(), interrupts(), tools(registry)] });
+const { store } = client;
+
+let sent: RunAgentInput | undefined;
+const run = (request: Pick<RunRequest, 'messages' | 'resume'>) => {
+  sent = undefined;
+  return client.run({ ...request, threadId, runId: crypto.randomUUID() }, { onRequest: input => { sent = input; } });
+};
+
+/** Goes on until the agent needs nothing more from the page. */
+async function goOn(result: RunResult): Promise<RunResult> {
+  while (result.status === 'finished') {
+    const open = selectInterrupts(store);
+    const calls = selectPendingToolCalls(store);
+    if (open.length > 0) result = await run(resume(store, await decide(open)));
+    else if (calls.length > 0) {
+      await Promise.all(calls.map(registry.run));
+      result = await run({ messages: store.conversation() });
+    } else break;
+  }
+  return result;
+}
+
+export const say = async (content: string) =>
+  goOn(await run({ messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content }] }));
+
+/** For a "Try again" button: the same request, with a new run id. */
+export const tryAgain = async () => sent && goOn(await run(sent));
+```
+
+- **One client serves one thread**, because its store holds that thread's messages and state. For another
+  conversation, make another client.
+- `run()` rejects only when a run is already open. The endpoint must be on the page's own origin.
+  `limits` changes a cap and cannot remove one.
+- **After a lost connection, send the same request again**, with a new `runId`. That holds for a question, for tool results and
+  for answers: our server counts each of them once. It may say `THREAD_BUSY` in `failure.code` for a moment, until
+  the old run has ended.
+- What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
 
 ## Tools the page runs
 
-The agent may call a tool that lives in the page. The run then finishes with the call unanswered, the
-page runs the tool, and the next request carries the result.
+The agent may call a tool that lives in the page. The run then finishes with the call unanswered,
+`selectPendingToolCalls(store)` has the call, `registry.run` runs the tool, and the next request carries the result.
+Nothing runs by itself.
 
-```ts
-import { createToolRegistry, selectPendingToolCalls, tools } from '@getforma/ag-ui';
-
-const registry = createToolRegistry();   // one for each client
-registry.register({
-  name: 'show_on_map', description: 'Shows a place on the map.',
-  parameters: { type: 'object', properties: { place: { type: 'string' } }, required: ['place'] },
-}, args => map.show(args), 'read-only');
-
-const client = createAgUiClient({ url: '/agent', families: [text(), tools(registry)] });
-// After a run has finished:
-const pending = selectPendingToolCalls(client.store);
-if (pending.length > 0) {
-  await Promise.all(pending.map(registry.run));
-  await client.run({ threadId, runId: crypto.randomUUID(), messages: client.store.conversation() });
-}
-```
+The server has to allow the tool by its name, and says how its result must read.
 
 - Never give one registry to two clients, also not one after the other. An answer that comes after the first client
   was disposed would go out with the next request of the second, on another thread.
@@ -120,6 +158,8 @@ if (pending.length > 0) {
 Such a tool runs only once the person allowed that call, in a control of your own. The package draws nothing.
 
 ```ts
+import { createToolRegistry } from '@getforma/ag-ui';
+
 const registry = createToolRegistry({
   // Your dialog, outside anything the agent draws. It closes when `signal` aborts.
   consent: async ({ tool, args, signal }) => {
@@ -128,7 +168,7 @@ const registry = createToolRegistry({
     return choice === 'once' || choice === 'always';
   },
 });
-registry.register(deleteProject, args => api.deleteProject(args), 'side-effects');
+registry.register(book, args => api.book(args), 'side-effects');
 ```
 
 - Return `true` only for a press of the person's. Any other value is a no.
@@ -155,27 +195,41 @@ a record, never from what the agent says.
 
 ## Answer what the agent asks
 
-An agent that needs an approval ends its run with interrupts. With `interrupts()` among the families, the
-store holds them, and nothing but an answer to all of them is sent.
+A tool of the page asks in the page. When the *server* needs an approval, the agent ends its run with interrupts. With
+`interrupts()` among the families, the store holds them, and nothing but an answer to all of them is sent.
 
 ```ts
-import { resume, selectInterrupts } from '@getforma/ag-ui';
+import type { PendingInterrupt, ResumeEntry } from '@getforma/ag-ui';
 
-const entries = selectInterrupts(client.store).map(({ id, expired }) => (!expired && approved.has(id)
-  ? { interruptId: id, status: 'resolved' as const, payload: { approved: true } }
-  : { interruptId: id, status: 'cancelled' as const }));
-await client.run({ threadId, runId: crypto.randomUUID(), ...resume(client.store, entries) });
+async function decide(open: readonly PendingInterrupt[]): Promise<ResumeEntry[]> {
+  const entries: ResumeEntry[] = [];
+  for (const interrupt of open) {
+    const isApproved = await approvalDialog(interrupt.message ?? interrupt.reason);
+    // Read after the person answered: the time may be over by now.
+    entries.push(isApproved && !interrupt.expired
+      ? { interruptId: interrupt.id, status: 'resolved', payload: { approved: true } }
+      : { interruptId: interrupt.id, status: 'cancelled' });
+  }
+  return entries;
+}
 ```
+
+The server decides what a payload means. Here a `resolved` entry with `approved: true` is a yes, and all else is a no.
 
 - A request that leaves one out, answers one twice, names another or resolves an expired one settles
   `rejected`. `failure.message` names the interrupt, and all of them still wait.
 - `expired` goes by the page's clock when it is read. No event says when, so set a timer for `expiresAt`
   if you draw it. An expired interrupt can only be cancelled.
-- If the connection is lost before the next run starts, the interrupts still wait here. Send the answers
-  again with a new `runId`: the server counts an answer once and goes on.
-- Without `interrupts()` the client does not hold the next request back, and the server has to.
+- If the connection is lost, the answers go out again with a new `runId`, before their run has started and after. The same
+  answers count once. Other ones are refused, because the first may have been carried out already.
+- If the page never heard the question, it does not know that the thread waits. Whatever it sends next, the server asks again,
+  and the run finishes with the interrupts. The message it sent is in the conversation and goes out with the answers. A second
+  tab on the thread learns of the question in the same way.
+- If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`. The question is then gone from
+  `selectInterrupts(store)`, and the next request goes on with the thread.
+- Without `interrupts()` the client does not hold the next request back, and the server asks again each time.
 
-The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).
+These hold for a server with `forma-ag-ui`. Another one may not know an answer that comes again.
 
 ## Use it before the first release
 

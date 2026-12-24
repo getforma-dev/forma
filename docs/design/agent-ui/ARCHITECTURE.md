@@ -97,7 +97,7 @@ All paths are under `packages/ag-ui/src/`.
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView`; `selectToolRecords` | FORMA-470; FORMA-518 adds the records |
 | `tools.ts` | The tools the page runs, the consent each one needs, and the record of both | `createToolRegistry`, `ToolRegistry`, `ToolRegistryOptions`, `ToolEffect`, `ConsentRequest`, `ToolRecord` | FORMA-470; FORMA-518 adds consent |
 | `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
-| `families/interrupts.ts` | Pending interrupts and the resume entries | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472 |
+| `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
 
@@ -154,6 +154,7 @@ export interface EventFamily<S = unknown> {
   start?(input: RunAgentInput, draft: Draft<S>): void;   // the request as sent, at the first RUN_STARTED of its response, after reset
   input?(state: S): Partial<RunAgentInput>;         // what this family offers for the next request
   checkRequest?(input: RunAgentInput, state: S): void;   // throws if the whole request may not be sent; changes nothing
+  failed?(failure: RunFailure, draft: Draft<S>): void;   // the request failed; comes before the subscribers hear of it
 }
 export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
 export interface Conversation {
@@ -263,7 +264,8 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **What did not change is the same object.** A patch replaces the objects and lists on the way to its change and shares the rest. A message snapshot keeps each message that says the same. An activity, and an item that takes metadata, stays the same object when the event changes nothing in it; an activity snapshot that differs replaces the whole content. A state snapshot, and the state a request carries, keep the whole state when they say the same, and replace all of it when they do not. So a page, and `mirror`, compare by identity, and nobody may change what a selector gives. An activity that a message snapshot dropped is absent from `selectActivities(store)`, and one it kept is the same object: that is all the bridge needs to know.
 - **Usage is that of one run**, the standard's own boundary. `RUN_ERROR` after `RUN_FINISHED` replaces it when it carries usage. A count that one entry leaves out is absent in the total, because absent means unknown. A total for a thread is the application's sum over its runs.
 - A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
-- **While an interrupt is pending, only its answer goes out.** `interrupts()` holds what the last run asked, until the next run starts. `checkRequest` refuses a request without one entry for each, with an entry for another, with two for one, or that resolves an expired one. The run then settles `rejected` with the kind `malformed`, and nothing is sent. The check is on the request, not in `resume()`, so an ordinary message cannot go past an open question either. A store that has read no run cannot know what is open, so there the server judges. Two interrupts with one id refuse the stream, because one answer would count for both.
+- **While an interrupt is pending, only its answer goes out.** `interrupts()` holds what the last run asked, until the next run starts. `checkRequest` refuses a request without one entry for each, with an entry for another, with two for one, or that resolves an expired one. The run then settles `rejected` with the kind `malformed`, and nothing is sent. The check is on the request, not in `resume()`, so an ordinary message cannot go past an open question either. A store that has read no run cannot know what is open, so there the server judges. The same holds after the server refused an answer with `INTERRUPT_ANSWERED` or `INTERRUPT_NOT_PENDING`: another page was faster, so the question goes from the store, and the next request finds out what is open now. Two interrupts with one id refuse the stream, because one answer would count for both.
+- **To try again is to send the same request with a new run id**, for a question, for tool results and for answers alike. `RunHooks.onRequest` gives the request as it was sent. So `interrupts()` lets the same answers out again until a run with them has finished, also once their run has started and after the time of one is over: the server has them already.
 - A warning is a code and a place, for example `stripped:TEXT_MESSAGE_CONTENT/futureProp`, `dropped-event:FUTURE_EVENT`, `newer-version:1.1` or `patch-not-applied:STATE_DELTA: /a does not resolve`. In a request the place begins with `request`.
 - The request is enforced like an event before it is sent. A run id that this client already sent is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
 
@@ -759,9 +761,9 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, and the bounds and retention it needs, to the store |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
-| `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-517 adds the approval state; FORMA-519 |
+| `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
-| `examples/run_server.rs` | The server the verification lane starts, with one route for each way a run can go | FORMA-466. FORMA-468 adds the scenarios it needs |
+| `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
 
 ```rust
 pub trait Sink {
@@ -802,7 +804,7 @@ impl PendingInterrupts {
 }
 pub struct Resumed { pub answers: Vec<Answer>, pub ignored: Vec<String> }   // `ignored`: ids that came while nothing was pending
 pub struct Answer { pub interrupt: Interrupt, pub entry: ResumeEntry }   // the interrupt as the server kept it
-pub enum ResumeError { Uncovered { id }, NotPending { id }, Repeated { id }, Expired { id }, Status { id } }   // and `code()`
+pub enum ResumeError { Uncovered { id }, NotPending { id }, Repeated { id }, Expired { id }, Status { id }, Answered { id } }   // and `code()`, which is that of the `Rejection` it becomes
 pub fn rfc3339(time: SystemTime) -> String;                              // for `expiresAt`
 
 // Behind the `axum` feature.
@@ -815,6 +817,13 @@ impl IntoResponse for RunStream {}
 impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
+impl Thread {                                                            // besides its messages, runs and waiting calls
+    pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
+}
+impl TrustedInput {                                                      // besides the messages, the state and the rest
+    pub fn answers(&self) -> &[Answer];                                  // each one once
+    pub fn repeated_answers(&self) -> &[Answer];                         // an earlier request brought these too
+}
 pub trait TrustPolicy: Send + Sync {
     fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
 }
@@ -854,13 +863,14 @@ impl<O> RunRequest<O> {
 
 Writing is `async`, because a page that stops reading has to slow the producer, and a synchronous `send` on a full channel can only fail or block a thread. `ChannelSink` waits for room, and after 30 seconds it cancels the run ([SECURITY.md](SECURITY.md) section 6). `RunStream::spawn` gives the work its own task, because a response body that nobody reads is not polled and could not see the time pass. It drops the work when the page goes away, when it stalls and when a `Canceller` says so, also while the work waits for something else. All three stop an open run only. The response closes when the work lets go of the sink, which the endings give back because a response may carry several runs, and what the work does after the end, such as saving the thread, goes on without the page and has no time limit here. It sends the keep-alive comment. `Vec<Event>` is the sink for tests: its future is always ready, so the default features need no async runtime. `fail` takes a code and a sentence, both `'static`, so the text of a source error does not compile (AS-8).
 
-**A run that asks hands back what its thread now waits on.** `interrupt` closes what is open, ends the run and returns `PendingInterrupts`. The server keeps it for the thread before it lets go of the sink, so no answer can come before its question is kept.
+**A run that asks hands back what its thread now waits on.** `interrupt` closes what is open, ends the run and returns `PendingInterrupts`. Behind `RunRequest` the thread has them already: `ThreadSink` saves them with the end of the run, before the page sees it. A server without the endpoint keeps the value itself, before it lets go of the sink.
 
-- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending and approves nothing. For that the store holds the thread's lock, or its row, across the call: FORMA-467's `ThreadStore` keeps the value in the thread's record.
-- **A page that missed the response to its answer is not locked out.** It still holds the questions, and both our client and the official one send nothing without an answer to them. The official one also holds them when the resuming run fails. So when nothing is pending, `answer` takes the request, gives no `Answer`, and names the entries in `ignored`. They never count as an approval (AS-7). The server writes a warning and runs the request as one without a `resume` list, which is what the standard asks for an entry the producer does not know.
-- While something is pending, an entry for anything else refuses the whole request. The standard would let the run go on without it. We do not, because the person answered another question than the one that is open.
-- **A page that missed the question itself** cannot answer it, and every request it sends is refused. The way out is to ask again: a run that ends with `interrupt(pending.interrupts().to_vec())`. The ids stay the same, so an answer still counts once. The standard allows this for an interrupt without an entry. The server that owns the thread decides when (FORMA-467).
-- A resume entry names an interrupt by its id alone, and the standard makes ids unique within one run only. So the server gives each an id the thread has never used, or an old answer would fit a new question.
+- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending and approves nothing. The extractor does it after the policy and before the budget is asked, so a refusal costs nothing. The lease keeps a second request of the same process out, and the revision one of another server.
+- **A page that missed the response to its answer is not locked out.** It still holds the questions, and both our client and the official one send nothing without an answer to them. The official one also holds them when the resuming run fails. So the thread remembers the answers it took last. The same ones again are a retry: a run starts, `answers()` is empty and `repeated_answers()` has them, because only the application knows how far the first run came. Another answer to one of them is refused with `INTERRUPT_ANSWERED`: the first one may have been carried out. The metadata of an entry is no part of the answer.
+- **A page that missed the question itself is asked again.** It cannot answer what it does not know, and a second tab is in the same place. Such a request names none of the open interrupts, and nothing the thread did not ask before. Its run ends at once with the same interrupts, which the standard allows. The application's code does not run, the budget is not asked, and nothing of the request is kept but the run id: the page holds its messages and sends them again with the answers.
+- **An entry that answers nothing** is dropped and named in `forma.input.dropped`, as the standard asks for an entry the producer does not know: any entry when nothing is pending and the thread did not take an answer to it last, and one for an older question. It is never an approval (AS-7).
+- While something is pending, an entry for an interrupt this thread never raised refuses the whole request, and so does one beside an answer to an open question. The standard would let the run go on without it. We do not, because the person answered another question than the one that is open.
+- A resume entry names an interrupt by its id alone, and the standard makes ids unique within one run only. So a thread remembers the last 1,000 ids, and `ThreadSink` refuses a run that uses one again: an old answer would fit the new question.
 - The guard refuses two interrupts with one id, and an `expiresAt` that is not RFC 3339, which the page and the server could read differently.
 
 **D19. `TrustedInput` is a different type from `RunAgentInput`.** Code that plans a run can only be handed what the policy admitted, with its history from the `ThreadStore` (AS-4). What the policy dropped becomes one `forma.input.dropped` custom event.
@@ -873,7 +883,7 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **A state that is not accepted refuses the request.** To drop it would leave the page and the server with two baselines for the same changes.
 - **The model gets the application's description of a page tool**, not the one in the request.
 - **What the page wrote is marked** `Origin::Page` in the history: the role does not say it, because a tool message comes from the server or from the page.
-- **`unchecked_resume` hands on the answers to interrupts unjudged.** `src/interrupt.rs` judges them.
+- **A handler gets answers only as the thread judged them**, each with the interrupt as the server kept it. A policy does not see the `resume` list.
 
 **D23. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
 
@@ -973,7 +983,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip |
 |---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,092, with every family. That is 1,792 over, more than the reserve holds, so other groups have to stay under their lines |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,228, with every family. That is 1,928 over, more than the reserve holds, so other groups have to stay under their lines |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400. Built: 2,850 |
 | Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600. Built: 2,700 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700. Built: 2,530 |
@@ -1025,7 +1035,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the `instanceId` and marker rules of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt.ts` and `ComponentImplementation.adopt`. A component without `adopt`, or one that does not match, is rebuilt alone | The slots of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
-| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. An entry in `Resumed::ignored` is never an approval | `families/interrupts.ts` |
+| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |

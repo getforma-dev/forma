@@ -21,13 +21,13 @@ const yes = ({ id: interruptId }) => ({ interruptId, status: 'resolved', payload
 const no = ({ id: interruptId }) => ({ interruptId, status: 'cancelled' });
 
 /** A `fetch` to the server as from a page of its origin. It keeps the requests, and the bytes of the responses. */
-function line(origin, person) {
+function line(origin, person, added = browserHeaders(origin, person)) {
   const requests = [];
   const chunks = [];
   const fetch = async (_url, init) => {
     requests.push(JSON.parse(init.body));
     const response = await globalThis.fetch(`${origin}/agent`, {
-      ...init, mode: 'cors', headers: { ...init.headers, ...browserHeaders(origin, person) }, signal: AbortSignal.any([init.signal, AbortSignal.timeout(LIMIT_MS)].filter(Boolean)),
+      ...init, mode: 'cors', headers: { ...init.headers, ...added }, signal: AbortSignal.any([init.signal, AbortSignal.timeout(LIMIT_MS)].filter(Boolean)),
     });
     if (!response.ok) return response;
     return new Response(response.body.pipeThrough(new TransformStream({ transform(chunk, out) { chunks.push(chunk); out.enqueue(chunk); } })), response);
@@ -73,8 +73,9 @@ test('the official client and our reader hold one conversation with a page tool 
   assert.deepEqual(page.booked, [{ seats: 2 }]);
   assert.deepEqual(page.store.warnings(), []);
 
-  const theirs = line(server.origin);
-  const agent = new HttpAgent({ url: `${server.origin}/agent`, threadId: 'official', fetch: theirs.fetch });
+  const theirs = line(server.origin, 'ada', {});
+  // As e2e/agent-ui/README.md has it.
+  const agent = new HttpAgent({ url: `${server.origin}/agent`, threadId: 'official', headers: browserHeaders(server.origin), fetch: theirs.fetch });
   let runs = 0;
   const go = async more => {
     const failures = [];

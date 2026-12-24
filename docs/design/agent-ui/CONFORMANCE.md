@@ -37,7 +37,14 @@ This page lists every suite, how to run a case, and what each gate must print. [
 
 A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
 The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
-G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
+G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart. It has a half for each language, and each prints its row:
+
+| Half | Command |
+|---|---|
+| reader | `(cd packages/ag-ui && npx vitest run tests/conformance/gate.test.ts)` |
+| producer | `cargo test -p forma-ag-ui --test gate` |
+
+Each half runs every case itself, reads the folders of upstream as well as the profile, and compares its counts with the table above. A failed case, one that did not run, one that upstream has and the profile does not, and any entry in a pending list each stop it, and a test plants one of each. The reader's half prints apart the passes that check little. It also reads all 68 streams as a newer producer would send them, with unknown events, unknown members and the members that the draft of 1.1 adds, and each must end as it does without them.
 
 ## The answer for a case
 
