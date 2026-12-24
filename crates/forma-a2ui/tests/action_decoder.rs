@@ -453,21 +453,43 @@ fn a_sentence_is_taken_only_where_one_was_offered() {
     }
 }
 
-/// Data that only looks like an action, and a function that runs in the page, offer nothing.
+/// Data that only looks like an action offers nothing.
 #[test]
 fn only_an_action_of_the_catalog_is_an_offer() {
-    let mut surface = Surface::new("orders", &catalogs()).expect("the id is right");
-    let settings =
-        json!({ "action": event("real", json!({})), "data": event("only_data", json!({})) });
-    surface
-        .component("root", "Button", settings)
-        .expect("the component is right");
+    let mut document = document();
+    // An action in one form of a setting, and the same words as plain data in the other.
+    let form = |kind: &str, it: Value| json!({ "type": "object", "properties": { "kind": { "const": kind }, "it": it }, "required": ["kind"] });
+    document["components"]["Button"]["properties"]["either"] =
+        json!({ "anyOf": [form("action", common("Action")), form("data", json!({}))] });
+    let catalogs = [load(&document)];
+    let mut surface = Surface::new("orders", &catalogs).expect("the id is right");
+    for (id, settings) in [
+        ("root", json!({ "children": ["a", "b", "c"] })),
+        (
+            "a",
+            json!({ "action": event("real", json!({})), "data": event("plain", json!({})) }),
+        ),
+        (
+            "b",
+            json!({ "either": { "kind": "action", "it": event("inside", json!({})) } }),
+        ),
+        (
+            "c",
+            json!({ "either": { "kind": "data", "it": event("plain", json!({})) } }),
+        ),
+    ] {
+        let component = if id == "root" { "Column" } else { "Button" };
+        surface
+            .component(id, component, settings)
+            .expect("the component is right");
+    }
     let issued = issued(&surface);
-    assert!(decode(&action("real", "root", &json!({})), &issued).is_ok());
-    assert_eq!(
-        decode(&action("only_data", "root", &json!({})), &issued),
-        Err(ActionError::NotIssued)
-    );
+    let offered =
+        |name: &str, id: &str| decode_action(&action(name, id, &json!({})), &issued, &catalogs);
+    assert!(offered("real", "a").is_ok());
+    assert!(offered("inside", "b").is_ok());
+    assert_eq!(offered("plain", "a"), Err(ActionError::NotIssued));
+    assert_eq!(offered("plain", "c"), Err(ActionError::NotIssued));
 }
 
 #[test]
