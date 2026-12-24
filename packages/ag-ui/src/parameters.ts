@@ -1,4 +1,5 @@
 import type { Schema, SchemaNode } from '../../shared/check.js';
+import { isContainer } from './json.js';
 
 /** These allow anything. The standard counts `format` among them. */
 const NOTES = ['$schema', '$id', '$comment', 'title', 'description', 'default', 'examples', 'format'];
@@ -30,14 +31,14 @@ export function readParameters(schema: unknown): Schema {
     // True allows anything, as an empty schema does.
     if (value === true) return at;
     const refuse = (what: string) => { throw new TypeError(`parameters${path}: ${what}`); };
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse('not a schema');
+    if (!isContainer(value) || Array.isArray(value)) return refuse('not a schema');
     const {
       properties = {}, required = [], additionalProperties: others, items, pattern, minItems, minimum, maximum,
       type = Object.keys(properties).length > 0 || required.length > 0 || others !== undefined ? 'object' : undefined, enum: allowed, ...rest
     } = value as Parameters;
     for (const keyword of Object.keys(rest)) if (!NOTES.includes(keyword)) refuse(`the keyword ${keyword} cannot be checked`);
     // The checker compares with ===, and an object only by its members.
-    if (allowed !== undefined && (!Array.isArray(allowed) || [type].flat().includes('object') || allowed.some(each => typeof each === 'object' && each !== null))) refuse('an enum of objects or lists cannot be checked');
+    if (allowed !== undefined && (!Array.isArray(allowed) || [type].flat().includes('object') || allowed.some(isContainer))) refuse('an enum of objects or lists cannot be checked');
     if ([minItems, minimum, maximum].some(limit => limit !== undefined && typeof limit !== 'number')) refuse('a limit is not a number');
 
     const other = others === undefined || others === false ? undefined : add(others, `${path}/additionalProperties`);

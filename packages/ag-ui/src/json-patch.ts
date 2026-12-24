@@ -1,5 +1,6 @@
 import type { JsonPatchOperation } from './generated/types.js';
-import { LimitError, keepWithin, nestsDeeper, type Limits } from './limits.js';
+import { isContainer, keysOf, nestsDeeper } from './json.js';
+import { LimitError, keepWithin, type Limits } from './limits.js';
 
 type Container = Record<string, unknown>;
 type PatchLimits = Pick<Limits, 'maxPatchOperations' | 'maxPatchedValues' | 'maxJsonDepth'>;
@@ -16,8 +17,6 @@ class NotApplicable extends Error {}
 const WORK = 10;
 
 const FORBIDDEN = ['__proto__', 'constructor', 'prototype'];
-
-const isContainer = (value: unknown): value is Container => typeof value === 'object' && value !== null;
 
 /** How many JSON values `value` is made of, itself included. */
 const count = (value: unknown): number => (isContainer(value) ? Object.values(value).reduce<number>((sum, item) => sum + count(item), 1) : 1);
@@ -69,7 +68,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
 
   /** The container and the key that a pointer names. The value must exist, unless one is to be added there. */
   const locate = (pointer: string, use: 'read' | 'change' | 'add'): [Container, string] => {
-    const keys = pointer.split('/').map(key => key.replace(/~1/g, '/').replace(/~0/g, '~'));
+    const keys = keysOf(pointer);
     let holder = root;
     for (const [index, key] of keys.entries()) {
       const isLast = index === keys.length - 1;

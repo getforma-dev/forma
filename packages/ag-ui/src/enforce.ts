@@ -2,7 +2,8 @@ import { check } from '../../shared/check.js';
 import { ReaderError } from './failure.js';
 import { AG_UI_SCHEMA, EVENT, RUN_AGENT_INPUT } from './generated/schema.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
-import { LimitError, nestsDeeper } from './limits.js';
+import { keysOf, nestsDeeper } from './json.js';
+import { LimitError } from './limits.js';
 
 /** Something the standard describes is missing or holds a wrong value. Its message names the place, never the value. */
 export class MalformedEventError extends ReaderError {
@@ -15,7 +16,7 @@ const parentOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
 
 /** Removes the value at `path`. A list keeps its other places until the end, so that every path stays true. */
 function removeAt(root: unknown, path: string, lists: Set<unknown[]>): void {
-  const keys = path.slice(1).split('/').map(key => key.replace(/~1/g, '/').replace(/~0/g, '~'));
+  const [, ...keys] = keysOf(path);
   const last = keys.pop() ?? '';
   let holder = root as Record<string, unknown> | undefined;
   for (const key of keys) holder = holder?.[key] as Record<string, unknown> | undefined;

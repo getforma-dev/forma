@@ -1,5 +1,5 @@
-import type { ActivityMessage, Metadata } from '../generated/types.js';
-import { present } from '../json.js';
+import type { ActivityMessage } from '../generated/types.js';
+import { isContainer, present } from '../json.js';
 import { applyPatch, equal, type DocumentSizes } from '../json-patch.js';
 import type { EventFamily, RunStore } from '../store.js';
 
@@ -24,8 +24,8 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
     const result = applyPatch(activity.content, event.patch, limits, sizes);
     if (!result.applied) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: ${result.reason}`);
     const { value } = result;
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: the content must stay an object`);
-    put({ ...activity, activityType, content: value as Metadata });
+    if (!isContainer(value) || Array.isArray(value)) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: the content must stay an object`);
+    put({ ...activity, activityType, content: value });
   },
 };
 

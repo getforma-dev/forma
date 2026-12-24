@@ -2,7 +2,7 @@ import { MAX_DEPTH, check, type Schema } from '../../shared/check.js';
 import { failedResult, resultOf, type ToolCallView } from './families/tools.js';
 import { AG_UI_SCHEMA, RUN_AGENT_INPUT } from './generated/schema.js';
 import type { ContentPart, Message, Tool, ToolMessage } from './generated/types.js';
-import { nestsDeeper } from './limits.js';
+import { nestsDeeper } from './json.js';
 import { readParameters } from './parameters.js';
 
 /**

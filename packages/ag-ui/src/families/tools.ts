@@ -1,7 +1,6 @@
 import { MAX_DEPTH } from '../../../shared/check.js';
 import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } from '../generated/types.js';
-import { present } from '../json.js';
-import { nestsDeeper } from '../limits.js';
+import { nestsDeeper, present } from '../json.js';
 import { checkItems } from '../sequence.js';
 import type { Conversation, Draft, EventFamily, RunStore } from '../store.js';
 import type { ToolRegistry } from '../tools.js';

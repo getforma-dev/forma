@@ -72,9 +72,3 @@ export function resolveLimits(changes?: Partial<Limits>): Limits {
   }
   return limits;
 }
-
-/** Whether objects and arrays nest more than `levels` deep in `value`. It looks no deeper than that. */
-export function nestsDeeper(value: unknown, levels: number): boolean {
-  return typeof value === 'object' && value !== null
-    && (levels < 1 || Object.values(value).some(item => nestsDeeper(item, levels - 1)));
-}
