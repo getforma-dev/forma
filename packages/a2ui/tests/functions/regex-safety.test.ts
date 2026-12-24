@@ -145,7 +145,7 @@ describe('a match', () => {
     expect(Math.min(counts.matched, counts.not, counts.refused)).toBeGreaterThan(1000);
   }, 60_000);
 
-  // The standard's check lets all of these through.
+  // Long values, and patterns with many ways through one.
   it.each<[string, string, unknown]>([
     ['(?:a*b|a*c|a*d)', 'a'.repeat(4096), false],
     ['^(?:\\d{3},)+\\d{3}$', '123,'.repeat(1024), false], ['^(?:ab|cd)+$', 'abcd'.repeat(1024), true], ['a{0,4095}b', 'a'.repeat(4096), false], ['^(?:(?:\\d{16}){16}){16}$', '1'.repeat(4096), true],

@@ -12,8 +12,8 @@ const MAX_PATTERN: usize = 256;
 /// The longest value that a page matches, in code points. The estimate is for one of this length.
 const MAX_VALUE: u64 = 4096;
 
-// The numbers of the safety check. The text gives the first three, and leaves the budget to each
-// implementation: the rest are upstream's.
+// The numbers of the safety check. The first three are from the text, and the rest from upstream's own
+// package.
 const MAX_CHOICES: u64 = 4096;
 const MAX_EMPTY_ROUNDS: u64 = 16;
 const MAX_SPAN: u64 = 64;

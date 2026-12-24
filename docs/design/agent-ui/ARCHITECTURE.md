@@ -643,7 +643,7 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
-**`regex` does not match with the browser's `RegExp`.** `basic/regex.ts` parses the dialect, applies the standard's safety check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class. The check is that of A2UI `c2e13e5a`. It bounds an estimate of the work, and the matcher bounds the work itself (D39).
+**`regex` does not match with the browser's `RegExp`.** `basic/regex.ts` parses the dialect, applies the standard's safety check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class. The check is that of A2UI `c2e13e5a` (D39).
 
 **D39. The safety check of `regex` is upstream's, and our matcher stays.** The text gives most numbers of the check and leaves the work budget to each implementation. Ours is that of upstream's `@a2ui/web_core`: 4 × 4,096² steps, by the same estimate. So an agent gets one answer from both. If we count otherwise, some patterns are refused here and drawn there.
 
@@ -659,7 +659,7 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | `a{65536}` | "the quantifiers `* + ? {n} {n,} {n,m}`", without a largest count |
 
 - One word differs, and no verdict: where a choice is repeated zero times inside a repeat that is refused, the package says `OVERLAPPING_ALTERNATION` and we say `NESTED_QUANTIFIER`. Rule 3 multiplies the branches "across enclosing repeat bounds", and that bound is 0.
-- **The browser does not get the match.** The check estimates the work of an engine that goes back, and an estimate is no bound. Ours never goes back: it takes one character of the value at a time, for all starting places at once. So its time is bounded for every pattern that passes, and is under a millisecond for each of the dearest that a search has found, against 4,096 characters. Leaving the match to `RegExp` would save about 420 bytes.
+- **Our matcher reads the value once.** It takes one character at a time, for all starting places at once, and never goes back. Its time grows with the pattern and the value. The dearest pattern that we found takes it less than a millisecond, against 4,096 characters.
 - The check costs the page 1,266 bytes gzip more than the older one.
 
 **`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
@@ -1591,7 +1591,7 @@ This is the options paper that FORMA-493 asks for when the ceiling is crossed. *
 | 1. A report says its code and its place, without a sentence | 1,727 | The agent and the application are not told what was wrong. 69 official cases pass only on a development build |
 | 2. One checker for both packages | 830 | The independence of section 2: `@getforma/a2ui` depends on `@getforma/ag-ui`, or both on a third package |
 | 3. Only the renderer holds the cap on drawn nodes | 816 | A surface that is too large is cut off at 10,000 nodes instead of refused whole, and page and server no longer give one verdict. AS-3 and [SECURITY.md](SECURITY.md) section 6 change |
-| 4. The browser's `RegExp` matches after the standard's safety check | 418 | The bound on time, which the check alone does not give (A21, AS-20, D39) |
+| 4. The browser's `RegExp` matches after the standard's safety check | 418 | Our own matcher, which reads the value once, in time that grows with the pattern and the value (AS-20, D39) |
 | 5. The sentences of failed runs and of calls written wrongly, only in development | 611 | In production nobody can read which event or which argument was wrong |
 | **All five, measured together** | **4,330** | The page still ends at 52,500 to 53,400 |
 
