@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CatalogError, type DeclaredCatalog, type Drawing, type Json, type Trace } from '../define.ts';
 import { evaluate, isAbsent, names, ruleData, type Given, type GivenField, type RowsOf, type Source, type Worked } from './derive.ts';
 import { firstSentence, readModel, SchemaError, type Literal, type Model, type ObjectType, type Property, type RawSchema, type Type } from './model.ts';
-import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES } from './standard.ts';
+import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES, STANDS } from './standard.ts';
 import { IDENTIFIER, WHOLE_NUMBER } from './typescript.ts';
 
 export interface Setting extends GivenField {
@@ -92,7 +92,7 @@ function modelOf(document: CatalogDocument): Model {
   const { functions = {}, $defs = {}, ...rest } = document;
   if (Object.keys(functions).length > 0) throw new SchemaError(`${CATALOG_FILE}#/functions`, 'a generated catalog has no functions of its own yet. Leave them out, and use those of the Basic Catalog');
   const { anyComponent: _, anyFunction: __, ...shared } = $defs;
-  return readModel([...DOCUMENTS, { file: CATALOG_FILE, schema: { ...rest, $defs: shared }, sections: { components: COMPONENTS_SECTION } }], { composed: true, annotations: ANNOTATIONS, formats: FORMATS, names: NAMES });
+  return readModel([...DOCUMENTS, { file: CATALOG_FILE, schema: { ...rest, $defs: shared }, sections: { components: COMPONENTS_SECTION }, stands: STANDS }], { composed: true, annotations: ANNOTATIONS, formats: FORMATS, names: NAMES });
 }
 
 /** Names and defaults that the files could not hold, or would tell in two ways, wherever they stand in a type. */
@@ -295,6 +295,8 @@ class ValueReader {
   private list(items: Type, path: string, loose: boolean): Given {
     const { type: item } = this.value(items, path, loose);
     if (item.kind === 'list') return this.refuse(`"${path}" is a list of lists, which a view cannot draw`);
+    // Several components are drawn as one is: the view places them, and does not go through them.
+    if (item.kind === 'string' && item.role === 'child') return item;
     if (item.kind !== 'object') return { kind: 'list', item };
     this.keyed.add(path);
     const key = own(this.keys, path) ?? this.refuse(`"${path}" is a list of objects with no key. Name the field that tells its rows apart, or "@index" for their position`);
