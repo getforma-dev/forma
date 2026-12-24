@@ -1,5 +1,6 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
 import type { FunctionCall } from '../generated/types.js';
+import { isBinding } from './check.js';
 import { A2uiError } from './errors.js';
 import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
@@ -52,9 +53,6 @@ export interface Evaluation {
 }
 
 export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
-
-/** Whether an object stands for something else, whatever else is in it. */
-export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".

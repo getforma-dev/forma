@@ -9,8 +9,9 @@ export { A2uiError, reportOf, toWireError, type A2uiReport, type ReportCode } fr
 export { callFunction, evaluateChecks, type CheckResults } from './engine/functions.js';
 export type { Json } from './engine/json.js';
 export { formatPointer, parsePointer, resolvePath } from './engine/pointer.js';
-export { MessageProcessor, type ProcessorOptions } from './engine/processor.js';
+export { MessageProcessor, type ExecutionContext, type ProcessorOptions } from './engine/processor.js';
 export type { ComponentModel, Environment, SurfaceModel } from './engine/surface.js';
+export { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type ValidationConfig } from './engine/validation.js';
 
 /** The protocol version this package implements and declares. */
 export const A2UI_PROTOCOL_VERSION = '1.0';

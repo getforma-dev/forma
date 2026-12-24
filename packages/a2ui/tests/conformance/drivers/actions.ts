@@ -69,7 +69,9 @@ export function selectCatalog(testCase: Case): void {
   onlyKeys(rest, [], 'args');
   const { id, defaultCatalogId, supportedCatalogIds, ...more } = described as Fields;
   onlyKeys(more, [], 'args.surface');
-  const processor = new MessageProcessor({ catalogs: (supportedCatalogIds as string[]).map(id => ({ ...basicCatalog(), id })) });
+  // The case is about whose component it is, not about its settings. So every catalog has the type, with any settings.
+  const types = Object.values((components ?? {}) as Record<string, Fields>).map(({ component }) => [String(component), { table: { schema: [{}], at: 0 } }]);
+  const processor = new MessageProcessor({ catalogs: (supportedCatalogIds as string[]).map(id => ({ ...basicCatalog(), id, components: Object.fromEntries(types) })) });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: id, catalogId: defaultCatalogId } });

@@ -97,12 +97,36 @@ describe('a catalog of its own', () => {
     expect([schema[slot as number]!.r, schema[slots as number]!.r]).toEqual(['child', 'children']);
   });
 
+  it('keeps what a member of a union is for, however the union is written', () => {
+    const common = (name: string) => ({ $ref: `common_types.json#/$defs/${name}` });
+    const id = common('ComponentId');
+    const $defs = { Slot: { oneOf: [{ type: 'array', items: id }, id] } };
+    const properties = {
+      one: { oneOf: [{ type: 'array', items: id }, id] }, named: { oneOf: [{ $ref: '#/$defs/Slot' }, { type: 'number' }] }, list: { oneOf: [common('ChildList'), id] },
+      bound: { oneOf: [common('ChildList'), common('DataBinding')] }, act: { oneOf: [common('Action'), { type: 'string' }] }, text: { oneOf: [common('DynamicString'), { type: 'number' }] },
+    };
+    const { table } = catalogOf({ Own: { type: 'object', properties } }, $defs).components.Own!;
+    /** The parts that are played below the component, each with its place. */
+    const roles = (settings: object): string[] => {
+      const found: string[] = [];
+      expect(check(table.schema, table.at, { id: 'a', component: 'Own', ...settings }, undefined, ({ r }, _value, way) => { if (r) found.push(`${way.join('.')} ${r}`); })).toEqual([]);
+      return found;
+    };
+    const template = { componentId: 'b', path: '/rows' };
+    expect([{ one: 'b' }, { one: ['b'] }, { named: 'b' }, { named: ['b'] }, { named: 1 }].map(roles)).toEqual([['one child'], ['one children', 'one.0 child'], ['named child'], ['named children', 'named.0 child'], []]);
+    expect([{ list: 'b' }, { list: ['b'] }, { list: template }].map(roles)).toEqual([['list child'], ['list children'], ['list children']]);
+    expect([{ bound: ['b'] }, { bound: template }, { bound: { '@path': '/ids' } }].map(roles)).toEqual([['bound value', 'bound children'], ['bound value', 'bound children'], ['bound value']]);
+    expect([{ act: { event: { name: 'go' } } }, { act: { functionCall: { '@call': 'go' } } }, { act: 'go' }].map(roles)).toEqual([['act action'], ['act action'], []]);
+    expect([{ text: 'b' }, { text: 1 }].map(roles)).toEqual([['text value'], ['text value']]);
+  });
+
   it.each([
     ['a keyword it does not read', { size: { type: 'number', multipleOf: 2 } }, /Own: the catalog loader does not read "multipleOf"/],
     ['a reference that leads nowhere', { size: { $ref: '#/$defs/Nothing' } }, /cannot follow #\/\$defs\/Nothing/],
     ['a reference to another document', { size: { $ref: 'https://example.com/other.json' } }, /cannot follow/],
     ['a rule beside a reference', { size: { $ref: 'common_types.json#/$defs/DynamicNumber', minimum: 1 } }, /rules beside/],
     ['a union it cannot decide', { size: { oneOf: [{ type: 'number', maximum: 1 }, { type: 'number', minimum: 5 }] } }, /one JSON type/],
+    ['a union of a child and a plain text', { slot: { oneOf: [{ $ref: 'common_types.json#/$defs/ComponentId' }, { type: 'string', enum: ['none'] }] } }, /Own: a union joins the id of a child with another text/],
   ])('is refused with %s, and never loaded without the rule', (_name, properties, message) => {
     expect(() => catalogOf({ Own: { type: 'object', properties } })).toThrow(message);
   });

@@ -79,7 +79,8 @@ What Forma chooses is the default a Forma app gets.
 | What arrives | Forma's default: the browser engine, and a gateway reading a remote agent | With upstream's permissive settings | Our own server, before sending |
 |---|---|---|---|
 | A message that breaks the protocol's schema | Refused | As upstream | Never sent |
-| A component type or setting that is not in the surface's catalogs | The message is refused | The unknown-component fallback is drawn, with a diagnostic | Never sent |
+| A component type that is not in the surface's catalogs | The message is refused | The unknown-component fallback is drawn, with a diagnostic | Never sent |
+| A setting that the catalog does not give a component it knows | The message is refused | Refused | Never sent |
 | A call to a function that its catalog does not declare | The message is refused. A call inside a `${...}` template is checked when it runs: the binding is null and `EXPRESSION_ERROR` is reported | Accepted, and reported as an error when it runs | Never sent |
 | A cycle among components | The message is refused whole | The cyclic fallback is drawn, with a diagnostic | Never sent |
 | Duplicate ids in one message | Refused | As upstream | Never sent |
@@ -92,7 +93,16 @@ The unit is one message: it is applied whole or not at all. A refused message do
 
 The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that.
 
-A comparison with upstream's own validator, used as a development tool, shows that we refuse everything its permissive mode refuses, and that every difference from its strict mode is a row of this table (FORMA-554).
+A comparison with upstream's own validator, used as a development tool, runs over 27,000 messages, whole and with one thing changed (FORMA-554, [the corpus](../../../spec/agent-ui/corpus/validation/README.md)). With our strict settings we refuse everything that its strict mode refuses. With our default and with the permissive settings we refuse everything that its permissive mode refuses, with one exception: the last row. Upstream refuses an unknown property there and drops only the older `theme`; we ignore every one, with a warning.
+
+We refuse more than upstream's validator does. These are all the reasons:
+
+| What only we refuse | Why |
+|---|---|
+| What the published schemas refuse and upstream's validator takes, such as a binding with a second property | The first row: the schemas are the standard |
+| A static `@index` call in a component that is reached outside a list template | `a2ui_protocol.md`, "`@index` scope restriction", asks for it |
+| A `@path` or a `@call` where the catalog asks for an object of settings and has no binding, such as a whole `context` of an event | An open object lets the key through as one more name. Then the settings that were checked would give way to data that was not |
+| A prototype key in a path, in the data or as an id | AS-18 |
 
 ### Addresses
 
