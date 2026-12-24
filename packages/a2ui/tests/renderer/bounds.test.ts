@@ -16,8 +16,7 @@ describe('what one drawing of a surface holds', () => {
     expect([counts.room(what), one[what], other[what]]).toEqual([0, most - 1, 1]);
     const refused = (() => { try { counts.take(what, 1, other); } catch (error) { return error; } })();
     expect(refused).toBeInstanceOf(Full);
-    expect([(refused as Full).code, (refused as Full).message]).toEqual(['RECURSION_LIMIT_EXCEEDED', expect.stringContaining(`Surface "s" `)]);
-    expect((refused as Full).message).toContain(String(most));
+    expect([(refused as Full).code, (refused as Full).message]).toEqual(['RECURSION_LIMIT_EXCEEDED', expect.stringMatching(new RegExp(`^Surface "s" has more than ${most} \\w.* What does not fit is left out\\.$`))]);
     expect([counts.holds[what], other[what]]).toEqual([most, 1]);
     // What one holder gives back is there for another.
     counts.take(what, -1, other);
@@ -52,7 +51,7 @@ describe('what was left out', () => {
     expect(tried).toEqual(['a', 'b']);
   });
 
-  it('asks for no other try by what a try gives back, and is not tried once it is settled', async () => {
+  it('asks for no other try by what a try gives back', async () => {
     const counts = bounds();
     let tries = 0;
     const again = (): void => {
@@ -61,10 +60,7 @@ describe('what was left out', () => {
       counts.wait(again);
       counts.freed();
     };
-    const gone = (): void => { tries += 100; };
     counts.wait(again);
-    counts.wait(gone);
-    counts.settled(gone);
     counts.freed();
     await turn();
     await turn();

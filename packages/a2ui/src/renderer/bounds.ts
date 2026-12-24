@@ -5,10 +5,10 @@ import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../engine/limi
 
 /** The most of each thing, and what a report calls it. */
 const CAPS = {
-  nodes: [MAX_NODES, 'draws more than', 'components. The others are left out.'],
-  characters: [MAX_TEXT, 'draws more than', 'characters of text. The rest is left out.'],
-  rows: [MAX_ROWS, 'holds more than', 'rows in the lists of its components. A list that does not fit is left out.'],
-  subscriptions: [MAX_SUBSCRIPTIONS, 'reads more than', 'places in the data. A setting that does not fit is left out.'],
+  nodes: [MAX_NODES, 'components'],
+  characters: [MAX_TEXT, 'characters of text'],
+  rows: [MAX_ROWS, 'rows in the lists of its components'],
+  subscriptions: [MAX_SUBSCRIPTIONS, 'places in the data to read'],
 } as const;
 
 /** What is counted: components in their places, characters of text, rows of the lists in settings, and data subscriptions. */
@@ -49,18 +49,13 @@ export class Bounds {
   }
 
   full(what: Counted): Full {
-    const [most, verb, rest] = CAPS[what];
-    return new Full('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" ${verb} ${most} ${rest}`);
+    const [most, name] = CAPS[what];
+    return new Full('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" has more than ${most} ${name}. What does not fit is left out.`);
   }
 
-  /** Notes that something was left out. `again` is called once, when there may be room for it. */
+  /** Notes that something was left out. `again` is called once, when there may be room for it. For what is gone by then it must do nothing. */
   wait(again: () => void): void {
     this.waiting.add(again);
-  }
-
-  /** `again` has been tried, or what it stands for is gone. */
-  settled(again: () => void): void {
-    this.waiting.delete(again);
   }
 
   /**

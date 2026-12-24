@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateChecks, newBudget } from '../../src/engine.js';
 import { MAX_PATH, MAX_VALUES } from '../../src/engine/limits.js';
-import { isLonger } from '../../src/engine/json.js';
 import { isLong } from '../../src/engine/pointer.js';
 import { evaluationOf } from '../engine/support.js';
 import { call, failureOf, local, page, withFunctions } from './support.js';
@@ -72,28 +71,27 @@ describe('one evaluation looks at 1,000,000 values and no more', () => {
   });
 });
 
-describe('a path of more than 1,024 bytes is not read where a value is resolved', () => {
-  it('and one of 1,024 bytes is, whatever its characters are', () => {
-    const names = { ascii: 'a'.repeat(MAX_PATH - 1), two: '\u00e9'.repeat((MAX_PATH - 2) / 2) + 'a', three: '\u6f22'.repeat((MAX_PATH - 1) / 3), four: '\u{1f600}'.repeat((MAX_PATH - 4) / 4) + 'abc' };
+describe('a path of more than 1,024 characters is not read where a value is resolved', () => {
+  it('and one of 1,024 is, whatever its characters are', () => {
+    // A character is one unit of a JavaScript string: never more than the bytes that the server counts.
+    const names = { ascii: 'a'.repeat(MAX_PATH - 1), wide: '\u6f22'.repeat(MAX_PATH - 1), pairs: '\u{1f600}'.repeat((MAX_PATH - 2) / 2) + 'a' };
     const { evaluate } = page({ ...Object.fromEntries(Object.values(names).flatMap(name => [[name, 'read'], [`${name}a`, 'not read']])) });
     for (const name of Object.values(names)) {
-      expect(new TextEncoder().encode(`/${name}`)).toHaveLength(MAX_PATH);
+      expect(`/${name}`).toHaveLength(MAX_PATH);
+      expect(new TextEncoder().encode(`/${name}`).length).toBeGreaterThanOrEqual(MAX_PATH);
       expect(evaluate({ '@path': `/${name}` })).toBe('read');
-      expect(failureOf(() => evaluate({ '@path': `/${name}a` }))).toBe('DATA_ERROR: A data path of more than 1024 bytes is not read.');
+      expect(failureOf(() => evaluate({ '@path': `/${name}a` }))).toBe('DATA_ERROR: A data path of more than 1024 characters is not read.');
     }
-    // A long path is known by its length, and is not read to find that out.
-    const long = `/${'a'.repeat(900_000)}`;
-    const from = performance.now();
-    for (let row = 0; row < 100_000; row += 1) expect(isLong(long)).toBe(true);
-    expect(performance.now() - from).toBeLessThan(2000);
-    expect(failureOf(() => evaluate({ '@path': long }))).toMatch(/^DATA_ERROR/);
+    expect([isLong(''), isLong('a'.repeat(MAX_PATH)), isLong('a'.repeat(MAX_PATH + 1))]).toEqual([false, false, true]);
   });
 
-  it('counts bytes as an encoder does, on both sides of any limit', () => {
-    for (const text of ['abc', '\u00e9', '\u6f22\u5b57', '\u{1f600}', 'a\u{1f600}\u00e9\u6f22', '\ud83d', '\ude00x', 'x\ud83d']) {
-      const bytes = new TextEncoder().encode(text.repeat(3)).length;
-      for (const most of [0, 1, bytes - 1, bytes, bytes + 1, bytes * 3]) expect(isLonger(text.repeat(3), most), `${JSON.stringify(text)} ${most}`).toBe(bytes > most);
-    }
-    expect([isLonger('', 0), isLonger('a'.repeat(5000), 1000), isLonger('\u6f22'.repeat(400), 1199), isLonger('\u6f22'.repeat(400), 1200)]).toEqual([false, true, true, false]);
+  it('nor taken apart: a path that fills a message costs each of 100,000 rows nothing', () => {
+    const { evaluate } = page();
+    const long = { '@path': `/${'a/'.repeat(450_000)}` };
+    const from = process.cpuUsage();
+    for (let row = 0; row < 100_000; row += 1) expect(evaluate(long, { failed: () => {} })).toBeNull();
+    const { user, system } = process.cpuUsage(from);
+    // Tens of milliseconds. To split it in every row takes minutes.
+    expect((user + system) / 1_000).toBeLessThan(5_000);
   });
 });

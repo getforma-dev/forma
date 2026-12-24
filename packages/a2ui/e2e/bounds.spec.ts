@@ -156,7 +156,7 @@ test.describe('what every row of a template asks for again has a bound on the su
   });
 });
 
-test.describe('a path and an id are repeated by every row, and one of more than 1,024 bytes is not drawn', () => {
+test.describe('a path and an id are repeated by every row, and one of more than 1,024 characters is not drawn', () => {
   test('a binding whose path fills a message reads nothing in 3,333 rows, and what stands beside it is drawn', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
       const long = 'a'.repeat(900_000);
@@ -170,19 +170,19 @@ test.describe('a path and an id are repeated by every row, and one of more than 
     expect(seen).toEqual([6666, 3333, 3333, ['DATA_ERROR long'], 3334]);
   });
 
-  test('the limit is 1,024 bytes, for the path as it is written and for the place it leads to in a row', async ({ page }) => {
+  test('the limit is 1,024 characters, for the path as it is written and for the place it leads to in a row', async ({ page }) => {
     const seen = await page.evaluate(async () => {
-      // Three bytes each, so the bytes count and not the characters.
-      const name = (bytes: number): string => '\u6f22'.repeat(Math.floor(bytes / 3)) + 'a'.repeat(bytes % 3);
+      // Each has three bytes, and counts as one: a JavaScript string is measured, which is never more than its bytes.
+      const name = (length: number): string => '\u6f22'.repeat(length);
       const [fits, over] = [name(1023), name(1024)];
-      // The rows of the list are at "/r/0" and "/r/1", which are four bytes more.
+      // The rows of the list are at "/r/0" and "/r/1", which are four characters more.
       const [inRow, pastRow] = [name(1019), name(1020)];
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { [fits]: 'fits', [over]: 'over', r: [{ [inRow]: 'in a row', [pastRow]: 'past a row', l: ['x'] }], [name(1021)]: [{}], [name(1022)]: [{}] }, components: [
         { id: 'root', component: 'Column', children: ['a', 'b', 'rows', 'c', 'd'] },
         { id: 'a', component: 'Text', text: { '@path': `/${fits}` } }, { id: 'b', component: 'Text', text: { '@path': `/${over}` } },
         { id: 'rows', component: 'List', children: { path: '/r', componentId: 'row' } }, { id: 'row', component: 'Row', children: ['e', 'f'] },
         { id: 'e', component: 'Text', text: { '@path': inRow } }, { id: 'f', component: 'Text', text: { '@path': pastRow } },
-        // A list whose rows would be at a place with a longer path has none. "/0" is two bytes.
+        // A list whose rows would be at a place with a longer path has none. "/0" is two characters.
         { id: 'c', component: 'List', children: { path: `/${name(1021)}`, componentId: 'leaf' } }, { id: 'd', component: 'List', children: { path: `/${name(1022)}`, componentId: 'leaf' } },
         { id: 'leaf', component: 'Text', text: 'row' }] });
       await null;
@@ -191,7 +191,7 @@ test.describe('a path and an id are repeated by every row, and one of more than 
     expect(seen).toEqual([['fits', '', 'in a row', '', 'row'], ['DATA_ERROR b', 'DATA_ERROR f', 'DATA_ERROR d']]);
   });
 
-  test('a component whose id fills a message is not drawn in any of 9,998 rows, and one with 1,024 bytes is', async ({ page }) => {
+  test('a component whose id fills a message is not drawn in any of 9,994 rows, and one of 1,024 characters is', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
       const [long, fits] = ['r'.repeat(400_000), 'i'.repeat(1024)];
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0), few: [0, 0] }, components: [
@@ -204,7 +204,7 @@ test.describe('a path and an id are repeated by every row, and one of more than 
     expect(seen).toEqual([['fits', 'fits'], [['RECURSION_LIMIT_EXCEEDED', true]], 2]);
   });
 
-  test('DOM ids repeat the way from the root: 21 lists inside each other, with ids of a thousand bytes, draw the fields whose ids fit', async ({ page }) => {
+  test('DOM ids repeat the way from the root: 21 lists inside each other, with ids of a thousand characters, draw the fields whose ids fit', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
       const id = (level: number): string => `${level}`.padStart(1000, 'c');

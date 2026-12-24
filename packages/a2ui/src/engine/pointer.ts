@@ -1,17 +1,17 @@
 // JSON Pointer (RFC 6901) for data paths, with the standard's relative paths.
 import { A2uiError } from './errors.js';
-import { asKey, isLonger, isPrototypeKey } from './json.js';
+import { asKey, isPrototypeKey } from './json.js';
 import { MAX_PATH } from './limits.js';
 
 /**
  * Whether a path, or an id, is longer than what is drawn may have. A message may hold a longer one, because it is read
  * once there. A row of a list repeats the paths and the ids of all that stands in it.
  */
-export const isLong = (text: string): boolean => isLonger(text, MAX_PATH);
+export const isLong = (text: string): boolean => text.length > MAX_PATH;
 
 /** Throws DATA_ERROR for a path that is too long to be read where a value is resolved. Call it before the path is taken apart. */
 export function readable(path: string): string {
-  if (isLong(path)) throw new A2uiError('DATA_ERROR', `A data path of more than ${MAX_PATH} bytes is not read.`);
+  if (isLong(path)) throw new A2uiError('DATA_ERROR', `A data path of more than ${MAX_PATH} characters is not read.`);
   return path;
 }
 

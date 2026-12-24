@@ -184,13 +184,12 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     if (parent !== undefined && (parent.released || !isOwn(view, parent))) return before;
     retries();
     round += 1;
-    bounds.settled(retry);
     const known = before.length > 0 ? new Map(before.map(instance => [instance.key, instance])) : undefined;
     // No more than could have a place if all that are here went away, and one more to tell that something is left out.
     const named = references(bounds.room('nodes') + before.length + 1).flatMap(reference => {
       if (!isLong(reference.id)) return { reference, ...described(view, reference, known) };
       // Every row would repeat the id: in its key, on its element, and in each DOM id below.
-      view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} bytes is not drawn.`), { componentId: reference.id });
+      view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} characters is not drawn.`), { componentId: reference.id });
       return [];
     });
     // An instance stops counting when it is about to leave, before the one in its place is made.
@@ -237,7 +236,6 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     }
     placed = [];
     endGone();
-    bounds.settled(retry);
     // An element must not outlive its place here, and neither must the place that a row of a list had.
     position.start = null;
     if (property.includes('/') && parent?.positions.get(property) === position) parent.positions.delete(property);
@@ -384,7 +382,6 @@ function draw(view: View, instance: Held, retry: () => void): Node {
     createUnownedRoot(end => {
       instance.end = end;
       createEffect(on(() => surface.component(componentId).definition(), mend, { defer: true }));
-      createEffect(() => () => view.bounds.settled(mend));
     });
     return nothing();
   }

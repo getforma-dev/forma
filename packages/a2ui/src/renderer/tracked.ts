@@ -34,7 +34,6 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read) => 
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
     if (instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
-    bounds.settled(again);
     let reading: Map<string, Subscription> | undefined;
     const read: Read = path => {
       // Not kept: each row has a text of its own for it.
@@ -75,8 +74,7 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read) => 
     return before !== undefined && same(before.value, value) ? before : { value };
   });
   instance.releases.push(() => {
-    // The instance has left, and gave back what it held.
-    bounds.settled(again);
+    // The instance has left, and gave back what it counted for them.
     held?.forEach(subscription => subscription.unsubscribe());
     // A signal holds on to a computed until its last reader ends, and one that was read outside a binding never had a
     // reader. So it gets one, which ends at once.

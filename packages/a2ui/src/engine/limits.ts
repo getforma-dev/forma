@@ -17,8 +17,9 @@ export const MAX_ROWS = 10_000;
 /** Places in the data that one drawing of a surface listens to: ten for each node. */
 export const MAX_SUBSCRIPTIONS = 100_000;
 /**
- * Bytes, as UTF-8, in the path of a value: of a place in the data, of a data path that a message names, and of the place
- * of a value in a message. A surface id and a component id have as many. A row repeats all of them.
+ * Characters in a data path that is read while a surface is drawn, in the place of a row of a list, and in the id of a
+ * component that is drawn. A row repeats all of them. A character is one unit of a JavaScript string, so this is never
+ * less than the 1,024 bytes that `forma-a2ui` lets through.
  */
 export const MAX_PATH = 1_024;
 /** Surfaces that are live at once. */

@@ -54,20 +54,6 @@ export function nestsDeeper(value: unknown, levels: number): boolean {
   return Object.values(value).some(member => nestsDeeper(member, levels - 1));
 }
 
-/** Whether a text has more than `most` bytes as UTF-8. Half of a pair counts as the three bytes it is written with. A text that is far too long, or far too short, is not read. */
-export function isLonger(text: string, most: number): boolean {
-  // No character has fewer bytes than one, or more than three for each of its code units.
-  if (text.length > most) return true;
-  if (text.length * 3 <= most) return false;
-  let bytes = text.length;
-  for (let index = 0; index < text.length && bytes <= most; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit >= 0x800) bytes += unit >= 0xd800 && unit < 0xdc00 && (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00 ? (index += 1, 2) : 2;
-    else if (unit >= 0x80) bytes += 1;
-  }
-  return bytes > most;
-}
-
 /** Whether an object at any level has a prototype key. */
 export function hasPrototypeKey(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return false;
