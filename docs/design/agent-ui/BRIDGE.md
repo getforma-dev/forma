@@ -151,7 +151,7 @@ A removal makes its surface before it deletes it, and a page that already has 32
 | It finished, and the page names another surface | Nothing. The server forgets the removal |
 | It was cut, or the page names no surface for any other reason | The removal again, and full paints of the surfaces that are there |
 
-**This is kept for a thread, which has one page (F).** A second tab on the same thread draws and presses as the first does, but it never reads the runs of the first. So a surface that a run of the first tab took away stays on the second until that one is loaded again. What is pressed on it is refused. An application that opens one thread in several tabs loads the others again, or gives each tab a thread of its own.
+**This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Only what a run without words took away can stay longer, because nothing shows then that the tab missed something. So a run that takes a surface away should also say something.
 
 While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).

@@ -933,6 +933,19 @@ fn a_change_goes_out_only_while_the_page_has_room_for_its_values() {
         let update = surfaces.show(Some(&long(length, "a")), &long(length, "b"));
         assert_eq!(is_change(&update.expect("shown")), fits, "{length}");
     }
+    // After a paint over that half, what it is over counts too, and so do the content and its list.
+    for (numbers, fits) in [(39_980, true), (39_981, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let whole = table(60_000, 1);
+        let paint = event(&surfaces.show(None, &whole).expect("shown"));
+        let update = surfaces.show(Some(&whole), &table(numbers, 2));
+        let update = update.expect("shown");
+        assert_eq!(is_change(&update), fits, "{numbers}");
+        if fits {
+            let added = count_values(&event(&update)["patch"][0]["value"]);
+            assert_eq!(count_values(&paint["content"]) + added, 100_000);
+        }
+    }
 }
 
 /// In one run the page cannot ask for a full paint, so the server counts what it adds.
@@ -1050,6 +1063,13 @@ mod kept {
         state["total"].as_str().unwrap_or("nothing").to_owned()
     }
 
+    fn note() -> Surface {
+        let mut note = Surface::new("note", &[pairs::basic()]).expect("the id is right");
+        note.component("root", "Text", json!({ "text": "A note" }))
+            .expect("the component is right");
+        note
+    }
+
     async fn agent(
         State(shop): State<Shop>,
         request: RunRequest<Ada>,
@@ -1064,14 +1084,30 @@ mod kept {
                     .expect("no panic")
                     .push((page.clone(), surfaces.clone()));
                 let mut old = page.shown("orders").map(|shown| orders(&total(shown)));
-                let asked = input.question().map(|question| json!(question.content));
+                let again = surfaces.remove_again(&page);
+                let question = input.question().filter(|_| page.asks != Asks::Paint);
+                let asked = question.map(|question| json!(question.content));
                 let asked = asked.unwrap_or(input.state()["total"].clone());
                 // Each line is a surface of its own, and the last one is the state.
                 let lines = asked.as_str().unwrap_or("nothing").lines();
                 run.state_snapshot(json!({ "total": lines.clone().last() }))
                     .await
                     .expect("sent");
+                for gone in again {
+                    gone.send(&mut run).await.expect("sent");
+                }
                 for line in lines {
+                    // Two of them are about a second surface.
+                    let update = match line {
+                        "a note" => Some(surfaces.show(None, &note()).expect("shown")),
+                        "no note" => Some(surfaces.remove("note")),
+                        _ => None,
+                    };
+                    if let Some(update) = update {
+                        surfaces.keep(&mut run);
+                        update.send(&mut run).await.expect("sent");
+                        continue;
+                    }
                     let new = orders(line);
                     let update = surfaces.show(old.as_ref(), &new).expect("shown");
                     surfaces.keep(&mut run);
@@ -1249,6 +1285,89 @@ mod kept {
             assert_eq!(kinds(&events), [kind], "{run}");
             let (page, _) = server.last();
             assert_eq!(page.shown("orders").is_some(), kind == "ACTIVITY_DELTA");
+        }
+    }
+
+    /// What a page that applies these events shows: its activities by their id, and the surfaces they draw.
+    #[derive(Default)]
+    struct Tab(BTreeMap<String, Vec<Value>>);
+
+    impl Tab {
+        fn take(&mut self, events: &[Value]) {
+            for event in events {
+                if event["type"] == "MESSAGES_SNAPSHOT" {
+                    // What a snapshot leaves out goes, and the activities of the page with it.
+                    let messages = event["messages"].as_array().expect("messages");
+                    let shown = messages.iter().filter(|it| it["role"] == "activity");
+                    self.0 = shown
+                        .map(|it| {
+                            let id = it["id"].as_str().expect("an id").to_owned();
+                            let content = it["content"]["a2ui_operations"].as_array();
+                            (id, content.expect("a list").clone())
+                        })
+                        .collect();
+                } else if is_activity(event) {
+                    let id = event["messageId"].as_str().expect("an id").to_owned();
+                    follow(self.0.entry(id).or_default(), event);
+                }
+            }
+        }
+
+        fn surfaces(&self) -> Vec<String> {
+            let mut page = page_of(&[pairs::basic()]);
+            for message in self.0.values().flatten() {
+                assert_eq!(page.check(message), Ok(()));
+            }
+            page.surface_ids().map(str::to_owned).collect()
+        }
+    }
+
+    /// BRIDGE.md 2.7. The first tab has said that it has everything, so no removal is sent again.
+    #[tokio::test]
+    async fn a_surface_that_another_tab_took_away_goes_with_the_next_run_after_one_with_words() {
+        let orders = |number: u32| json!({ "total": format!("{number} orders") });
+        let replay = json!({ "forwardedProps": { "forma": { "replay": { "version": 1 } } } });
+        let taking = "no note\n3 orders";
+        let paint = json!({ "forma": { "paint": { "version": 1 } } });
+        for (removal, says_something) in [
+            (json!({ "messages": says("q2", taking) }), true),
+            (
+                json!({ "state": { "total": taking }, "forwardedProps": paint }),
+                false,
+            ),
+        ] {
+            let server = Server::new();
+            server
+                .run("r1", json!({ "messages": says("q1", "a note\n3 orders") }))
+                .await;
+            let mut second = Tab::default();
+            second.take(&server.run("r2", replay.clone()).await);
+            assert_eq!(second.surfaces(), ["note", "orders"]);
+
+            server.run("r3", removal).await;
+            let mut nothing_new = asking_with(orders(3), json!([]));
+            nothing_new["forwardedProps"]["forma"]["paint"] = paint["forma"]["paint"].clone();
+            let sure = server.run("r4", nothing_new).await;
+            assert_eq!(kinds(&sure), [""; 0]);
+
+            // The second tab names what it has: the first words, and now its own.
+            let words = json!([says("q1", "a note\n3 orders")[0], says("q5", "4 orders")[0]]);
+            let next = server
+                .run("r5", asking_with(orders(3), words.clone()))
+                .await;
+            second.take(&next);
+            let brought = next.iter().any(|it| it["type"] == "MESSAGES_SNAPSHOT");
+            assert_eq!(brought, says_something);
+            if !says_something {
+                // Nothing showed that it missed a run. The next words of the first tab do.
+                assert_eq!(second.surfaces(), ["note", "orders"]);
+                server
+                    .run("r6", json!({ "messages": says("q6", "5 orders") }))
+                    .await;
+                let words = json!([words[0], words[1], says("q7", "6 orders")[0]]);
+                second.take(&server.run("r7", asking_with(orders(4), words)).await);
+            }
+            assert_eq!(second.surfaces(), ["orders"]);
         }
     }
 
