@@ -17,9 +17,6 @@ const SHORTHANDS: Partial<Record<EventType, Shorthand>> = {
   TOOL_CALL_CHUNK: { id: 'toolCallId', needs: ['toolCallId', 'toolCallName'], events: ['TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END'] },
 };
 
-/** What describes an item. A later chunk may repeat it, with the same value only. */
-const DESCRIBES = ['role', 'name', 'toolCallName', 'parentMessageId', 'subagentRunId'];
-
 /** These close no chunk stream. Every other event closes the one in its lane. */
 const ASIDE = /^(RAW|ACTIVITY_.*|REASONING_ENCRYPTED_VALUE|SUBAGENT_STARTED)$/;
 /** These close the chunk stream of every lane. */
@@ -57,7 +54,9 @@ export function createChunkExpander(): (event: AgUiEvent) => AgUiEvent[] {
   const owners = new Map<string | undefined, string | undefined>();
 
   const expand = (event: Fields): Fields[] => {
-    const { type, messageId, toolCallId, parentMessageId, subagentRunId: tag, delta, metadata, rawEvent } = event;
+    // Beside its content a chunk says what describes the item. A later one may repeat that, with the same value only.
+    const { type, timestamp, delta, metadata, rawEvent, ...described } = event;
+    const { messageId, toolCallId, parentMessageId, subagentRunId: tag } = described;
     if (ASIDE.test(type)) return [event];
 
     // A message and a call may share an id. A result belongs to its call. Some events have neither.
@@ -84,14 +83,14 @@ export function createChunkExpander(): (event: AgUiEvent) => AgUiEvent[] {
     }
     const expanded: Fields[] = [];
     if (stream) {
-      for (const name of DESCRIBES) if (event[name] !== undefined && event[name] !== stream.opened[name]) refuse('conflicting-chunk', `not the ${name} that ${stream.id} was opened with`);
+      for (const [name, value] of Object.entries(described)) if (value !== stream.opened[name]) refuse('conflicting-chunk', `not the ${name} that ${stream.id} was opened with`);
     } else {
       for (const name of shorthand.needs) if (event[name] === undefined) refuse('incomplete-chunk', `an item opens with a ${name}`);
       expanded.push(...close());
       // A role that is left out is the assistant's.
-      stream = { shorthand, id: id as string, lane, opened: { role: 'assistant', ...event, subagentRunId: lane } };
+      stream = { shorthand, id: id as string, lane, opened: { role: 'assistant', ...described, subagentRunId: lane } };
       open = [...open, stream];
-      expanded.push(write(stream, 0, { ...event, delta: undefined, timestamp: undefined }));
+      expanded.push(write(stream, 0, { ...described, metadata, rawEvent }));
     }
     // A last chunk may bring only metadata, which still has to reach the item.
     if (delta !== undefined || (!expanded.length && (metadata ?? rawEvent) !== undefined)) expanded.push(write(stream, 1, { delta: delta ?? '', metadata, rawEvent }));
