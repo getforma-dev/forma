@@ -299,7 +299,7 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 
 | Script | gzip | Allowance |
 |---|---|---|
-| `@getforma/a2ui/adopt`: the prototype, with 4.4 in it | 1,116 | **2,000**, with a ratchet of its own. Not in the 48,000 |
+| `@getforma/a2ui/adopt`: the prototype, with 4.4 in it | 1,116 | **2,000**, with a ratchet of its own. Not in the 68,500 |
 | Core's strict adoption, on a page that has no island | 14,198 | Core is not counted. A page with an island has it already |
 | `Evaluation.computed`, in `engine/` | under 100 | In the engine's line |
 

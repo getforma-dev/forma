@@ -37,7 +37,7 @@ Each drew the same two components, on the server and in the browser. They are th
 | Valid first replies from a model | 10 of 10 | 10 of 10 | 10 of 10 | not run: the text is made as in the sketches |
 | Two reviews, of 30 each: a developer's view; bytes, compiler, Rust and upkeep | 19; 20 | 23; 16 | 16; 27 | |
 
-Bytes and model runs do not separate the sketches: 339 bytes apart against a ceiling of 48,000, and ten easy requests each. What lasts does. Types first needs hand-written Rust and a compiler that knows this package. Schema first needs two type engines that agree. Document first makes a developer write JSON Schema.
+Bytes and model runs do not separate the sketches: 339 bytes apart against a ceiling of 68,500, and ten easy requests each. What lasts does. Types first needs hand-written Rust and a compiler that knows this package. Schema first needs two type engines that agree. Document first makes a developer write JSON Schema.
 Kept from schema first: the vocabulary with a sentence beside each setting, and derived values as data. From types first: handlers that write only what is bound and raise only what is declared, positions in errors, and the event's name in the declaration. From document first: the document as the centre, upstream's file read as it is, drawing notes kept out of it, and a printed props type that the compiler reads unchanged.
 
 ## 3. An application's own component, in full

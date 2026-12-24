@@ -1308,7 +1308,7 @@ What `Validator` gives for a refused message:
 
 ## 9. Byte plan
 
-The ceiling is 48,000 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
+The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
 
 The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with six components that have only the settings FORMA-486 needed.
 
@@ -1340,8 +1340,8 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Text inputs | new | 1,700 | 1,840: TextField alone 720, DateTimeInput alone 1,390 |
 | The 14 functions | new | 1,200 | 3,478: `regex.ts` 1,439, `functions.ts` 999, `date.ts` 998 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,238**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **Reserve** | | **500** | |
-| **Total** | **38,506 and 13,309** | **48,000** | **46,047** |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24. FORMA-499 divides it | |
+| **Total** | **38,506 and 13,309** | **68,500** | **46,047** |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 45,317, 743 less than the page as the script cuts it, which is 13 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
@@ -1352,7 +1352,9 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
 - `./adopt` has an allowance of 2,000 bytes gzip and a ratchet of its own ([SSR.md](SSR.md) section 8). The final ceiling is set at FORMA-499.
 
-### 9.1 What the ceiling leaves
+### 9.1 What the ceiling of 48,000 left
+
+**On 2026-12-24 the ceiling was raised from 48,000 to 68,500 bytes**: option A of section 9.2, with room to spare. What follows was measured before, and is why.
 
 The ceiling leaves 1,953 bytes, and 1,453 after the reserve. Three groups are built, and all three are over their lines: `@getforma/ag-ui` by 1,457, the engine by 2,496 and the bridge by 1,238. In the renderer and `basic/`, which are not finished, four rows are over: the functions by 2,278, the compiled views by 1,129, the tables by 594 and the kernel by 31. That is 9,223 together.
 
@@ -1401,7 +1403,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 
 ### 9.2 The options
 
-This is the options paper that FORMA-493 asks for when the ceiling is crossed. It is crossed by the plan, not yet by the page. The choice is made at FORMA-499 or before, and nothing here is decided. Prices are gzip bytes that the page of the gate loses, on 2026-12-24.
+This is the options paper that FORMA-493 asks for when the ceiling is crossed. **Decided on 2026-12-24: option A, a higher ceiling, at 68,500 bytes.** The numbers below are of the day before the decision. Prices are gzip bytes that the page of the gate loses.
 
 **Cuts that keep every feature.** The third and the fourth were built, measured and taken back. The others are measured by leaving the text out, so what replaces it is not counted.
 
