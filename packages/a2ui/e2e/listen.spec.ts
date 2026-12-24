@@ -29,6 +29,8 @@ test('each step of the manual check finds what it names', async ({ page }) => {
   await page.clock.runFor(5_000);
   await expect(page.getByRole('region', { name: 'Travel helper' })).toBeFocused();
   await press('Start again');
+  // The form is new content too. It is said before the updates begin, or both may come in one breath.
+  await page.clock.runFor(10_000);
 
   await press('Send fifty updates in 5 seconds');
   await page.clock.runFor(12_000);
