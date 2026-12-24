@@ -287,7 +287,7 @@ a new thread id.
 | State, which a page with `state()` sends | Refused until you `allow_state` with a check |
 | Tools, context, `forwardedProps` | Dropped until you allow each one by name |
 | The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool. One that does not refuses the request, or is dropped if a question follows it |
-| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question is refused with `INTERRUPT_ANSWERED`, or gets the question that is open now. One to a question that the thread does not know, as after a restart of a server that keeps threads in memory, is dropped, and the page says so to the person |
+| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question, a decline too, is refused with `INTERRUPT_ANSWERED`, or gets the question that is open now. A page with another client than ours then has to let go of the question itself: see that code in the table below. One to a question that the thread does not know, as after a restart of a server that keeps threads in memory, is dropped, and the page says so to the person |
 | A state | Has room of its own: whatever a page of ours accepted fits, beside a full request |
 | More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
 
@@ -302,7 +302,7 @@ A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a strea
 | `THREAD_BUSY`, `THREAD_CHANGED`, `STORE_FAILED` | Try again in a moment. After a lost connection the old run needs one to end |
 | `RUN_ID_USED` | Try again, which makes a new run id. A browser sends a request a second time by itself if the connection dies before the response, and the first one had started the run |
 | `INTERRUPT_UNCOVERED`, `INTERRUPT_REPEATED`, `INTERRUPT_STATUS`, `INTERRUPT_EXPIRED` | Answer again: each question once, and cancel one whose time is over |
-| `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume` |
+| `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume`. The official client keeps the question and sends nothing without an answer to it, so make that client anew, or empty its `pendingInterrupts` |
 | `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |
 | `BODY_TOO_LARGE` | Send less, or every later request fails too. The history is the server's, so what the person said last and all that follows it is enough |
 | `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS`, `BUDGET_SPENT` | Wait |
