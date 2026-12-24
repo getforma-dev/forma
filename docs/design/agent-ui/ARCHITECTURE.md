@@ -495,8 +495,8 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `context.ts` | The `RenderContext` of one instance: `prop`, `has`, the tracked reads of D12 | FORMA-486; FORMA-489 adds `media` |
 | `children.ts` | `child` and `children`: id lists and templates | FORMA-486; FORMA-490 adds the key hint |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
-| `compiled.ts` | `createCatalog`, `component`, `extendSchema`, `Handlers`, `Gesture`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488 |
-| `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds the editing rule and `checks` |
+| `compiled.ts` | `createCatalog`, `CatalogParts`, `component`, `extendSchema`, `Handlers`, `Gesture`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
+| `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds `editing`, which holds an incoming value, and `checks` |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurface`, exported from `./adopt` only; `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
@@ -512,7 +512,7 @@ export interface RenderContext {
   readonly instanceId: string;                         // the component id, then _<index> for each template scope
   prop<T = unknown>(name: string): () => T | undefined;   // tracked: the resolved value
   has(name: string): () => boolean;
-  bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => ValidationResult;
+  bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => readonly ValidationResult[];   // every failed result, in rule order
   child(name: string): Node;                           // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child
   children(name: string): Node;                        // a fragment that keeps a child list drawn
   action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
@@ -579,9 +579,9 @@ All paths are under `packages/a2ui/src/`.
 
 | File | One job | Owner |
 |---|---|---|
-| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`. `createCatalog` over the generated `parts`, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 joins the generated parts |
+| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 joins the generated parts and adds `createBasicCatalog` |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
-| `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts` | The display set; the default icon set and the provider an application replaces | FORMA-488 writes Text; FORMA-489 |
+| `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts`, `basic/rich-text.ts` | The display set; the default icon set; `richText`, the optional Text that builds DOM nodes | FORMA-488 writes Text; FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
 | `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`; `basic/{TextField,DateTimeInput}.tsx` | The choice set; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog | FORMA-478 |
@@ -733,7 +733,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
 | Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 |
-| `compiled.ts` | new. 3,621 and 1,863 gzip in the prototype of D23, with its own checks and event lookup | 1,600 |
+| `compiled.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
