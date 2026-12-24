@@ -465,6 +465,107 @@ fn a_document_made_to_hurt_is_refused_and_soon() {
 }
 
 #[test]
+fn each_cap_of_a_document_holds_on_both_sides() {
+    let loads = |definitions: Value| {
+        let document = json!({ "protocolVersion": "1.0", "catalogId": "own", "components": {}, "$defs": definitions });
+        Catalog::from_json(&document).map(drop)
+    };
+    let refused = |definitions: Value, says: &str| match loads(definitions) {
+        Ok(()) => panic!("taken, and not refused with: {says}"),
+        Err(error) => assert!(error.message.contains(says), "{error}"),
+    };
+
+    // `/$defs/Deep` is at level 2.
+    let deep = |levels: usize| json!({ "Deep": (2..levels).fold(json!({}), |inner, _| json!({ "items": inner })) });
+    assert_eq!(loads(deep(64)), Ok(()));
+    refused(deep(65), "nested deeper than 64");
+
+    let wide = |schemas: usize| json!({ "Wide": { "anyOf": vec![json!({}); schemas - 1] } });
+    assert_eq!(loads(wide(10_000)), Ok(()));
+    refused(wide(10_001), "past the 10000 schemas");
+
+    // The head of the chain is compiled first, or its tail.
+    let chain = |schemas: usize, head_first: bool| {
+        let name = |at: usize| format!("C{:02}", if head_first { at } else { schemas - at });
+        let link = |at: usize| match at + 1 {
+            next if next < schemas => json!({ "$ref": format!("#/$defs/{}", name(next)) }),
+            _ => json!({}),
+        };
+        (0..schemas).map(|at| (name(at), link(at))).collect()
+    };
+    for head_first in [true, false] {
+        assert_eq!(loads(Value::Object(chain(16, head_first))), Ok(()));
+        refused(Value::Object(chain(17, head_first)), "too many schemas");
+    }
+
+    // How much a pattern takes is the engine's count: about 244 and 256.3 KiB.
+    let pattern = |count: usize| json!({ "Many": { "pattern": format!("a{{{count}}}") } });
+    assert_eq!(loads(pattern(7_800)), Ok(()));
+    refused(pattern(8_200), "a size limit");
+    let patterns =
+        |count: usize| json!({ "Many": { "anyOf": vec![json!({ "pattern": "a" }); count] } });
+    assert_eq!(loads(patterns(1_024)), Ok(()));
+    refused(patterns(1_025), "4194304 bytes for the patterns");
+
+    // The path of the definition is seven bytes longer than its name.
+    let long = |bytes: usize| json!({ "a".repeat(bytes - 7): {} });
+    assert_eq!(loads(long(1_024)), Ok(()));
+    refused(long(1_025), "path is longer than 1024 bytes");
+}
+
+#[test]
+fn a_pattern_loads_only_if_a_page_can_read_it_too() {
+    let load = |pattern: &str| {
+        Catalog::from_json(&with("/$defs/Tone", Some(json!({ "pattern": pattern }))))
+    };
+    for pattern in [
+        r"^[\w.+-]+@[a-z\d-]+(?:\.[a-z]{2,})+?$",
+        r"(?<year>\d{4})\/(?<month>\d{1,2})|[^-\]a-z]*",
+        r"\u{1F600}+\x41\u0042\t",
+    ] {
+        assert!(load(pattern).is_ok(), "{pattern}");
+    }
+    // The engine reads all of these. `RegExp` with the `u` flag refuses them, or, for a first `]` and
+    // two first dashes, reads something else.
+    for pattern in [
+        "(?i)a",
+        "(?i:a)",
+        "(?s).",
+        "(?P<n>a)",
+        "(?<a.b>a)",
+        r"\Aa",
+        r"a\z",
+        r"\a",
+        r"\<a",
+        r"\b{start}a",
+        r"a\-b",
+        r"\x{41}",
+        r"\U00000041",
+        "a++",
+        "a**",
+        "a{2}{3}",
+        "^*",
+        r"\b+",
+        "a{ 2 }",
+        "[[:alpha:]]",
+        "[]a]",
+        "[^]a]",
+        "[--a]",
+        "a]",
+        "a}",
+    ] {
+        match load(pattern) {
+            Ok(_) => panic!("{pattern} is taken"),
+            Err(error) => assert!(error.message.contains("not a pattern"), "{error}"),
+        }
+    }
+    // Not closed, and not closed for it.
+    for pattern in ["a{2", r"\u{41", "(?<n", "[a", r"a\"] {
+        assert!(load(pattern).is_err(), "{pattern}");
+    }
+}
+
+#[test]
 fn no_document_makes_the_loader_panic() {
     fn places(value: &Value, path: &str, found: &mut Vec<String>) {
         found.push(path.to_owned());

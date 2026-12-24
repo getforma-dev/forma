@@ -286,6 +286,17 @@ fn each_keyword_takes_and_refuses() {
             vec![json!("#12")],
             vec![(json!("#1a"), ""), (json!("#٣"), ""), (json!("#1\n"), "")],
         ),
+        // Every line end of ECMA-262, not only the first.
+        (
+            json!({ "pattern": "^.$" }),
+            vec![json!("a"), json!("😀"), json!("\u{85}")],
+            vec![
+                (json!("\n"), ""),
+                (json!("\r"), ""),
+                (json!("\u{2028}"), ""),
+                (json!("\u{2029}"), ""),
+            ],
+        ),
         (
             json!({ "format": "uri" }),
             vec![json!("https://a.example/b")],
@@ -337,6 +348,31 @@ fn each_keyword_takes_and_refuses() {
                 (json!({ "a": 1, "c": 1 }), "/c"),
                 (json!({ "a": 1, "b": 2 }), "/b"),
             ],
+        ),
+        // What the test of a condition describes is known when it passes.
+        (
+            json!({ "if": { "properties": { "a": { "const": 1 } }, "required": ["a"] }, "unevaluatedProperties": false }),
+            vec![json!({ "a": 1 }), json!({})],
+            vec![(json!({ "a": 2 }), "/a")],
+        ),
+        (
+            json!({ "allOf": [{ "additionalProperties": { "type": "number" } }], "unevaluatedProperties": false }),
+            vec![json!({ "a": 1 })],
+            vec![(json!({ "a": "1" }), "/a")],
+        ),
+        // The envelope is for the component, not for the objects in it.
+        (
+            json!({ "additionalProperties": false }),
+            vec![json!({})],
+            vec![
+                (json!({ "id": "a" }), "/id"),
+                (json!({ "component": "Box" }), "/component"),
+            ],
+        ),
+        (
+            json!({ "unevaluatedProperties": false }),
+            vec![json!({})],
+            vec![(json!({ "id": "a" }), "/id")],
         ),
         (
             json!({ "oneOf": [{ "type": "number" }, { "minimum": 5 }] }),
@@ -398,7 +434,14 @@ fn a_component_is_closed_around_what_its_catalog_describes() {
         }
     });
     document["components"]["Closed"]["description"] = json!("Closed.");
+    document["components"]["Plain"]["properties"]["inner"] =
+        json!({ "additionalProperties": false });
     let catalog = load(&document);
+    let inner = json!({ "id": "a", "component": "Plain", "inner": { "@metadata": {} } });
+    assert_eq!(
+        seen(&catalog.check_component(&inner)),
+        ["INVALID_RESERVED_KEY /inner/@metadata"]
+    );
     let envelope = |name: &str| {
         json!({ "id": "a", "component": name, "label": "x", "@catalogId": "own",
                 "@accessibility": { "label": "y" }, "@metadata": { "extensions": { "x": 1 } } })
@@ -581,6 +624,11 @@ fn nothing_falls_back_to_a_catalog_nobody_named() {
             label(json!({ "@catalogId": "gone" })),
             vec!["CATALOG_NOT_FOUND /components/0/@catalogId"],
         ),
+        // Not a name, so the component is held to no catalog, and not to the default.
+        (
+            label(json!({ "@catalogId": 5, "unknown": 1 })),
+            vec!["VALIDATION_FAILED /components/0/@catalogId"],
+        ),
         (
             label(json!({ "@catalogId": "one", "text": { "@call": "wrap" } })),
             vec!["CATALOG_NOT_FOUND /components/0/text"],
@@ -625,6 +673,7 @@ fn references_are_found_by_type_and_calls_by_shape() {
             "body": { "$ref": "common_types.json#/$defs/Child" },
             "slots": { "type": "array", "items": { "$ref": "common_types.json#/$defs/ComponentId" } },
             "rows": { "$ref": "common_types.json#/$defs/ChildList" },
+            "kind": { "if": { "properties": { "child": { "$ref": "common_types.json#/$defs/Child" }, "is": { "const": 1 } } } },
             "tabs": { "type": "array", "items": { "oneOf": [
                 { "type": "object", "properties": { "child": { "$ref": "common_types.json#/$defs/Child" }, "n": { "type": "number" } }, "required": ["n"] },
                 { "type": "object", "properties": { "child": { "$ref": "common_types.json#/$defs/Child" }, "s": { "type": "string" } }, "required": ["s"] }
@@ -635,6 +684,8 @@ fn references_are_found_by_type_and_calls_by_shape() {
     let component = json!({
         "id": "root", "component": "Frame", "title": "body", "body": "b", "slots": ["s0", "s1"],
         "rows": { "componentId": "row", "path": "/rows" }, "tabs": [{ "s": "x", "child": "t0" }],
+        // The condition finds a child and then fails.
+        "kind": { "child": "none", "is": 2 },
         "@metadata": { "extensions": { "x": { "@call": "not a call" } } }
     });
     let found: Vec<_> = references(&component, &scope)
@@ -750,26 +801,31 @@ fn the_older_keys_are_read_where_the_catalog_has_no_such_property() {
     );
 }
 
+/// Box, with a schema for its value and with definitions.
+fn defined(schema: &Value, more: &Value) -> Arc<Catalog> {
+    load(
+        &json!({ "protocolVersion": "1.0", "catalogId": "own", "$defs": more, "components": { "Box": {
+        "type": "object", "properties": { "component": { "const": "Box" }, "value": schema } } } }),
+    )
+}
+
+const TOO_MUCH: [&str; 1] = ["RECURSION_LIMIT_EXCEEDED "];
+
 #[test]
 fn a_check_ends_soon_whatever_the_catalog_and_the_message_ask() {
     let start = Instant::now();
-    let refused = |schema: &Value, more: &Value, value: &Value| {
-        let document = json!({ "protocolVersion": "1.0", "catalogId": "own", "$defs": more, "components": { "Box": {
-            "type": "object", "properties": { "component": { "const": "Box" }, "value": schema } } } });
-        let problems = load(&document).check_component(&boxed(value));
-        let codes: Vec<_> = problems.iter().map(|problem| &problem.code).collect();
-        assert!(
-            codes.contains(&&ErrorCode::RecursionLimitExceeded),
-            "{:?}",
-            problems.first()
-        );
+    let refused = |what: &str, schema: &Value, more: &Value, value: &Value| {
+        let problems = defined(schema, more).check_component(&boxed(value));
+        // What was found before the work ran out is not to be trusted, and so not reported.
+        assert_eq!(seen(&problems), TOO_MUCH, "{what}");
     };
     let deep = |levels: usize| (0..levels).fold(json!(1), |inner, _| json!([inner]));
+    let none = json!({});
 
     // Each level tries the next twice, in two ways: 4 to the power of 40 visits.
     let twice = json!({ "$ref": "#/$defs/Twice" });
     let doubling = json!({ "Twice": { "oneOf": [{ "items": { "anyOf": [twice, twice] } }, { "items": { "allOf": [twice, twice] } }] } });
-    refused(&twice, &doubling, &deep(40));
+    refused("doubling", &twice, &doubling, &deep(40));
 
     // The most schemas in place at every level, down to the depth limit: the stack must hold.
     let mut chain = json!({ "items": { "$ref": "#/$defs/C0" } });
@@ -778,22 +834,177 @@ fn a_check_ends_soon_whatever_the_catalog_and_the_message_ask() {
         definitions[format!("C{at}")] = chain;
         chain = json!({ "$ref": format!("#/$defs/C{at}") });
     }
-    refused(&chain, &definitions, &deep(48));
+    refused("open schemas", &chain, &definitions, &deep(48));
 
-    // A long text against many patterns.
-    let patterns: Vec<Value> = (0..200)
+    // Whatever grows with the catalog or with the value costs as much as it takes.
+    let text = |bytes: usize| json!(format!("a:{}", "b".repeat(bytes)));
+    let all = |schema: Value, count: usize| json!({ "allOf": vec![schema; count] });
+    let slow: Vec<Value> = (0..200)
         .map(|at| json!({ "pattern": format!("(a*)*b{at}$") }))
         .collect();
     refused(
-        &json!({ "anyOf": patterns }),
-        &json!({}),
-        &json!("a".repeat(100_000)),
+        "many patterns",
+        &json!({ "anyOf": slow }),
+        &none,
+        &text(100_000),
     );
+    let large = json!({ "pattern": r"(([a-z]*)*[a-z]{0,1500}){1}\d$" });
+    refused("a large pattern", &large, &none, &text(100_000));
+    let format = all(json!({ "format": "uri" }), 1_000);
+    refused("a format", &format, &none, &text(100_000));
+    let length = all(json!({ "maxLength": 1_000_000 }), 1_000);
+    refused("a length", &length, &none, &text(100_000));
+
+    let icons: Vec<String> = (0..3_600).map(|at| format!("icon_name_{at}")).collect();
+    let icon = json!({ "items": { "enum": icons } });
+    refused("a long enum", &icon, &none, &json!(vec!["gone"; 20_000]));
+    // A page full of icons is far from that.
+    let page = boxed(&json!(vec!["icon_name_3599"; 1_000]));
+    assert_eq!(defined(&icon, &none).check_component(&page), []);
+    let same = json!({ "Long": { "const": text(200_000) } });
+    let long = all(json!({ "$ref": "#/$defs/Long" }), 9_000);
+    refused("a long const", &long, &same, &text(200_000));
+
+    let required = json!({ "items": { "required": vec!["a"; 10_000] } });
+    refused(
+        "required",
+        &required,
+        &none,
+        &json!(vec![json!({ "a": 1 }); 300]),
+    );
+
+    let action = all(json!({ "$ref": "common_types.json#/$defs/Action" }), 1_000);
+    let keys: BTreeMap<String, usize> = (0..5_000).map(|at| (format!("k{at}"), at)).collect();
+    let event = json!({ "event": { "name": "go", "context": keys } });
+    refused("a common type", &action, &none, &event);
+
+    let list = json!({ "additionalProperties": { "$ref": "common_types.json#/$defs/ChildList" } });
+    let children = json!({ "k".repeat(1_000): vec!["a"; 40_000] });
+    refused("paths of references", &list, &none, &children);
+    assert_eq!(
+        references(
+            &boxed(&children),
+            &Scope::new(&[defined(&list, &none)], Some("own"))
+        ),
+        []
+    );
+
+    // Which member of a union a value was meant for is a question that costs too.
+    let meant = |schema: &str| json!({ "enum": [{}], "allOf": [{ "$ref": schema }] });
+    let mut wide = json!({ "D4": {} });
+    for at in 0..4 {
+        wide[format!("D{at}")] = all(json!({ "$ref": format!("#/$defs/D{}", at + 1) }), 60);
+    }
+    let either = json!({ "anyOf": [meant("#/$defs/D0"), meant("#/$defs/D0")] });
+    refused("the nearest member", &either, &wide, &json!({ "a": 1 }));
+    let tag = json!({ "Tag": { "properties": { "a": { "const": text(200_000) } } } });
+    let tagged = json!({ "anyOf": vec![meant("#/$defs/Tag"); 2_000] });
+    refused("a long tag", &tagged, &tag, &json!({ "a": text(200_000) }));
+
     assert!(
         start.elapsed() < Duration::from_secs(60),
         "{:?}",
         start.elapsed()
     );
+}
+
+#[test]
+fn a_check_takes_2_000_000_steps_and_no_more() {
+    // Seven steps go to the component, its three properties, and the schemas of two of them. Then one to each item.
+    let items = |steps: usize| boxed(&json!(vec![0; steps - 7]));
+    let catalogs = [one_box(&json!({ "items": {} }))];
+    assert_eq!(catalogs[0].check_component(&items(2_000_000)), []);
+    let over = items(2_000_001);
+    assert_eq!(seen(&catalogs[0].check_component(&over)), TOO_MUCH);
+
+    // One message has one budget. What comes after its end is not judged, and so not reported.
+    let scope = Scope::new(&catalogs, Some("own"));
+    let half = items(1_200_000);
+    let message = update(&json!([half, half, half]));
+    assert_eq!(
+        seen(&check_message(&message, &scope)),
+        ["RECURSION_LIMIT_EXCEEDED /components/1"]
+    );
+}
+
+#[test]
+fn a_check_opens_200_schemas_inside_each_other_and_no_more() {
+    let wrapped = |schemas: usize| {
+        let inner = json!({ "items": { "$ref": "#/$defs/Next" } });
+        (1..schemas).fold(inner, |inner, _| json!({ "allOf": [inner] }))
+    };
+    // One for the component, `first` for the value, and 15 for each of the 13 levels in it.
+    let value = (0..13).fold(json!(1), |inner, _| json!([inner]));
+    let check = |first: usize| {
+        let catalog = defined(&wrapped(first), &json!({ "Next": wrapped(14) }));
+        seen(&catalog.check_component(&boxed(&value)))
+    };
+    assert_eq!(check(4), [""; 0]);
+    assert_eq!(check(5), TOO_MUCH);
+}
+
+#[test]
+fn a_path_and_an_id_may_have_1_024_bytes_and_no_more() {
+    let catalogs = [one_box(&json!({}))];
+    let scope = Scope::new(&catalogs, Some("own"));
+    let calls = |name: usize, count: usize| {
+        boxed(&json!({ "k".repeat(name): vec![json!({ "@call": "@index" }); count] }))
+    };
+    // `/value/`, the name, and `/0/@call`.
+    let (good, bad) = (calls(1_024 - 15, 1), calls(1_024 - 14, 1));
+    assert_eq!(check_component(&good, &scope), []);
+    assert_eq!(nested_calls(&good).len(), 1);
+    let place = format!("/value/{}/0", "k".repeat(1_010));
+    let problems = check_component(&bad, &scope);
+    assert_eq!(seen(&problems), [format!("VALIDATION_FAILED {place}")]);
+    assert!(problems[0]
+        .message
+        .ends_with("path is longer than 1024 bytes"));
+    assert_eq!(nested_calls(&bad), []);
+    assert_eq!(
+        seen(&check_call(
+            &json!({ "@call": "@index", "args": bad }),
+            &scope
+        ))
+        .len(),
+        1
+    );
+
+    // One long name over many wrong things, or many names that are long together: one short problem.
+    let data = |value: Value| json!({ "version": "1.0", "updateDataModel": { "surfaceId": "s", "value": value } });
+    let keys = json!({ "k".repeat(500_000): vec![json!({ "__proto__": 1 }); 3_000] });
+    assert_eq!(
+        seen(&check_message(&data(keys), &scope)),
+        ["VALIDATION_FAILED /value"]
+    );
+    let nested = (0..40).fold(json!([]), |inner, _| json!({ "k".repeat(100): inner }));
+    let problems = check_message(&data(nested), &scope);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].path.len() <= 1_024, "{}", problems[0].path);
+
+    let named = |surface: usize, id: usize| {
+        let component = json!({ "id": "i".repeat(id), "component": "Box", "unknown": 1 });
+        json!({ "version": "1.0", "updateComponents": { "surfaceId": "s".repeat(surface), "components": [component] } })
+    };
+    let problems = check_message(&named(1_024, 1_024), &scope);
+    assert_eq!(seen(&problems), ["VALIDATION_FAILED /components/0/unknown"]);
+    assert_eq!(problems[0].surface_id.len(), 1_024);
+    assert_eq!(
+        problems[0].component_id.as_ref().map(String::len),
+        Some(1_024)
+    );
+    let problems = check_message(&named(1_025, 1_025), &scope);
+    let expected = ["/surfaceId", "/components/0/id", "/components/0/unknown"];
+    assert_eq!(
+        seen(&problems),
+        expected.map(|path| format!("VALIDATION_FAILED {path}"))
+    );
+    for problem in problems {
+        assert_eq!(
+            (problem.surface_id.as_str(), problem.component_id),
+            ("", None)
+        );
+    }
 }
 
 #[test]
@@ -808,6 +1019,33 @@ fn a_report_stays_short() {
     let one =
         json!([{ "id": "a", "component": "ChoicePicker", "value": [], "options": vec![5; 5_000] }]);
     assert_eq!(check_message(&update(&one), &scope).len(), 100);
+
+    // A sentence repeats only so much of a catalog.
+    let says = |schema: Value| {
+        let problems = one_box(&schema).check_component(&boxed(&json!("x")));
+        assert_eq!(problems.len(), 1);
+        problems[0].message.clone()
+    };
+    let long = "a".repeat(5_000);
+    assert_eq!(
+        says(json!({ "enum": ["a", "b"] })),
+        r#"/value must be one of "a", "b""#
+    );
+    let some = says(json!({ "enum": (0..5_000).collect::<Vec<_>>() }));
+    assert!(
+        some.starts_with("/value must be one of 0, 1, 2, ") && some.ends_with(" more"),
+        "{some}"
+    );
+    assert!(some.len() < 4_000, "{} bytes", some.len());
+    assert_eq!(
+        says(json!({ "const": long })),
+        "/value must be a value its catalog lists"
+    );
+    assert_eq!(says(json!({ "pattern": "^a+$" })), "/value must match ^a+$");
+    assert_eq!(
+        says(json!({ "pattern": format!("{long}$") })),
+        "/value must match the pattern its catalog gives"
+    );
 }
 
 #[test]
