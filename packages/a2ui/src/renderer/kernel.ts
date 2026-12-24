@@ -5,7 +5,8 @@
 // touches that row alone. Everything else about a component reaches its element through the getters of its context.
 //
 // The tree is made only of what core can describe while it takes over a server's HTML, so the tree that is mounted here
-// is also the one that FORMA-511 adopts. Verified by: e2e/adoption.spec.ts
+// is also the one that FORMA-511 adopts.
+// Verified by: packages/a2ui/e2e/adoption.spec.ts > "the same tree adopts server HTML without making or writing a node, and then keeps it in step"
 import { createComputed, createEffect, createList, createRoot, createSignal, on, runWithOwner } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import type { Scope } from '../engine/dynamic.js';

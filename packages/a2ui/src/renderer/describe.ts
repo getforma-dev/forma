@@ -25,15 +25,15 @@ function elementsIn(parent: Element): Element[] {
   return [...parent.children].flatMap(child => (child.hasAttribute(ID) ? [child] : elementsIn(child)));
 }
 
-/** The tree that a view shows, or undefined for a view that is gone. Throws when the page does not show what the renderer holds. */
+/** The tree that a view shows, or undefined for a view that was disposed. Throws when the page does not show what the renderer holds. */
 export function describeView({ element, instances }: SurfaceView): ViewNode | undefined {
-  if (!element.isConnected) return undefined;
+  if (element.parentNode === null) return undefined;
   return describe(instances(), elementsIn(element))[0];
 }
 
 function describe(instances: readonly Instance[], elements: Element[]): ViewNode[] {
-  // A part of a component that was taken down keeps its last instances, which have left the page.
-  const nodes = instances.filter(({ released }) => !released).map(({ componentId: id, type, state, scope, positions }): ViewNode => {
+  // A position that its component took down keeps its last instances. They have left the page, and one that failed never was on it.
+  const nodes = instances.filter(({ released, state }) => !released || state === 'failed').map(({ componentId: id, type, state, scope, positions }): ViewNode => {
     const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
     if (state !== 'resolved') return node;
     const element = elements.shift();

@@ -8,6 +8,8 @@ const hasChrome = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 export default defineConfig<{ mode: Mode }>({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
+  // Not in this package: the check's scheduler takes a new file here for a changed input.
+  outputDir: '../../test-results/a2ui',
   timeout: 30_000,
   workers: 2,
   fullyParallel: true,
