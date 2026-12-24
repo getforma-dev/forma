@@ -19,7 +19,7 @@ export const fromSet = (icon: { readonly name?: string; readonly path: string })
   });
 };
 
-const BUTTON = 'button, [role=button]', WATCHED = Symbol();
+const BUTTON = 'button, [role=button]', WATCHED = Symbol(), SAID = Symbol();
 
 /**
  * An icon is decoration beside the words it goes with. In a button that has no words it is all there is, and says its
@@ -35,11 +35,15 @@ export const named = (props: object) => (icon: Element): void => queueMicrotask(
   const look = (): void => {
     const hidden = [...button.querySelectorAll('[aria-hidden=true]')].map(({ textContent }) => textContent).join('');
     const alone = button.textContent.trim().length === hidden.trim().length;
-    for (const each of button.querySelectorAll('.a2ui-icon')) {
+    for (const each of button.querySelectorAll<Element & { [SAID]?: string }>('.a2ui-icon')) {
       // One of a button inside this one is not its own.
       if (each.closest(BUTTON) !== button) continue;
+      // What the agent said of an icon stands: another name, or that nobody hears of it.
+      const given = each.getAttribute('aria-label');
+      if (each.hasAttribute('inert') || (given !== null && given !== each[SAID])) continue;
       const name = alone ? each.getAttribute('data-name') : null;
       const { text = undefined, lang = undefined } = name === null ? {} : iconWords(name, messages);
+      if (text !== undefined) each[SAID] = text;
       for (const [attribute, value] of [['aria-hidden', text === undefined ? 'true' : undefined], ['role', text && 'img'], ['aria-label', text], ['lang', lang]] as const) {
         if (value === undefined) each.removeAttribute(attribute);
         else each.setAttribute(attribute, value);

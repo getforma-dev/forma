@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
 import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../../tests/conformance/suites.js';
 import type { ConformancePage, Outcome, Outline, Setup } from '../pages/conformance.js';
+import { audit, toldOf } from './accessibility.js';
 import { open } from './page.js';
 declare const conformance: ConformancePage;
 
@@ -13,10 +14,9 @@ const MEDIA = 'https://example.com';
 type Driver = (page: Page, testCase: Case, rules?: Rules) => Promise<void>;
 
 /**
- * Still without a driver: the actions of `accessibility.yaml` (FORMA-495) and the whole conversations of `e2e/`
- * (FORMA-498). Their cases fail, and are pending.
+ * Still without a driver: the whole conversations of `e2e/` (FORMA-498). Their cases fail, and are pending.
  */
-export const DRIVERS: Readonly<Record<string, Driver>> = { render_surface: renderSurface, validate: validateDrawn, render_markdown: renderMarkdown };
+export const DRIVERS: Readonly<Record<string, Driver>> = { render_surface: renderSurface, validate: validateDrawn, render_markdown: renderMarkdown, accessibility_check: checkAccessibility };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const createdIn = (messages: unknown): Fields[] => [messages].flat().flatMap(message => (isFields(message) && isFields(message.createSurface) ? [message.createSurface] : []));
@@ -41,7 +41,7 @@ async function step(page: Page, surfaceId: string, addresses: string[], act: () 
 // ---- render_surface
 
 const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'inputValue', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
-  'expectActiveSubscriptions', 'expectSurfaceRemoved', 'expectErrors', 'expectActions', 'expectOutbound', 'expectThemeAbsent'];
+  'expectActiveSubscriptions', 'expectSurfaceRemoved', 'expectErrors', 'expectActions', 'expectOutbound', 'expectThemeAbsent', 'expectAccessibilityTree'];
 
 async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise<void> {
   onlyKeys(testCase, [...LABELS, 'catalogPaths', 'catalogs', 'strictMode', 'steps'], 'the case');
@@ -70,6 +70,7 @@ async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise
       // The data of a deleted surface counts none, whatever its view did. So it is also counted when the view was told.
       if (!(surfaceId in outcome.data)) assert.equal(outcome.heldAtDeletion[surfaceId], expected.expectActiveSubscriptions, `${where}: subscriptions the view still held`);
     }
+    if (expected.expectAccessibilityTree !== undefined) await assertTold(page, expected.expectAccessibilityTree, where);
     if (expected.expectThemeAbsent !== undefined) assert.deepEqual(outcome.themed, [], `${where}: no surface has a theme`);
     if (expected.expectActions !== undefined) assertMembers(expected.expectActions, outcome.actions, `${where}: actions`);
     // A warning is for the page alone, and no case speaks of one.
@@ -259,4 +260,48 @@ async function renderMarkdown(page: Page, testCase: Case, rules?: Rules): Promis
   for (const kind of list(testCase.expectPresent).map(String)) assert(await count(kind) > 0, `${kind} is missing`);
   for (const kind of list(testCase.expectAbsent).map(String)) assert.equal(await count(kind), 0, `${kind} is there`);
   assert.deepEqual([...problems, ...reports, ...errors], [], 'the page reported a problem');
+}
+
+// ---- accessibility_check, and what a rendered surface says of itself
+
+/** What Chrome tells a screen reader of each component: of the element that a person uses, where it has one. */
+async function assertTold(page: Page, expected: unknown, where: string): Promise<void> {
+  assert(isFields(expected) && Object.keys(expected).length > 0, `${where}: an accessibility tree names components`);
+  for (const [id, wanted] of Object.entries(expected)) {
+    assert(isFields(wanted));
+    onlyKeys(wanted, ['label', 'description', 'live', 'hidden', 'role', 'checked'], `${where}: ${id}`);
+    const element = `[data-a2ui-id=${JSON.stringify(id)}]`;
+    const control = await page.locator(`${element} [data-control]`).count() === 1 ? `${element} [data-control]` : element;
+    const [own, used] = [await toldOf(page, element), await toldOf(page, control)];
+    assert.equal(used.ignored, wanted.hidden === true, `${where}: ${id}: hidden`);
+    // Nothing is told of what is hidden, so its label is only on the element.
+    if (wanted.label !== undefined) assert.equal(used.ignored ? await page.locator(control).getAttribute('aria-label') : used.name, wanted.label, `${where}: ${id}: label`);
+    if (wanted.description !== undefined) assert.equal(used.description, wanted.description, `${where}: ${id}: description`);
+    if (wanted.live !== undefined) assert.equal(own.states.live, wanted.live, `${where}: ${id}: live`);
+    if (wanted.role !== undefined) assert.equal(used.role, wanted.role, `${where}: ${id}: role`);
+    if (wanted.checked !== undefined) assert.equal(used.states.checked, String(wanted.checked), `${where}: ${id}: checked`);
+  }
+}
+
+async function checkAccessibility(page: Page, testCase: Case, rules?: Rules): Promise<void> {
+  // `surface` says the same as the messages, for a harness without a page.
+  onlyKeys(testCase, [...LABELS, 'catalogPath', 'messages', 'steps', 'assertions', 'surface'], 'the case');
+  assert.equal(testCase.catalogPath, 'catalogs/basic/v1/catalog.json', 'a case draws with the Basic Catalog');
+  const steps = (testCase.steps ?? [{ messages: testCase.messages, assertions: testCase.assertions }]) as Fields[];
+  const problems: string[] = [];
+  await start(page, problems, testCase, steps.map(({ messages }) => messages), rules);
+  for (const [index, { messages, assertions, ...rest }] of steps.entries()) {
+    const where = `step ${index}`;
+    onlyKeys(rest, [], where);
+    assert(isFields(assertions), `${where} expects something`);
+    onlyKeys(assertions, ['axeCore', 'accessibilityTree'], where);
+    const { reports, errors } = await step(page, '', [], () => page.evaluate(messages => conformance.current!.send(messages), messages));
+    await assertTold(page, assertions.accessibilityTree, where);
+    if (assertions.axeCore !== undefined) {
+      const wanted = list(assertions.axeCore).map(String);
+      const { violations, incomplete, ran } = await audit(page, wanted);
+      assert.deepEqual([violations, incomplete, ran.sort()], [[], [], wanted.sort()], `${where}: the audit`);
+    }
+    assert.deepEqual([...problems, ...reports, ...errors], [], `${where}: the page reported a problem`);
+  }
 }

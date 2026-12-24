@@ -107,10 +107,10 @@ test('its rule is said with the slider and beside it', async ({ page }) => {
   await data(page, '/ok', { valid: false, severity: 'warning', message: 'The neighbours sleep.' });
   expect(await spoken(page, 'slider', 'Level')).toMatchObject({ description: 'The neighbours sleep.', states: { invalid: 'false' } });
   await expect(page.getByText('The neighbours sleep.')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
   await data(page, '/ok', true);
   expect(await spoken(page, 'slider', 'Level')).toMatchObject({ description: '', states: { invalid: 'false' } });
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
 });
 
 test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page }) => {

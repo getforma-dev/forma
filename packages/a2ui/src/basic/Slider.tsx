@@ -7,13 +7,13 @@ export function Slider(props: SliderProps) {
     <div class="a2ui-slider" data-empty={() => props.empty}>
       <label>
         <span>{() => props.label}</span>
-        <input type="range" min={() => props.min} max={() => props.max} step={() => props.step} value={() => props.value as number}
+        <input type="range" data-control="" min={() => props.min} max={() => props.max} step={() => props.step} value={() => props.value as number}
           aria-valuetext={() => props.said} aria-invalid={() => props.invalid} aria-describedby={props.domId} />
       </label>
       <span class="a2ui-slider-value" aria-hidden="true">{() => props.value}</span>
       <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" role="alert">{() => props.error}</p>
-        <p class="a2ui-hint">{() => props.hint}</p>
+        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
+        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
       </div>
     </div>
   );

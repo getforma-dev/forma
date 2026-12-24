@@ -7,3 +7,6 @@ import { say, wordsFor, type MessageKey } from '../renderer/messages.js';
 export const says = (props: object, key: MessageKey) => (element: Element): void => say(element, key, messagesOf(props));
 
 export const wordOf = (props: object, key: MessageKey): string => wordsFor(key, messagesOf(props)).text;
+
+/** For the `ref` of an element that has no other name. */
+export const calledBy = (props: object, key: MessageKey) => (element: Element): void => element.setAttribute('aria-label', wordOf(props, key));

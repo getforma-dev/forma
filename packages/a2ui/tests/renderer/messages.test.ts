@@ -13,7 +13,10 @@ const SAYS = /^(?:textContent|innerText|title|alt|placeholder|aria-label|aria-de
 const READS_LIKE_WORDS = /\p{L}{2,}[ ,.!?:]+\p{L}|^\p{Lu}\p{Ll}{2,}[.!?…]*$/u;
 const KEYS = new Set(['Enter', 'Escape', 'Home', 'End', 'Arrow']);
 /** For the browser, or for the build. */
-const NOT_SAID = new Set(['a2ui:failed:', 'noopener,noreferrer', 'Canvas', 'audio, video', 'a, audio, button, input, label, select, textarea, video', 'dialog, [tabindex], [contenteditable]']);
+const NOT_SAID = new Set(['a2ui:failed:', 'noopener,noreferrer', 'Canvas']);
+const TAGS = new Set(['a', 'audio', 'b', 'button', 'code', 'dialog', 'em', 'fieldset', 'i', 'input', 'label', 'select', 'small', 'strong', 'textarea', 'video']);
+/** A list of elements to look for: each is a tag, an attribute in brackets, or both. */
+const isSelector = (text: string): boolean => text.includes(',') && text.split(',').map(part => part.trim()).filter(Boolean).every(part => /^[a-z]*(?:\[[^\]]+\]|:[a-z]+\([^)]+\))*$/.test(part) && (/^[[:]/.test(part) || TAGS.has(/^[a-z]*/.exec(part)![0])));
 
 /** The texts in a file that a person could be shown. What is thrown or reported is for the developer and the agent. */
 function said(code: string, name = 'view.tsx'): string[] {
@@ -34,7 +37,7 @@ function said(code: string, name = 'view.tsx'): string[] {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) return visit(node.right, SAYS.test(node.left.name.text));
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
       const { text } = node;
-      if ((isShown ? /\p{L}/u : READS_LIKE_WORDS).test(text) && !KEYS.has(text) && !NOT_SAID.has(text)) found.push(text);
+      if ((isShown ? /\p{L}/u : READS_LIKE_WORDS).test(text) && !KEYS.has(text) && !NOT_SAID.has(text) && !isSelector(text)) found.push(text);
       return;
     }
     node.forEachChild(child => visit(child, isShown));
@@ -54,7 +57,7 @@ it('finds the next one, wherever it is written', () => {
   const next: Record<string, string> = {
     'const View = () => <button>Undo</button>;': 'Undo', 'const View = () => <img alt="chart" />;': 'chart', "const View = () => <p>{() => (failed ? 'Try again later.' : '')}</p>;": 'Try again later.',
     "h('button', { 'aria-label': 'next' });": 'next', "label.textContent = 'busy';": 'busy', "element.setAttribute('aria-label', open ? 'open' : '');": 'open', "const NAME = 'Dialog';": 'Dialog', 'say(`Page ${page} of many`);': 'of many',
-    "const what = name ?? 'Untitled';": 'Untitled',
+    "const what = name ?? 'Untitled';": 'Untitled', "say('now, later');": 'now, later',
   };
   for (const [code, word] of Object.entries(next)) expect(said(code).map(each => each.trim()), code).toEqual([word]);
   for (const code of ["throw new A2uiError('X', 'No such thing.');", "view.report({ message: `Component ${id} threw.` });", "if (key === 'Escape') close();", "const View = () => <p class='a2ui-text'>{() => props.text}</p>;", "type Word = 'Dialog';"]) expect(said(code), code).toEqual([]);
@@ -69,6 +72,9 @@ it('the words of an application replace those of the package one by one, each ma
   // Without a language they are in the page's.
   expect(wordsFor('close', { close: 'Fermer' })).toEqual({ text: 'Fermer', lang: undefined });
   expect([iconWords('shoppingCart', messages), iconWords('shoppingCart'), iconWords('moreVert', messages)]).toEqual([{ text: 'Warenkorb', lang: 'de' }, { text: 'shopping cart', lang: 'en' }, { text: 'more', lang: 'en' }]);
+  // What stands in the braces is put in as it is, and only what the sentence is given.
+  expect(wordsFor('news', messages, { label: '$& {left}' })).toEqual({ text: '$& {left}: new content', lang: 'en' });
+  expect(wordsFor('filtered', { filtered: '{all}: {left} {other} {constructor}' }, { left: 3, all: 12 }).text).toBe('12: 3 {other} {constructor}');
   // The name is the agent's.
   expect([iconWords('constructor', messages).text, iconWords('__proto__', messages).lang]).toEqual(['constructor', 'en']);
 });

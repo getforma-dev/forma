@@ -89,6 +89,19 @@ renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(stat
 | One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
 | A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
 
+## For a person who does not see the page
+
+Each component has a name, a role and its errors for a screen reader, and works with the keyboard alone. When an agent
+paints the surface again, a person stays in the field that they were in. New content is announced once it is quiet:
+"Reports assistant: new content", with your label.
+
+- An agent can give any component a label, a description, a live region or `hidden` with `@accessibility`.
+- In a component of your own, put `data-control` on the element that a person uses, if it is not the component's own element. The label goes there. Name the element with a `<label>`.
+- In development `onReport` gets a warning for a control that has no name.
+- Give two surfaces that stand beside each other different labels. The label is how a person tells one region from the other.
+
+[The check with a screen reader](../../docs/design/agent-ui/A11Y-CHECK.md) takes a person twenty minutes.
+
 ## Carry it on AG-UI
 
 `createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a

@@ -82,7 +82,7 @@ test('an update while a person is in the tabs leaves the open one open, and one 
   expect(await state(page)).toEqual(['Tab a', 'Tab a', 'new']);
   // The open one goes, and with it the only one that Tab reached.
   await send(page, tabs('root', 'a', 'b'));
-  expect(await state(page)).toEqual(['Tab a', 'body', 'new']);
+  expect(await state(page)).toEqual(['Tab a', 'section', 'new']);
   expect(await page.evaluate(() => globalThis.stage.findAll('[role=tab]').map(({ tabIndex }) => tabIndex))).toEqual([0, -1]);
   await page.getByRole('tab', { name: 'Tab a' }).focus();
   await page.keyboard.press('ArrowRight');

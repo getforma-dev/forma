@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D32, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D33, each with its reason.
 
 ## 1. Rules for builders
 
@@ -719,7 +719,9 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `values.ts` | Each declared type of [DEFINITION.md](DEFINITION.md) section 7: how a value is brought to it, and the row, the object and the list that a view keeps | FORMA-488 |
 | `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
 | `double-click.ts` | Which click is the second one of a double click on the same action, and which actions it may not run twice | FORMA-491 |
-| `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
+| `accessibility.ts` | The `@accessibility` settings: `attributesOf`, one table for every component, and `keepAccessible`, which keeps it on the page | FORMA-495 |
+| `focus.ts` | `keepFocus`: the focus, the cursor and how far a box is scrolled, after a component was built again or the surface was painted again. `rest`: the focus on something that takes none by itself | FORMA-495 |
+| `announce.ts` | What a person hears of an agent that goes on working: `createVoice`, the one line in which the page speaks; `hasNew`; `calm`, for all that is live in a surface | FORMA-495 |
 | `fallbacks.ts` | What stands in for a component that is not drawn: the application's `pending` and `error`, or the room that the agent asked for (D32) | FORMA-497 |
 | `status.ts` | What a person is told of a whole surface: `renderStatuses`, the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6; and the sentence below a surface of which a part is missing | FORMA-497 |
 | `messages.ts` | The table of everything that the package itself says to a person, in English, and the application's words in place of it | FORMA-497 |
@@ -748,7 +750,6 @@ export interface RenderContext {
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
   adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
   report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;   // the rest is filled in
-  focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
 export interface WritableBinding<T> {
   value(): T | undefined;                              // tracked
@@ -819,9 +820,9 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
-| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
+| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. The view looks after that in one place, `View.commit`, so it holds for a component's own lists too. Everything else is `focus.ts`, which watches the content box and needs nothing from the kernel but whose an element is (`View.owners`). See D33 |
 | **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too. The field alone is then written in any case, and `value` never passes through a value that nobody wrote. `gestures.ts` does both ([DEFINITION.md](DEFINITION.md) section 7) |
-| **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
+| **Accessibility** | After `render`, `accessibility.ts` puts `@accessibility` on the instance's element: `live` and `hidden`. `label` and `description` go on the element that the view marks with `data-control`, or else on the same one. A component takes its default name from the text that is seen: a label, a legend, the words on a button. See D33 |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture. With `'once'` the second click of a double click runs nothing when the first one ran the same action, unless that is a function that needs no gesture ([DEFINITION.md](DEFINITION.md) section 9) |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
 
@@ -840,12 +841,52 @@ The tree is made only of what core can describe while it takes over a server's H
 - **Measured:** 30 texts that come in a mixed order push what is already there by 346 lines together, by 136 with a hint that is wrong for half of them, and by 0 with a right one. In the order of the page nothing is pushed with or without.
 - **No status says that all is well.** Nobody here can know it: a component may be drawn and wrong.
 - **Nothing moves.** No part has an animation. A stylesheet that adds one puts it behind `prefers-reduced-motion`. The classes for it are `a2ui-placeholder` (in a surface and in a status), `a2ui-status` with `a2ui-status-text`, and `a2ui-surface-notice`. The one style set in code is the height of the box.
-- **Every word that the package says is in `messages.ts`**, and a test finds the next one that is not. An application replaces all or some. A sentence that is still English is marked `lang="en"`, and the application's with `messages.lang` if it gives one. The sentence of the function `email`, and what stands at a field whose rule could not be worked out, are in the table too and have no mark: they stand where the agent's own sentences do. A date outside its limits is told in the browser's words, which are in the person's language already.
+- **Every word that the package says is in `messages.ts`**, and a test finds the next one that is not. An application replaces all or some. A name in braces, as in `{left} of {all}`, is where a value goes, so another language can put it in another order. A sentence that is still English is marked `lang="en"`, and the application's with `messages.lang` if it gives one. The sentence of the function `email`, and what stands at a field whose rule could not be worked out, are in the table too and have no mark: they stand where the agent's own sentences do. A date outside its limits is told in the browser's words, which are in the person's language already.
 - **A server draws none of this** ([SSR.md](SSR.md) section 2), so no fallback is asked for while the page takes over its HTML.
 
 Cost if wrong: a person is told below the surface and not at the hole. An application that wants it there has `error`.
 
 **D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
+
+**D33. What a person hears, and where they are, is the renderer's business and not each component's.** An agent composes a screen that nobody has looked at, so each rule here holds for every arrangement, and for the components of an application too.
+
+| `@accessibility` | On the page |
+|---|---|
+| `label` | `aria-label` on the control, over everything that the view names it with. An element that can have no name, such as a `div` or a `span`, becomes a `group`, and a picture an `img`. What stands in a group is still read |
+| `description` | `aria-description` on the control. A browser that finds `aria-describedby` does not look at it, so that one goes, and the error or the advice of the field is read after the description |
+| `live` | `aria-live` on the component's element |
+| `hidden` | `aria-hidden` and `inert` on the component's element |
+
+`packages/a2ui/tests/fixtures/accessibility.json` has a row for each case, and rows for what an agent may send: an empty text, a number, the name of the frame. The page is tested against it, and so is a server ([SSR.md](SSR.md) section 2).
+
+| What an agent cannot do with it | How |
+|---|---|
+| Hide a control that can still be used | What is hidden is `inert`: nobody can use it, not only those who are not told of it. An open dialog closes when its Modal is hidden, or something around that, because it does not stand in it on the page |
+| Give a button a name that hides what it does | The standard says that a label MUST win over the words on a control: "Submit" with the label "Send Form" is "Send Form". So it wins. Where the words are not in the label, they are read right after it, as the start of the description: "Cancel, button, Delete everything". One letter or a sign, such as the "X" on a button that closes, is no word. A number is one. Whole words are compared, one after the other: "No" is not in "I know". The agent's own description does not count as saying them, because it can turn them around: "Save, button, Delete. Nothing to delete". It is the name of the button that counts, also when the label is on a text in it, and of every button around that text: the outer one of two is the first that the Tab key reaches. A text that the agent hid in a button is still seen, so it counts as well |
+| Take the name of the frame | A label that says the same as the application's label of the frame, whatever its case, its width and its signs, is no label. And nothing in a surface is a region |
+| Shout | All that is live in a surface is held back together: the regions of the agent, and the lines for the errors of the fields, whose sentences are the agent's too. The first change is heard, then what changed by the time it is quiet. That is about two announcements in five seconds, if the agent waits a second between its changes, and one in 30 seconds while it never does. One announcement has 1,000 characters at the most, and a region in another one is not said twice. The browser reads the first change by itself only if it brings no more text than that into one region. Otherwise all are silent at once and the page says it. Names of pictures and of controls in a region are not counted. An agent that moves the focus of a person, or takes it away, does not make its change theirs. All these numbers are for one surface: an agent with many can be heard once from each of them |
+
+| Focus | Decision |
+|---|---|
+| The same component comes again | It has the type and the id of the one that left, and is in the same row of the data, by its key if there is a key hint. The person is then in the same control of it, with the cursor and the selection. This holds for a change of its place, of what is around it, of its variant, and for a full paint by `renderSurfaces` |
+| It comes later | For five seconds the page waits for it, so a paint may arrive in parts. Not when the person has gone on |
+| It does not come | The focus rests on the nearest component around it that is still there, or on the frame, which says its label. Never on another control, which would take the next key that the person presses. That includes a control in the application's fallback for another component. The Tab key goes on from there |
+| It becomes hidden | The same. A person in a dialog that closes for this is at the frame |
+| Something else has the focus | It keeps it, wherever that is on the page. A surface that is deleted for good takes nobody anywhere |
+| An open dialog | Gives the focus back itself when it closes. After a full paint it is closed, and the focus rests on its Modal |
+| Tabs after a full paint | A full paint loses which tab was open, so the first one is. The person is still on the tab that they were on, and opens it with the Enter key |
+| Scrolling | A box or a text that a person scrolled is scrolled as far again, after a full paint and when its own row moves |
+
+| What is announced | How often |
+|---|---|
+| A component is there that was not there before: "Assistant: new content" | When nothing new came for a second, and not again for five. Once for all surfaces of one `renderSurfaces` call. Not for what a person opens themselves, not for new text in what is there, not for what comes into a live region that tells of it, and not for the surfaces that a page starts with. A live region tells of no picture, no button without words and no field that only `@accessibility` names, if it comes alone, and of nothing behind an open dialog, so those are announced like anything else |
+| A region that the agent calls live, and the error of a field that changes by itself | The browser reads the first change, or the page says it when it is more than one region or a long text. All of them are silent 0.15 seconds later, or as soon as something else changes, until nothing changed for a second. The page then says what came into them: each component that is new and each text that changed, in the order of the page, by the words that it has then, and never what stood there before. So in a long conversation a person hears the new messages, and nothing of a row that only moved. Of a text that begins as before for more than 100 characters it says the rest, with the whole of a word that it had stopped in. This holds for rich text too, which changes in place as it grows. A template list that drops or adds rows at the front needs the key hint for this: without it every text moves on by one row, so all of them have changed. A first change that something else followed within the 0.15 seconds is said again with it, because a reader may not have come to it |
+| The error of a field that a person uses | At once, whatever else is held back, and before it: when they leave the field with a key, a mouse or a finger, also for something outside the surface, or change what they picked. A reader that moves the focus without any of these is told as of a change by the agent ([DEFINITION.md](DEFINITION.md) section 9) |
+| How many options a filter leaves | 0.7 seconds after the last key. When the agent changes the options, not again for five seconds |
+
+- **Why the page speaks for a live region.** `aria-busy` is meant for this. But some readers never say what changed while it was there, and others hide the region meanwhile. A text that comes into a line which is there already is heard by all of them.
+- **A control without a name is a warning in development**, one second after it was drawn: a ChoicePicker, a Slider or a DateTimeInput without `label`, a Video without `@accessibility`, a Button without words.
+- **Cost if wrong:** the attributes are one table and the three files hang on two lines of the kernel. Whether each reader does what Chrome tells it is what [A11Y-CHECK.md](A11Y-CHECK.md) is for.
 
 ## 6. `basic/`, the bridge, the inspector and testing
 
@@ -1373,7 +1414,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **6,862** |
 | Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 4,031, with binding and checks, which are in `context.ts` |
 | `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 2,729, with the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | The first four are not built. The others are in the two rows above, and are at most 800 of them |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 5,054 with 18 components in the page: `accessibility.ts`, `focus.ts` and `announce.ts` are about 3,800 of it, and fallbacks, statuses and the words the rest. Binding, checks and the editing rule are in the two rows above, and are at most 800 of them |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
 | Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
 | Display set | 1 of its 6 is in the proof | 2,200 | 2,975. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 554, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |

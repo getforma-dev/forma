@@ -14,6 +14,7 @@ import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
 import { MAX_HELD, MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
+import { keepAccessible } from './accessibility.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
@@ -85,6 +86,8 @@ export interface Held extends Instance {
   /** How many characters of text its properties hold. */
   characters: number;
   readonly positions: Map<string, Position & (() => readonly Held[])>;
+  /** Looks again at what is said of a button in its own markup, because something in that has another name. */
+  recheck?: ((button: Element) => void) | undefined;
   /** What stands on the page while it is not drawn. Null where nothing does. */
   standIn?: Element | null;
   /** What to run when it ends. */
@@ -97,6 +100,12 @@ export interface Held extends Instance {
 export interface View {
   readonly surface: SurfaceModel<ComponentImplementation>;
   readonly idPrefix: string;
+  /** What the application calls the frame around it. */
+  readonly label: string;
+  /** Whose element it is, for each instance on the page, and whose dialog. */
+  readonly owners: WeakMap<Element, Held>;
+  /** While no change is read out, what `aria-live` is otherwise on each element that has it: see `calm`. */
+  silent?: Map<Element, string> | undefined;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
@@ -138,7 +147,7 @@ export interface View {
   miss(instance: Held, isAbsent: boolean): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages'> = {}, adopting = (): boolean => false): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
@@ -147,7 +156,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, drawn: 0, held: 0, characters: 0, media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, owners: new WeakMap(), drawn: 0, held: 0, characters: 0, media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -408,9 +417,18 @@ function draw(view: View, instance: Held, retry: () => void): Node {
       // onCleanup does nothing directly under a root (FORMA-560), so the end of an effect stands for it.
       createEffect(() => () => {
         release(view, instance);
-        for (const end of instance.releases) end();
+        // Emptied, because a position keeps the last instances it had, and these hold on to the element.
+        for (const end of instance.releases) {
+          instance.releases.delete(end);
+          end();
+        }
+        instance.recheck = undefined;
       });
-      return dress(implementationOf(catalog, type)?.render(new Context(view, instance, place)), { [ID]: componentId });
+      const context = new Context(view, instance, place);
+      return dress(implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+        view.owners.set(element, instance);
+        keepAccessible(view, instance, context, element);
+      });
     });
   } catch (error) {
     instance.state = 'failed';

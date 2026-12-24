@@ -13,6 +13,12 @@ const ENGLISH = {
   incomplete: 'Part of this could not be shown.',
   video: 'This video is not available.',
   audio: 'This audio is not available.',
+  /** Read out when an agent has put something new into a surface. `{label}` is the name of its frame. */
+  news: '{label}: new content',
+  /** The name of the field that filters the options, in a ChoicePicker that has no label. */
+  filter: 'Filter',
+  /** Read out when a person has filtered: how many options are left, and of how many. */
+  filtered: '{left} of {all}',
   /** The button that closes a dialog. */
   close: 'Close',
   /** The name of a dialog that was opened with something that has none. */
@@ -41,7 +47,13 @@ export interface Words {
 
 const chosen = (messages: Messages, given: string | undefined, english: string): Words => (given === undefined ? { text: english, lang: 'en' } : { text: given, lang: messages.lang });
 
-export const wordsFor = (key: MessageKey, messages: Messages = {}): Words => chosen(messages, messages[key], ENGLISH[key]);
+/** What stands in the braces of a sentence, by its name. */
+export type Values = Readonly<Record<string, string | number>>;
+
+export function wordsFor(key: MessageKey, messages: Messages = {}, values: Values = {}): Words {
+  const { text, lang } = chosen(messages, messages[key], ENGLISH[key]);
+  return { text: text.replace(/\{(\w+)\}/g, (whole, name: string) => String(own(values, name) ?? whole)), lang };
+}
 
 /** `shoppingCart` in words. An ending that only tells two drawings of one thing apart is left out. */
 const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today|Vert)$/, '').replace(/[A-Z]/g, ' $&').toLowerCase();
@@ -50,8 +62,8 @@ const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today
 export const iconWords = (name: string, messages: Messages = {}): Words => chosen(messages, own(messages.icons ?? {}, name), inWords(name));
 
 /** Writes a sentence, with its language where that is not the page's. */
-export function say(element: Element, key: MessageKey, messages?: Messages): void {
-  const { text, lang } = wordsFor(key, messages);
+export function say(element: Element, key: MessageKey, messages?: Messages, values?: Values): void {
+  const { text, lang } = wordsFor(key, messages, values);
   element.textContent = text;
   if (lang === undefined) element.removeAttribute('lang');
   else element.setAttribute('lang', lang);

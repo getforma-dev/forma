@@ -7,7 +7,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
   return (
     <div class="a2ui-audio-player" ref={watched(props)}>
       <div class="a2ui-label" id={props.domId}>{() => props.description}</div>
-      {h('audio', { controls: true, preload: 'metadata', src: () => props.url as string, 'aria-labelledby': props.domId })}
+      {h('audio', { 'data-control': '', controls: true, preload: 'metadata', src: () => props.url as string, 'aria-labelledby': props.domId })}
       <p class="a2ui-notice" role="status"><span hidden ref={says(props, 'audio')}></span></p>
     </div>
   );
