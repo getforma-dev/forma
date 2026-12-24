@@ -1,7 +1,10 @@
 // The tree is judged from what a message changes. Here a slow judge that looks at the whole surface each time gives the answer to compare with.
 import { expect, it } from 'vitest';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type ValidationConfig } from '../../src/engine.js';
-import { MAX_NODES } from '../../src/engine/limits.js';
+import { references } from '../../src/engine/check.js';
+import { MAX_NESTING, MAX_NODES } from '../../src/engine/limits.js';
+import type { Component } from '../../src/generated/types.js';
+import { catalogFromDocument } from '../../src/testing.js';
 import { box, CATALOG, create, data, page, rowsOf, text, update, type Sent } from './support.js';
 
 type Tree = ReadonlyMap<string, Sent>;
@@ -136,6 +139,27 @@ it('a message gets the answer that a look at the whole surface gives', () => {
   // Each answer came up often enough to mean something.
   for (const code of ['accepted', 'RECURSION_LIMIT_EXCEEDED', 'INTEGRITY_ERROR', 'UNALLOWED_PARENT', 'UNALLOWED_CHILD', 'VALIDATION_FAILED']) expect(seen[code], code).toBeGreaterThan(30);
 }, 60_000);
+
+it('a child in a list of ids is one child, however the catalog writes the list', () => {
+  const ids = { type: 'array', items: { $ref: 'common_types.json#/$defs/ComponentId' } };
+  const settings = { slots: ids, children: { $ref: 'common_types.json#/$defs/ChildList' }, either: { oneOf: [ids, { $ref: 'common_types.json#/$defs/ComponentId' }] }, groups: { type: 'array', items: ids } };
+  const catalog = catalogFromDocument({ catalogId: CATALOG.id, protocolVersion: '1.0', components: { Slots: { type: 'object', properties: { component: { const: 'Slots' }, ...settings } } }, functions: {} });
+  const slots = (id: string, more: Record<string, unknown> = {}): Sent => ({ id, component: 'Slots', ...more });
+  const named = (more: Record<string, unknown>) => references(catalog.components.Slots!.table, slots('root', more) as Component).map(({ way, componentId }) => [way.join('.'), componentId]);
+  for (const name of ['slots', 'children', 'either']) expect(named({ [name]: ['a', 'b'] }), name).toEqual([[`${name}.0`, 'a'], [`${name}.1`, 'b']]);
+  expect(named({ groups: [['a'], ['b', 'a']] })).toEqual([['groups.0.0', 'a'], ['groups.1.0', 'b'], ['groups.1.1', 'a']]);
+
+  for (const name of ['slots', 'children', 'either']) {
+    // Counted twice on each level, 14 components in a line would pass the cap on drawn nodes, and so would half of the wide list.
+    const line = Array.from({ length: MAX_NESTING + 1 }, (_, index) => slots(index === 0 ? 'root' : `c${index}`, { [name]: index === MAX_NESTING ? [] : [`c${index + 1}`] }));
+    const wide = [slots('root', { [name]: Array.from({ length: MAX_NODES - 1 }, () => 'x') }), slots('x')];
+    for (const components of [line, wide]) {
+      const { errors, processor, send } = page(STRICT_VALIDATION, [catalog]);
+      send(create(components));
+      expect([errors(), processor.surfaceIds()], name).toEqual([[], ['s']]);
+    }
+  }
+});
 
 it('what a component once drew is not counted for ever', () => {
   const { errors, send } = page();

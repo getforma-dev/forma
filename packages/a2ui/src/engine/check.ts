@@ -202,12 +202,15 @@ export function indexCallIn(value: unknown): string | undefined {
 /** The children that a component names, in order. This is the only place that knows which settings hold children. */
 export function references({ schema, at }: ComponentTable, component: Component): Reference[] {
   const found: Reference[] = [];
-  check(schema, at, component, undefined, ({ r }, value, way) => {
+  check(schema, at, component, undefined, ({ r, i = -1 }, value, way) => {
     const add = (id: unknown, last: readonly (string | number)[], template?: string): void => {
       if (typeof id === 'string') found.push({ way: [...way, ...last], componentId: asKey(id), ...(template !== undefined && { template }) });
     };
     if (r === 'child') add(value, []);
-    else if (r === 'children' && Array.isArray(value)) value.forEach((id, index) => add(id, [index]));
+    else if (r === 'children' && Array.isArray(value)) {
+      // Where the items are marked as children themselves, each of them is still to come.
+      if (schema[i]?.r !== 'child') value.forEach((id, index) => add(id, [index]));
+    }
     else if (r === 'children' && isObject(value) && typeof value.path === 'string') add(value.componentId, ['componentId'], value.path);
   });
   return found;
