@@ -1,0 +1,100 @@
+// The page of the conformance cases: the published files, and what one step of a case left behind.
+import { onError } from '@getforma/core';
+import { MessageProcessor, renderSurfaces, toWireError, type A2uiReport, type Catalog, type ComponentImplementation, type SurfaceView, type UserAction } from '@getforma/a2ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { catalogFromDocument, describeView, type ViewNode } from '@getforma/a2ui/testing';
+import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
+import { settingsFor } from '../../tests/conformance/settings.js';
+
+export interface Setup {
+  /** The ids under which the case uses the Basic Catalog. */
+  basic: string[];
+  /** The catalogs that the case brings itself. They check, and draw nothing. */
+  documents: unknown[];
+  rules: Rules | undefined;
+}
+export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number };
+
+/** What there is after a step, and what happened in it. */
+export interface Outcome {
+  views: Record<string, Outline | null>;
+  data: Record<string, unknown>;
+  subscriptions: number;
+  hostNodes: number;
+  /** Surfaces with something called a theme. */
+  themed: string[];
+  reports: Omit<A2uiReport, 'detail'>[];
+  actions: UserAction[];
+  /** What the agent would be sent, in order. */
+  outbound: unknown[];
+  /** The components whose instances left, in the order of the page. */
+  released: string[];
+  /** The subscriptions that a surface's views still held when it was deleted. */
+  heldAtDeletion: Record<string, number>;
+  /** For each address asked for: whether an element is there, and whether it is the one from before the step. */
+  identity: Record<string, { present: boolean; same: boolean }>;
+  errors: string[];
+}
+
+type Instances = ReturnType<SurfaceView['instances']>;
+const everyInstance = (instances: Instances): Instances => instances.flatMap(instance => [instance, ...[...instance.positions.values()].flatMap(position => everyInstance(position()))]);
+const outline = ({ element, children, ...node }: ViewNode): Outline => ({ ...node, ...(element && { elements: element.childElementCount }), ...(children && { children: children.map(outline) }) });
+
+/** The element at an address such as `root/children/0`. */
+function elementAt(tree: ViewNode | undefined, address: string): Element | undefined {
+  const [root, ...steps] = address.split('/');
+  let node = tree?.id === root ? tree : undefined;
+  for (const step of steps) if (step !== 'children') node = node?.children?.[Number(step)];
+  return node?.element;
+}
+
+function start({ basic, documents, rules }: Setup) {
+  const catalogs = [...basic.map(id => ({ ...basicCatalog, id })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...settingsFor(rules) });
+  const host = document.body.appendChild(document.createElement('main'));
+  let seen: Pick<Outcome, 'reports' | 'actions' | 'outbound' | 'heldAtDeletion' | 'errors'>;
+  const clear = (): void => { seen = { reports: [], actions: [], outbound: [], heldAtDeletion: {}, errors: [] }; };
+  clear();
+  processor.onReport(({ detail: _, ...report }) => {
+    seen.reports.push(report);
+    const error = toWireError(report);
+    if (error !== undefined) seen.outbound.push({ version: '1.0', error });
+  });
+  processor.onAction(action => { seen.actions.push(action); seen.outbound.push({ version: '1.0', action }); });
+  onError(error => seen.errors.push(String(error)));
+  const drawn = renderSurfaces(processor, host);
+  // Asked for after the view did, so it hears of the end when the view has let go and the data still counts.
+  processor.onSurfaceCreated(surface => surface.onDisposed(() => { seen.heldAtDeletion[surface.id] = surface.dataModel.activeSubscriptions; }));
+
+  const views = (): [string, SurfaceView][] => processor.surfaceIds().flatMap(id => { const view = drawn.view(id); return view === undefined ? [] : [[id, view]]; });
+  const treeOf = (id: string): ViewNode | undefined => { const view = drawn.view(id); return view && describeView(view); };
+
+  let before: { instances: Instances; elements: Map<string, Element | undefined> };
+  return {
+    /** Before a step: forgets the last one, and remembers what `surfaceId` shows at the addresses that the step asks about. */
+    mark(surfaceId: string, addresses: string[]): void {
+      clear();
+      const tree = treeOf(surfaceId);
+      before = { instances: views().flatMap(([, view]) => everyInstance(view.instances())), elements: new Map(addresses.map(address => [address, elementAt(tree, address)])) };
+    },
+    send: (messages: unknown): void => processor.processMessages(messages),
+    unmount: (): void => drawn.dispose(),
+    outcome(surfaceId: string): Outcome {
+      const tree = treeOf(surfaceId);
+      return {
+        ...seen,
+        views: Object.fromEntries(views().map(([id, view]) => { const tree = describeView(view); return [id, tree === undefined ? null : outline(tree)]; })),
+        data: Object.fromEntries(processor.surfaceIds().map(id => [id, processor.surface(id)!.dataModel.get('/')])),
+        subscriptions: processor.activeSubscriptions(),
+        hostNodes: host.childNodes.length,
+        themed: processor.surfaceIds().filter(id => 'theme' in processor.surface(id)! || 'theme' in (processor.surface(id)!.metadata() ?? {})),
+        released: before.instances.filter(({ released }) => released).map(({ componentId }) => componentId),
+        identity: Object.fromEntries([...before.elements].map(([address, element]) => { const now = elementAt(tree, address); return [address, { present: now !== undefined, same: now !== undefined && now === element }]; })),
+      };
+    },
+  };
+}
+
+const page = { start, current: undefined as ReturnType<typeof start> | undefined };
+export type ConformancePage = typeof page;
+Object.assign(globalThis, { conformance: page });

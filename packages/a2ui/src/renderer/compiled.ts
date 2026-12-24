@@ -5,10 +5,18 @@ import { createComputed, createEffect, createSignal, on, runWithOwner } from '@g
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { ComponentTable } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
+import { dress } from './element.js';
 import type { ComponentImplementation, RenderContext } from './types.js';
 
-/** Its props are the component's properties by name. A child position is typed as text, because the compiler knows no other type for one. */
-export type CompiledComponent<P> = (props: P) => unknown;
+/** A compiled component and what it is drawn with. */
+export interface CompiledParts {
+  /** Its props are the component's properties by name. A child position is typed as text: the compiler has no type for one. */
+  readonly draw: (props: never) => unknown;
+  /** For each property that is a list of objects, the field that tells its rows apart. Without one it is the position. */
+  readonly keys?: Readonly<Record<string, string>>;
+  /** The property that holds the action of a press on the component. */
+  readonly press?: string;
+}
 
 /** What a component's table says about one of its properties, or about one field of a list's rows. */
 interface Setting {
@@ -51,35 +59,31 @@ function fit({ literal: { t, v } = {}, required }: Setting, value: unknown): unk
 /** The state behind the props of one instance, under a name that no property can have. */
 const STATE = Symbol('state');
 interface Props {
-  readonly [STATE]: { readonly context: RenderContext; readonly getters: Map<string, () => unknown> };
+  readonly [STATE]: { readonly context: RenderContext; readonly getters: (() => unknown)[] };
 }
 
-/**
- * A compiled component as the kernel draws it. `keys` names, for each property that is a list of objects, the field that
- * tells its rows apart. Without one a row is known by its position.
- */
-export function compiled<P>(component: CompiledComponent<P>, { schema, at }: ComponentTable, keys: Readonly<Record<string, string>> = {}): ComponentImplementation {
+/** A compiled component as the kernel draws it. */
+export function compiled({ draw, keys = {}, press }: CompiledParts, { schema, at }: ComponentTable): ComponentImplementation {
   const props = {};
-  const tables: { name: string; fields: Setting[] }[] = [];
-  for (const setting of settingsAt(schema, at)) {
+  const tables: { index: number; name: string; fields: Setting[] }[] = [];
+  for (const [index, setting] of settingsAt(schema, at).entries()) {
     const { name, role, literal } = setting;
     if (role === 'action' || role === 'checks') continue;
-    if (literal?.t === 'array' && schema[literal.i ?? -1]?.p) tables.push({ name, fields: settingsAt(schema, literal.i as number) });
+    if (literal?.t === 'array' && schema[literal.i ?? -1]?.p) tables.push({ index, name, fields: settingsAt(schema, literal.i as number) });
     Object.defineProperty(props, name, {
       get(this: Props) {
         const { context, getters } = this[STATE];
         if (role === 'child' || role === 'children') return context[role](name);
-        let getter = getters.get(name);
-        // Made when the component first asks, so a property it never draws costs nothing.
-        if (getter === undefined) getters.set(name, getter = context.prop(name, value => fit(setting, value)));
-        return getter();
+        return (getters[index] ??= context.prop(name, value => fit(setting, value)))();
       },
     });
   }
   return {
     render(context) {
-      const getters = new Map(tables.map(({ name, fields }) => [name, rowsOf(context, name, fields, own(keys, name))]));
-      return component(Object.assign(Object.create(props) as object, { [STATE]: { context, getters } }) as P);
+      const getters: (() => unknown)[] = [];
+      for (const { index, name, fields } of tables) getters[index] = rowsOf(context, name, fields, own(keys, name));
+      const element = draw(Object.assign(Object.create(props) as object, { [STATE]: { context, getters } }) as never);
+      return press === undefined ? element : dress(element, { onClick: context.action(press) });
     },
   };
 }

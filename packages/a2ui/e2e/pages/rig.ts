@@ -2,7 +2,7 @@
 import * as core from '@getforma/core';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, renderSurfaces, type A2uiReport, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
-import { createView, drawPosition, type Instance, type Position } from '../../src/renderer/kernel.js';
+import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
 import { OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
@@ -103,7 +103,7 @@ function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLEleme
   return core.createRoot(dispose => {
     let instances: Position = () => [];
     core.hydrateIsland(() => {
-      const drawn = drawPosition(createView(surface, 'adopted'), undefined, () => [{ id: 'root', scope: { path: '/' }, suffix: '' }]);
+      const drawn = drawRoot(createView(surface, 'adopted'));
       instances = drawn.instances;
       return drawn.node;
     }, served);

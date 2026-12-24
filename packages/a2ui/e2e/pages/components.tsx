@@ -84,9 +84,9 @@ const document = {
 const { components } = catalogFromDocument(document);
 const drawnBy: Record<string, ComponentImplementation> = {
   ...byHand,
-  SummaryTable: compiled(SummaryTable, components.SummaryTable!.table, { rows: 'id' }),
-  Field: compiled(Field, components.Field!.table),
-  Flags: compiled(Flags, components.Flags!.table),
+  SummaryTable: compiled({ draw: SummaryTable, keys: { rows: 'id' } }, components.SummaryTable!.table),
+  Field: compiled({ draw: Field }, components.Field!.table),
+  Flags: compiled({ draw: Flags }, components.Flags!.table),
 };
 
 /** The Basic Catalog's components and the application's, under the application's id. */

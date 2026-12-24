@@ -1,4 +1,5 @@
 // Reads back what a view shows, for tests: the tree of instances, held against the elements on the page.
+import { ID } from './element.js';
 import type { Instance, InstanceState } from './kernel.js';
 import type { SurfaceView } from './mount.js';
 
@@ -21,7 +22,7 @@ export interface ViewNode {
 
 /** The instances under `parent` that are inside no other one, in the order of the page. */
 function elementsIn(parent: Element): Element[] {
-  return [...parent.children].flatMap(child => (child.hasAttribute('data-a2ui-id') ? [child] : elementsIn(child)));
+  return [...parent.children].flatMap(child => (child.hasAttribute(ID) ? [child] : elementsIn(child)));
 }
 
 /** The tree that a view shows, or undefined for a view that is gone. Throws when the page does not show what the renderer holds. */
@@ -36,10 +37,10 @@ function describe(instances: readonly Instance[], elements: Element[]): ViewNode
     const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
     if (state !== 'resolved') return node;
     const element = elements.shift();
-    if (element?.getAttribute('data-a2ui-id') !== id || (element.getAttribute('data-a2ui-scope') ?? '/') !== scope.path) throw new Error(`"${id}" is not on the page where it should be`);
+    if (element?.getAttribute(ID) !== id) throw new Error(`"${id}" is not on the page where it should be`);
     if (positions.size === 0) return { ...node, element, text: element.textContent };
     return { ...node, element, children: describe([...positions.values()].flatMap(position => position()), elementsIn(element)) };
   });
-  if (elements.length > 0) throw new Error(`"${elements[0]?.getAttribute('data-a2ui-id')}" is on the page and in no position`);
+  if (elements.length > 0) throw new Error(`"${elements[0]?.getAttribute(ID)}" is on the page and in no position`);
   return nodes;
 }

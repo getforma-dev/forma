@@ -21,7 +21,7 @@ test('an action runs before the click is over, with the component and the row it
     stage.processor.onAction(({ sourceComponentId, context, surfaceId }) => heard.push({ sourceComponentId, context, surfaceId, active: navigator.userActivation.isActive }));
     document.addEventListener('click', () => heard.push('end of the click'));
   }, SURFACE);
-  await page.locator('[data-a2ui-scope="/rows/0/tags/1"] >> text=y').first().click();
+  await page.getByRole('button', { name: 'y' }).click();
   expect(await page.evaluate(() => globalThis.heard)).toEqual([
     { sourceComponentId: 'open', surfaceId: 's', context: { tag: 'y', first: 'a', number: 1 }, active: true }, 'listener below the frame', 'end of the click',
   ]);
@@ -56,12 +56,12 @@ test('what goes wrong in an action is reported, and a missing action does nothin
 
 test('a component written by hand gets the same action, and ids that no other instance has', async ({ page }) => {
   const seen = await page.evaluate(() => {
-    const { core, messages, mountSurface } = rig;
-    void core;
+    const { messages, mountSurface } = rig;
     const handles = { id: 'h', component: 'Handles', press: { event: { name: 'pressed', context: { n: { '@call': '@index' } } } } };
-    const set = rig.draw({ dataModel: { rows: [0, 0], 'rows/0': 0 }, components: [
-      { id: 'root', component: 'Column', children: ['h', 'h', 'list', 'h_0'] }, { ...handles, press: { event: { name: 'pressed' } } }, { ...handles, id: 'h_0', press: { event: { name: 'other' } } },
-      { id: 'list', component: 'List', children: { path: '/rows', componentId: 'h' } }] });
+    const set = rig.draw({ dataModel: { 'my rows': [0, 0] }, components: [
+      // The same component twice in one list, in another parent, and once for each row.
+      { id: 'root', component: 'Column', children: ['h', 'h', 'card', 'list', 'h_0'] }, { ...handles, press: { event: { name: 'pressed' } } }, { ...handles, id: 'h_0', press: { event: { name: 'other' } } },
+      { id: 'card', component: 'Card', child: 'h' }, { id: 'list', component: 'List', children: { path: '/my rows', componentId: 'h' } }] });
     mountSurface(set.surface, set.host, { idPrefix: 'second' });
     const buttons = set.findAll('button');
     const ids = buttons.map(button => button.id);
@@ -74,8 +74,11 @@ test('a component written by hand gets the same action, and ids that no other in
     buttons[0]!.click();
     return { ids, unique: new Set(ids).size, spaces: ids.filter(id => /\s/.test(id)), hint: buttons[0]!.getAttribute('aria-describedby'), text, later: buttons[0]!.textContent, pressed, after: set.actions.length };
   });
-  expect(seen).toMatchObject({ unique: 10, spaces: [], hint: 'a2ui-s:h:%2F::hint', text: 'no text', later: 'has text', pressed: [['pressed', 'h']], after: 1 });
-  expect(seen.ids.slice(0, 5)).toEqual(['a2ui-s:h:%2F::', 'a2ui-s:h:%2F:%231:', 'a2ui-s:h:%2Frows%2F0:%3A%2Frows%2F0:', 'a2ui-s:h:%2Frows%2F1:%3A%2Frows%2F1:', 'a2ui-s:h_0:%2F::']);
+  expect(seen).toMatchObject({ unique: 12, spaces: [], hint: 'a2ui-s::root:children:h:hint', text: 'no text', later: 'has text', pressed: [['pressed', 'h']], after: 1 });
+  expect(seen.ids.slice(0, 6)).toEqual([
+    'a2ui-s::root:children:h:', 'a2ui-s::root:children:h%231:', 'a2ui-s::root:children:card:child:h:',
+    'a2ui-s::root:children:list:children:h%3A%2Fmy%20rows%2F0:', 'a2ui-s::root:children:list:children:h%3A%2Fmy%20rows%2F1:', 'a2ui-s::root:children:h_0:',
+  ]);
 });
 
 test('a surface may be deleted while its action is handled', async ({ page }) => {
@@ -89,17 +92,4 @@ test('a surface may be deleted while its action is handled', async ({ page }) =>
     const { stage } = globalThis;
     return { nodes: stage.host.childNodes.length, subscriptions: stage.processor.activeSubscriptions(), actions: stage.actions.length, reports: stage.codes(), errors: rig.errors, surfaces: stage.processor.surfaceIds() };
   })).toEqual({ nodes: 0, subscriptions: 0, actions: 1, reports: [], errors: [], surfaces: ['s'] });
-});
-
-test('a surface inside a component of another one keeps its presses to itself', async ({ page }) => {
-  const seen = await page.evaluate(() => {
-    const button = (name: string, child: string): object[] => [{ id: 'root', component: 'Button', child, action: { event: { name } } }, { id: 'x', component: 'Text', text: name }];
-    const [outer, inner] = [rig.draw({ components: button('outer', 'x') }), rig.draw({ components: button('inner', 'x') })];
-    outer.find('.a2ui-text').append(inner.host);
-    inner.find('.a2ui-text').click();
-    inner.find('.a2ui-surface-label').click();
-    return [outer.actions.map(({ name }) => name), inner.actions.map(({ name }) => name)];
-  });
-  // The label of the inner frame is not in the inner button. It is in the outer one, which was pressed there.
-  expect(seen).toEqual([['outer'], ['inner']]);
 });

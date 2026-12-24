@@ -31,8 +31,8 @@ export interface RenderContext {
   /** Keeps a child list drawn: ids in order, or a template with one instance for each row of a list in the data. */
   children(name: string): Node;
   /**
-   * A handler that runs the action a property holds. Call it in the handler of the person's gesture, with the event. An
-   * element with the attribute `data-a2ui-action="<property>"` needs no handler: the surface listens for it.
+   * A handler that runs the action a property holds: at once, and never throwing. Give it to an element, or call it in
+   * the handler of the person's gesture, with the event. It does nothing when the agent left the property out.
    */
   action(name: string): (event?: Event) => void;
   /** An id for an element of this instance. No other instance on the page gets the same one. */

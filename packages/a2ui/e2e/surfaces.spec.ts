@@ -39,7 +39,7 @@ test('two surfaces, two processors with one surface id, and one surface drawn tw
 test('surfaces are drawn as they are created, where the page says, and in the place they had when they are painted again', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { messages, renderSurfaces, stage } = rig;
-    const text = (text: string): object => ({ components: [{ id: 'root', component: 'Text', text }] });
+    const text = (text: string) => ({ components: [{ id: 'root', component: 'Text', text }] });
     const set = stage();
     set.send(messages.create(text('early'), 'a'));
     const aside = document.body.appendChild(document.createElement('aside'));

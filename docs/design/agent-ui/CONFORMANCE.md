@@ -144,6 +144,15 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
 - `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
 
+How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test:browser -w packages/a2ui`) reads what the rules leave open:
+
+- It draws with the published files, on a page with a strict Content Security Policy and Trusted Types. Each case is a test of its own on a page of its own.
+- The view tree is what `describeView` gives, which fails when the elements on the page are not the ones the renderer holds.
+- `occupiesLayout: false` holds when the parent has an element for each child that is drawn and no other.
+- The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
+- A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
+- A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+
 A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 

@@ -9,12 +9,14 @@ const ENDS = ['dispose', 'deleteSurface', 'the owner ends', 'the processor is di
 for (const end of ENDS) test(`no listener or effect is left after teardown: ${end}`, async ({ page }) => {
   const seen = await page.evaluate(async end => {
     const { core, messages, mountSurface, runs, stage } = rig;
-    // How many more listeners were added on the page than taken away. It keeps no target, which would keep it alive. One that
-    // core's h() adds belongs to its own element and goes with it, which the end of this test shows.
+    // Listeners on what belongs to the page. One on an element of the surface goes with that element, which the end of
+    // this test shows.
     let listeners = 0;
-    const { addEventListener, removeEventListener } = EventTarget.prototype;
-    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof addEventListener>) { if (typeof args[2] !== 'object' || !args[2]?.signal) listeners += 1; addEventListener.apply(this, args); };
-    EventTarget.prototype.removeEventListener = function (this: EventTarget, ...args: Parameters<typeof removeEventListener>) { listeners -= 1; removeEventListener.apply(this, args); };
+    const { addEventListener } = EventTarget.prototype;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof addEventListener>) {
+      if (!(this instanceof Element) || this.isConnected) listeners += 1;
+      addEventListener.apply(this, args);
+    };
 
     const set = stage();
     set.send(messages.create({ dataModel: { t: 't', rows: [{ id: 'a', label: '', value: '', delta: '' }] }, components: [
@@ -29,7 +31,7 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
     const element = view.element;
     const button = element.querySelector('button')!;
     element.querySelector<HTMLElement>('[data-a2ui-id=reads]')!.click();
-    const live = { subscriptions: set.processor.activeSubscriptions(), listeners };
+    const live = set.processor.activeSubscriptions();
     globalThis.gone = [element, button].map(each => new WeakRef(each));
 
     if (end === 'dispose') view.dispose();
@@ -56,10 +58,8 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
       listeners, reports: after, errors: rig.errors,
     };
   }, end);
-  expect(seen.live.subscriptions).toBe(7);
-  expect(seen.live.listeners).toBeGreaterThan(0);
-  expect({ ...seen, live: undefined }).toEqual({
-    live: undefined, nodes: 0, subscriptions: 0, model: 0, ran: [], actions: 0, listeners: 0,
+  expect(seen).toEqual({
+    live: 7, nodes: 0, subscriptions: 0, model: 0, ran: [], actions: 0, listeners: 0,
     // The two that could not be drawn were reported when the drawing was done, unless nobody listens any more.
     reports: end === 'the processor is disposed' ? [] : ['UNKNOWN_COMPONENT_TYPE', 'EXECUTION_ERROR'], errors: [],
   });

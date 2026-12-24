@@ -10,10 +10,11 @@ import { createComputed, createEffect, createList, createRoot, createSignal, on,
 import type { Catalog } from '../engine/catalog.js';
 import type { Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
-import { isObject, own } from '../engine/json.js';
+import { own } from '../engine/json.js';
 import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { Context, type Place } from './context.js';
+import { dress, ID } from './element.js';
 import { isOwn } from './tracked.js';
 import type { ComponentImplementation } from './types.js';
 
@@ -43,6 +44,8 @@ export interface Instance {
   readonly scope: Scope;
   readonly suffix: string;
   readonly parent: Instance | undefined;
+  /** The property of the parent that names it. */
+  readonly property: string;
   readonly depth: number;
   state: InstanceState;
   /** It failed, and the agent has sent its component again since. */
@@ -82,13 +85,18 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   };
 }
 
-/** Keeps the components of one child position drawn. Without `parent` it is the place of the surface's root. */
-export function drawPosition(view: View, parent: Instance | undefined, references: () => readonly Reference[]): { node: Node; instances: Position } {
+/** Draws a surface: keeps the component drawn that has the id of the root. */
+export function drawRoot(view: View): { node: Node; instances: Position } {
+  return drawPosition(view, undefined, '', () => [{ id: view.surface.rootId, scope: { path: '/' }, suffix: '' }]);
+}
+
+/** Keeps the components of one child position drawn: those that the `property` of the parent names. */
+function drawPosition(view: View, parent: Instance | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: Position } {
   const instances = createComputed<readonly Instance[]>((before = []) => {
     view.mendings();
     if (parent !== undefined && (parent.released || !isOwn(view, parent))) return before;
     const known = before.length > 0 ? new Map(before.map(instance => [instance.key, instance])) : undefined;
-    const now = references().map(reference => instanceOf(view, parent, reference, known));
+    const now = references().map(reference => instanceOf(view, parent, property, reference, known));
     return now.length === before.length && now.every((instance, index) => instance === before[index]) ? before : now;
   });
 
@@ -128,7 +136,7 @@ function drawable(view: View, instances: readonly Instance[]): readonly Instance
 }
 
 /** The instance that stands for a reference: the one that was there, unless something else must be drawn. */
-function instanceOf({ surface }: View, parent: Instance | undefined, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Instance> | undefined): Instance {
+function instanceOf({ surface }: View, parent: Instance | undefined, property: string, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Instance> | undefined): Instance {
   const model = surface.component(id);
   const type = model.type();
   const catalog = model.catalog();
@@ -143,7 +151,7 @@ function instanceOf({ surface }: View, parent: Instance | undefined, { id, scope
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
   return {
-    key, attempt: before === undefined ? 0 : before.attempt + 1, componentId: id, type, catalog, scope, suffix, parent, depth, state,
+    key, attempt: before === undefined ? 0 : before.attempt + 1, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
     mended: false, released: false, positions: new Map(), releases: [],
   };
 }
@@ -166,9 +174,9 @@ function diagnose(view: View, instance: Instance): void {
   else if (state === 'too-deep') report('RECURSION_LIMIT_EXCEEDED', `is nested more than ${MAX_NESTING} components deep`);
 }
 
-const place: Place = (view, parent, name, references) => {
-  const { node, instances } = drawPosition(view, parent, references);
-  parent.positions.set(name, instances);
+const place: Place = (view, parent, property, references) => {
+  const { node, instances } = drawPosition(view, parent, property, references);
+  parent.positions.set(property, instances);
   return node;
 };
 
@@ -190,7 +198,7 @@ function draw(view: View, instance: Instance): Node {
         instance.released = true;
         for (const release of instance.releases) release();
       });
-      return mark(implementationOf(catalog, type)?.render(new Context(view, instance, place)), instance);
+      return dress(implementationOf(catalog, type)?.render(new Context(view, instance, place)), { [ID]: componentId });
     });
   } catch (error) {
     instance.state = 'failed';
@@ -203,22 +211,6 @@ function draw(view: View, instance: Instance): Node {
     return nothing();
   }
 }
-
-/** Writes on the element which component it is, and in a template for which row, so that an event finds its instance. */
-function mark(node: unknown, { componentId, scope }: Instance): Node {
-  if (node instanceof Element) {
-    node.setAttribute(ID, componentId);
-    if (scope.index !== undefined) node.setAttribute(SCOPE, scope.path);
-    return node;
-  }
-  // While core takes over a server's HTML, h() returns a description of the element. Core has no public way to add to it.
-  if (isObject(node) && node.type === 'element') {
-    return { ...node, props: { ...(node.props as object | null), [ID]: componentId, ...(scope.index !== undefined && { [SCOPE]: scope.path }) } } as unknown as Node;
-  }
-  throw new TypeError('A component must return one element.');
-}
-const ID = 'data-a2ui-id';
-const SCOPE = 'data-a2ui-scope';
 
 /**
  * Core's mounted list moves a row with insertBefore, and a field in it loses the focus. This remembers the focus inside

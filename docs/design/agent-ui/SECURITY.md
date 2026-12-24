@@ -226,7 +226,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused" |
 | AS-11 | FORMA-534 | `packages/a2ui/e2e/exfiltration.spec.ts` > "a surface with image, video and audio addresses on another origin sends no request there" |
 | AS-11 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "an address whose origin is not on the host's list is left absent" |
-| AS-12 | FORMA-486 | upstream `adapter_conformance.yaml` > `v10_theme_dropped_in_permissive_mode_renders_like_none`; then `packages/a2ui/tests/renderer/frame.test.ts` > "every node of a surface, a Modal included, is inside the host's labelled frame" |
+| AS-12 | FORMA-486 | upstream `adapter_conformance.yaml` > `v10_theme_dropped_in_permissive_mode_renders_like_none`; then `packages/a2ui/tests/renderer/frame.test.ts` > "every node of a surface, a Modal included, is inside the host's labelled frame"; `packages/a2ui/e2e/surfaces.spec.ts` > "nothing on the page can stand over the label of a surface" |
 | AS-12 | FORMA-496 | `packages/a2ui/tests/renderer/no-agent-style.test.ts` > "no string from a message reaches a style attribute or a class name" |
 | AS-12 | FORMA-517 | `packages/a2ui/tests/approvals/frame.test.ts` > "an approval form is drawn inside the application's frame" |
 | AS-13 | FORMA-467 | `crates/forma-ag-ui/tests/cross_site.rs` > "a_text_plain_form_post_is_refused_before_the_body_is_read"; "a_post_from_another_origin_is_refused"; "a_post_with_neither_origin_nor_fetch_metadata_is_refused_by_default"; "no_cors_header_is_sent" |

@@ -131,7 +131,7 @@
     },
     {
       "id": "s32",
-      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
+      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
     }
   ],
   "serial": [

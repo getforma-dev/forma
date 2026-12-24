@@ -26,12 +26,13 @@ test('the same tree adopts server HTML without making or writing a node, and the
     step(messages.data('/list/2/n', 'd'));
     step(messages.data('/rows/1/value', '9'));
     step(messages.components([{ id: 'late', component: 'Text', text: 'late' }]));
+    served.querySelector('button')!.click();
     step(messages.components([{ id: 'main', component: 'Column', children: ['title', 'late', 'table'] }]));
     const text = served.textContent;
     adopted.dispose();
-    return { steps, text, errors: rig.errors, subscriptions: set.processor.activeSubscriptions() };
+    return { steps, text, actions: set.actions.map(({ name }) => name), errors: rig.errors, subscriptions: set.processor.activeSubscriptions() };
   });
   expect(seen.steps.slice(0, 2)).toEqual([dom(), []]);
   expect(seen.steps.slice(2)).toMatchObject([dom({ texts: 2 }), { created: 5, removed: 0, texts: 0 }, dom({ texts: 1 }), dom({ texts: 1 }), dom({ created: 2 }), { created: 0, texts: 0 }]);
-  expect(seen).toMatchObject({ text: 'NewlateTx12y92', errors: [], subscriptions: 0 });
+  expect(seen).toMatchObject({ text: 'NewlateTx12y92', actions: ['go'], errors: [], subscriptions: 0 });
 });

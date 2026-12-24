@@ -1,14 +1,16 @@
 // What one instance draws with.
+import { untrack } from '@getforma/core';
+import { resolveAction } from '../engine/action.js';
 import { newBudget, resolveDynamic, type Read, type Scope } from '../engine/dynamic.js';
+import { reportOf } from '../engine/errors.js';
 import type { ComponentModel } from '../engine/surface.js';
-import { act } from './action.js';
 import { childOf, childrenOf } from './children.js';
 import type { Instance, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
 import type { RenderContext } from './types.js';
 
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
-export type Place = (view: View, parent: Instance, name: string, references: () => readonly Reference[]) => Node;
+export type Place = (view: View, parent: Instance, property: string, references: () => readonly Reference[]) => Node;
 
 export class Context implements RenderContext {
   readonly surfaceId: string;
@@ -40,11 +42,26 @@ export class Context implements RenderContext {
   }
 
   action(name: string): (event?: Event) => void {
-    return event => { if (!this.instance.released) act(this.view.surface, this.componentId, this.scope, name, event); };
+    const { view: { surface }, instance, model, componentId, scope } = this;
+    // Resolved and dispatched before it returns, so that whatever it opens still counts as the person's own doing.
+    return event => untrack(() => {
+      try {
+        const property = model.property(name);
+        if (instance.released || property === undefined) return;
+        const isUserActivated = event?.isTrusted === true;
+        const action = resolveAction(property, componentId, { surface, scope, read: path => surface.dataModel.get(path), isUserActivated, inAction: true, budget: newBudget() });
+        if (action !== undefined) surface.dispatch(action);
+      } catch (error) {
+        surface.report(reportOf(error, componentId));
+      }
+    });
   }
 
   domId(part = ''): string {
-    return [this.view.idPrefix, this.componentId, this.scope.path, this.instance.suffix, part].map(encodeURIComponent).join(':');
+    // The way from the root, because one component may stand in several places, for the same row too.
+    const steps = [part];
+    for (let at: Instance | undefined = this.instance; at !== undefined; at = at.parent) steps.unshift(at.property, at.componentId + at.suffix);
+    return [this.view.idPrefix, ...steps].map(encodeURIComponent).join(':');
   }
 
   private resolve(value: unknown, read: Read): unknown {

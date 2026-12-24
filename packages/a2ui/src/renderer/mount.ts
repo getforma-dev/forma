@@ -2,8 +2,7 @@
 import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
-import { act } from './action.js';
-import { createView, drawPosition, type Position } from './kernel.js';
+import { createView, drawRoot, type Position } from './kernel.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -23,8 +22,6 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
   return createRoot(end => untrack(() => {
     const view = createView(surface, idPrefix);
     const { element, content } = frame(surface.id, label);
-    const listener = (event: Event): void => press(surface, element, event);
-    element.addEventListener('click', listener);
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
       element.remove();
@@ -35,10 +32,9 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
     createEffect(() => () => {
       view.gone = true;
       element.remove();
-      element.removeEventListener('click', listener);
       forget();
     });
-    const { node, instances } = drawPosition(view, undefined, () => [{ id: surface.rootId, scope: { path: '/' }, suffix: '' }]);
+    const { node, instances } = drawRoot(view);
     content.append(node);
     if (!view.gone) host.append(element);
     return { element, instances, dispose };
@@ -108,15 +104,4 @@ function frame(surfaceId: string, label: string): { element: HTMLElement; conten
   content.style.contain = 'layout';
   element.append(name, content);
   return { element, content };
-}
-
-/** One listener for the whole surface: the element pressed says which property holds the action, and its instance says whose. */
-function press(surface: SurfaceModel, frame: HTMLElement, event: Event): void {
-  const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-a2ui-action]') : null;
-  // A surface may stand inside a component of another one, which hears the same event.
-  if (!control || control.closest('[data-a2ui-surface]') !== frame) return;
-  const { a2uiId, a2uiScope } = control.closest<HTMLElement>('[data-a2ui-id]')?.dataset ?? {};
-  if (a2uiId === undefined) return;
-  const scope = a2uiScope === undefined ? { path: '/' } : { path: a2uiScope, index: Number(a2uiScope.slice(a2uiScope.lastIndexOf('/') + 1)) };
-  act(surface, a2uiId, scope, control.dataset.a2uiAction ?? '', event);
 }

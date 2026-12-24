@@ -181,11 +181,12 @@ forma_check_stage() {
       npx playwright test --config e2e/ssr/indexed-products.config.ts --project=chromium --workers=1 --grep 'indexed products: complete public set' --output test-results/indexed-chromium
       ;;
     s32)
-      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
+      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
       npm run typecheck -w packages/ag-ui -w packages/a2ui
       npm run check:pack -w packages/ag-ui -w packages/a2ui
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
+      npm run test:browser -w packages/a2ui
       ;;
     s12-overlap)
       step "npm test workspaces: core correctness partition, then the remaining packages"
