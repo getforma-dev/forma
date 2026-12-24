@@ -96,6 +96,7 @@ All paths are under `packages/ag-ui/src/`.
 | `families/state.ts` | State snapshots and deltas | `state`, `selectState` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView` | FORMA-470 |
 | `tools.ts` | The tools the page runs | `createToolRegistry`, `ToolRegistry` | FORMA-470; FORMA-518 adds consent |
+| `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
 | `families/interrupts.ts` | Pending interrupts and the resume entries | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
