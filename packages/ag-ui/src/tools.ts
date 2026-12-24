@@ -1,6 +1,6 @@
 import { MAX_DEPTH, check, type Schema } from '../../shared/check.js';
 import { failedResult, resultOf, type ToolCallView } from './families/tools.js';
-import { AG_UI_SCHEMA, RUN_AGENT_INPUT } from './generated/schema.js';
+import { AG_UI_SCHEMA, CONTENT_PART } from './generated/schema.js';
 import type { ContentPart, Message, Tool, ToolMessage } from './generated/types.js';
 import { nestsDeeper } from './json.js';
 import { readParameters } from './parameters.js';
@@ -40,7 +40,7 @@ interface Registered {
 const areParts = (list: readonly unknown[]): list is ContentPart[] => list.length > 0
   // The request, its messages and the message are three levels.
   && !nestsDeeper(list, MAX_DEPTH - 3)
-  && check(AG_UI_SCHEMA, RUN_AGENT_INPUT, { threadId: '', runId: '', messages: [{ id: '', role: 'tool', toolCallId: '', content: list }] }).length === 0;
+  && list.every(part => check(AG_UI_SCHEMA, CONTENT_PART, part).length === 0);
 
 function contentOf(value: unknown): string | ContentPart[] {
   if (typeof value === 'string') return value;
