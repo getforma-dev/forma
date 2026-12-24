@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from './helpers/named-build';
 import { watching } from './helpers/watch';
+import { renameWithRetry } from '../src/output';
 import type { BuildConfig } from '../src/types';
 
 const roots: string[] = [];
@@ -72,7 +73,7 @@ for (const codeSplitting of [false, true]) {
     // to the child watcher before it writes the replacement contents.
     const replacePage = (source: string) => {
       const page = join(src, 'home-page.ts'), pending = `${page}.next`;
-      writeFileSync(pending, source); renameSync(pending, page);
+      writeFileSync(pending, source); renameWithRetry(pending, page);
     };
     await watching(config, async watcher => {
       await watcher.ready();
