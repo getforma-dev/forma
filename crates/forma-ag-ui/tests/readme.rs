@@ -2,26 +2,31 @@
 //! word, so a change on one side needs the same change on the other.
 #![allow(dead_code, clippy::print_stderr)]
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use axum::body::{to_bytes, Body};
 use axum::extract::{FromRef, FromRequestParts, State};
-use axum::http::{request::Parts, StatusCode};
+use axum::http::{request::Parts, Request, StatusCode};
 use axum::routing::post;
 use axum::Router;
-use forma_ag_ui::types::{Interrupt, ResumeEntryStatus, Tool};
+use forma_ag_ui::types::{Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
 use forma_ag_ui::{
     result_reads_as, rfc3339, Answer, ChannelError, ChannelSink, DefaultTrustPolicy,
     MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream,
     ThreadSink, ThreadSinkError, TrustedInput,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use tower::ServiceExt;
 
 #[derive(Clone, Default)]
-struct Database;
+struct Database(Arc<Mutex<Vec<String>>>);
 
 impl Database {
-    async fn delete_report(&self, _approval: &str, _report: &str) {}
+    async fn delete_report(&self, _approval: &str, report: &str) {
+        self.0.lock().unwrap().push(report.to_owned());
+    }
 }
 
 struct Session {
@@ -31,7 +36,9 @@ struct Session {
 impl<S: Sync> FromRequestParts<S> for Session {
     type Rejection = StatusCode;
     async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, StatusCode> {
-        Err(StatusCode::UNAUTHORIZED)
+        Ok(Self {
+            user_id: "ada".into(),
+        })
     }
 }
 
@@ -103,31 +110,29 @@ async fn reply(
     // A new id for everything this run adds to the thread.
     let id = |what: &str| format!("{}/{what}", input.run_id());
 
+    let mut settled = Vec::new();
+
     // 1. The person has decided.
     for answer in input.answers().iter().chain(input.repeated_answers()) {
-        if let Some(report) = approved(answer) {
-            database.delete_report(&answer.interrupt.id, report).await;
-        }
-    }
-    if input.answers().len() + input.repeated_answers().len() > 0 {
-        run.text(id("done"), "That is settled.").await?;
-        run.complete().await?;
-        return Ok(());
+        settled.push(match approved(answer) {
+            Some(report) => {
+                database.delete_report(&answer.interrupt.id, report).await;
+                format!("The {report} report is deleted.")
+            }
+            None => "The person did not approve it.".to_owned(),
+        });
     }
 
     // 2. The page has run its tool.
-    if let Some(result) = input.results().first() {
-        let text = match &result.error {
-            Some(_) => "Then nothing is booked.",
-            None => "Your seats are booked.",
-        };
-        run.text(id("booked"), text).await?;
-        run.complete().await?;
-        return Ok(());
+    for result in input.results() {
+        settled.push(match &result.error {
+            Some(_) => "Nothing is booked.".to_owned(),
+            None => "The seats are booked.".to_owned(),
+        });
     }
 
-    // 3. The person says something. Your model decides what follows.
-    match your_model(&input).await {
+    // 3. Your model decides what follows, from `input.history()` and what is settled.
+    match your_model(&input, &settled).await {
         Next::Say(text) => run.text(id("answer"), text).await?,
         Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {
             let call = id("book");
@@ -176,8 +181,18 @@ enum Next {
     Delete(String),
 }
 
-async fn your_model(input: &TrustedInput) -> Next {
-    Next::Say(format!("{} messages", input.history().len()))
+/// Stands in for a model. It books and deletes when the person asks for it, but
+/// not again what it hears is settled.
+async fn your_model(input: &TrustedInput, settled: &[String]) -> Next {
+    let words = match input.question().map(|question| &question.content) {
+        Some(UserMessageContent::String(text)) => text.as_str(),
+        _ => "",
+    };
+    match words {
+        "book 1" => Next::Book(1),
+        "delete spring" if settled.is_empty() => Next::Delete("spring".into()),
+        _ => Next::Say(settled.join(" ")),
+    }
 }
 
 async fn plain() -> RunStream {
@@ -193,6 +208,45 @@ async fn greet(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
     run.text("message-1", "Two changes went out today.").await?;
     run.complete().await?;
     Ok(())
+}
+
+/// What the agent of the README ends a request with.
+async fn outcome(app: &Router, run_id: &str, messages: &[&str], resume: Value) -> Value {
+    let messages = messages
+        .iter()
+        .map(|text| json!({"id": text, "role": "user", "content": text}));
+    let input = json!({
+        "threadId": "t", "runId": run_id, "messages": messages.collect::<Vec<_>>(),
+        "tools": [{"name": "book", "description": ""}], "resume": resume,
+    });
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let last = std::str::from_utf8(&body).unwrap().trim_end();
+    let last = last.rsplit("data: ").next().unwrap();
+    serde_json::from_str::<Value>(last).unwrap()["outcome"].take()
+}
+
+#[tokio::test]
+async fn the_agent_of_the_readme_acts_on_a_message_that_came_with_the_answers() {
+    let database = Database::default();
+    let app = router(database.clone());
+    outcome(&app, "r1", &["delete spring"], json!([])).await;
+    let asked = outcome(&app, "r2", &["delete spring", "book 1"], json!([])).await;
+    let id = &asked["interrupts"][0]["id"];
+    let yes = json!([{"interruptId": id, "status": "resolved", "payload": {"approved": true}}]);
+    let end = outcome(&app, "r3", &["delete spring", "book 1"], yes).await;
+    assert_eq!(*database.0.lock().unwrap(), ["spring"]);
+    assert_eq!(
+        end,
+        json!({"type": "success", "pendingToolCallIds": ["r3/book"]})
+    );
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.

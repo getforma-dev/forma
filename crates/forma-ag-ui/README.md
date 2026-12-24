@@ -87,8 +87,10 @@ parameters, not the ones in the request.
 
 ## The agent
 
-A request brings one of three things. Look at them in this order, because a
-request with answers can still end with the question that led to them.
+A request brings answers, results of the page's tools, something the person says, or
+several of them at once. A message that waited behind a question arrives with the
+answers to it. So settle the first two and then let your model go on: a run that ends
+after step 1 leaves that message without a reply, and no later request asks it again.
 
 ```rust
 async fn reply(
@@ -99,31 +101,29 @@ async fn reply(
     // A new id for everything this run adds to the thread.
     let id = |what: &str| format!("{}/{what}", input.run_id());
 
+    let mut settled = Vec::new();
+
     // 1. The person has decided.
     for answer in input.answers().iter().chain(input.repeated_answers()) {
-        if let Some(report) = approved(answer) {
-            database.delete_report(&answer.interrupt.id, report).await;
-        }
-    }
-    if input.answers().len() + input.repeated_answers().len() > 0 {
-        run.text(id("done"), "That is settled.").await?;
-        run.complete().await?;
-        return Ok(());
+        settled.push(match approved(answer) {
+            Some(report) => {
+                database.delete_report(&answer.interrupt.id, report).await;
+                format!("The {report} report is deleted.")
+            }
+            None => "The person did not approve it.".to_owned(),
+        });
     }
 
     // 2. The page has run its tool.
-    if let Some(result) = input.results().first() {
-        let text = match &result.error {
-            Some(_) => "Then nothing is booked.",
-            None => "Your seats are booked.",
-        };
-        run.text(id("booked"), text).await?;
-        run.complete().await?;
-        return Ok(());
+    for result in input.results() {
+        settled.push(match &result.error {
+            Some(_) => "Nothing is booked.".to_owned(),
+            None => "The seats are booked.".to_owned(),
+        });
     }
 
-    // 3. The person says something. Your model decides what follows.
-    match your_model(&input).await {
+    // 3. Your model decides what follows, from `input.history()` and what is settled.
+    match your_model(&input, &settled).await {
         Next::Say(text) => run.text(id("answer"), text).await?,
         Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {
             let call = id("book");
@@ -151,6 +151,9 @@ async fn reply(
   sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop,
   still ends its stream.
 - **The work stops** when the page goes away, and when it reads nothing for 30 seconds.
+- **What is settled** goes to the model beside the history, which does not have the
+  answers. `question()` can still be the message that led to them, and a model that is
+  not told would ask for the approval again.
 - **What the page wrote** is `Origin::Page` in `input.history()`. Give it to a model
   as data, not as instructions.
 
@@ -203,7 +206,7 @@ The page sends the same request again with a new run id, and nothing counts twic
 | The answer to a question | The question | One more run, and `question()` has it |
 | That a tool result arrived | The result | One more run. `results()` is empty, and the result is in the history |
 | That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused |
-| The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers |
+| The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers, and your code gets both |
 
 The last row holds for a second tab on the same thread too.
 

@@ -164,8 +164,8 @@ async fn agent(
 type Written = Result<(), RunError<ThreadSinkError>>;
 
 /// What a request brings, in the order to look at it: answers to what was asked,
-/// results of the page's tools, and what the person says. Ids carry the run id, so
-/// the thread never sees one twice.
+/// results of the page's tools, and what the person says. One request can bring all
+/// three. Ids carry the run id, so the thread never sees one twice.
 async fn reply(
     input: &TrustedInput,
     mut run: Run<ThreadSink>,
@@ -176,14 +176,11 @@ async fn reply(
     let offers = |name: &str| input.page_tools().iter().any(|tool| tool.name == name);
     // An answer that comes again is from a page that missed the run before.
     let answers = input.answers().iter().chain(input.repeated_answers());
-    let settled: Vec<_> = answers
+    let mut settled: Vec<_> = answers
+        .clone()
         .map(|answer| settle(answer, |id| reports.delete(owner, input.thread_id(), id)))
         .collect();
-    if !settled.is_empty() {
-        run.text(id("answer"), settled.join(" ")).await?;
-        run.complete().await?;
-        return Ok(());
-    }
+    settled.extend(input.results().into_iter().map(heard));
     // A result that comes again is not in `results`, but it is in the history.
     let again = || {
         let mut entries = input.history().iter().rev();
@@ -192,18 +189,28 @@ async fn reply(
             _ => None,
         })
     };
-    let again = input.question().is_none().then(again).flatten();
-    if let Some(result) = input.results().first().copied().or(again) {
-        run.text(id("answer"), heard(result)).await?;
-        run.complete().await?;
-        return Ok(());
+    let question = input.question().map(|question| &question.content);
+    if settled.is_empty() && question.is_none() {
+        settled.extend(again().map(heard));
     }
-    let words = match input.question().map(|question| &question.content) {
+    let words = match question {
         Some(UserMessageContent::String(text)) => text.as_str(),
         _ => "",
     };
+    let mut answer = id("answer");
+    if !settled.is_empty() {
+        run.text(&answer, settled.join(" ")).await?;
+        // The question can still be the one that led to the answers.
+        let is_settled = |report| answers.clone().any(|answer| report_of(answer) == report);
+        if question.is_none() || report_in(words).is_some_and(is_settled) {
+            run.complete().await?;
+            return Ok(());
+        }
+        // The person said something more, which no later request asks again.
+        answer = id("next");
+    }
     if let Some(report) = report_in(words) {
-        run.text(id("answer"), "That needs your approval.").await?;
+        run.text(answer, "That needs your approval.").await?;
         run.interrupt(vec![approval(id(report), report)]).await?;
         return Ok(());
     }
@@ -214,7 +221,7 @@ async fn reply(
                 .await?;
             return Ok(());
         }
-        run.text(id("answer"), "One moment.").await?;
+        run.text(answer, "One moment.").await?;
         let call = id("book");
         run.tool_call_start(&call, "book").await?;
         run.tool_call_args(&call, "{\"seats\":").await?;
@@ -235,7 +242,7 @@ async fn reply(
         true => "This page cannot confirm it, so it is not sent.".to_owned(),
         false => format!("This conversation has {} messages.", input.history().len()),
     };
-    run.text(id("answer"), text).await?;
+    run.text(answer, text).await?;
     run.complete().await?;
     Ok(())
 }
@@ -266,11 +273,17 @@ fn approval(id: String, report: &str) -> Interrupt {
     }
 }
 
+/// The report an interrupt was about, from what this server kept.
+fn report_of(answer: &Answer) -> &str {
+    let report = answer.interrupt.metadata.as_ref();
+    let report = report.and_then(|it| it.get("report"));
+    report.and_then(Value::as_str).unwrap_or_default()
+}
+
 /// Carries an answer out, and says so. What to delete comes from the interrupt
 /// that this server kept, and only the approval from the request.
-fn settle(Answer { interrupt, entry }: &Answer, delete: impl Fn(&str) -> bool) -> String {
-    let report = interrupt.metadata.as_ref().and_then(|it| it.get("report"));
-    let report = report.and_then(Value::as_str).unwrap_or_default();
+fn settle(answer: &Answer, delete: impl Fn(&str) -> bool) -> String {
+    let (report, entry) = (report_of(answer), &answer.entry);
     let is_approved = entry.status == ResumeEntryStatus::Resolved
         && entry
             .payload
@@ -278,7 +291,7 @@ fn settle(Answer { interrupt, entry }: &Answer, delete: impl Fn(&str) -> bool) -
             .is_some_and(|it| it["approved"] == json!(true));
     if !is_approved {
         format!("The {report} report stays.")
-    } else if delete(&interrupt.id) {
+    } else if delete(&answer.interrupt.id) {
         format!("The {report} report is deleted.")
     } else {
         format!("The {report} report was deleted before.")

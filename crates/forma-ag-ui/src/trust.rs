@@ -665,7 +665,9 @@ impl TrustedInput {
 
     /// The answers to what the thread's last run stopped to ask: all of them, in
     /// the order they were raised, or none. Look here before
-    /// [`question`](Self::question), which can still be the one that led to them.
+    /// [`question`](Self::question), and there too: a message that waited behind
+    /// the interrupts comes with the answers, and no later request asks it again.
+    /// It can also still be the message that led to the interrupts.
     ///
     /// Each comes with the interrupt as this server kept it. Take what to do from
     /// there, and only the decision from the entry. An answer is listed once. The

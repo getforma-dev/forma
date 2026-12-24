@@ -136,6 +136,24 @@ test('a client outside a browser names its content type, an origin and who it is
   }
 });
 
+test('a message that waited behind a question is acted on once the question has its answer', async () => {
+  const wire = line(server.origin, 'ben');
+  let isLost = true;
+  // The page is stopped before it hears the question.
+  const page = openPage(async (url, init) => {
+    if (!isLost) return wire.fetch(url, init);
+    isLost = false;
+    await (await wire.fetch(url, init)).text();
+    throw new TypeError('the connection was lost');
+  }, 'waited');
+  assert.notEqual((await page.run({ messages: [words('user-1', 'delete the spring report')] })).status, 'finished');
+  await converse(page, words('user-2', 'book 2'));
+  assert.deepEqual(page.booked, [{ seats: 2 }]);
+  assert.deepEqual([page.open(), page.pending()], [[], []]);
+  const heard = page.store.conversation().flatMap(({ role, content }) => role === 'assistant' && content ? [content] : []);
+  assert.deepEqual(heard, ['The spring report is deleted.', 'One moment.', 'The page said: {"seat":"12A"}']);
+});
+
 /**
  * Cuts one response after some of its events. `lost`: the server did all of its work and the page heard a part.
  * `closed`: the connection closes there, so the server stops its run too.
@@ -239,5 +257,8 @@ test('a second tab is asked too, and the one whose answer comes second hears why
   assert.match(second.store.conversation().at(-1).content, /^This conversation has \d+ messages\.$/);
 
   assert.deepEqual(await third.run(resume(third.store, third.open().map(yes)), 'third-2'), { status: 'finished' });
-  assert.equal(third.store.conversation().at(-1).content, 'The spring report was deleted before.');
+  // The answer to what this tab said comes too, although it waited behind the question.
+  const [settled, reply] = third.store.conversation().slice(-2);
+  assert.equal(settled.content, 'The spring report was deleted before.');
+  assert.match(reply.content, /^This conversation has \d+ messages\.$/);
 });

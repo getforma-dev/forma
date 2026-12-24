@@ -294,3 +294,66 @@ async fn the_guarded_route_calls_no_tool_the_page_does_not_have() {
         json!({"type": "success"})
     );
 }
+
+/// The run of the guarded route that a page with every tool asks for.
+async fn guarded(app: &Router, run_id: &str, messages: Value, resume: Value) -> Vec<Value> {
+    let tools = json!([{"name": "book", "description": "Books seats"}]);
+    let input = json!({
+        "threadId": "t", "runId": run_id, "messages": messages, "tools": tools, "resume": resume,
+    });
+    events(post_agent(app, "demo-ada", input).await).await
+}
+
+fn said(events: &[Value]) -> Vec<&str> {
+    let deltas = events
+        .iter()
+        .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT");
+    deltas
+        .map(|event| event["delta"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_guarded_route_acts_on_a_message_that_waited_behind_the_question() {
+    let app = server::app();
+    let words = |id: &str, text: &str| json!({"id": id, "role": "user", "content": text});
+    let [delete, book] = [
+        words("m1", "delete the spring report"),
+        words("m2", "book 1"),
+    ];
+    guarded(&app, "r1", json!([delete]), json!([])).await;
+    // The page did not hear the question, so it is asked again.
+    let asked = guarded(&app, "r2", json!([delete, book]), json!([])).await;
+    let id = &asked.last().unwrap()["outcome"]["interrupts"][0]["id"];
+    let yes = json!([{"interruptId": id, "status": "resolved", "payload": {"approved": true}}]);
+    // And once more, as after a run that the page heard nothing of.
+    for (run, settled) in [("r3", "is deleted."), ("r4", "was deleted before.")] {
+        let events = guarded(&app, run, json!([delete, book]), yes.clone()).await;
+        let settled = format!("The spring report {settled}");
+        assert_eq!(said(&events), [settled.as_str(), "One moment."]);
+        let pending = &events.last().unwrap()["outcome"]["pendingToolCallIds"];
+        assert_eq!(*pending, json!([format!("{run}/book")]));
+    }
+    // The result of a tool does not hide a message either.
+    let result = json!({"id": "m3", "role": "tool", "toolCallId": "r4/book", "content": "{\"seat\":\"12A\"}"});
+    let messages = json!([result, words("m4", "How long is this?")]);
+    let events = guarded(&app, "r5", messages, json!([])).await;
+    let [result, answer] = said(&events)[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(result, "The page said: {\"seat\":\"12A\"}");
+    assert!(answer.starts_with("This conversation has "), "{answer}");
+}
+
+#[tokio::test]
+async fn the_guarded_route_does_not_ask_again_for_what_was_just_answered() {
+    let app = server::app();
+    let delete = json!([{"id": "m1", "role": "user", "content": "delete the spring report"}]);
+    let asked = guarded(&app, "r1", delete.clone(), json!([])).await;
+    let id = &asked.last().unwrap()["outcome"]["interrupts"][0]["id"];
+    // The page has only the question of the run, so its request ends with the message that led to it.
+    let yes = json!([{"interruptId": id, "status": "resolved", "payload": {"approved": true}}]);
+    let events = guarded(&app, "r2", delete, yes).await;
+    assert_eq!(said(&events), ["The spring report is deleted."]);
+    assert_eq!(events.last().unwrap()["outcome"]["type"], "success");
+}
