@@ -67,9 +67,9 @@ impl ServedCatalogs {
     ///
     /// # Errors
     ///
-    /// `CATALOG_NOT_FOUND` when the two have no catalog in common, `CATALOG_ERROR` when
-    /// `inlineCatalogs` is no list, and `VALIDATION_FAILED` when the rest is not what the standard
-    /// asks for.
+    /// `CATALOG_NOT_FOUND` when the two have no catalog in common, `VALIDATION_FAILED` when the
+    /// capabilities have no entry for this protocol version, and `CATALOG_ERROR` when they or the
+    /// entry have another form than the standard's. Upstream's suites draw the line there.
     pub fn agree(
         &self,
         capabilities: Option<&Value>,
@@ -124,40 +124,43 @@ fn quoted(ids: &[&str]) -> String {
 
 /// The ids in `supportedCatalogIds`.
 fn supported(capabilities: &Value) -> Result<Vec<&str>, CapabilitiesError> {
-    let invalid = |path: String, message: &str| CapabilitiesError {
-        code: ErrorCode::ValidationFailed,
+    let malformed = |path: String, message: &str| CapabilitiesError {
+        code: ErrorCode::CatalogError,
         path,
         message: message.to_owned(),
     };
-    let own = capabilities
+    let versions = capabilities
+        .as_object()
+        .ok_or_else(|| malformed(String::new(), "the capabilities are no object"))?;
+    let entry = format!("/{PROTOCOL_VERSION}");
+    let own = versions
         .get(PROTOCOL_VERSION)
-        .and_then(Value::as_object)
-        .ok_or_else(|| {
-            invalid(
-                format!("/{PROTOCOL_VERSION}"),
-                "is missing or no object: the capabilities are given for each protocol version",
-            )
-        })?;
+        .ok_or_else(|| CapabilitiesError {
+            code: ErrorCode::ValidationFailed,
+            path: entry.clone(),
+            message: "is missing: the capabilities are given for each protocol version".to_owned(),
+        })?
+        .as_object()
+        .ok_or_else(|| malformed(entry.clone(), "is no object"))?;
     if own
         .get("inlineCatalogs")
         .is_some_and(|inline| !inline.is_array())
     {
-        return Err(CapabilitiesError {
-            code: ErrorCode::CatalogError,
-            path: format!("/{PROTOCOL_VERSION}/inlineCatalogs"),
-            message: "is not a list".to_owned(),
-        });
+        return Err(malformed(
+            format!("{entry}/inlineCatalogs"),
+            "is not a list",
+        ));
     }
-    let path = format!("/{PROTOCOL_VERSION}/supportedCatalogIds");
+    let path = format!("{entry}/supportedCatalogIds");
     let ids = own
         .get("supportedCatalogIds")
         .and_then(Value::as_array)
-        .ok_or_else(|| invalid(path.clone(), "is missing or no list"))?;
+        .ok_or_else(|| malformed(path.clone(), "is missing or no list"))?;
     ids.iter()
         .enumerate()
         .map(|(index, id)| {
             id.as_str()
-                .ok_or_else(|| invalid(format!("{path}/{index}"), "is not a text"))
+                .ok_or_else(|| malformed(format!("{path}/{index}"), "is not a text"))
         })
         .collect()
 }
@@ -168,7 +171,7 @@ fn supported(capabilities: &Value) -> Result<Vec<&str>, CapabilitiesError> {
 pub struct CapabilitiesError {
     /// The standard's code.
     pub code: ErrorCode,
-    /// A JSON Pointer into the capabilities.
+    /// A JSON Pointer into the capabilities, empty for the whole.
     pub path: String,
     /// What is wrong there.
     pub message: String,
@@ -176,6 +179,9 @@ pub struct CapabilitiesError {
 
 impl fmt::Display for CapabilitiesError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            return formatter.write_str(&self.message);
+        }
         write!(formatter, "{} {}", self.path, self.message)
     }
 }

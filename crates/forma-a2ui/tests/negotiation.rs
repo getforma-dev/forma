@@ -134,9 +134,9 @@ fn malformed_capabilities_are_refused_where_they_are_wrong() {
     let of = |own: Value| json!({ "1.0": own });
     let list = "/1.0/supportedCatalogIds";
     let cases = [
-        (Value::Null, "/1.0"),
-        (json!([]), "/1.0"),
-        (json!({ "0.9": { "supportedCatalogIds": [id(1)] } }), "/1.0"),
+        (json!("not-an-object"), ""),
+        (json!([]), ""),
+        (Value::Null, ""),
         (of(json!([id(1)])), "/1.0"),
         (of(json!({})), list),
         (of(json!({ "supportedCatalogIds": id(1) })), list),
@@ -149,7 +149,19 @@ fn malformed_capabilities_are_refused_where_they_are_wrong() {
         let error = refusal(&server, &capabilities);
         assert_eq!(
             (&error.code, error.path.as_str()),
-            (&ErrorCode::ValidationFailed, path),
+            (&ErrorCode::CatalogError, path),
+            "{capabilities}"
+        );
+    }
+    // Well formed, and nothing in it for this version of the protocol.
+    for capabilities in [
+        json!({}),
+        json!({ "0.9": { "supportedCatalogIds": [id(1)] } }),
+    ] {
+        let error = refusal(&server, &capabilities);
+        assert_eq!(
+            (&error.code, error.path.as_str()),
+            (&ErrorCode::ValidationFailed, "/1.0"),
             "{capabilities}"
         );
     }
