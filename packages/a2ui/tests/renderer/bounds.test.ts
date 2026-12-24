@@ -1,0 +1,86 @@
+// The counts of one drawing of a surface, apart from any page: SECURITY.md section 6.
+import { describe, expect, it } from 'vitest';
+import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../../src/engine/limits.js';
+import { Bounds, Full, noHolds, type Counted } from '../../src/renderer/bounds.js';
+
+const CAPS: [Counted, number][] = [['nodes', MAX_NODES], ['characters', MAX_TEXT], ['rows', MAX_ROWS], ['subscriptions', MAX_SUBSCRIPTIONS]];
+/** Counts that run a try at once, as a view does that is not drawing. */
+const bounds = (): Bounds => new Bounds('s', write => write());
+const turn = (): Promise<void> => new Promise(resolve => setTimeout(resolve));
+
+describe('what one drawing of a surface holds', () => {
+  it.each(CAPS)('of %s is at most %i, and one more is refused and counted nowhere', (what, most) => {
+    const [counts, one, other] = [bounds(), noHolds(), noHolds()];
+    counts.take(what, most - 1, one);
+    counts.take(what, 1, other);
+    expect([counts.room(what), one[what], other[what]]).toEqual([0, most - 1, 1]);
+    const refused = (() => { try { counts.take(what, 1, other); } catch (error) { return error; } })();
+    expect(refused).toBeInstanceOf(Full);
+    expect([(refused as Full).code, (refused as Full).message]).toEqual(['RECURSION_LIMIT_EXCEEDED', expect.stringContaining(`Surface "s" `)]);
+    expect((refused as Full).message).toContain(String(most));
+    expect([counts.holds[what], other[what]]).toEqual([most, 1]);
+    // What one holder gives back is there for another.
+    counts.take(what, -1, other);
+    counts.take(what, 1, one);
+    expect([counts.room(what), one[what], other[what]]).toEqual([0, most, 0]);
+  });
+
+  it('gives back what a holder has while it follows the data, and keeps its place', () => {
+    const [counts, holder] = [bounds(), noHolds()];
+    for (const [what] of CAPS) counts.take(what, 3, holder);
+    counts.release(holder);
+    expect([holder, counts.holds]).toEqual([{ nodes: 3, characters: 0, rows: 0, subscriptions: 0 }, { nodes: 3, characters: 0, rows: 0, subscriptions: 0 }]);
+  });
+});
+
+describe('what was left out', () => {
+  it('is tried once when something has left, after the drawing, and not again until something else leaves', async () => {
+    const counts = bounds();
+    const tried: string[] = [];
+    counts.wait(() => tried.push('a'));
+    counts.wait(() => tried.push('b'));
+    await turn();
+    // Nothing has left.
+    expect(tried).toEqual([]);
+    counts.freed();
+    counts.freed();
+    expect(tried).toEqual([]);
+    await turn();
+    expect(tried).toEqual(['a', 'b']);
+    counts.freed();
+    await turn();
+    expect(tried).toEqual(['a', 'b']);
+  });
+
+  it('asks for no other try by what a try gives back, and is not tried once it is settled', async () => {
+    const counts = bounds();
+    let tries = 0;
+    const again = (): void => {
+      tries += 1;
+      // It did not fit again, and gave back what it had taken.
+      counts.wait(again);
+      counts.freed();
+    };
+    const gone = (): void => { tries += 100; };
+    counts.wait(again);
+    counts.wait(gone);
+    counts.settled(gone);
+    counts.freed();
+    await turn();
+    await turn();
+    expect(tries).toBe(1);
+    counts.freed();
+    await turn();
+    expect(tries).toBe(2);
+  });
+
+  it('is tried inside the one queue of the view, so that a list is written once for all its rows', async () => {
+    const order: string[] = [];
+    const counts = new Bounds('s', write => { order.push('queue opens'); write(); order.push('queue ends'); });
+    counts.wait(() => order.push('row 1'));
+    counts.wait(() => order.push('row 2'));
+    counts.freed();
+    await turn();
+    expect(order).toEqual(['queue opens', 'row 1', 'row 2', 'queue ends']);
+  });
+});

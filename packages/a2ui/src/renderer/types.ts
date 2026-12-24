@@ -16,8 +16,12 @@ export interface ComponentImplementation {
   render(context: RenderContext): unknown;
 }
 
-/** Hears the length of each text that will be drawn. It throws when the surface draws too much text already. */
-export type Count = (characters: number) => void;
+/**
+ * Hears what a value costs that will be drawn: the length of each text, how many `values` were looked at to make it if
+ * that is more than the one, and how many `rows` a list of the component's own will draw. It throws when the surface
+ * holds too much already, or when this drawing has looked at all that it may. Call it before the work is done.
+ */
+export type Count = (characters: number, values?: number, rows?: number) => void;
 
 /** A setting that a person may change, where the agent bound it to the data. */
 export interface WritableBinding<T> {
@@ -54,7 +58,8 @@ export interface RenderContext {
    * getter, and its text counts and its data subscriptions stay for as long as the instance does.
    *
    * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
-   * one of the same large object, and only the surface as a whole can tell that it is too much.
+   * one of the same large object, and only the surface as a whole can tell that it is too much. One that reads a list
+   * says how long it is, and how many rows it will draw of it.
    */
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
@@ -108,7 +113,15 @@ export interface RenderContext {
    * goes into an attribute only through here.
    */
   media(address: unknown): string | undefined;
-  /** An id for an element of this instance. No other instance on the page gets the same one. */
+  /**
+   * The text of any value: nothing for null, compact JSON for an object or a list. Use it in an `as` that shows data of
+   * any type: the text of an object in the data is made once for all the components that show it, until the data changes.
+   */
+  text(value: unknown): string;
+  /**
+   * An id for an element of this instance. No other instance on the page gets the same one. It holds the id of every
+   * component around the instance, so its length counts as text of the surface. Throws when there is no room for it.
+   */
   domId(part?: string): string;
   /**
    * Tracked: true while the page takes over HTML from the server, which holds nothing that only a browser can know. Draw

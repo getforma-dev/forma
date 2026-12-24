@@ -1,6 +1,5 @@
 // The Text of the Basic Catalog with its Markdown drawn, for a page that names it in `createBasicCatalog`.
 import { createEffect, h } from '@getforma/core';
-import { toText } from '../engine/coerce.js';
 import type { ComponentImplementation } from '../renderer/types.js';
 import { readMarkdown, type MarkdownElement } from './markdown.js';
 
@@ -17,7 +16,7 @@ export const richText: ComponentImplementation = {
   render(context) {
     const variant = context.prop('variant');
     const read = context.prop('text', (value, count) => {
-      const text = toText(value);
+      const text = context.text(value);
       count(text.length);
       return { text, nodes: text.length > MAX_READ ? [text] : readMarkdown(text, () => count(ELEMENT)) };
     });

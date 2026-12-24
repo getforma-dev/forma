@@ -2,10 +2,10 @@
 import type { FunctionCall } from '../generated/types.js';
 import { isBinding } from './check.js';
 import { A2uiError } from './errors.js';
-import { callFunction } from './functions.js';
+import { callFunction, spend } from './functions.js';
 import { isObject, type Json } from './json.js';
-import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from './limits.js';
-import { resolvePath } from './pointer.js';
+import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS, MAX_VALUES } from './limits.js';
+import { readable, resolvePath } from './pointer.js';
 import type { SurfaceModel } from './surface.js';
 
 /** Where a value is resolved. Read it each time and never copy it out: a row that moves changes it in place. */
@@ -31,6 +31,8 @@ export interface Budget {
   output: number;
   /** Characters of the texts that functions work on. The bindings of one value, and the rules of one component, share it. */
   input: number;
+  /** Values to look at, shared like `input`: 1 for each that is resolved, brought to a type or judged as a rule, and 10 for a step of work on a pattern. */
+  values: number;
 }
 
 /** One resolution: every binding and every call in the value shares it. */
@@ -57,17 +59,21 @@ export interface Evaluation {
   readonly made?: (characters: number) => void;
 }
 
-/** A full budget, or one for a part of an evaluation that shares its `input` with the others. */
-export const newBudget = (input = MAX_EXPRESSION_INPUT): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input });
+/** A full budget, or one for a part of an evaluation that shares its `input` and its `values` with the others. */
+export const newBudget = (input = MAX_EXPRESSION_INPUT, values = MAX_VALUES): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input, values });
 
-/** Runs one part of an evaluation with a budget of its own. Only the input is the evaluation's, because reading a long text again and again is what takes time. */
+/**
+ * Runs one part of an evaluation with a budget of its own. Only the input and the values are the evaluation's: reading
+ * a long text again and again takes time, and so does a part that is one of very many.
+ */
 export function withOwnBudget<T>(evaluation: Evaluation, run: (part: Evaluation) => T): T {
-  const budget = newBudget(evaluation.budget.input);
+  const budget = newBudget(evaluation.budget.input, evaluation.budget.values);
   try {
     // What fails inside throws up to here.
     return run({ ...evaluation, failed: undefined, budget });
   } finally {
     evaluation.budget.input = budget.input;
+    evaluation.budget.values = budget.values;
   }
 }
 
@@ -80,10 +86,16 @@ export function withOwnBudget<T>(evaluation: Evaluation, run: (part: Evaluation)
  * Throws A2uiError, unless the evaluation has `failed`.
  */
 export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown {
-  if (Array.isArray(value)) return value.map(item => resolveDynamic(item, evaluation));
+  // Counted before they are looked at. A literal list in a template is read again for every row.
+  if (Array.isArray(value)) {
+    spend(evaluation.budget, 'values', value.length);
+    return value.map(item => resolveDynamic(item, evaluation));
+  }
   if (!isObject(value)) return value;
   if (isBinding(value)) return resolveBinding(value, evaluation);
-  return Object.fromEntries(Object.entries(value).map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
+  const members = Object.entries(value);
+  spend(evaluation.budget, 'values', members.length);
+  return Object.fromEntries(members.map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
 }
 
 function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation): unknown {
@@ -100,10 +112,12 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     if (typeof result === 'string' && !Object.hasOwn(value, '@path')) evaluation.made?.(result.length);
     return result;
   }
+  spend(evaluation.budget, 'values', 1);
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];
     if (typeof path !== 'string') throw new A2uiError('EXPRESSION_ERROR', 'The @path of a data binding must be a string.');
-    return evaluation.read(resolvePath(path, evaluation.scope.path));
+    // Each row of a template would write the whole path anew, as long as it is.
+    return evaluation.read(resolvePath(readable(path), evaluation.scope.path));
   }
   if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
   return callFunction(value as unknown as FunctionCall, evaluation);

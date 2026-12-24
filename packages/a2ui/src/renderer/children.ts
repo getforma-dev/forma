@@ -2,12 +2,13 @@
 import { createComputed } from '@getforma/core';
 import { readAt } from '../engine/data-model.js';
 import type { Scope } from '../engine/dynamic.js';
+import { spend } from '../engine/functions.js';
 import { isObject, type Json } from '../engine/json.js';
-import { MAX_NODES } from '../engine/limits.js';
+import { MAX_NODES, MAX_PATH } from '../engine/limits.js';
 import { formaExtension } from '../engine/metadata.js';
-import { dataPath, resolvePath } from '../engine/pointer.js';
+import { dataPath, isLong, readable, resolvePath } from '../engine/pointer.js';
 import type { Metadata } from '../generated/types.js';
-import type { Held, Reference, View } from './kernel.js';
+import type { Held, Reference, References, View } from './kernel.js';
 import { tracked } from './tracked.js';
 
 /** One component for each row of the list at `path`. */
@@ -30,26 +31,34 @@ const nameOf = (scope: Scope): string | undefined => (scope as Partial<MovingSco
 const MAX_KEY = 200;
 
 /** `now` is what names the child, or the children, as the component was sent. */
-export function childOf({ scope }: Held, now: () => unknown): () => Reference[] {
+export function childOf({ scope }: Held, now: () => unknown): References {
   return () => {
     const id = now();
     return typeof id === 'string' ? [{ id, scope, suffix: '' }] : [];
   };
 }
 
-export function childrenOf(view: View, instance: Held, now: () => unknown): () => Reference[] {
+export function childrenOf(view: View, instance: Held, now: () => unknown): References {
   const { scope } = instance;
   // A change inside a row does not change which rows there are.
   const list = tracked<readonly unknown[] | Template>(view, instance, read => {
     const value = now();
     if (Array.isArray(value)) return value;
     if (!isObject(value) || typeof value.componentId !== 'string' || typeof value.path !== 'string') return [];
-    const path = resolvePath(value.path, scope.path);
+    const path = readable(resolvePath(readable(value.path), scope.path));
     const data = read(path);
     const all = Array.isArray(data) ? data : [];
     const [rows, field, around] = [Math.min(all.length, MAX_NODES), keyField(view, instance), nameOf(scope)];
-    const places = field === undefined && around === undefined ? undefined : placesOf(all.slice(0, rows), field, resolvePath(value.path, around ?? scope.path));
-    return { componentId: value.componentId, path, rows, ...(places && { places }) };
+    // No row is at a place with a long path, so every binding in a row starts from a short one. The last row has the longest.
+    if (rows > 0) readable(below(path, rows - 1));
+    if (field === undefined && around === undefined) return { componentId: value.componentId, path, rows };
+    // A name goes on from the name of the row around it. One that got too long is given up for the place in the data,
+    // which is never long: every DOM id below repeats it.
+    const base = resolvePath(value.path, around ?? scope.path);
+    if (isLong(base)) return { componentId: value.componentId, path, rows };
+    // Each row is looked at, in every list that reads this one.
+    spend(view.budget, 'values', rows);
+    return { componentId: value.componentId, path, rows, places: placesOf(all.slice(0, rows), field, base) };
   }, sameList);
 
   const moving = new Map<string, MovingScope>();
@@ -65,14 +74,14 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): () =
     return { name, get path() { return at().path; }, get index() { return at().index as number; } };
   };
 
-  return () => {
+  return most => {
     const value = list() ?? [];
     if ('componentId' in value) {
       const { componentId: id, path, rows, places } = value;
       // The row's place in the data is in its key, so a template that points at another list makes other rows.
-      if (places === undefined) return Array.from({ length: rows }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
+      if (places === undefined) return Array.from({ length: Math.min(rows, most) }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
       for (const name of moving.keys()) if (!places.has(name)) moving.delete(name);
-      return Array.from(places.keys(), name => {
+      return [...places.keys()].slice(0, most).map(name => {
         const scope = moving.get(name) ?? scopeOf(name);
         moving.set(name, scope);
         return { id, scope, suffix: `:${name}` };
@@ -84,7 +93,7 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): () =
       const earlier = seen.get(id) ?? 0;
       seen.set(id, earlier + 1);
       return [{ id, scope, suffix: earlier > 0 ? `#${earlier}` : '' }];
-    });
+    }).slice(0, most);
   };
 }
 
@@ -114,7 +123,7 @@ function placesOf(rows: readonly (Json | undefined)[], field: readonly string[] 
   const keys = Array.from(rows, row => (field === undefined ? undefined : keyText(readAt(row, field))));
   const [seen, repeated] = [new Set<string | undefined>(), new Set<string | undefined>()];
   for (const key of keys) (seen.has(key) ? repeated : seen).add(key);
-  return new Map(keys.map((key, index) => [below(base, key === undefined || repeated.has(key) ? index : key), index]));
+  return new Map(keys.map((key, index) => [below(base, key === undefined || repeated.has(key) || base.length + key.length >= MAX_PATH ? index : key), index]));
 }
 
 /** A key as a part of a path that no number and no field can be. */

@@ -2,6 +2,8 @@
 import { createComputed, createEffect, createSignal, runWithOwner } from '@getforma/core';
 import type { Subscription } from '../engine/data-model.js';
 import type { Read } from '../engine/dynamic.js';
+import { A2uiError } from '../engine/errors.js';
+import { readable } from '../engine/pointer.js';
 import type { Held, View } from './kernel.js';
 
 /** Only a value that cannot change in place can say that nothing changed: data is written in place. */
@@ -19,24 +21,34 @@ export function isOwn({ surface }: View, { componentId, type, catalog }: Held): 
 /**
  * A getter for what `compute` makes of the instance's component and the data. It computes again when a property or a
  * path that it read last time changes, and wakes its readers unless the result is the `same`. What `compute` throws is
- * reported, and the value is then undefined.
+ * reported, and the value is then undefined. When that was a limit of the surface, it computes again once something else
+ * has left the surface.
  *
  * It holds its data subscriptions itself: a cleanup inside a computed would go to whatever reads it (FORMA-560).
  */
 export function tracked<T>(view: View, instance: Held, compute: (read: Read) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
+  const { bounds } = view;
   let held: Map<string, Subscription> | undefined;
   let version: ReturnType<typeof createSignal<number>> | undefined;
+  const again = (): void => version?.[1](count => count + 1);
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
     if (instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
+    bounds.settled(again);
     let reading: Map<string, Subscription> | undefined;
     const read: Read = path => {
+      // Not kept: each row has a text of its own for it.
+      readable(path);
       version ??= createSignal(0);
       const [track, changed] = version;
       track();
       let subscription = reading?.get(path);
       if (subscription === undefined) {
-        subscription = held?.get(path) ?? view.surface.dataModel.subscribe(path, () => changed(count => count + 1));
+        subscription = held?.get(path);
+        if (subscription === undefined) {
+          bounds.take('subscriptions', 1, instance.holds);
+          subscription = view.surface.dataModel.subscribe(path, () => changed(count => count + 1));
+        }
         (reading ??= new Map()).set(path, subscription);
       }
       return subscription.value;
@@ -45,13 +57,26 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read) => 
     try {
       value = compute(read);
     } catch (error) {
+      if (error instanceof A2uiError && error.code === 'RECURSION_LIMIT_EXCEEDED') {
+        // Read here, so that this run is one that the signal wakes.
+        (version ??= createSignal(0))[0]();
+        bounds.wait(again);
+      }
       view.report(error, instance);
     }
-    held?.forEach((subscription, path) => { if (!reading?.has(path)) subscription.unsubscribe(); });
+    const had = instance.holds.subscriptions;
+    held?.forEach((subscription, path) => {
+      if (reading?.has(path)) return;
+      subscription.unsubscribe();
+      bounds.take('subscriptions', -1, instance.holds);
+    });
+    if (instance.holds.subscriptions < had) bounds.freed();
     held = reading;
     return before !== undefined && same(before.value, value) ? before : { value };
   });
   instance.releases.push(() => {
+    // The instance has left, and gave back what it held.
+    bounds.settled(again);
     held?.forEach(subscription => subscription.unsubscribe());
     // A signal holds on to a computed until its last reader ends, and one that was read outside a binding never had a
     // reader. So it gets one, which ends at once.

@@ -83,7 +83,11 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
         hasTaken ||= holdsBinding(part);
         return value;
       },
-      spend: (what, amount) => spend(budget, what, amount),
+      spend(what, amount) {
+        spend(budget, what, amount);
+        // A step is some ten microseconds of work on a pattern: ten of the values that a drawing may look at.
+        if (what === 'steps') spend(budget, 'values', amount * 10);
+      },
       once<T>(key: string, make: () => T): T {
         // A key is the function's own: another function may use the same one, or build one from an agent's text.
         const place = `${catalog.id} ${call['@call']} ${key}`;
@@ -113,10 +117,14 @@ export interface CheckResults {
 
 /**
  * Runs the check rules of a component. A rule whose condition cannot be resolved has failed, and its failure goes to
- * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input, which all of them share.
+ * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input and the values, which
+ * all of them share. Throws RECURSION_LIMIT_EXCEEDED when there are more rules than the evaluation may still look at.
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
-  const validationResults = (Array.isArray(rules) ? rules : []).flatMap((rule: unknown) => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
+  const all: readonly unknown[] = Array.isArray(rules) ? rules : [];
+  // Every row of a template judges every rule again.
+  spend(evaluation.budget, 'values', all.length);
+  const validationResults = all.flatMap(rule => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
   const errors = validationResults.filter(({ severity }) => severity === 'error');
   return { isValid: errors.length === 0, validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };
 }
