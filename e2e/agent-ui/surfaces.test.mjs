@@ -2,91 +2,17 @@
 // forma-a2ui in the example server. What is on the page has to be what a fresh page would be given, after every run,
 // after a lost connection, and when one of the two is of another version than the other.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { createSurfaceBridge } from '../../packages/a2ui/dist/ag-ui.js';
-import { MessageProcessor, newBudget, resolveAction } from '../../packages/a2ui/dist/engine.js';
-import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
-import { activities, createAgUiClient, selectActivities, selectMessages, selectState, snapshots, state, text } from '../../packages/ag-ui/dist/index.js';
+import { selectActivities, selectMessages, selectState } from '../../packages/ag-ui/dist/index.js';
+import { catalog, fresh, openPage as openListPage, shown } from './page.mjs';
 import { SURFACES, startServer } from './server.mjs';
-import { LIMIT_MS, assertValid, eventsIn, isEvent, isRequest } from './support.mjs';
-
-const document = JSON.parse(readFileSync(new URL('../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json', import.meta.url), 'utf8'));
-const catalog = catalogFromDocument(document);
+import { assertValid, eventsIn, isEvent, isRequest } from './support.mjs';
 
 let server;
 before(async () => { server = await startServer(SURFACES); });
 after(() => server?.stop());
 
-/** What a page shows. */
-const shown = surface => ({
-  components: Object.fromEntries(surface.componentIds().sort().map(id => [id, surface.component(id).definition()])),
-  data: structuredClone(surface.dataModel.get('/')),
-});
-
-/** A page that gets these messages and never had any others. */
-function fresh(messages) {
-  const processor = new MessageProcessor({ catalogs: [catalog] });
-  processor.onReport(report => assert.fail(report.message));
-  processor.processMessages(messages);
-  return shown(processor.surface('shopping'));
-}
-
-/** What a browser adds by itself: where the page is from, and its cookies. */
-const browserHeaders = (origin, visitor) => ({ Origin: origin, Cookie: `visitor=${visitor}` });
-
-let threads = 0;
-/** An id counts once on a thread, and two pages may share one. */
-let runIds = 0;
-/**
- * A page of the list. `change` may rewrite a request on its way, as if the page were of another version, and `hear`
- * the response.
- */
-function openPage({ change = request => request, hear = response => response, catalogs = [catalog], origin = () => server.origin, threadId = `list-${++threads}` } = {}) {
-  const processor = new MessageProcessor({ catalogs });
-  const reports = [];
-  processor.onReport(report => reports.push(report));
-  const bridge = createSurfaceBridge(processor);
-  const runs = [];
-  const fetch = async (_url, init) => {
-    const request = change(JSON.parse(init.body));
-    const run = { request, chunks: [] };
-    runs.push(run);
-    const response = await globalThis.fetch(`${origin()}/agent`, {
-      ...init, mode: 'cors', body: JSON.stringify(request), headers: { ...init.headers, ...browserHeaders(origin(), threadId) }, signal: AbortSignal.any([init.signal, AbortSignal.timeout(LIMIT_MS)]),
-    });
-    if (!response.ok) return response;
-    return hear(new Response(response.body.pipeThrough(new TransformStream({ transform(chunk, out) { run.chunks.push(chunk); out.enqueue(chunk); } })), response));
-  };
-  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()], fetch });
-  const { store } = client;
-  /** One run, as an application makes it. */
-  const run = async (asks = {}, members = {}) => {
-    const result = await client.run({ threadId, runId: `run-${++runIds}`, messages: store.conversation(), ...await bridge.input(asks), ...members }, bridge.hooks(store));
-    bridge.settled(result);
-    return result;
-  };
-  const surface = () => processor.surface('shopping');
-  const pressed = [];
-  processor.onAction(action => pressed.push(action));
-  return {
-    threadId, processor, bridge, store, runs, reports, run, surface,
-    say: words => run({}, { messages: [...store.conversation(), { id: `said-${runs.length}`, role: 'user', content: words }] }),
-    type: words => surface().dataModel.set('/draft', words),
-    /** What a press of the button sends. */
-    action() {
-      const live = surface();
-      live.dispatch(resolveAction(live.component('add').property('action'), 'add', { surface: live, scope: { path: '/' }, read: path => live.dataModel.get(path), isUserActivated: true, inAction: true, budget: newBudget() }));
-      return pressed.pop();
-    },
-    press() { return run({ action: this.action() }); },
-    events: () => eventsIn(runs.at(-1).chunks),
-    /** How the surface came in the last run. */
-    carried: () => eventsIn(runs.at(-1).chunks).filter(({ type }) => type.startsWith('ACTIVITY')).map(({ type }) => type),
-    rows: () => surface().dataModel.get('/items').map(({ name }) => name),
-    items: () => selectState(store)?.items ?? [],
-  };
-}
+const openPage = options => openListPage({ server, ...options });
 
 const PAINT = ['ACTIVITY_SNAPSHOT'];
 const CHANGE = ['ACTIVITY_DELTA'];

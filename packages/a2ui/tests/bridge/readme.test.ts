@@ -37,28 +37,81 @@ it('the page of the README compiles against the two packages', () => {
   expect(errorsOf(CODE.replace('bridge.settled(result);', 'bridge.settle(result);')).join()).toMatch(/'settle' does not exist/);
 }, 60_000);
 
-afterEach(() => vi.unstubAllGlobals());
+const next = readFileSync(at('../../README.md'), 'utf8').split('## When the page is loaded again')[1]!.split('\n## ')[0]!;
+const lines = [...next.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
+const FIRST = 'await run(); // the first paint\n';
+
+it('the lines for a reload and for the history compile in that page', () => {
+  expect(lines).toHaveLength(2);
+  const page = CODE.replace(FIRST, lines.join('')).replace('import { activities,', 'import { selectState, activities,');
+  expect(page).toContain('replay: true');
+  expect(errorsOf(page)).toEqual([]);
+}, 60_000);
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+interface Page {
+  run(asks?: bridging.BridgeRequest, more?: Partial<agUi.RunRequest>): Promise<agUi.RunResult | undefined>;
+  processor: a2ui.MessageProcessor;
+  bridge: bridging.SurfaceBridge;
+}
+
+/** The page, run as it stands in the README. */
+function open(code: string): Promise<Page> {
+  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
+  document.body.innerHTML = '<main></main>';
+  const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
+  const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
+  const start = new Function(...used, `return (async () => { ${outputText}; return { run, processor, bridge }; })();`) as (...values: unknown[]) => Promise<Page>;
+  return start(...used.map(name => names[name]));
+}
+
+const answer = ({ threadId, runId }: agUi.RunAgentInput, events: readonly Fields[]): Response => new Response(
+  [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
+  { headers: { 'Content-Type': 'text/event-stream' } },
+);
+const painted = (n: number): Fields => snapshot([create('s', { sendDataModel: true }), components([label('root', { '@path': '/n' })]), data('/', { n })]);
+
+it.each([
+  ['a run of five minutes in another tab', 300_000, 0],
+  ['another tab that has used up the requests of the minute', 0, 60],
+])('a page of the README that is opened during %s waits for it, and leaves requests for the others', async (_name, busyFor, before) => {
+  vi.useFakeTimers();
+  const begun = Date.now();
+  // The server's own rules: 60 requests in any minute, of which each one counts that is not refused for this, and one run at a time.
+  const counted: number[] = Array.from({ length: before }, () => begun);
+  const recent = (): number => counted.filter(at => Date.now() - at < 60_000).length;
+  const asked: Fields[] = [];
+  let most = 0;
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const input = JSON.parse(String(init.body)) as agUi.RunAgentInput;
+    const refuse = (status: number, code: string): Response => new Response(JSON.stringify({ error: 'No.', code }), { status, headers: { 'Content-Type': 'application/json' } });
+    if (recent() >= 60) return refuse(429, 'TOO_MANY_REQUESTS');
+    counted.push(Date.now());
+    if (before === 0) most = Math.max(most, recent());
+    if (Date.now() - begun < busyFor) return refuse(409, 'THREAD_BUSY');
+    asked.push((input.forwardedProps as Fields).forma as Fields);
+    return answer(input, [painted(1)]);
+  });
+  const opening = open(CODE.replace(FIRST, lines[0]!));
+  await vi.advanceTimersByTimeAsync(Math.max(busyFor, 60_000) + 6_000);
+  const { processor, bridge } = await opening;
+  expect(asked).toEqual([expect.objectContaining({ replay: { version: 1 } })]);
+  expect([processor.surface('s')?.dataModel.get('/'), bridge.trusted()]).toEqual([{ n: 1 }, true]);
+  expect(most).toBeLessThanOrEqual(20);
+});
 
 it('the page of the README paints, takes changes, sends a press once and undoes', async () => {
   const requests: agUi.RunAgentInput[] = [];
   const answers: Fields[][] = [
-    [snapshot([create('s', { sendDataModel: true }), components([label('root', { '@path': '/n' })]), data('/', { n: 1 })])],
+    [painted(1)],
     [append([data('/n', 2)])], [append([data('/n', 1)])],
   ];
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     const input = JSON.parse(String(init.body)) as agUi.RunAgentInput;
-    const { threadId, runId } = input;
-    const events = [{ type: 'RUN_STARTED', threadId, runId }, ...answers[requests.push(input) - 1]!, { type: 'RUN_FINISHED', threadId, runId }];
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
+    return answer(input, answers[requests.push(input) - 1]!);
   });
-  const { outputText } = ts.transpileModule(CODE.replace(/^import .*$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-  document.body.innerHTML = '<main></main>';
-  const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
-  const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
-  const start = new Function(...used, `return (async () => { ${outputText}; return { run, processor, bridge }; })();`) as (...values: unknown[]) => Promise<{
-    run(asks?: bridging.BridgeRequest, more?: Partial<agUi.RunRequest>): Promise<agUi.RunResult | undefined>; processor: a2ui.MessageProcessor; bridge: bridging.SurfaceBridge;
-  }>;
-  const { run, processor, bridge } = await start(...used.map(name => names[name]));
+  const { run, processor, bridge } = await open(CODE);
   const model = processor.surface('s')!.dataModel;
   const words = (): string | null => document.querySelector('main')!.textContent;
   expect([model.get('/'), bridge.trusted()]).toEqual([{ n: 1 }, true]);

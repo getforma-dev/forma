@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D30, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D31, each with its reason.
 
 ## 1. Rules for builders
 
@@ -847,6 +847,7 @@ export interface SurfaceBridge {
 export interface BridgeRequest {
   action?: UserAction;           // from MessageProcessor.onAction
   paint?: boolean;                       // draw the state I send (BRIDGE.md 4.2)
+  replay?: boolean;                      // the thread as the server has it, and no run of the agent (BRIDGE.md 4.5)
   shows?: unknown;                       // the state the surface was drawn from, only when the request's `state` is another one
 }
 export interface SurfaceStatus { messageId: string; status: 'building' | 'retrying' | 'failed' }
@@ -865,7 +866,8 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 | `src/patch.rs` | JSON Patch over the state and the activities the guard tracks. Private | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
-| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, and the bounds and retention it needs, to the store |
+| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
+| `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
@@ -879,6 +881,8 @@ pub trait Sink {
     fn send(&mut self, event: &Event) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// The last events of a run that was dropped. It cannot wait.
     fn end(&mut self, last: Vec<Event>);
+    /// For `Run::keep`. Only a sink with a thread keeps anything.
+    fn keep(&mut self, name: &str, value: Value) {}
     /// The run was stopped on purpose, so a drop ends it as cancelled.
     fn is_cancelled(&self) -> bool { false }
 }
@@ -896,6 +900,7 @@ impl<S: Sink> Run<S> {
     pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
+    pub fn keep(&mut self, name: &str, value: Value);                       // with the thread; never sent to the page; `null` forgets it
 }
 impl Sequencer {
     pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
@@ -928,10 +933,17 @@ pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Reject
 pub enum Rejection { /* one for each check, */ ByApplication { status: u16, code: &'static str, message: &'static str } }   // the last for a handler's own
 impl Thread {                                                            // besides its messages, runs and waiting calls
     pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
+    pub fn state(&self) -> Option<&Value>;                              // as its last run left it
+    pub fn activities(&self) -> impl Iterator<Item = &ActivityMessage>; // what its runs left on the page, such as surfaces
+    pub fn kept(&self, name: &str) -> Option<&Value>;
 }
 impl TrustedInput {                                                      // besides the messages, the state and the rest
     pub fn answers(&self) -> &[Answer];                                  // each one once
     pub fn repeated_answers(&self) -> &[Answer];                         // an earlier request brought these too
+    pub fn answered_history(&self) -> Vec<Cow<'_, Message>>;             // for a model: a call without a result has one that says `NO_RESULT`
+    pub fn activities(&self) -> &[ActivityMessage];
+    pub fn kept(&self, name: &str) -> Option<&Value>;                    // from `Run::keep` of an earlier run
+    pub fn page_shows(&self, shown: &Value) -> bool;                     // the page has this server's last run, and drew from its state
 }
 pub trait TrustPolicy: Send + Sync {
     fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
@@ -996,6 +1008,32 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **A handler gets answers only as the thread judged them**, each with the interrupt as the server kept it. A policy does not see the `resume` list.
 
 **D24. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
+
+**D31. A page gets its thread back as snapshots, when it asks or when it shows that it missed something.** AG-UI has no resumption, and asks a producer that restates history to do it with snapshots (`events/lifecycle.mdx`, "Several runs on one stream"). So a page needs no new reader, and the official client reads a replay too.
+
+| A page | Says | Gets |
+|---|---|---|
+| That was just opened | `forwardedProps.forma.replay`, and nothing else | The thread, in a run that calls no application code, asks no budget and saves nothing |
+| That lost a response, or is a second tab | Its messages, among which one is missing or cut short that was said after the oldest one it names | The thread at the head of its next run |
+| That sends none of the thread's messages | Nothing about what it holds | Its run alone. It may leave its history out on purpose |
+
+- **Why a request of its own.** The first request of a page would otherwise have to start the agent, and opening a page would cost a model call. A request without messages cannot stand for it: that is also a press on a surface, or a first paint.
+- **Why the head of a run too.** What a lost response said belongs before the next answer, and a page does not know what it missed. A page without tools keeps no calls, so only texts count there.
+- **Why all of its messages count, and not only what follows its own last words.** A page can miss a run of another tab, speak, and lose that response too. Its own words then stand behind what it missed. The cost: a page that leaves out something in the middle, or reads no `MESSAGES_SNAPSHOT`, is told the thread again in each run. A page may leave out what is oldest. What no snapshot could bring, because it does not fit, is not missed either.
+- **What comes, in this order**: `STATE_SNAPSHOT`, `MESSAGES_SNAPSHOT` with the activities at their places, and each activity that did not fit in with the messages. The state is first because the messages say whether a page is behind: one that lost the connection between the two would otherwise pass as up to date with its old state, and overwrite the thread's.
+- **Two snapshots of the messages, when the order needs it.** A snapshot moves nothing that the page holds, and puts what is new at the end. So if the page has a message that stands behind one it missed, a first snapshot holds only what comes before that message, and the second one all.
+- **The conversation is one event**, because each such snapshot is the whole of it, so it cannot come in parts. What does not fit into 1 MiB is left out from the oldest turn on, and `metadata.forma` says `{"version": 1, "leftOut": n}`, with what the thread itself let go. If the message that the request brought does not fit, no messages are sent: they would take it off the page.
+- **What only the page has stays there.** While a question is open the server takes no message. Such words are repeated at the end of the snapshot, or the page would lose them and never send them again. They have to be the last on the page, because only what a person says at the end of a request counts. So if the page missed something, they are off it between the two snapshots, and a connection that is lost just there takes them with it.
+- **The run of a page that is behind starts from the thread's state**, not from the older one in its request. Two tabs that take turns hold one list then, once both have something of the conversation. The price: what the page changed in its state by itself, and an Undo, do not count in that one request.
+- **A change of the state after a run's last words is not noticed as missed**, and neither is one in a run that says nothing. A page that has all the messages counts as up to date, so its older state replaces the thread's. The server cannot tell that from a page that changed its state itself. So a run changes the state first and speaks after it.
+- **Two tabs that both opened an empty thread do not.** The first words of the second one name no message of the thread, so nothing says that it is behind. Its empty state replaces the thread's: A says Milk, B says Tea, and the list is Tea, while the conversation still says that Milk is on it. B does not see what A said until it asks. The server cannot tell such a page from one that leaves its history out on purpose. A page can: if it opened an empty thread, it asks with `replay` once more before its first words.
+- **The answer ends as the thread's last run did**: with its open interrupts, as `cancelled` if that run stopped before its end, else as a success. A cancelled run is what makes the bridge ask for a full paint, and that is right here: the run may have stopped between the state and the surface. **One case is not told.** If the run after the cut one only asks a question, the replay ends with that interrupt, because the page could not answer it otherwise. The bridge then trusts a surface that may be older than the state. The server knows it and paints in full in the next run, so only the picture until then is old.
+- **A replay counts as an open run of its owner until its last event is handed to the connection**, and so does a run that only asks the open questions again. Neither costs a budget, and both can hold megabytes that wait for a slow page. The thread is not closed for that time. The cost: a connection that died with a large replay in it holds one of the four places until the server's TCP gives it up.
+- **What a page refuses is not kept.** A state over 100,000 values, counted as the page does, is refused in the run that sends it, so the developer hears of it. One that came with a request is not kept. When the state, or an activity over 1 MiB, was left out for its size, the thread counts as cut, and the page asks for a full paint. An activity that only had no room beside the others goes in silence, as old messages do.
+- A replay is refused with `THREAD_BUSY` while a run is open, as every request is. A page that is loaded again during a run gets what that run left, a moment later. A thread that is not there, or is somebody else's, gives an empty conversation and is not made by asking.
+- **Trimming goes by turns**: from what a person said to what was said before they spoke again. No answer stays without its question, and no result without its call. If the last turn alone is over a bound, its question stays and the oldest of what followed goes. Only the history of a run that is open can begin with an answer whose question went.
+- **A tool call that nobody answered** waits on, because a slow page may still bring its result, and `answered_history` tells the model that there is none. No later page runs it: the first may have done so. **An approval that nobody gave** is asked again by each page, until it is answered or cancelled. Once its time is over it can only be cancelled.
+- **What belongs to a conversation is kept in its thread.** `Run::keep` puts the application's own beside the messages. So deletion and expiry have one place, and a run that is still open cannot bring a part of it back.
 
 | Feature | Adds | Default |
 |---|---|---|
@@ -1136,6 +1174,8 @@ impl PageRequest {
 impl From<CapabilitiesError> for Rejection {}                                               // 422 `A2UI_CATALOG_MISMATCH`
 /// What a server keeps with each thread. Plain data with serde. Empty is the default.
 impl PageSurfaces {
+    pub fn of(input: &TrustedInput) -> Self;                                                // what the thread keeps, and the surfaces its page was shown
+    pub fn keep<S: Sink>(&self, run: &mut Run<S>);                                          // with the thread, before the update is sent
     pub fn show(&mut self, old: Option<&Surface>, new: &Surface) -> Result<SurfaceUpdate, Vec<Problem>>;
     pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate;
     pub fn issued(&mut self) -> &mut IssuedActions;
@@ -1146,9 +1186,11 @@ impl SurfaceUpdate {
 }
 ```
 
-**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
+**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application keeps its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
-`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
+`PageSurfaces` in memory also holds the page in a `Validator`. As JSON it holds only what the surfaces offer. `of` makes the page again from the activities of the thread, so after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint.
+
+**A surface's activity holds one paint and 256 messages after it at most.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 
@@ -1401,7 +1443,8 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
-| FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
+| FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
+| FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `SurfaceView.instances` and the bridge | The engine |
 | FORMA-532 | Fuzz targets over the public parsers: `SseDecoder`, `applyPatch`, `processMessages`, `parse_input` and the expression parser | Hand-written package sources |

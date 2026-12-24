@@ -20,6 +20,8 @@ export interface BridgeRequest {
   action?: UserAction;
   /** Asks for the surface of the state in the request, and nothing else: Undo. */
   paint?: boolean;
+  /** Asks for the thread as the server has it, and nothing else: a page that was just opened. Not a run of the agent. */
+  replay?: boolean;
   /** The state that the surface on the page was drawn from. Only when the request's `state` is another one. */
   shows?: unknown;
 }
@@ -289,13 +291,15 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       if (open.length > 0) setStatuses([...states.values()]);
     },
 
-    async input({ action, paint = false, shows } = {}) {
+    async input({ action, paint = false, replay = false, shows } = {}) {
       const capabilities = await processor.getRendererCapabilities({ includeInlineCatalogs: inlineCatalogs });
       // Nothing waits from here on, so the rest is of one moment.
-      const data = processor.getRendererDataModel();
+      const held = processor.getRendererDataModel();
+      const data = held && isTaken(JSON.stringify(held)) ? held : undefined;
+      // They share the room. Without the state the server paints in full.
+      const isShown = shows === undefined || isTaken(JSON.stringify([shows, data]));
       return writeRequest({
-        action, paint, shows, capabilities, messages: [...waiting], surfaceId: nameable(action?.surfaceId), catalog: processor.catalogs[0],
-        data: data && isTaken(JSON.stringify(data)) ? data : undefined,
+        action, paint, replay, shows, capabilities, data, messages: [...waiting], surfaceId: isShown ? nameable(action?.surfaceId) : undefined, catalog: processor.catalogs[0],
       });
     },
 

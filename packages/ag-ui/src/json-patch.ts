@@ -18,8 +18,8 @@ const WORK = 10;
 
 const FORBIDDEN = ['__proto__', 'constructor', 'prototype'];
 
-/** How many JSON values `value` is made of, itself included. */
-const count = (value: unknown): number => (isContainer(value) ? Object.values(value).reduce<number>((sum, item) => sum + count(item), 1) : 1);
+/** How many JSON values `value` is made of, itself included. A text counts one more for every 16 characters, so that copies of a long one count too. */
+export const sizeOf = (value: unknown): number => (isContainer(value) ? Object.values(value).reduce<number>((sum, item) => sum + sizeOf(item), 1) : 1 + (typeof value === 'string' ? value.length >> 4 : 0));
 
 /** Whether two JSON values are the same, whatever the order of their keys. */
 export function equal(a: unknown, b: unknown): boolean {
@@ -56,7 +56,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     return size;
   };
   /** The size of a value that an operation is about to walk through. */
-  const measure = (value: unknown): number => spend(count(value));
+  const measure = (value: unknown): number => spend(sizeOf(value));
 
   grow(sizes.get(document as object) ?? measure(document));
   // The document sits under the empty key, so the empty pointer is a place like any other.
@@ -102,7 +102,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     // Less the level of the event or the request that carries the document.
     if (nestsDeeper(value, limits.maxJsonDepth - pointer.split('/').length)) throw new LimitError('maxJsonDepth', limits.maxJsonDepth);
     const inserts = Array.isArray(holder) && !replacing;
-    if (!inserts && Object.hasOwn(holder, key)) held -= count(holder[key]);
+    if (!inserts && Object.hasOwn(holder, key)) held -= sizeOf(holder[key]);
     grow(size);
     if (inserts) holder.splice(Number(key), 0, value);
     else holder[key] = value;
@@ -113,7 +113,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     if (pointer === '') throw new NotApplicable('the whole document cannot be removed');
     const [holder, key] = locate(pointer, 'change');
     const value = holder[key];
-    held -= count(value);
+    held -= sizeOf(value);
     if (Array.isArray(holder)) holder.splice(Number(key), 1);
     else delete holder[key];
     return value;

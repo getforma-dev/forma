@@ -8,9 +8,14 @@ use crate::check::MAX_DEPTH;
 use crate::limits::Limits;
 use crate::types::RunAgentInput;
 
-/// The most JSON values one request holds. A small value costs many times its
-/// text in memory, so the size of the body alone is no bound.
+/// The most JSON values one request holds beside its state. A small value costs
+/// many times its text in memory, so the size of the body alone is no bound.
 const MAX_VALUES: usize = 100_000;
+
+/// The same for the state, which has room of its own: a page takes one of 100,000
+/// values and has to send it with every request. It counts values and this counts
+/// brackets and commas, of which one value brings two at most.
+const MAX_STATE_MARKS: usize = 200_000;
 
 /// The longest thread id, run id or message id, in bytes. The store keeps them.
 pub(crate) const MAX_ID: usize = 256;
@@ -186,26 +191,50 @@ pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Reject
     Ok(input)
 }
 
-/// Whether the text stays within [`MAX_DEPTH`] and [`MAX_VALUES`]. It counts
-/// brackets and commas, so it holds for text that is not JSON too.
+/// Whether the text stays within [`MAX_DEPTH`], [`MAX_VALUES`] and
+/// [`MAX_STATE_MARKS`]. It counts brackets and commas, so it holds for text that is
+/// not JSON too.
 fn is_modest(text: &[u8]) -> bool {
-    let (mut depth, mut values) = (0_usize, 1_usize);
+    let (mut depth, mut values, mut in_state_values) = (0_usize, 1_usize, 0_usize);
     let (mut in_string, mut escaped) = (false, false);
-    for byte in text {
+    // Of the outermost object: whether a name comes next, where it began, and whether it was `state`.
+    let (mut is_name_next, mut name, mut in_state) = (false, 0, false);
+    for (at, byte) in text.iter().enumerate() {
+        let mut count = |more: usize| {
+            *(if in_state {
+                &mut in_state_values
+            } else {
+                &mut values
+            }) += more;
+        };
         match byte {
             _ if escaped => escaped = false,
             b'\\' if in_string => escaped = true,
-            b'"' => in_string = !in_string,
+            b'"' => {
+                in_string = !in_string;
+                if in_string {
+                    name = at + 1;
+                } else if depth == 1 && is_name_next {
+                    in_state = &text[name..at] == b"state";
+                    is_name_next = false;
+                }
+            }
             _ if in_string => {}
             b'{' | b'[' => {
                 depth += 1;
-                values += 1;
+                count(1);
+                is_name_next = depth == 1;
             }
             b'}' | b']' => depth = depth.saturating_sub(1),
-            b',' => values += 1,
+            b',' => {
+                count(1);
+                if depth == 1 {
+                    (is_name_next, in_state) = (true, false);
+                }
+            }
             _ => {}
         }
-        if depth > MAX_DEPTH || values > MAX_VALUES {
+        if depth > MAX_DEPTH || values > MAX_VALUES || in_state_values > MAX_STATE_MARKS {
             return false;
         }
     }

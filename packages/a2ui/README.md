@@ -108,6 +108,40 @@ await run(); // the first paint
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
 
+## When the page is loaded again, and Back and Forward
+
+The server has the thread with its surfaces. Keep the thread's id in the address, and put these lines in place of the first
+paint above:
+
+```ts
+// Another tab may have a run open, and a request that is refused for it counts as one of the 60 a minute.
+const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+let result = await run({ replay: true });
+for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+  await new Promise(resolve => setTimeout(resolve, wait));
+  result = await run({ replay: true });
+}
+if (!bridge.trusted()) await run({ paint: true }); // a new thread, or its last run was cut
+```
+
+A run of another tab can take a minute with a slow model. Show that the page waits for it.
+
+The browser's history is your part: one entry for each state that the page showed. To draw the surface of an entry is the
+server's, as for Undo:
+
+```ts
+history.replaceState(selectState(client.store), '');
+async function say(content: string) {
+  await run({}, { messages: [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content }] });
+  history.pushState(selectState(client.store), '');
+}
+addEventListener('popstate', ({ state }) => {
+  if (state) void run({ paint: true, shows: selectState(client.store) }, { state });
+});
+```
+
+The conversation stays as it is. A reload after Back shows the surface that the person went back to.
+
 ## Versions of a catalog
 
 Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in

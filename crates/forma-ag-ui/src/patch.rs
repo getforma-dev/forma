@@ -11,6 +11,9 @@ use crate::check::MAX_DEPTH;
 /// event a page reads. Without it, thirty `copy` operations make a gigabyte.
 const MAX_COPIED: usize = 1 << 20;
 
+/// The largest state a page takes, by [`size`]. It sends it back with every request.
+pub(crate) const MAX_STATE: usize = 100_000;
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum PatchError {
     /// The operation at this place in the patch does not apply.
@@ -173,13 +176,24 @@ fn fits(path: &[String], value: &Value) -> Result<(), &'static str> {
     }
 }
 
-// The three walks below recurse no deeper than `MAX_DEPTH`: an event's depth is
+// The walks below recurse no deeper than `MAX_DEPTH`: an event's depth is
 // checked before its patch is read, and `fits` holds the document to the same.
 
 fn depth(value: &Value) -> usize {
     match value {
         Value::Array(array) => 1 + array.iter().map(depth).max().unwrap_or(0),
         Value::Object(object) => 1 + object.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// How many values a page counts in this one: each value, and one more for every 16
+/// characters of a text.
+pub(crate) fn size(value: &Value) -> usize {
+    1 + match value {
+        Value::String(text) => text.encode_utf16().count() / 16,
+        Value::Array(array) => array.iter().map(size).sum(),
+        Value::Object(object) => object.values().map(size).sum(),
         _ => 0,
     }
 }
@@ -197,7 +211,7 @@ fn weight(value: &Value) -> usize {
 }
 
 /// Equality as RFC 6902 has it: numbers by value, so `1` equals `1.0`.
-fn same(left: &Value, right: &Value) -> bool {
+pub(crate) fn same(left: &Value, right: &Value) -> bool {
     let fields = |left: &Map<String, Value>, right: &Map<String, Value>| {
         left.len() == right.len()
             && left
