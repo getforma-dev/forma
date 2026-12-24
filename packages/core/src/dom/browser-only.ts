@@ -8,15 +8,24 @@
  * component there. One name, so a search finds every use.
  */
 
+/** What JSX accepts from a component: an HTML element, a fragment, or `null` for nothing. */
+type Rendered = HTMLElement | DocumentFragment | null;
+
 /**
  * A browser-only component. Called with props, it renders `Impl`, as in a
  * client-rendered tree; registered in `activateIslands`, it is called with the
- * compiler-bound projected props and renders `Impl` from those props.
+ * compiler-bound projected props and renders `Impl` from those props. `R` is
+ * what either call returns.
+ *
+ * An alias, not an interface: the package does not export this name, and a
+ * project that emits declarations can write out only an alias (TS4023). `E` keeps
+ * the casts that Forma 3.2.0 needed: with a plain `HTMLElement` there, TypeScript
+ * refuses `browserOnly(Impl) as typeof Impl` when `Impl` returns a canvas (TS2352).
  */
-export interface BrowserOnlyComponent<P> {
-  (props: P): unknown;
-  (el: HTMLElement, props: Record<string, unknown> | null): unknown;
-}
+export type BrowserOnlyComponent<P, R = unknown> = {
+  (props: P): R;
+  <E extends HTMLElement>(el: E, props: Record<string, unknown> | null): R;
+};
 
 /**
  * Mark a component as rendering in the browser alone.
@@ -39,7 +48,22 @@ export interface BrowserOnlyComponent<P> {
  * document (Node rendering), it renders nothing: the subtree is the browser's.
  *
  * Verified by: src/dom/__tests__/browser-only.test.ts
+ *
+ * TypeScript accepts it as a JSX tag, with the same props, when `component`
+ * returns an HTML element, a fragment or `null`. One that returns anything else
+ * can still be registered; its result stays `unknown`, which JSX refuses.
+ *
+ * Verified by: src/dom/__tests__/browser-only.typecheck.tsx
  */
+export function browserOnly<P extends object>(
+  component: (props: P) => Rendered,
+): BrowserOnlyComponent<P, Rendered>;
+// The result here is `unknown` spelled out. If it said `unknown`, TypeScript would
+// pick this overload for a result typed `any`, and JSX would refuse the tag. A
+// project without `strict` needs `void` too, to register one that returns nothing.
+export function browserOnly<P extends object>(
+  component: (props: P) => {} | null | undefined | void,
+): BrowserOnlyComponent<P>;
 export function browserOnly<P extends object>(
   component: (props: P) => unknown,
 ): BrowserOnlyComponent<P> {

@@ -705,6 +705,10 @@ The direct compiler plugin applies the same gate.
 behavior. The build reads no command-line flags. A watch rebuild that fails keeps
 the page's last good product, then publishes normally after the source is fixed.
 
+Neither setting runs the TypeScript compiler, so a page with a type error such as
+`TS2786` still builds. Run `npx tsc --noEmit` next to your `tsconfig.json` as a
+separate step.
+
 A refusal's message ends with two links: the catalogue on GitHub
 (`packages/compiler/docs/subset.md`) and the diagnostics page for this release,
 `https://getforma.dev/docs/<major.minor>/diagnostics/`. Both stay until the

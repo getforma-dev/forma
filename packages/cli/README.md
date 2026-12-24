@@ -252,9 +252,13 @@ frontend build and the app's `main()`.
 
 | Command | What it checks |
 | --- | --- |
-| `forma check` | Static findings, useful after each edit |
+| `forma check` | Static findings and, with TypeScript 5 or 6, your app's type errors, useful after each edit |
 | `forma verify build` | The real frontend build, including its generated output |
 | `forma verify full` | The frontend build, `cargo build --locked`, server startup and one GET per route without a parameter in build.ts |
+
+Neither `verify` command runs TypeScript. An app with a type error can still
+build and start, so `forma verify full` can exit 0 for it. Keep `forma check`
+clean too, or run `npx tsc --noEmit` next to your `tsconfig.json`.
 
 Allow time for the first Rust build. TypeScript-only apps stop after the
 frontend checks. Test parameterized paths such as `/blog/:slug` with real

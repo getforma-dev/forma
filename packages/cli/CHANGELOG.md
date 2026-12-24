@@ -8,6 +8,12 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 - Document the page and island workflow, five MCP tools, client setup,
   static diagnostics and the scope of full verification.
+- The `TS2786` advice for `browserOnly()` names Forma 3.2.0, whose types need the
+  cast, and says what to fix with a later `@getforma/core`
+  ([#319](https://github.com/getforma-dev/forma/issues/319)). The add-island
+  recipe shows the cast.
+- Document that the `verify` commands do not run TypeScript, so a type error can
+  pass `forma verify full`. `forma check` reports it with TypeScript 5 or 6.
 
 ## [3.2.3]
 
