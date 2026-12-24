@@ -1,57 +1,103 @@
 // What a person hears who does not see the page, and what they reach who have only a keyboard. The automatic audit finds a
 // part of what can be wrong: the rest is docs/design/agent-ui/A11Y-CHECK.md, which a person does.
-import type { Page } from '@playwright/test';
+import { test as onGallery, type Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
-import { audit, reading, toldOf } from './support/accessibility.js';
+import { audit, reading, readings, toldOf } from './support/accessibility.js';
 import { at, CDN, data, draw, send, serve, type Body } from './support/display.js';
-import { EVERYTHING, KNOWN, type State } from './support/everything.js';
+import { ENTRIES, arrived, openGallery, pageOf } from './support/gallery.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
 declare global { var heard: string[]; var gone: WeakRef<Element>[] }
 
 test.use({ media: CDN });
 
-/** Draws one state alone on the page, and waits until its picture or its sound is there or not. */
-async function show(page: Page, { components, dataModel }: State): Promise<void> {
-  await page.evaluate(() => { document.querySelector('main')?.remove(); });
-  await draw(page, components, dataModel);
-  await expect(page.locator('[data-state=loading]')).toHaveCount(0);
-}
 /** Chrome says on the console that a picture was not there, which is what a state is about. */
 const forget = (problems: string[]): void => { problems.splice(0, Infinity, ...problems.filter(problem => !/Failed to load resource/.test(problem))); };
 
-test('the gallery has no serious violation', async ({ page, problems }) => {
-  test.setTimeout(60_000);
-  await serve(page);
-  const found: Record<string, string> = {};
-  for (const [name, state] of Object.entries(EVERYTHING)) {
-    await show(page, state);
+/**
+ * Opens a page of the gallery and lets half a minute pass on its clock. By then everything is said that the page says by
+ * itself: what is live is live again, a filter has its number, and each frame has told of what came into it.
+ */
+async function settled(page: Page, name: string): Promise<void> {
+  await openGallery(page, pageOf(name), 'view=sheet');
+  // In three steps: one timer starts the next.
+  for (let step = 0; step < 3; step++) await page.clock.fastForward(10_000);
+  await arrived(page);
+}
+
+/** The pages of the gallery's own file. Each state of each component is an entry of one of them, drawn with the stylesheet. */
+const PAGES = [...new Set(ENTRIES.map(entry => entry.page))];
+const onPage = (name: string): string[] => ENTRIES.filter(entry => entry.page === name).map(entry => entry.id);
+
+/**
+ * What the audit finds, or cannot decide, and why it stands: by its rule and the element, with the entries it is in.
+ * The first four are findings. The others are what the audit cannot decide by itself.
+ */
+const KNOWN: Record<string, string[]> = {
+  // The frame of each surface is a region with the one label of the application, so two surfaces on a page have one name.
+  // The audit names the first of them.
+  'landmark-unique section.a2ui-surface': PAGES.map(onPage).filter(ids => ids.length > 1).map(ids => ids[0]!),
+  // A Row or a List that is wider than its place scrolls in itself. Where nothing in it takes the focus, only a browser
+  // that gives it to the box itself lets the keyboard scroll it.
+  'scrollable-region-focusable div.a2ui-row': ['image-failed', 'image-fit'],
+  'scrollable-region-focusable div.a2ui-list': ['list-horizontal'],
+  // These two entries are a field and a checkbox that the agent sent without a label. Nothing on the page can name them.
+  'label-title-only input': ['check-box-bare', 'text-field-bare'],
+  'label input': ['check-box-bare'],
+  // The standard says that the label of the agent wins. The words on the button are then read as its description. And
+  // the rule counts the reason why a button is disabled as its words, which is no part of the name.
+  'label-content-name-mismatch button.a2ui-button': ['accessibility-button-label-disabled', 'accessibility-button-label-other'],
+  // The label of a frame has a tint over the colour of the page, so that nothing shows through it. The audit does not
+  // read two backgrounds. gallery.spec.ts measures the label as it is painted.
+  'color-contrast p.a2ui-surface-label': ENTRIES.map(entry => entry.id),
+  // A sign is drawn in the field over the options, and an empty field has no text to measure.
+  'color-contrast input': ['accessibility-choice-picker-filter', 'choice-picker-filterable', 'choice-picker-filtered'],
+  // Half out of sight in a box that scrolls.
+  'color-contrast p': ['image-fit'],
+  'color-contrast button.a2ui-tab': ['tabs-many'],
+  // The standard has no setting for captions, so nobody can say on the page whether a film needs any.
+  'video-caption video': ['accessibility-video', 'video-default', 'video-loading', 'video-rtl'],
+  // The two ends of an open dialog take the Tab key and pass the focus on. Nobody stays on one.
+  'aria-hidden-focus span': ['booking-open', 'modal-long', 'modal-open', 'modal-rtl'],
+};
+
+onGallery('the gallery has no serious violation', async ({ page }) => {
+  onGallery.setTimeout(60_000);
+  const found: Record<string, string[]> = {};
+  let audited = 0;
+  await page.clock.install();
+  for (const name of PAGES) {
+    await settled(page, name);
     const { violations, incomplete, passes } = await audit(page);
     expect(passes.length, name).toBeGreaterThan(5);
-    const rules = [...violations, ...incomplete].map(({ rule }) => rule).join();
-    if (rules !== '') found[name] = rules;
+    // All of them, not only the serious ones, and what the audit could not decide.
+    for (const { rule, at } of [...violations, ...incomplete]) for (const [id, element] of at.map(each => each.split(' '))) found[`${rule} ${element}`] = [...new Set([...found[`${rule} ${element}`] ?? [], id!])].sort();
+    audited += await page.locator('.g-entry .g-stage:has(.a2ui-surface, .a2ui-status)').count();
   }
-  // All of them, not only the serious ones, and what the audit could not decide.
-  expect(found).toEqual(KNOWN);
+  expect(found).toEqual(Object.fromEntries(Object.entries(KNOWN).map(([what, ids]) => [what, [...ids].sort()])));
+  // Every entry was on a page, with what it draws.
+  expect(audited).toBe(ENTRIES.length);
   // It does find something.
   await page.evaluate(() => document.querySelector('.a2ui-surface-content')!.append(document.createElement('button')));
-  expect((await audit(page)).violations.map(({ rule, impact }) => [rule, impact])).toEqual([['button-name', 'critical']]);
-  forget(problems);
+  expect((await audit(page, ['button-name'])).violations.map(({ rule, impact }) => [rule, impact])).toEqual([['button-name', 'critical']]);
 });
 
-test('each component says what it is, in each state', async ({ page, problems }) => {
-  await serve(page);
+onGallery('each component says what it is, in each state', async ({ page }) => {
+  onGallery.setTimeout(60_000);
   const heard: string[] = [];
-  for (const [name, state] of Object.entries(EVERYTHING)) {
-    await show(page, state);
-    if (name.includes('icon')) await page.waitForTimeout(50);
-    // The first two are the frame, which is the same for all.
-    const [frame, label, ...inside] = await reading(page);
-    expect([frame, label]).toEqual(['region "Assistant"', '  StaticText "Assistant"']);
-    heard.push(`${name}:`, ...inside);
+  await page.clock.install();
+  for (const name of PAGES) {
+    await settled(page, name);
+    const ids = onPage(name);
+    const told = await readings(page, 'Surface');
+    expect(told.length, name).toBe(ids.length);
+    for (const [index, [frame, news, words, label, ...inside]] of told.entries()) {
+      // The first four are the frame, which is the same for all: its name, that something came into it, and its label.
+      expect([frame, news, words, label], ids[index]).toEqual(['region "Assistant"', '  status [live=polite]', '    StaticText "Assistant: new content"', '  StaticText "Assistant"']);
+      heard.push(`${ids[index]}:`, ...inside);
+    }
   }
   expect(`${heard.join('\n')}\n`).toMatchSnapshot('spoken.txt');
-  forget(problems);
 });
 
 const text = (id: string, value: unknown): Body => ({ id, component: 'Text', text: value });
