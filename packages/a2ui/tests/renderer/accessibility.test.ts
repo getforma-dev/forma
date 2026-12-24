@@ -3,13 +3,14 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
-import { attributesOf, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
+import { attributesOf, settingsOf, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
 import { optionsFor } from './options.js';
 
-interface Row { name: string; tag: string; role: string | null; alt: string | null; settings: Settings; control: Attributes; element: Attributes }
-const { rows } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[] };
-
 type Body = Record<string, unknown>;
+interface Row { name: string; tag: string; role: string | null; alt: string | null; settings: Settings; control: Attributes; element: Attributes }
+interface Sent extends Omit<Row, 'settings'> { frame: string; sent: Body }
+const { rows, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; sent: Sent[] };
+
 function draw(components: Body[], dataModel: Body = {}, label?: string) {
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog], ...optionsFor('permissive') });
   const host = document.body.appendChild(document.createElement('main'));
@@ -30,12 +31,25 @@ const said = (settings: Body): Body => ({ '@accessibility': settings });
 /** What stands on an element for a reader. */
 const spoken = (element: Element): Record<string, string> => Object.fromEntries([...element.attributes].filter(({ name }) => /^(?:aria-|role$|inert$)/.test(name)).map(({ name, value }) => [name, value]));
 
+const settled = (): Promise<void> => new Promise(done => { setTimeout(done); });
+
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); });
 
 describe('the one table', () => {
   it('has a row for each setting, and gives what the fixture says that a server reads too', () => {
     expect(new Set(rows.flatMap(({ settings }) => Object.keys(settings)))).toEqual(new Set(['label', 'description', 'live', 'hidden']));
     for (const { name, tag, role, alt, settings, control, element } of rows) expect(attributesOf(settings, tag, role, alt), name).toEqual({ control, element });
+  });
+
+  it('takes what an agent may send as the fixture says, on the page too', () => {
+    for (const { name, frame, sent: value, tag, role, alt, control, element } of sent) {
+      expect(attributesOf(settingsOf(value, frame), tag, role, alt), name).toEqual({ control, element });
+      if (tag !== 'div') continue;
+      // Out of the data, where nothing says what type a value has.
+      const { find } = draw([{ id: 'root', component: 'Card', child: 'a', ...said(Object.fromEntries(Object.keys(value).map(key => [key, at(`/${key}`)]))) }, text('a', 'a')], value, frame);
+      expect(spoken(find('.a2ui-card')), name).toEqual(Object.fromEntries(Object.entries({ ...control, ...element }).filter(([, now]) => now !== null)));
+      document.body.replaceChildren();
+    }
   });
 });
 
@@ -111,6 +125,74 @@ describe('what an agent cannot do with it', () => {
     expect(find('button').hasAttribute('aria-description')).toBe(false);
     send('updateComponents', { components: [text('w', 'Pay 900 euros')] });
     await vi.waitFor(() => expect(find('button').getAttribute('aria-description')).toBe('Pay 900 euros'));
+    document.body.replaceChildren();
+
+    // Whole words count, and in their order.
+    for (const [word, label, description] of [
+      ['No', 'Yes, I know', 'No'], ['OK', 'Book now', 'OK'], ['Delete all', 'All I delete', 'Delete all'], ['No', 'I k\u200bno\u200bw', 'No'], ['€ 900', 'Donate', '€ 900'],
+      ['OK', 'OK, book it', null], ['Sign-in', 'Sign in here', null], ['900', 'Pay 900 euros', null],
+    ] as const) {
+      const { find } = draw(button(word, { label }));
+      expect(find('button').getAttribute('aria-description'), `${word}: ${label}`).toBe(description);
+      document.body.replaceChildren();
+    }
+
+    // It does not matter which component has the label, and what an agent hides from a reader is still seen.
+    const go = { id: 'root', component: 'Button', child: 'w', action: { event: { name: 'go' } } };
+    const row = { id: 'w', component: 'Row', children: ['one', 'two'] };
+    const hides: [string, Body[], string | null][] = [
+      ['the label is on the text', [go, text('w', 'Delete everything', said({ label: 'Save' }))], 'Delete everything'],
+      ['the label is on what is around the text', [go, { ...row, ...said({ label: 'Save' }) }, text('one', 'Delete'), text('two', 'everything')], 'Delete everything'],
+      ['one of two has it', [go, row, text('one', 'Do not', said({ label: 'Please' })), text('two', 'delete')], 'Do not delete'],
+      ['the text is hidden', [{ ...go, ...said({ label: 'Save' }) }, text('w', 'Delete everything', said({ hidden: true }))], 'Delete everything'],
+      ['the text is hidden and there is no label', [go, text('w', 'Delete everything', said({ hidden: true }))], 'Delete everything'],
+      ['what is around it is hidden', [go, { ...row, ...said({ hidden: true }) }, text('one', 'Delete'), text('two', 'everything')], 'Delete everything'],
+      ['the label has the words', [go, text('w', 'Delete', said({ label: 'Delete everything' }))], null],
+      ['only a description', [go, text('w', 'Delete', said({ description: 'All of it' }))], null],
+    ];
+    for (const [name, components, description] of hides) {
+      const { find } = draw(components);
+      await settled();
+      expect(find('button').getAttribute('aria-description'), name).toBe(description);
+      document.body.replaceChildren();
+    }
+
+    // The reason why a button is disabled is still read, and all of it goes with the label.
+    const late = draw([{ ...go, '@checks': [{ condition: at('/ok'), message: 'Agree first.' }] }, text('w', 'Delete', said({ label: at('/l') }))], { ok: false, l: '' });
+    await settled();
+    const described = (): (string | null)[] => ['aria-description', 'aria-describedby'].map(name => late.find('button').getAttribute(name));
+    const [none, notes] = described();
+    expect([none, notes]).toEqual([null, expect.any(String)]);
+    late.data('/l', 'Save');
+    await settled();
+    expect(described()).toEqual(['Delete. Agree first.', null]);
+    late.data('/l', '');
+    await settled();
+    expect(described()).toEqual([null, notes]);
+  });
+
+  it('thousands of names in one button are looked at together', async () => {
+    const looks = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+    const ids = Array.from({ length: 2_000 }, (_, index) => `t${index}`);
+    const { find, data } = draw([{ id: 'root', component: 'Button', child: 'row', action: { event: { name: 'go' } } }, { id: 'row', component: 'Row', children: ids }, ...ids.map(id => text(id, 'Delete', said({ label: at('/l') })))], { l: 'Save' });
+    await settled();
+    data('/l', 'Keep');
+    await settled();
+    expect(find('button').getAttribute('aria-description')).toMatch(/^Delete Delete/);
+    expect(looks.mock.calls.length).toBeGreaterThan(0);
+    expect(looks.mock.calls.length).toBeLessThan(20);
+    looks.mockRestore();
+  });
+
+  it('what opens a dialog says the words that stand on it, for as long as it is a button', async () => {
+    const { find, send } = draw([{ id: 'root', component: 'Modal', trigger: 'w', content: 'c' }, text('c', 'c')]);
+    const trigger = find('.a2ui-modal-trigger');
+    const told = (): (string | null)[] => ['role', 'aria-description'].map(name => trigger.getAttribute(name));
+    // It arrives later, so the place is no button when it does.
+    send('updateComponents', { components: [text('w', 'Delete everything', said({ label: 'Save' }))] });
+    await vi.waitFor(() => expect(told()).toEqual(['button', 'Delete everything']));
+    send('updateComponents', { components: [{ id: 'w', component: 'Button', child: 'b', action: { event: { name: 'go' } } }, text('b', 'Delete everything', said({ label: 'Save' }))] });
+    await vi.waitFor(() => expect([...told(), find('button').getAttribute('aria-description')]).toEqual([null, null, 'Delete everything']));
   });
 
   it('a label is text, however long, and lets go of everything when the surface goes', () => {

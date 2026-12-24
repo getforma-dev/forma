@@ -4,6 +4,7 @@ import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
 import { calm, createVoice, hasNew, type Voice } from './announce.js';
+import { ID } from './element.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
@@ -34,17 +35,24 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const view = createView(surface, idPrefix, { ...options, label });
     let gone = false;
     const { element, content } = frame(surface.id, label);
-    const regions = calm(view.regions, (words, how) => voice.say(element, words, how));
+    const regions = calm(view, content, (words, how) => voice.say(element, words, how));
     const focus = keepFocus(view, element, kept);
     /** What a person does is no news to them. */
     let isTheirs = false;
-    for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown']) element.addEventListener(type, () => {
-      isTheirs = true;
-      setTimeout(() => { isTheirs = false; });
+    /** The component that they use, or have just left. */
+    let used: Element | null = null;
+    for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown', 'focusout']) element.addEventListener(type, ({ target }) => {
+      // The focus also leaves what an agent takes away.
+      isTheirs ||= type !== 'focusout';
+      used = (target as Element).closest(`[${ID}]`);
+      setTimeout(() => {
+        isTheirs = false;
+        used = null;
+      });
     }, { capture: true });
     const changed = new MutationObserver(changes => {
       focus.seen(changes);
-      regions.seen(changes);
+      regions.seen(changes, used);
       if (!isTheirs && hasNew(changes)) voice.news(element);
     });
     const dispose = (): void => {

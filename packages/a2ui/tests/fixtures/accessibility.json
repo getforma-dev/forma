@@ -15,5 +15,20 @@
     {"name": "Not hidden", "tag": "button", "role": null, "alt": null, "settings": {"hidden": false}, "control": {}, "element": {}},
     {"name": "All of them on a box", "tag": "div", "role": null, "alt": null, "settings": {"label": "A", "description": "B", "live": "assertive", "hidden": true}, "control": {"aria-label": "A", "aria-labelledby": null, "aria-hidden": null, "aria-description": "B", "aria-describedby": null, "role": "group"}, "element": {"aria-live": "assertive", "aria-hidden": "true", "inert": ""}},
     {"name": "Nothing", "tag": "div", "role": null, "alt": null, "settings": {}, "control": {}, "element": {}}
+  ],
+  "aboutSent": "What an agent may send, before the table: `sent` is the value of @accessibility, and `frame` is what the application calls the frame. A text is trimmed, and an empty one is none. A number is its text. A label that says the same as the frame, whatever its case, its width and its signs, is none. A `live` that the standard does not have is none.",
+  "sent": [
+    {"name": "The name of the frame", "frame": "Assistant", "sent": {"label": "Assistant"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "The name of the frame in another case, with other signs", "frame": "Trip helper", "sent": {"label": " TRIP\u200b-Helper. ", "description": "Yours"}, "tag": "div", "role": null, "alt": null, "control": {"aria-description": "Yours", "aria-describedby": null, "role": "group"}, "element": {}},
+    {"name": "The name of the frame in letters of another width", "frame": "Trip helper", "sent": {"label": "\uff34\uff52\uff49\uff50 helper"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "A part of the name of the frame", "frame": "Trip helper", "sent": {"label": "Trip"}, "tag": "div", "role": null, "alt": null, "control": {"aria-label": "Trip", "aria-labelledby": null, "aria-hidden": null, "role": "group"}, "element": {}},
+    {"name": "Signs alone are not the name of a frame that has only signs", "frame": "***", "sent": {"label": "!"}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "!", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "Empty texts", "frame": "Assistant", "sent": {"label": "", "description": "   "}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "Spaces around a text", "frame": "Assistant", "sent": {"label": " Name "}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "Name", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "A number as the label", "frame": "Assistant", "sent": {"label": 7}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "7", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "Null, which the data gives for what is not there", "frame": "Assistant", "sent": {"label": null, "description": null, "hidden": null}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "A live that there is not", "frame": "Assistant", "sent": {"live": "rude"}, "tag": "span", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "A live in another case", "frame": "Assistant", "sent": {"live": "Polite"}, "tag": "span", "role": null, "alt": null, "control": {}, "element": {}},
+    {"name": "Hidden as a text", "frame": "Assistant", "sent": {"hidden": "true"}, "tag": "span", "role": null, "alt": null, "control": {}, "element": {"aria-hidden": "true", "inert": ""}}
   ]
 }

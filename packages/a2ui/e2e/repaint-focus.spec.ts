@@ -176,6 +176,28 @@ test('a component that comes back a little later gets its person back, unless th
   expect(await here(page)).toEqual(FRAME);
 });
 
+test('a person on one of several options is on the same one when they come in another order, and on none when it is gone', async ({ page }) => {
+  const picker = (...values: string[]): Body[] => [column('root', 'pick', 'other'), { id: 'pick', component: 'ChoicePicker', label: 'pick', options: values.map(value => ({ label: value, value })), value: at('/v'), variant: 'multipleSelection' }, field('other')];
+  const option = (): Promise<unknown> => page.evaluate(() => document.activeElement?.getAttribute('data-key'));
+  await paint(page, picker('a', 'b', 'c'), { v: [] });
+  await page.getByLabel('b', { exact: true }).focus();
+  await paint(page, picker('c', 'a', 'b'), { v: [] });
+  expect(await option()).toBe('b');
+  await paint(page, picker('b', 'c', 'a'), { v: [] });
+  expect(await option()).toBe('b');
+  await paint(page, picker('c', 'a'), { v: [] });
+  expect([await option(), ...await here(page)]).toEqual([null, 'pick', 'fieldset', null, null]);
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => globalThis.set.processor.surface('s')!.dataModel.get('/v'))).toEqual([]);
+});
+
+test('a field of another type with the same id is not the one that a person was in', async ({ page }) => {
+  await paint(page, [column('root', 'name'), field('name')]);
+  await page.getByLabel('name').click();
+  await update(page, { id: 'name', component: 'DateTimeInput', label: 'name', enableDate: true, value: at('/day') });
+  expect(await here(page)).toEqual(['name', 'div', null, null]);
+});
+
 test('the focus is not taken from the page, and a person who left the surface stays away', async ({ page }) => {
   const FORM = [column('root', 'name'), field('name')];
   await paint(page, FORM);
@@ -237,6 +259,11 @@ test('a person in an open dialog is back at what opened it after a full paint, a
   expect(await here(page)).toEqual(['open', 'div', null, null]);
   await page.keyboard.press('Tab');
   expect((await here(page)).slice(0, 2)).toEqual(['go', 'button']);
+  // Also when they are at what belongs to the dialog itself.
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Close' }).focus();
+  await paint(page, FORM, { name: 'abc' });
+  expect(await here(page)).toEqual(['open', 'div', null, null]);
 });
 
 /** Small and always the same. */

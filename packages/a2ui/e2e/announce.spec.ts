@@ -77,13 +77,146 @@ test('an agent that never stops is heard a few times in a minute, however many r
   expect(count).toBeLessThan(15);
 });
 
+test('an agent that changes something a little slower is heard twice in five seconds at the most', async ({ page }) => {
+  await draw(page, [text('root', at('/t'), live('assertive'))], { t: '' });
+  for (const pause of [1_200, 3_000]) {
+    await page.clock.runFor(10_000);
+    await heard(page);
+    let count = 0;
+    for (let time = 0; time < 60_000; time += pause) {
+      await send(page, data('/t', `${pause}: ${time}`));
+      await page.clock.runFor(pause);
+      count += (await heard(page)).length;
+    }
+    expect(count, String(pause)).toBeGreaterThan(5);
+    expect(count, String(pause)).toBeLessThanOrEqual(24);
+  }
+});
+
+const RULES: Record<string, Body> = {
+  CheckBox: { label: 'l', value: at('/v') }, TextField: { label: 'l', value: at('/v') }, Slider: { label: 'l', max: 9, value: at('/v') },
+  ChoicePicker: { label: 'l', options: [{ label: 'a', value: 'a' }], value: at('/v') }, DateTimeInput: { label: 'l', enableDate: true, value: at('/v') },
+};
+const VALUES: Record<string, unknown> = { CheckBox: true, TextField: 'x', Slider: 3, ChoicePicker: ['a'], DateTimeInput: '2026-12-24' };
+for (const [component, settings] of Object.entries(RULES)) test(`fifty messages of a rule that nobody asked for are three announcements: ${component}`, async ({ page }) => {
+  for (const severity of ['error', 'warning']) for (const more of [{}, { '@accessibility': { label: 'Name', live: 'polite' } }]) {
+    await page.evaluate(() => { globalThis.set?.host.remove(); });
+    await draw(page, [{ id: 'root', component, ...settings, '@checks': [{ condition: at('/ok') }], ...more }], { v: VALUES[component], ok: { valid: true } });
+    await page.clock.runFor(10_000);
+    await heard(page);
+    for (let step = 1; step <= 50; step += 1) {
+      await send(page, data('/ok', { valid: false, severity, message: `Shout ${step}` }));
+      await page.clock.runFor(100);
+    }
+    await expect(page.locator(severity === 'error' ? '.a2ui-error' : '.a2ui-hint').first()).toHaveText('Shout 50');
+    await page.clock.runFor(1_200);
+    // A line in a region that is live too is in both for this listener. A browser tells of the nearest one.
+    const said = (await heard(page)).flatMap(each => /Shout \d+/.exec(each) ?? []);
+    expect([...new Set(said)], severity).toEqual(['Shout 1', 'Shout 2', 'Shout 50']);
+  }
+});
+
+test('a person hears at once what is wrong with a field that they leave, however much the agent shouts', async ({ page }) => {
+  const fields = ['a', 'b', 'c'];
+  await draw(page, [column('root', 'noise', ...fields), text('noise', at('/t'), live('polite')), ...fields.map(id => ({ id, component: 'TextField', label: id, value: at(`/${id}`), '@checks': [{ condition: { '@call': 'required', args: { value: at(`/${id}`) } }, message: `Enter ${id}.` }] }))], { a: '', b: '', c: '' });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  let step = 0;
+  const shout = async (times: number): Promise<void> => {
+    for (let time = 0; time < times; time += 1) {
+      await send(page, data('/t', `noise ${step += 1}`));
+      await page.clock.runFor(100);
+    }
+  };
+  await page.getByLabel('a').click();
+  await shout(10);
+  await heard(page);
+  for (const id of fields) {
+    await page.keyboard.type('x'); await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    await shout(2);
+    expect(await heard(page)).toEqual([`Enter ${id}.`]);
+  }
+  // And not a second time when it is quiet.
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual([`noise ${step}`]);
+});
+
+test('a text in many live regions is said once, only a part of a long one, and none of what is hidden', async ({ page }) => {
+  const ids = Array.from({ length: 21 }, (_, index) => `c${index}`);
+  await draw(page, [
+    column('root', 'c0', 'long', 'more', 'secret'), ...ids.map((id, index) => ({ ...column(id, ...(index < 20 ? [ids[index + 1]!] : ['t', 'also'])), ...live('polite') })), text('t', at('/t')), text('also', at('/t'), live('polite')),
+    text('long', at('/long'), live('polite')), text('more', at('/long'), live('polite')), text('secret', at('/secret'), { '@accessibility': { live: 'assertive', hidden: true } }),
+  ], {});
+  await page.clock.runFor(10_000);
+  const news = (): Promise<string | null> => page.locator('.a2ui-surface-news').textContent();
+  for (let step = 0; step < 20; step += 1) {
+    await send(page, data('/t', `step ${step}`), data('/secret', `secret ${step}`));
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(1_200);
+  expect(await news()).toBe('step 19 step 19');
+  expect((await toldOf(page, '.a2ui-surface-news')).states.live).toBe('polite');
+  await page.clock.runFor(10_000);
+  for (let step = 0; step < 5; step += 1) {
+    await send(page, data('/long', `${step}${'x'.repeat(900)}`));
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(1_200);
+  expect((await news())!.slice(0, 5)).toBe('4xxxx');
+  expect((await news())!.length).toBe(1_000);
+});
+
+test('a live setting that an agent changes with each text is held back too', async ({ page }) => {
+  await draw(page, [text('root', at('/t'), live('polite'))], { t: '' });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  for (let step = 1; step <= 50; step += 1) {
+    await send(page, update(text('root', at('/t'), live(step % 2 ? 'assertive' : 'polite'))), data('/t', `step ${step}`));
+    await page.clock.runFor(100);
+  }
+  expect(await heard(page)).toEqual(['step 1', 'step 2']);
+  // The last word counts, also when it comes meanwhile.
+  await send(page, update(text('root', at('/t'), live('assertive'))));
+  await page.clock.runFor(1_200);
+  expect(await heard(page)).toEqual(['step 50']);
+  expect((await toldOf(page, '.a2ui-text')).states.live).toBe('assertive');
+  await page.clock.runFor(10_000);
+  await send(page, data('/t', 'a'));
+  await page.clock.runFor(200);
+  await send(page, data('/t', 'b'), update(text('root', at('/t'), live('off'))));
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['a']);
+  expect(await page.locator('.a2ui-text').getAttribute('aria-live')).toBe('off');
+});
+
+test('an agent that changes the options under a filter is heard a few times in a minute', async ({ page }) => {
+  const picker = (count: number): Body => ({ id: 'root', component: 'ChoicePicker', label: 'l', filterable: true, options: Array.from({ length: count }, (_, index) => ({ label: 'a', value: String(index) })), value: at('/v') });
+  await draw(page, [picker(1)], { v: [] });
+  await page.getByRole('searchbox').fill('a');
+  await page.clock.runFor(750);
+  expect(await heard(page)).toEqual(['1 of 1']);
+  let count = 0;
+  for (let step = 2; step < 62; step += 1) {
+    await send(page, update(picker(step)));
+    await page.clock.runFor(1_000);
+    count += (await heard(page)).length;
+  }
+  expect(count).toBeGreaterThan(5);
+  expect(count).toBeLessThan(15);
+  // What a person asks is answered as soon as they stop typing.
+  await page.getByRole('searchbox').fill('b');
+  await page.clock.runFor(750);
+  expect(await heard(page)).toEqual(['0 of 61']);
+});
+
 test('the rule of a field is read out also while a live text of the agent is silent', async ({ page }) => {
   await draw(page, [column('root', 'f', 'e'), { id: 'f', component: 'CheckBox', label: 'yes', value: at('/yes'), '@checks': [{ condition: at('/yes'), message: 'Agree first.' }] }, text('e', at('/t'), live('polite'))], { yes: true, t: '' });
   await page.clock.runFor(10_000);
   await heard(page);
   await send(page, data('/t', 'one'), data('/t', 'two'));
   await page.getByText('yes').click();
-  // The rule of a field is not one of the agent's regions, and does not wait for them.
+  // What a person did themselves does not wait for the agent.
   await expect.poll(() => heard(page)).toEqual(expect.arrayContaining(['Agree first.']));
 });
 

@@ -718,7 +718,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `double-click.ts` | Which click is the second one of a double click on the same action, and which actions it may not run twice | FORMA-491 |
 | `accessibility.ts` | The `@accessibility` settings: `attributesOf`, one table for every component, and `keepAccessible`, which keeps it on the page | FORMA-495 |
 | `focus.ts` | `keepFocus`: the focus, the cursor and how far a box is scrolled, after a component was built again or the surface was painted again. `rest`: the focus on something that takes none by itself | FORMA-495 |
-| `announce.ts` | What a person hears of an agent that goes on working: `createVoice`, the one line in which the page speaks; `hasNew`; `calm`, for the regions that an agent calls live | FORMA-495 |
+| `announce.ts` | What a person hears of an agent that goes on working: `createVoice`, the one line in which the page speaks; `hasNew`; `calm`, for all that is live in a surface | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurfaces`, exported from `./adopt` only ([SSR.md](SSR.md) 4.2); `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
 
@@ -817,31 +817,32 @@ The tree is made only of what core can describe while it takes over a server's H
 | `live` | `aria-live` on the component's element |
 | `hidden` | `aria-hidden` and `inert` on the component's element |
 
-`packages/a2ui/tests/fixtures/accessibility.json` has a row for each case. The page is tested against it, and so is a server ([SSR.md](SSR.md) section 2).
+`packages/a2ui/tests/fixtures/accessibility.json` has a row for each case, and rows for what an agent may send: an empty text, a number, the name of the frame. The page is tested against it, and so is a server ([SSR.md](SSR.md) section 2).
 
 | What an agent cannot do with it | How |
 |---|---|
-| Hide a control that can still be used | What is hidden is `inert`: nobody can use it, not only those who are not told of it |
-| Give a button a name that hides what it does | The standard says that a label MUST win over the words on a control: "Submit" with the label "Send Form" is "Send Form". So it wins. Where the words are not in the label, they are read right after it, as the start of the description: "Cancel, button, Delete everything". One letter or a sign, such as the "X" on a button that closes, is no word |
+| Hide a control that can still be used | What is hidden is `inert`: nobody can use it, not only those who are not told of it. An open dialog closes when its Modal is hidden, or something around that, because it does not stand in it on the page |
+| Give a button a name that hides what it does | The standard says that a label MUST win over the words on a control: "Submit" with the label "Send Form" is "Send Form". So it wins. Where the words are not in the label, they are read right after it, as the start of the description: "Cancel, button, Delete everything". One letter or a sign, such as the "X" on a button that closes, is no word. A number is one. Whole words are compared, one after the other: "No" is not in "I know". It is the name of the button that counts, also when the label is on a text in it. A text that the agent hid in a button is still seen, so it counts as well |
 | Take the name of the frame | A label that says the same as the application's label of the frame, whatever its case, its width and its signs, is no label. And nothing in a surface is a region |
-| Shout | A live region that changes often is heard once, then when it is quiet, and at most every 30 seconds while it never is |
+| Shout | All that is live in a surface is held back together: the regions of the agent, and the lines for the errors of the fields, whose sentences are the agent's too. The first change is heard, then what changed by the time it is quiet. That is about two announcements in five seconds, if the agent waits a second between its changes, and one in 30 seconds while it never does. One announcement has 1,000 characters at the most, and a region in another one is not said twice |
 
 | Focus | Decision |
 |---|---|
 | The same component comes again | It has the type and the id of the one that left, and is in the same row of the data, by its key if there is a key hint. The person is then in the same control of it, with the cursor and the selection. This holds for a change of its place, of what is around it, of its variant, and for a full paint by `renderSurfaces` |
 | It comes later | For five seconds the page waits for it, so a paint may arrive in parts. Not when the person has gone on |
 | It does not come | The focus rests on the nearest component around it that is still there, or on the frame, which says its label. Never on another control, which would take the next key that the person presses. The Tab key goes on from there |
-| It becomes hidden | The same |
+| It becomes hidden | The same. A person in a dialog that closes for this is at the frame |
 | Something else has the focus | It keeps it, wherever that is on the page. A surface that is deleted for good takes nobody anywhere |
 | An open dialog | Gives the focus back itself when it closes. After a full paint it is closed, and the focus rests on its Modal |
+| Tabs after a full paint | A full paint loses which tab was open, so the first one is. The person is still on the tab that they were on, and opens it with the Enter key |
 | Scrolling | A box or a text that a person scrolled is scrolled as far again, after a full paint and when its own row moves |
 
 | What is announced | How often |
 |---|---|
 | A component is there that was not there before: "Assistant: new content" | When nothing new came for a second, and not again for five. Once for all surfaces of one `renderSurfaces` call. Not for what a person opens themselves, not for new text in what is there, and not for the surfaces that a page starts with |
-| A region that the agent calls live | The browser reads the first change. The region is then silent until nothing changed for a second, and the page says what it holds by then |
-| The error of a field | When the person leaves the field, or changes what they picked ([DEFINITION.md](DEFINITION.md) section 9) |
-| How many options a filter leaves | 0.7 seconds after the last key |
+| A region that the agent calls live, and the error of a field that changes by itself | The browser reads the first change. All of them are then silent until nothing changed for a second, and the page says what those that changed hold by then |
+| The error of a field that a person uses | At once, whatever else is held back: when they leave the field, or change what they picked ([DEFINITION.md](DEFINITION.md) section 9) |
+| How many options a filter leaves | 0.7 seconds after the last key. When the agent changes the options, not again for five seconds |
 
 - **Why the page speaks for a live region.** `aria-busy` is meant for this. But some readers never say what changed while it was there, and others hide the region meanwhile. A text that comes into a line which is there already is heard by all of them.
 - **A control without a name is a warning in development**, one second after it was drawn: a ChoicePicker, a Slider or a DateTimeInput without `label`, a Video without `@accessibility`, a Button without words.

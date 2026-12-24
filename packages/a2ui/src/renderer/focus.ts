@@ -68,7 +68,14 @@ const typeOf = ({ type, componentId }: Held): string => `${type}:${componentId}`
 const rowOf = ({ scope }: Held): string => (scope as { readonly name?: string }).name ?? scope.path;
 const isGone = (element: Element): boolean => !element.isConnected || element.closest('[inert]') !== null;
 
-export function keepFocus({ owners }: View, frame: HTMLElement, kept?: Kept): { seen(changes: readonly MutationRecord[]): void; leave(): Kept } {
+/** The instance that an element belongs to, also one that is only a part of its markup. */
+export function ownerOf({ owners }: View, element: Element): Held | undefined {
+  for (let at: Element | null = element; at !== null; at = at.parentElement) if (owners.has(at)) return owners.get(at);
+  return undefined;
+}
+
+export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(changes: readonly MutationRecord[]): void; leave(): Kept } {
+  const { owners } = view;
   let at = kept?.at;
   const scrolled = new Map(kept?.scrolled);
   /** What has the focus on the page, or nothing if that is the page as a whole. */
@@ -77,15 +84,11 @@ export function keepFocus({ owners }: View, frame: HTMLElement, kept?: Kept): { 
     return inside === null || inside === document.body ? undefined : inside;
   };
 
-  const ownerOf = (element: Element): Held | undefined => {
-    for (let at: Element | null = element; at !== null; at = at.parentElement) if (owners.has(at)) return owners.get(at);
-    return undefined;
-  };
   /** The elements of an instance's own markup that are of this kind and have this key. */
   const alike = (inside: Element, owner: Held, kind: string, key: string | null): Element[] =>
-    [inside, ...inside.querySelectorAll('*')].filter(each => kindOf(each) === kind && each.getAttribute('data-key') === key && ownerOf(each) === owner);
+    [inside, ...inside.querySelectorAll('*')].filter(each => kindOf(each) === kind && each.getAttribute('data-key') === key && ownerOf(view, each) === owner);
   const markOf = (element: Element): Mark => {
-    const owner = ownerOf(element);
+    const owner = ownerOf(view, element);
     const way: [string, string][] = [];
     for (let each = owner; each !== undefined; each = each.parent) way.push([each.componentId, rowOf(each)]);
     const [kind, key] = [kindOf(element), element.getAttribute('data-key')];

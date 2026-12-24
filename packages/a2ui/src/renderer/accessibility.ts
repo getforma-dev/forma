@@ -4,7 +4,9 @@ import { createEffect, runWithOwner, untrack } from '@getforma/core';
 import { toBoolean, toText } from '../engine/coerce.js';
 import { isObject } from '../engine/json.js';
 import type { Context } from './context.js';
+import { arrange, CONTENT } from './dialog.js';
 import { ID } from './element.js';
+import { ownerOf } from './focus.js';
 import type { Held, View } from './kernel.js';
 import type { Count } from './types.js';
 
@@ -48,92 +50,160 @@ export function attributesOf({ label, description, live, hidden }: Settings, tag
   };
 }
 
-/** What is left of a text for the question whether two say the same. */
+/** What is left of a name for the question whether two are the same. */
 const fold = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-/** A word, and not a sign such as the "X" on a button that closes something. */
-const WORD = /\p{L}{2}|(?!\p{Script=Latin})\p{L}/u;
+/** A word or a number, and not a sign such as the "X" on a button that closes something. */
+const WORD = /\p{L}{2}|\p{N}|(?!\p{Script=Latin})\p{L}/u;
 const INLINE = 'b, code, em, i, small, strong';
-/** The text in an element that is seen and read out, without what a person enters. In a server's HTML an empty text is a space of no width. */
-export const wordsIn = (node: Node): string => Array.from(node.childNodes, child =>
-  (child instanceof Text ? child.data : !(child instanceof Element) || child.matches('[aria-hidden=true], [hidden], input, select, textarea') ? '' : child.matches(INLINE) ? wordsIn(child) : ` ${wordsIn(child)} `)).join('').replace(/[\s\u200b]+/g, ' ').trim();
+/** What a person presses. A name that they do not see must not hide what stands on it. */
+const BUTTON = 'button, [role=button]';
+/**
+ * The text in an element, without what a person enters: what is read out, or with another `left` what else is left out.
+ * `name` may give an element other words. In a server's HTML an empty text is a space of no width.
+ */
+export const wordsIn = (node: Node, left = '[aria-hidden=true]', name?: (element: Element) => string | undefined): string => Array.from(node.childNodes, child => {
+  if (child instanceof Text) return child.data;
+  if (!(child instanceof Element) || child.matches(`${left}, [hidden], input, select, textarea`)) return '';
+  const words = name?.(child) ?? wordsIn(child, left, name);
+  return child.matches(INLINE) ? words : ` ${words} `;
+}).join('').replace(/[\s\u200b]+/g, ' ').trim();
+/** What a view hides is the view's business. What an agent hides is still drawn, so a person sees it: only that is `inert` too. */
+const UNSEEN = '[aria-hidden=true]:not([inert])';
+const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
 
 /** The words that stand on a control, or beside it as its label. */
-function shownOn(control: Element): string {
+function shownOn(control: Element, left?: string): string {
   const around = control.closest('label') ?? [...control.children].find(({ localName }) => localName === 'legend');
-  const sources = control.matches('button, [role=button]') ? [control] : around ? [around] : (control as Partial<HTMLInputElement>).labels ?? [];
-  return Array.from(sources, wordsIn).join(' ');
+  const sources = control.matches(BUTTON) ? [control] : around ? [around] : (control as Partial<HTMLInputElement>).labels ?? [];
+  return Array.from(sources, source => wordsIn(source, left)).join(' ');
+}
+
+/** Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". */
+function says(told: string, shown: string): boolean {
+  const words = (text: string): string => ` ${Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '')), ({ segment, isWordLike }) => (isWordLike ? segment : '')).filter(Boolean).join(' ')} `;
+  return words(told).includes(words(shown));
 }
 
 /** Keeps the settings of an instance on its element, and on its control. */
 export function keepAccessible(view: View, instance: Held, context: Context, element: Element): void {
   const model = view.surface.component(instance.componentId);
-  // Few components have any, and a surface has thousands of others, so this one line is all that they cost.
-  let apply: (() => (() => void) | undefined) | undefined;
-  createEffect(() => (apply === undefined && model.property('@accessibility') === undefined ? undefined : (apply ??= settle(view, instance, context, element))()));
+  // Few components have any, and a surface has thousands of others, so these two lines are all that they cost.
+  let settled: ReturnType<typeof settle> | undefined;
+  instance.recheck = button => (settled ??= settle(view, instance, context, element)).recheck(button);
+  createEffect(() => { if (settled !== undefined || model.property('@accessibility') !== undefined) (settled ??= settle(view, instance, context, element)).follow(); });
   if (process.env.NODE_ENV !== 'production') warnOfNoName(instance, context, element);
 }
 
-/** What writes the settings, for the effect that follows them. */
-function settle(view: View, instance: Held, context: Context, element: Element): () => (() => void) | undefined {
+/** What writes the settings: `follow` for the effect that follows them, `recheck` when something in a button of the component's own markup has another name. */
+function settle(view: View, instance: Held, context: Context, element: Element): { follow(): void; recheck(button: Element): void } {
   // Made in no owner, because it ends with the instance and not when the effect runs again.
-  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => read(value, count, view.label))));
+  const settings = untrack(() => runWithOwner(null, () => context.prop('@accessibility', (value, count) => settingsOf(value, view.label, count))));
   const isServed = untrack(() => context.adopting());
   /** What the view had, where something else is written over it. */
   const over = new Map<Element, Map<string, { readonly before: string | null; readonly now: string | null }>>();
+  /** The buttons in the component's own markup that hold something with settings. */
+  const pressed = new Set<Element>();
+  let now: Settings = {};
+  let isDue = false;
 
   /** What the view gives an attribute. It may have written it again since. */
   const given = (on: Element, name: string): string | null => {
-    const [value, ours] = [on.getAttribute(name), over.get(on)?.get(name)];
-    // A region is silent for a while when it changes often: see `calm`.
-    return ours && (value === ours.now || name === 'aria-live') ? ours.before : value;
+    const value = (name === 'aria-live' && view.held?.get(on)) || on.getAttribute(name);
+    const ours = over.get(on)?.get(name);
+    return ours && value === ours.now ? ours.before : value;
+  };
+  const put = (on: Element, name: string, value: string | null): void => {
+    if (name === 'aria-live' && view.held) {
+      // Nothing is read out now: see `calm`.
+      if (value === 'polite' || value === 'assertive') {
+        view.held.set(on, value);
+        value = 'off';
+      } else view.held.delete(on);
+    }
+    if (on.getAttribute(name) === value) return;
+    if (value === null) on.removeAttribute(name);
+    else on.setAttribute(name, value);
   };
 
   const write = (on: Element, attributes: Attributes): void => {
+    const before = over.get(on);
     const next = new Map(Object.entries(attributes).map(([name, now]) => {
-      const before = given(on, name);
+      const value = given(on, name);
       // A server wrote it already, and it is not the view's.
-      return [name, { before: isServed && !over.has(on) && before === now ? null : before, now }];
+      return [name, { before: isServed && !before && value === now ? null : value, now }];
     }));
-    for (const name of over.get(on)?.keys() ?? []) if (!next.has(name)) put(on, name, given(on, name));
+    for (const name of before?.keys() ?? []) if (!next.has(name)) put(on, name, given(on, name));
     for (const [name, { now }] of next) put(on, name, now);
     over.set(on, next);
+    // The root is inert behind an open dialog too, and that is neither ours nor the view's.
+    const box = boxOf(on);
+    if (box && (before?.has('inert') || next.has('inert'))) arrange(box);
   };
 
-  const apply = (now: Settings): void => {
-    const control = controlOf(element);
-    const had = (name: string): string | null => given(control, name);
+  const attributesFor = (on: Element, now: Settings): ReturnType<typeof attributesOf> => {
+    const had = (name: string): string | null => given(on, name);
     // One of the two that the table gives may be from the server.
-    const role = isServed && !over.has(control) && /^(?:group|img)$/.test(had('role') ?? '') ? null : had('role');
+    const role = isServed && !over.has(on) && /^(?:group|img)$/.test(had('role') ?? '') ? null : had('role');
     // A name wins over the words on a button, because the standard says so. So that it cannot say something else than
-    // what a person who sees would press, words that it leaves out are read after it.
+    // what a person who sees would press, words that it leaves out are read after it. The name may also be that of
+    // something in the button.
     const { label, description } = now;
-    const shown = label === undefined ? '' : shownOn(control).slice(0, 200);
-    const words = WORD.test(shown) && !fold(`${label} ${description ?? ''}`).includes(fold(shown)) ? shown : undefined;
+    const isButton = on.matches(BUTTON);
+    const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
+    const name = label ?? (had('aria-label') || wordsIn(on, undefined, nameOf));
+    const words = WORD.test(shown) && !says(`${name} ${description ?? ''}`, shown) ? shown.slice(0, 200) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
       const note = id && element.querySelector(`#${CSS.escape(id)}`);
       return note ? wordsIn(note) : [];
     });
     const said = [words, description, ...notes].filter(Boolean).map((each, index, all) => (index < all.length - 1 && /[\p{L}\p{N}]$/u.test(String(each)) ? `${each}.` : each)).join(' ') || undefined;
-    const { element: around, control: named } = attributesOf({ ...now, description: said }, control.localName, role, had('alt'));
-    for (const each of over.keys()) if (each !== element && each !== control) over.delete(each);
-    if (control === element) return write(element, { ...named, ...around });
-    write(control, named);
-    write(element, around);
+    return attributesOf({ ...now, description: said }, on.localName, role, had('alt'));
   };
 
-  instance.releases.push(() => { view.regions.delete(element); });
-  return () => {
-    const now = settings() ?? {};
-    apply(now);
-    if (now.live === 'polite' || now.live === 'assertive') view.regions.set(element, now.live);
-    else view.regions.delete(element);
+  const watch = new MutationObserver(() => look());
+  const look = (): void => {
+    if (instance.released) return;
+    const control = controlOf(element);
+    for (const each of pressed) if (!element.contains(each)) pressed.delete(each);
+    for (const each of over.keys()) if (each !== element && each !== control && !pressed.has(each)) over.delete(each);
+    for (const each of pressed) if (each !== element && each !== control) write(each, attributesFor(each, {}).control);
+    const { element: around, control: named } = attributesFor(control, now);
+    if (control === element) write(element, { ...named, ...around });
+    else {
+      write(control, named);
+      write(element, around);
+    }
     // The control may be another one later, and so may its error and the words on it.
-    const isWatched = (now.label ?? now.description) !== undefined && (controlOf(element) !== element || over.get(element)?.has('aria-describedby') === true || element.matches('button, fieldset'));
-    if (!isWatched) return undefined;
-    const watch = new MutationObserver(() => { if (!instance.released) apply(now); });
-    watch.observe(element, { subtree: true, childList: true, characterData: true });
-    return () => watch.disconnect();
+    const isWatched = pressed.size > 0 || ((now.label ?? now.description) !== undefined && (control !== element || over.get(element)?.has('aria-describedby') === true || element.matches('button, fieldset')));
+    if (isWatched) watch.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: ['role'] });
+    else watch.disconnect();
+  };
+
+  instance.releases.push(() => {
+    watch.disconnect();
+    view.held?.delete(element);
+  });
+  return {
+    follow() {
+      now = settings() ?? {};
+      look();
+      // It may be a part of the name of a button around it, once it stands there. What stands for one may become one yet.
+      queueMicrotask(() => {
+        const button = element.parentElement?.closest(`${BUTTON}, [data-press]`);
+        if (button) ownerOf(view, button)?.recheck?.(button);
+      });
+    },
+    recheck(button) {
+      pressed.add(button);
+      if (isDue) return;
+      // Once for all the thousands that may stand in it.
+      isDue = true;
+      queueMicrotask(() => {
+        isDue = false;
+        look();
+      });
+    },
   };
 }
 
@@ -154,14 +224,11 @@ export function controlOf(element: Element): Element {
   return [...element.querySelectorAll(`[${CONTROL}]`)].find(mark => mark.closest(`[${ID}]`) === element) ?? element;
 }
 
-function put(element: Element, name: string, value: string | null): void {
-  if (element.getAttribute(name) === value) return;
-  if (value === null) element.removeAttribute(name);
-  else element.setAttribute(name, value);
-}
+/** The content box, for an element that stands directly in it. */
+const boxOf = ({ parentElement }: Element): HTMLElement | undefined => (parentElement?.classList.contains(CONTENT) ? parentElement : undefined);
 
 /** The settings as the table takes them. An empty text is none, and so is the name that the application gave the frame: nothing in a surface can say that it is one. */
-function read(value: unknown, count: Count, frame: string): Settings {
+export function settingsOf(value: unknown, frame: string, count: Count = () => {}): Settings {
   if (!isObject(value)) return {};
   const text = (value: unknown): string | undefined => {
     const text = toText(value).trim();

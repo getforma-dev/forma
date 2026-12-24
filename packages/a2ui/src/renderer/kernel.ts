@@ -15,7 +15,6 @@ import { own } from '../engine/json.js';
 import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
-import type { Live } from './announce.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { mediaFrom } from './media.js';
@@ -73,6 +72,8 @@ export interface Held extends Instance {
   /** How many characters of text its properties hold. */
   characters: number;
   readonly positions: Map<string, Position & (() => readonly Held[])>;
+  /** Looks again at what is said of a button in its own markup, because something in that has another name. */
+  recheck?: ((button: Element) => void) | undefined;
   /** What to run when it ends. */
   readonly releases: (() => void)[];
   /** Ends everything that was made for it. There while it is in a row. */
@@ -87,8 +88,8 @@ export interface View {
   readonly label: string;
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
-  /** The elements that the agent wants read out when they change. */
-  readonly regions: Map<Element, Live>;
+  /** While no change is read out, what `aria-live` is otherwise on each element that has it: see `calm`. */
+  held?: Map<Element, string> | undefined;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
@@ -125,7 +126,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), regions: new Map(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
+    surface, idPrefix, label, owners: new WeakMap(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -328,6 +329,7 @@ function draw(view: View, instance: Held, retry: () => void): Node {
         leave(view, instance);
         // Emptied, because a position keeps the last instances it had, and these hold on to the element.
         for (const release of instance.releases.splice(0)) release();
+        instance.recheck = undefined;
       });
       const context = new Context(view, instance, place);
       return dress(implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {

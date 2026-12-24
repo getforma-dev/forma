@@ -1,8 +1,9 @@
 // What a person who cannot see hears of what an agent does in the meantime: that something new is there, and what stands
-// in the regions that the agent calls live. Both are held back while more is coming, so fifty small updates in a row are
+// in the regions that are live. Both are held back while more is coming, so fifty small updates in a row are
 // one or two announcements.
 import { wordsIn } from './accessibility.js';
 import { ID } from './element.js';
+import type { View } from './kernel.js';
 
 /** Nothing is said before it has been quiet for this long. */
 const QUIET = 1_000;
@@ -12,6 +13,8 @@ const GAP = 5_000;
 const LONGEST = 30_000;
 /** How long a browser may need to tell a reader of a change. */
 const SOON = 150;
+/** How much of what changed is said, for all of it together. */
+const LENGTH = 1_000;
 
 export interface Paced {
   (): void;
@@ -85,44 +88,64 @@ export function hasNew(changes: readonly MutationRecord[]): boolean {
   return changes.some(({ addedNodes }) => componentsIn(addedNodes).some(element => element.isConnected && !before.has(element)));
 }
 
+/** An element whose changes a browser reads out: a region that an agent calls live, or a line of a view, such as the error of a field. */
+const LIVE = '[aria-live=polite], [aria-live=assertive]';
+
 /**
- * Keeps the regions that an agent calls live from being read out at every small change. A reader hears the first one by
- * itself. Then all of them are silent until it is quiet, and what they say by then is said once.
+ * Keeps what is live in a surface from being read out at every small change. A reader hears the first one by itself.
+ * Then all is silent until it is quiet, and what changed is said once. What a person changes in a component that they use
+ * is said at once, and holds nothing back: they wait for it.
  *
  * `aria-busy` is meant for this, but some readers never say what changed meanwhile, and others hide the region.
  */
-export function calm(regions: ReadonlyMap<Element, Live>, say: (words: string, how: Live) => void): { seen(changes: readonly MutationRecord[]): void; stop(): void } {
+export function calm(view: View, content: Element, say: (words: string, how: Live) => void): { seen(changes: readonly MutationRecord[], used: Element | null): void; stop(): void } {
   /** Those that changed while they were silent. */
   const unheard = new Set<Element>();
-  let isSilent = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const mark = (): void => { for (const [region, how] of regions) region.setAttribute('aria-live', isSilent ? 'off' : how); };
+  /** One that came since is silent too. */
+  const hush = (): void => {
+    view.held ??= new Map();
+    for (const region of content.querySelectorAll(LIVE)) {
+      view.held.set(region, String(region.getAttribute('aria-live')));
+      region.setAttribute('aria-live', 'off');
+    }
+  };
   const release = paced(() => {
     clearTimeout(timer);
     timer = undefined;
-    isSilent = false;
-    mark();
-    const told = [...unheard].filter(region => regions.has(region) && region.isConnected && region.closest('[aria-hidden=true], [inert]') === null);
+    for (const [region, how] of view.held ?? []) region.setAttribute('aria-live', how);
+    view.held = undefined;
+    const told = [...unheard].filter(region => {
+      if (!region.isConnected || !region.matches(LIVE) || region.closest('[aria-hidden=true], [inert]')) return false;
+      // One that is told too has its words.
+      for (let at = region.parentElement; at !== null; at = at.parentElement) if (unheard.has(at) && at.matches(LIVE)) return false;
+      return true;
+    });
     unheard.clear();
-    const words = told.map(region => wordsIn(region).slice(0, 1_000)).filter(Boolean).join('. ');
-    if (words !== '') say(words, told.some(region => regions.get(region) === 'assertive') ? 'assertive' : 'polite');
+    const words = told.map(region => wordsIn(region)).filter(Boolean).join('. ').slice(0, LENGTH);
+    if (words !== '') say(words, told.some(region => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
   });
   return {
-    seen(changes) {
-      if (regions.size === 0) return;
+    seen(changes, used) {
       const changed = new Set<Element>();
-      for (const { target, type } of changes) if (type !== 'attributes') for (let at: Node | null = target; at !== null; at = at.parentNode) if (regions.has(at as Element)) changed.add(at as Element);
-      if (changed.size === 0) return;
-      if (isSilent) {
-        for (const region of changed) unheard.add(region);
-        // One that came since is silent too.
-        mark();
+      // As a browser does it, the nearest one tells of a change.
+      for (const { target, type } of changes) {
+        const region = type === 'attributes' ? null : (target instanceof Element ? target : target.parentElement)?.closest('[aria-live]');
+        if (region && content.contains(region) && (view.held?.has(region) || region.matches(LIVE))) changed.add(region);
       }
+      if (used) for (const region of changed) if (region !== used && region.closest(`[${ID}]`) === used) {
+        changed.delete(region);
+        unheard.delete(region);
+        const words = view.held && wordsIn(region).slice(0, LENGTH);
+        if (words) say(words, 'polite');
+      }
+      if (view.held) {
+        for (const region of changed) unheard.add(region);
+        hush();
+      }
+      if (changed.size === 0) return;
       // Not in this very turn, or the first change is one that nobody hears.
-      timer ??= setTimeout(() => {
-        isSilent = true;
-        mark();
-      }, SOON);
+      timer ??= setTimeout(hush, SOON);
       release();
     },
     stop() {

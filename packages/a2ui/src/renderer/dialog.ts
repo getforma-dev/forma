@@ -39,7 +39,11 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   const over = new AbortController();
   const { signal } = over;
   const sizes = new ResizeObserver(() => arrange(box));
-  const left = new MutationObserver(() => { if (!box.contains(place)) end(); });
+  const left = new MutationObserver(() => {
+    if (!box.contains(place)) return end();
+    // What an agent hides cannot be used, and the dialog does not stand in it.
+    if (dialog.open && box.contains(place.parentElement?.closest('[aria-hidden=true]') ?? null)) dialog.close();
+  });
 
   const end = (): void => {
     if (signal.aborted) return;
@@ -80,7 +84,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   for (const target of [dialog, document]) target.addEventListener('keydown', press, { signal });
   dialog.addEventListener('close', end, { signal });
   // An element around the dialog may leave. One that only moves is back when this is heard.
-  left.observe(box, { childList: true, subtree: true });
+  left.observe(box, { childList: true, subtree: true, attributeFilter: ['aria-hidden'] });
   instance.releases.push(end);
   arrange(box);
   sizes.observe(dialog);
@@ -90,11 +94,11 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
 }
 
 /** Puts the open dialogs of a surface in order: the last one can be used, the box is as high as they need, and the label stays in sight. */
-function arrange(box: HTMLElement): void {
+export function arrange(box: HTMLElement): void {
   const dialogs = [...box.querySelectorAll<HTMLElement>(`:scope > .${LAYER} > dialog`)];
   const isOpen = dialogs.length > 0;
   // What arrives in the meantime arrives in one of these.
-  for (const child of box.children) (child as HTMLElement).inert = child.ariaHidden === 'true' || (isOpen && child !== box.lastElementChild);
+  for (const child of box.children) child.toggleAttribute('inert', child.getAttribute('aria-hidden') === 'true' || (isOpen && child !== box.lastElementChild));
 
   const label = box.previousElementSibling as HTMLElement | null;
   if (label !== null) {

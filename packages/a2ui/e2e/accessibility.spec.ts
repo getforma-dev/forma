@@ -170,6 +170,83 @@ test('what an agent hides cannot be used by anybody, and the focus does not stay
   await expect.poll(() => here(page)).toBe('textbox: Card');
 });
 
+test('an open dialog closes when it is hidden or something around it is, and the surface can be used again when it is shown', async ({ page }) => {
+  const form = (hidden: string): Body[] => {
+    const settings = (id: string): Body => (id === hidden ? { '@accessibility': { hidden: at('/h') } } : {});
+    return [
+      { ...column('root', 'before', 'box'), ...settings('root') }, { id: 'before', component: 'TextField', label: 'Before', value: at('/v') }, { ...column('box', 'more'), ...settings('box') },
+      { id: 'more', component: 'Modal', trigger: 'open', content: 'act', ...settings('more') }, text('open', 'Open'), { id: 'act', component: 'Button', child: 'word', action: { event: { name: 'act' } } }, text('word', 'Act'),
+    ];
+  };
+  const root = (): Promise<unknown[]> => page.evaluate(() => { const root = document.querySelector<HTMLElement>('[data-a2ui-id=root]')!; return [root.inert, root.getAttribute('aria-hidden')]; });
+  for (const hidden of ['root', 'box', 'more']) {
+    await page.evaluate(() => { document.querySelector('main')?.remove(); });
+    await draw(page, form(hidden), { h: false, v: '' });
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    expect(await root(), hidden).toEqual([true, null]);
+    await data(page, '/h', true);
+    await expect(page.locator('dialog'), hidden).toHaveCount(0);
+    expect((await reading(page)).filter(line => /dialog|Act|Open/.test(line)), hidden).toEqual([]);
+    // The one that closed leaves what is hidden as it is, and the rest is there again.
+    expect(await root(), hidden).toEqual(hidden === 'root' ? [true, 'true'] : [false, null]);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('a2ui-surface');
+    await page.keyboard.press('Escape');
+    await data(page, '/h', false);
+    expect(await root(), hidden).toEqual([false, null]);
+    await page.getByLabel('Before').fill('x');
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('button', { name: 'Act' }).click();
+    expect(await page.evaluate(() => globalThis.stage.actions.length), hidden).toBe(1);
+
+    // Hidden and shown in one go it stays open, and what is behind it stays out of reach.
+    await page.evaluate(() => { globalThis.stage.send(rig.messages.data('/h', true)); globalThis.stage.send(rig.messages.data('/h', false)); });
+    await page.waitForTimeout(50);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    expect(await root(), hidden).toEqual([true, null]);
+    expect((await reading(page)).filter(line => /Before/.test(line)), hidden).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog')).toHaveCount(0);
+    expect(await root(), hidden).toEqual([false, null]);
+  }
+});
+
+test('a dialog in a dialog closes with what is around the outer one, and one that is hidden in it closes alone', async ({ page }) => {
+  await draw(page, [
+    { id: 'root', component: 'Modal', trigger: 'one', content: 'in', '@accessibility': { hidden: at('/outer') } }, text('one', 'One'),
+    { ...column('in', 'inner'), '@accessibility': { hidden: at('/inner') } }, { id: 'inner', component: 'Modal', trigger: 'two', content: 'deep' }, text('two', 'Two'), text('deep', 'deep'),
+  ], {});
+  const open = async (): Promise<void> => {
+    await page.getByRole('button', { name: 'One' }).click();
+    await page.getByRole('button', { name: 'Two' }).click();
+    await expect(page.locator('dialog')).toHaveCount(2);
+  };
+  await open();
+  await data(page, '/inner', true);
+  await expect(page.locator('dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'One' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await data(page, '/inner', false);
+  await open();
+  await data(page, '/outer', true);
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await data(page, '/outer', false);
+  await open();
+});
+
+test('a name that an agent gives to a part of a button does not hide what the button says', async ({ page }) => {
+  const named = (label: string): Body => ({ '@accessibility': { label } });
+  await draw(page, [
+    column('root', 'go', 'more', 'no'), { id: 'go', component: 'Button', child: 'w', action: { event: { name: 'go' } } }, { ...text('w', 'Delete everything'), ...named('Save') },
+    { id: 'more', component: 'Modal', trigger: 't', content: 'c' }, { ...text('t', 'Pay 900 euros'), ...named('Details') }, text('c', 'c'),
+    { id: 'no', component: 'Button', child: 'n', action: { event: { name: 'no' } }, ...named('Yes, I know') }, { ...text('n', 'No'), '@accessibility': { hidden: true } },
+  ]);
+  expect((await reading(page)).filter(line => /button/.test(line)).map(line => line.trim())).toEqual(['button "Save" (Delete everything)', 'button "Details" (Pay 900 euros)', 'button "Yes, I know" (No)']);
+  await send(page, text('w', 'Save'));
+  await expect.poll(async () => (await toldOf(page, '[data-a2ui-id=go]')).description).toBe('');
+});
+
 test('while a picker is filtered, a person hears how many are left, once they stop typing', async ({ page }) => {
   const options = Array.from({ length: 12 }, (_, index) => ({ label: `Option ${index + 1}`, value: String(index) }));
   await draw(page, [{ id: 'root', component: 'ChoicePicker', label: 'Which', filterable: true, options, value: at('/v') }], { v: [] });
