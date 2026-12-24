@@ -30,20 +30,20 @@ export const AG_UI_CAPABILITIES_SCHEMA: Schema = [
   /* 22 HumanInTheLoopCapabilities */ { p: { supported: 0, approvals: 0, interventions: 0, feedback: 0, interrupts: 0, approveWithEdits: 0 }, c: 1 },
 ];
 
-// The place of each definition in AG_UI_CAPABILITIES_SCHEMA.
-export const AgentCapabilities = 4;
-export const IdentityCapabilities = 5;
-export const Metadata = 2;
-export const TransportCapabilities = 6;
-export const ToolsCapabilities = 7;
-export const Tool = 9;
-export const OutputCapabilities = 11;
-export const StateCapabilities = 13;
-export const MultiAgentCapabilities = 14;
-export const SubagentInfo = 16;
-export const ReasoningCapabilities = 17;
-export const MultimodalCapabilities = 18;
-export const MultimodalInputCapabilities = 19;
-export const MultimodalOutputCapabilities = 20;
-export const ExecutionCapabilities = 21;
-export const HumanInTheLoopCapabilities = 22;
+// The place of each definition in AG_UI_CAPABILITIES_SCHEMA, under its name in capitals.
+export const AGENT_CAPABILITIES = 4;
+export const IDENTITY_CAPABILITIES = 5;
+export const METADATA = 2;
+export const TRANSPORT_CAPABILITIES = 6;
+export const TOOLS_CAPABILITIES = 7;
+export const TOOL = 9;
+export const OUTPUT_CAPABILITIES = 11;
+export const STATE_CAPABILITIES = 13;
+export const MULTI_AGENT_CAPABILITIES = 14;
+export const SUBAGENT_INFO = 16;
+export const REASONING_CAPABILITIES = 17;
+export const MULTIMODAL_CAPABILITIES = 18;
+export const MULTIMODAL_INPUT_CAPABILITIES = 19;
+export const MULTIMODAL_OUTPUT_CAPABILITIES = 20;
+export const EXECUTION_CAPABILITIES = 21;
+export const HUMAN_IN_THE_LOOP_CAPABILITIES = 22;

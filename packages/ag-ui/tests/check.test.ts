@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { check, MAX_DEPTH, type Schema } from '../../shared/check.js';
-import { AG_UI_SCHEMA, Event, RunAgentInput } from '../src/generated/schema.js';
+import { AG_UI_SCHEMA, EVENT, RUN_AGENT_INPUT } from '../src/generated/schema.js';
 
-const event = (value: unknown) => check(AG_UI_SCHEMA, Event, value);
+const event = (value: unknown) => check(AG_UI_SCHEMA, EVENT, value);
 
 describe('what the checker reports', () => {
   // One small table with every key a node can have.
@@ -122,12 +122,29 @@ describe('the AG-UI tables', () => {
     expect(event({ type: 'RUN_ERROR', message: 7 })).toEqual([{ path: '/message', kind: 'type', expected: 'string' }]);
   });
 
+  it('give a reader enough to remove what is unknown and keep the rest: the rule is the caller\'s', () => {
+    const received = { type: 'RUN_FINISHED', threadId: 't', runId: 'r', newer: 1, outcome: { type: 'success', alsoNewer: [2] }, usage: [{ inputTokens: 3, 'a/b': 0 }] };
+    const issues = event(received);
+    expect(issues.map(issue => issue.kind)).toEqual(['unknown', 'unknown', 'unknown']);
+    // One caller's rule: remove every unknown property, by its pointer.
+    for (const { path } of issues) {
+      const parts = path.split('/').slice(1).map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'));
+      const last = parts.pop() ?? '';
+      const holder = parts.reduce<unknown>((value, part) => (value as Record<string, unknown>)[part], received) as Record<string, unknown>;
+      delete holder[last];
+    }
+    expect(received).toEqual({ type: 'RUN_FINISHED', threadId: 't', runId: 'r', outcome: { type: 'success' }, usage: [{ inputTokens: 3 }] });
+    expect(event(received)).toEqual([]);
+    // Another caller's rule: the same issues are refusals. The checker took no side.
+    expect(issues.every(issue => issue.path !== '' && issue.expected === undefined)).toBe(true);
+  });
+
   it('keep what the schema leaves open: metadata keys, and members of a JSON Patch operation', () => {
     expect(event({ type: 'STATE_DELTA', delta: [{ op: 'remove', path: '/a', value: 'left over' }], metadata: { anything: null } })).toEqual([]);
   });
 
   it('check a run input down to a content part\'s source', () => {
     const input = { threadId: 't', runId: 'r', messages: [{ id: 'm', role: 'user', content: [{ type: 'image', source: { type: 'url' } }] }] };
-    expect(check(AG_UI_SCHEMA, RunAgentInput, input)).toEqual([{ path: '/messages/0/content/0/source/value', kind: 'missing' }]);
+    expect(check(AG_UI_SCHEMA, RUN_AGENT_INPUT, input)).toEqual([{ path: '/messages/0/content/0/source/value', kind: 'missing' }]);
   });
 });

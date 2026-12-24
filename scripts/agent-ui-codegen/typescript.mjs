@@ -25,12 +25,15 @@ export function emitTypes(model, header) {
       case 'object': {
         const fields = model.properties(type);
         if (fields.length === 0) return 'Record<string, unknown>';
-        return `{ ${fields.map(field => `${key(field.name)}${field.required ? '' : '?'}: ${expression(field.type)}`).join('; ')} }`;
+        return `{ ${[...fields.map(field => `${key(field.name)}${field.required ? '' : '?'}: ${expression(field.type)}`), ...(type.closed ? [] : [OPEN])].join('; ')} }`;
       }
       default: return type.kind;
     }
   };
   const wrap = (members, nested) => (nested && members.length > 1 ? `(${members.join(' | ')})` : members.join(' | '));
+  // An open object says so, unless it is a base: there the definition that composes it closes the whole shape.
+  const OPEN = '[member: string]: unknown';
+  const composed = new Set(model.definitions.flatMap(({ type }) => (type.kind === 'object' ? type.bases : [])));
 
   const blocks = model.definitions.map(({ name, doc: text, type }) => {
     if (type.kind !== 'object' || (type.properties.length === 0 && type.bases.length === 0)) {
@@ -50,11 +53,15 @@ export function emitTypes(model, header) {
       const { required, doc: fieldDoc } = all.get(field.name);
       return `${doc(fieldDoc, '  ')}  ${key(field.name)}${required ? '' : '?'}: ${expression(field.type)};\n`;
     });
+    if (!type.closed && !composed.has(name)) fields.push(`${doc('Members this definition does not describe are allowed', '  ')}  ${OPEN};\n`);
     const bases = type.bases.length > 0 ? ` extends ${type.bases.join(', ')}` : '';
     return `${doc(text)}export interface ${name}${bases} {\n${fields.join('')}}\n`;
   });
   return `${header}\n${blocks.join('\n')}`;
 }
+
+/** The constant that holds a definition's place: `RunAgentInput` is `RUN_AGENT_INPUT`. A type keeps the definition's own name. */
+export const placeName = definition => definition.replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toUpperCase();
 
 /** One node in the short form. `inUnion` keeps the type on a member a union chooses by type. */
 function node(source, inUnion) {
@@ -86,7 +93,7 @@ export function emitSchema({ nodes, definitions }, { header, constant, standard,
   for (const [name, at] of definitions) namesAt.set(at, [...(namesAt.get(at) ?? []), name]);
   const inUnion = new Set(nodes.flatMap(source => (source.tag === undefined ? source.variants ?? [] : [])));
   const rows = nodes.map((source, at) => `  /* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${node(source, inUnion.has(at))},\n`);
-  const places = [...definitions].map(([name, at]) => `export const ${name} = ${at};\n`);
+  const places = [...definitions].map(([name, at]) => `export const ${placeName(name)} = ${at};\n`);
   return `${header}
 import type { Schema } from '${checkModule}';
 
@@ -94,6 +101,6 @@ import type { Schema } from '${checkModule}';
 export const ${constant}: Schema = [
 ${rows.join('')}];
 
-// The place of each definition in ${constant}.
+// The place of each definition in ${constant}, under its name in capitals.
 ${places.join('')}`;
 }

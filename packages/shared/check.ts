@@ -8,6 +8,8 @@
  *
  * The tables are written by `node scripts/agent-ui-codegen/index.mjs`. A page
  * may also build one at run time, for a catalog of its own.
+ *
+ * Verified by: packages/ag-ui/tests/check.test.ts > "a hostile value"
  */
 
 /** The JSON Schema type names a node can ask for. */

@@ -1015,6 +1015,8 @@ export interface AddOperation {
   path: JsonPointer;
   /** The value to insert. */
   value: unknown;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** Removes the value at path. */
@@ -1023,6 +1025,8 @@ export interface RemoveOperation {
   op: 'remove';
   /** What to remove. */
   path: JsonPointer;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** Replaces the value at path. */
@@ -1033,6 +1037,8 @@ export interface ReplaceOperation {
   path: JsonPointer;
   /** The replacement. */
   value: unknown;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** Moves the value at from to path. */
@@ -1043,6 +1049,8 @@ export interface MoveOperation {
   from: JsonPointer;
   /** Where the value is moved to. */
   path: JsonPointer;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** Copies the value at from to path. */
@@ -1053,6 +1061,8 @@ export interface CopyOperation {
   from: JsonPointer;
   /** Where the value is copied to. */
   path: JsonPointer;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** Asserts that the value at path equals value. */
@@ -1063,6 +1073,8 @@ export interface TestOperation {
   path: JsonPointer;
   /** The value the target must equal. */
   value: unknown;
+  /** Members this definition does not describe are allowed. */
+  [member: string]: unknown;
 }
 
 /** A JSON Pointer as defined by RFC 6901. */

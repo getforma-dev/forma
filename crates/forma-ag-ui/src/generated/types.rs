@@ -1954,7 +1954,7 @@ pub struct OutputCapabilities {
     /// Set true if the agent can produce structured JSON output matching a provided schema.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub structured_output: Option<bool>,
-    /// MIME types the agent can produce (e.g., ["text/plain", "application/json"]).
+    /// MIME types the agent can produce (e.g., \["text/plain", "application/json"\]).
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub supported_mime_types: Option<Vec<String>>,
 }

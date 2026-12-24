@@ -173,6 +173,11 @@ test('the table holds each shape once and only what the roots reach', () => {
   // A JSON Patch operation stays open.
   assert.equal(nodes[definitions.get('RemoveOperation')].closed, undefined);
   assert.throws(() => buildChecks(model, ['Nowhere']), /the root Nowhere is not a definition/);
+
+  // A member the checkers could not choose by its JSON type is refused, not written as a member that never matches.
+  const schema = readSchema();
+  schema.$defs.Tool.properties.parameters = { oneOf: [{ type: 'string' }, { $ref: '#/$defs/PartSource' }] };
+  assert.throws(() => buildChecks(readModel(schema), ['Tool']), /a union by JSON type has a member that is itself a union/);
 });
 
 test('the tables a page loads are split so that capabilities are not paid for by a page that reads events', () => {
@@ -180,7 +185,8 @@ test('the tables a page loads are split so that capabilities are not paid for by
   assert.deepEqual(tables, [['Event', 'RunAgentInput'], ['AgentCapabilities']]);
   const files = generate();
   assert.doesNotMatch(files.get('packages/ag-ui/src/generated/schema.ts'), /Capabilities/);
-  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AgentCapabilities = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES = \d+;/);
+  assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT = \d+;\n(.*\n)*export const RUN_AGENT_INPUT = \d+;/);
 });
 
 test('a description is cut to its first sentence, on one line, and cannot close a comment', () => {

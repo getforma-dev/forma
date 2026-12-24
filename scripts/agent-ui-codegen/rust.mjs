@@ -31,6 +31,8 @@ const screaming = text => snake(text).toUpperCase();
 const camel = text => text.replace(/_([a-z0-9])/g, (_, letter) => letter.toUpperCase());
 const string = text => JSON.stringify(text);
 const doc = (text, indent = '') => `${indent}/// ${text.replace(/\s+/g, ' ')}.\n`;
+/** A description from the schema, with what rustdoc would read as a link, a tag or code escaped. */
+const prose = (text, otherwise) => (text === undefined ? otherwise : text.replace(/[\\[\]<>\`]/g, '\\$&'));
 
 /** `types.rs`, and the test helper that reads each type by its definition's name. */
 export function emitRustTypes(model, roots, { header, crate }) {
@@ -88,7 +90,7 @@ export function emitRustTypes(model, roots, { header, crate }) {
   }
 
   function alias(name, text, target) {
-    items.push({ name, code: `${doc(text ?? `\`${name}\``)}pub type ${name} = ${target.name};\n` });
+    items.push({ name, code: `${doc(prose(text, `\`${name}\``))}pub type ${name} = ${target.name};\n` });
     return target;
   }
 
@@ -121,7 +123,7 @@ export function emitRustTypes(model, roots, { header, crate }) {
         if (absent === 'absent') helpers.add('absent');
         attributes.push('default', `deserialize_with = "${reader}"`, `skip_serializing_if = "${absent}"`);
       }
-      fields.push(`${doc(property.doc ?? `The \`${property.name}\` property`, '    ')}${attributes.length > 0 ? `    #[serde(${attributes.join(', ')})]\n` : ''}    pub ${identifier}: ${rust},\n`);
+      fields.push(`${doc(prose(property.doc, `The \`${property.name}\` property`), '    ')}${attributes.length > 0 ? `    #[serde(${attributes.join(', ')})]\n` : ''}    pub ${identifier}: ${rust},\n`);
     }
     if (!type.closed) {
       fields.push(`${doc('Members this definition does not describe, kept as they arrived', '    ')}    #[serde(flatten)]\n    pub additional: BTreeMap<String, Value>,\n`);
@@ -129,7 +131,7 @@ export function emitRustTypes(model, roots, { header, crate }) {
     const container = ['rename_all = "camelCase"'];
     if (membership !== undefined) container.push(`tag = ${string(membership.tag)}`, `rename = ${string(membership.value)}`);
     const derives = ['Debug', 'Clone', 'PartialEq', ...(defaults ? ['Default'] : []), 'Serialize', 'Deserialize'];
-    slot.code = `${doc(text ?? `\`${name}\``)}#[derive(${derives.join(', ')})]\n#[serde(${container.join(', ')})]\npub struct ${name} {\n${fields.join('')}}\n`;
+    slot.code = `${doc(prose(text, `\`${name}\``))}#[derive(${derives.join(', ')})]\n#[serde(${container.join(', ')})]\npub struct ${name} {\n${fields.join('')}}\n`;
     return { name, defaults };
   }
 
@@ -138,18 +140,18 @@ export function emitRustTypes(model, roots, { header, crate }) {
     const variants = type.values.map(value => `    #[serde(rename = ${string(value)})]\n    ${pascal(value)},\n`);
     if (type.values.length === 1) {
       // One allowed value is a constant, not an enumeration that can grow: another value is an error.
-      items.push({ name, code: `${doc(text ?? `The one value \`${type.values[0]}\``)}#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]\npub enum ${name} {\n${doc(`\`${type.values[0]}\``, '    ')}    #[default]\n${variants[0]}}\n` });
+      items.push({ name, code: `${doc(prose(text, `The one value \`${type.values[0]}\``))}#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]\npub enum ${name} {\n${doc(`\`${type.values[0]}\``, '    ')}    #[default]\n${variants[0]}}\n` });
       return { name, defaults: true };
     }
     const documented = type.values.map((value, index) => `${doc(`\`${value}\``, '    ')}${variants[index]}`);
-    items.push({ name, code: `${doc(text ?? `The values of \`${name}\``)}#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]\n#[non_exhaustive]\npub enum ${name} {\n${documented.join('')}${doc('A value this version does not know, kept as it arrived', '    ')}    #[serde(untagged)]\n    Unknown(String),\n}\n` });
+    items.push({ name, code: `${doc(prose(text, `The values of \`${name}\``))}#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]\n#[non_exhaustive]\npub enum ${name} {\n${documented.join('')}${doc('A value this version does not know, kept as it arrived', '    ')}    #[serde(untagged)]\n    Unknown(String),\n}\n` });
     return { name, defaults: false };
   }
 
   function union(name, text, type) {
     const slot = { name, code: '' };
     items.push(slot);
-    const head = `${doc(text ?? `The forms of \`${name}\``)}#[derive(Debug, Clone, PartialEq, Serialize)]\n#[serde(untagged)]\n`;
+    const head = `${doc(prose(text, `The forms of \`${name}\``))}#[derive(Debug, Clone, PartialEq, Serialize)]\n#[serde(untagged)]\n`;
     const reader = body => `\nimpl<'de> Deserialize<'de> for ${name} {\n    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {\n${body}    }\n}\n`;
     helpers.add('member');
     if (type.tag === undefined) {

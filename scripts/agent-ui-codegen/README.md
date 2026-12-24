@@ -18,7 +18,7 @@ From `spec/vendor/ag-ui/upstream/spec/1.0/schema.json` (AG-UI 1.0, 98 definition
 
 | File | Holds |
 |---|---|
-| `packages/ag-ui/src/generated/types.ts` | A TypeScript type for every definition |
+| `packages/ag-ui/src/generated/types.ts` | A TypeScript type for every definition. An object the schema leaves open says so, unless it is only a base |
 | `packages/ag-ui/src/generated/schema.ts` | The check table for `Event` and `RunAgentInput` |
 | `packages/ag-ui/src/generated/capabilities-schema.ts` | The check table for `AgentCapabilities` |
 | `crates/forma-ag-ui/src/generated/types.rs` | serde types for what `Event`, `RunAgentInput` and `AgentCapabilities` reach |
@@ -77,6 +77,7 @@ The reader of an AG-UI stream removes what is `unknown` and fails on the rest. A
 | A page loads what it uses | One table per list of roots. A page that reads events does not load the capabilities table |
 
 The node format is documented in `packages/shared/check.ts`. A page can build nodes at run time in the same format.
+Beside each table is the place of every definition in it, as a constant: `EVENT`, `RUN_AGENT_INPUT`. So a check is `check(AG_UI_SCHEMA, EVENT, value)`.
 
 ### Why tables and not generated functions
 
@@ -105,10 +106,12 @@ What a page loads now:
 | Module | Minified bytes | Gzip bytes |
 |---|---|---|
 | The checker, `packages/shared/check.ts` | 1,516 | 768 |
-| `schema.ts`: events and run input | 7,113 | 1,754 |
-| `capabilities-schema.ts` | 1,156 | 604 |
-| Checker with events and run input, one bundle | 8,623 | 2,499 |
-| Checker with all three, one bundle | 9,770 | 2,928 |
+| `schema.ts`: events and run input | 7,069 | 1,727 |
+| `capabilities-schema.ts` | 1,129 | 588 |
+| Checker with events and run input, one bundle | 8,576 | 2,470 |
+| Checker with all three, one bundle | 9,696 | 2,884 |
+
+Splitting the capabilities into their own table costs 47 gzip bytes for a page that loads both and saves about 400 for a page that only reads events.
 
 ## The Rust types
 

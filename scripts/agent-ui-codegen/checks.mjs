@@ -136,6 +136,13 @@ export function buildChecks(model, roots) {
   for (const root of roots) visit(slots.get(root));
   const sorted = [...order].sort((a, b) => uses.get(b) - uses.get(a) || order.indexOf(a) - order.indexOf(b));
   const number = new Map(sorted.map((node, at) => [node, at]));
+  // The checkers choose a member of a union by JSON type from the member's own type.
+  for (const node of sorted) {
+    if (nodes[node].tag !== undefined) continue;
+    for (const member of nodes[node].variants ?? []) {
+      if (nodes[same[member]].type === undefined) throw new Error('a union by JSON type has a member that is itself a union or a list of values, which the checkers cannot choose yet');
+    }
+  }
   return {
     nodes: sorted.map(node => withChildren(nodes[node], child => number.get(same[child]))),
     definitions: new Map([...slots].filter(([, slot]) => number.has(same[slot])).map(([name, slot]) => [name, number.get(same[slot])])),

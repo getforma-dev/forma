@@ -33,7 +33,9 @@ function listed(kind: 'valid' | 'invalid'): number {
 /** The issues from every table that holds the definition. A definition in no table fails the test. */
 function issuesOf(definition: string, document: unknown): Issue[][] {
   const found = TABLES.flatMap(({ table, places }) => {
-    const place = Object.hasOwn(places, definition) ? places[definition] : undefined;
+    // `RunAgentInput` has its place in the constant `RUN_AGENT_INPUT`.
+    const constant = definition.replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toUpperCase();
+    const place = Object.hasOwn(places, constant) ? places[constant] : undefined;
     return typeof place === 'number' ? [check(table, place, document)] : [];
   });
   expect(found.length, `no table has a place for ${definition}`).toBeGreaterThan(0);
