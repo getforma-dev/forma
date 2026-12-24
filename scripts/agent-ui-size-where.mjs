@@ -6,9 +6,10 @@
 //
 // A figure is what the page loses without the group or the row: gzip of the page, less gzip of the
 // page with that text taken out. A compressor shares what repeats, so the groups add up to less
-// than the page, and the rows of a group do not add up to the group. tsup writes the path of each module above its code. Here each path becomes a
-// statement that the minifier keeps, the bundle is cut at those, and they are taken out again.
-// The cuts keep a few declarations apart, so this page is some bytes larger than the gate's.
+// than the page, and the rows of a group do not add up to the group. tsup writes the path of each
+// module above its code. Here each path becomes a statement that the minifier keeps, the bundle is
+// cut at those, and they are taken out again. The cuts keep a few declarations apart, so this page
+// is some bytes larger than the gate's.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
