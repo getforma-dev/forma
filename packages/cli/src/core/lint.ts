@@ -45,6 +45,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
+import { catalogListProblems, catalogSources, isWritten } from './catalogs.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -917,6 +918,19 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
     if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
+  }
+
+  // FORMA-504: what the build refuses of the catalogs. What each declares is forma catalog check's, which runs catalog.ts.
+  const catalogs = catalogSources(config) ?? [];
+  const problems = catalogListProblems(config, catalogs);
+  for (const problem of problems) add(problem);
+  if (catalogs.length > 0 && problems.length === 0) {
+    const unwritten = catalogs.filter((source) => !isWritten(source));
+    layer.info.push(
+      unwritten.length > 0
+        ? `${projectPath(unwritten[0].file, ctx)}${unwritten.length > 1 ? ` and ${unwritten.length - 1} more` : ''} has no generated/catalog.json yet: forma catalog build writes the files its page imports`
+        : `build.ts names ${catalogs.length} A2UI catalog${catalogs.length === 1 ? '' : 's'}: forma catalog check compares what is declared, generated and released (it runs catalog.ts, which this check does not)`,
+    );
   }
 
   // CHECK-103: pages the reader could not find are named once, on build.ts.

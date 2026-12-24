@@ -24,14 +24,17 @@ export class CatalogError extends Error {
   readonly file?: string;
   readonly line?: number;
   readonly column?: number;
+  /** The documented code of a refusal that has one of its own. A tool tells it apart by this and not by its words. */
+  readonly code?: string;
 
-  constructor(message: string, at?: Trace) {
+  constructor(message: string, at?: Trace, code?: string) {
     const frame = /^ +at (?:async |.*\()?((?:file:\/\/)?(?:[A-Za-z]:)?[\\/].*):(\d+):(\d+)\)?$/.exec(at?.stack?.split('\n').find(line => /^ +at /.test(line)) ?? '');
     const [, address = '', line, column] = frame ?? [];
     const file = address.startsWith('file://') ? decodeURIComponent(new URL(address).pathname).replace(/^\/(?=[A-Za-z]:)/, '') : address;
     super(frame ? `${file.split(/[\\/]/).at(-1)}:${line}:${column}: ${message}` : message);
     this.name = 'CatalogError';
     if (frame) Object.assign(this, { file, line: Number(line), column: Number(column) });
+    if (code !== undefined) this.code = code;
   }
 }
 

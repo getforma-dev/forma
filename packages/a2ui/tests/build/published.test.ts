@@ -46,6 +46,8 @@ it('a document with other content under a published id is refused, a changed sen
       + `Give the changed catalog the id "${id('v2')}" and keep published/v1.json, or take the change back`,
     );
     expect(error.line).toBeGreaterThan(0);
+    // A tool knows it by this, and not by its words.
+    expect(error.code).toBe('FORMA_E_CATALOG_PUBLISHED');
   }
   expect(read('generated/catalog.json')).toBe(before);
 
