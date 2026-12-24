@@ -67,7 +67,7 @@ test('complete product seal observes every chunk, missing output and external al
   const root = mkdtempSync(resolve(tmpdir(), 'forma-compile-products-'));
   try {
     for (const pkg of buildPackages) { mkdirSync(resolve(root, pkg, 'dist'), { recursive: true }); writeFileSync(resolve(root, pkg, 'dist/index.js'), pkg); }
-    const before = productSeal(root); assert.equal(before.length, 5);
+    const before = productSeal(root); assert.equal(before.length, buildPackages.length);
     const extra = resolve(root, 'packages/core/dist/new-chunk.js'); writeFileSync(extra, 'new bytes');
     assert.notDeepEqual(productSeal(root), before); rmSync(extra);
     const index = resolve(root, 'packages/router/dist/index.js'); writeFileSync(index, 'changed bytes'); assert.notDeepEqual(productSeal(root), before);
