@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D32, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D33, each with its reason.
 
 ## 1. Rules for builders
 
@@ -823,7 +823,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/typed-values.ts`, `basic/text-values.ts`, `basic/date-time-values.ts` | When a check is held against a person who types; the decimal comma, and a secret that stays out of the markup; ISO 8601 and what a native control holds, both ways, and the browser's sentence for a date outside its limits | FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
-| `basic/basic.css` | The one stylesheet of the Basic Catalog, published as `@getforma/a2ui/basic.css`: one cascade layer, the `--a2ui-*` properties read by name, logical properties, no rule outside a surface (D31) | FORMA-496 |
+| `basic/basic.css` | The one stylesheet of the Basic Catalog, published as `@getforma/a2ui/basic.css`: one cascade layer, the `--a2ui-*` properties read by name, logical properties, no rule outside a surface (D32) | FORMA-496 |
 | `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
 | `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
@@ -831,7 +831,7 @@ All paths are under `packages/a2ui/src/`.
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
-**D31. The stylesheet reads the page and sets nothing on it.** `basic.css` is one cascade layer, `a2ui`, so a rule of the application that is in no layer wins whatever its selector, without `!important`. A page with layers of its own names this one first. Every rule starts at `:where(.a2ui-surface)`, so nothing outside a surface is matched and a selector weighs as little as its own classes.
+**D32. The stylesheet reads the page and sets nothing on it.** `basic.css` is one cascade layer, `a2ui`, so a rule of the application that is in no layer wins whatever its selector, without `!important`. A page with layers of its own names this one first. Every rule starts at `:where(.a2ui-surface)`, so nothing outside a surface is matched and a selector weighs as little as its own classes.
 
 | Question | Answer | Reason |
 |---|---|---|
@@ -848,7 +848,7 @@ Of upstream's names, seven are not read: `--a2ui-color-primary-light`, `-primary
 
 The published file is the source without its comments (`tsup.config.ts`). It has no `url()` and no `@import`, so it loads under `style-src 'self'` and can be joined to an application's own stylesheet.
 
-**D32. Pictures are compared where they were made, and geometry everywhere.** A font, a browser's own controls and the smoothing of an edge differ between machines, so a picture from one fails on another for no fault. `packages/a2ui/e2e/gallery.spec.ts` and `style.spec.ts` run on every machine and measure what no font changes: that each state is drawn, where the children of a Row and a Column stand, that nothing leaves its frame at 280 pixels, at twice the text size and from right to left, and the contrast of every text, icon and edge as the browser paints it. `npm run test:pixels -w packages/a2ui` compares 73 pictures, light, dark and right-to-left, with those in `packages/a2ui/e2e/pixels/<platform>/`. Today there are pictures for installed Chrome on macOS. On a platform without pictures that run fails and says so. It is not part of `test:browser`. `--update-snapshots` renews them, after a person has looked at what changed.
+**D33. Pictures are compared where they were made, and geometry everywhere.** A font, a browser's own controls and the smoothing of an edge differ between machines, so a picture from one fails on another for no fault. `packages/a2ui/e2e/gallery.spec.ts` and `style.spec.ts` run on every machine and measure what no font changes: that each state is drawn, where the children of a Row and a Column stand, that nothing leaves its frame at 280 pixels, at twice the text size and from right to left, and the contrast of every text, icon and edge as the browser paints it. `npm run test:pixels -w packages/a2ui` compares 73 pictures, light, dark and right-to-left, with those in `packages/a2ui/e2e/pixels/<platform>/`. Today there are pictures for installed Chrome on macOS. On a platform without pictures that run fails and says so. It is not part of `test:browser`. `--update-snapshots` renews them, after a person has looked at what changed.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
