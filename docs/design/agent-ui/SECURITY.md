@@ -129,7 +129,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | `regex` pattern and value | 256 and 4,096 code points | Engine | Upstream | `a2ui_protocol.md`, "`regex` safety check" |
 | List index in a data path | 10,000 | Engine | Upstream | `data_model.yaml` accepts 10,000 and refuses 10,001 |
 | Expanded nodes in one surface | 10,000 | Engine | Upstream's renderer | Upstream's reference renderer uses 10,000; FORMA-554 confirms that against its source. The vendored text and suites do not fix it, so our own test does |
-| Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory. Same number as expanded nodes |
+| Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory, and so does a child id that is named and never sent: both count. Same number as expanded nodes |
 | Live surfaces in one engine | 32 | Engine | Chosen | The reference dashboard has 1. Stops a thread that creates surfaces and never deletes them |
 | Operations in one patch | 1,000 | Reader | Chosen | The largest measured change has 2. Past 1,000 a snapshot is cheaper |
 | Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader | Chosen | Stops `copy` doubling (A7). At about ten bytes a value it is one event's worth. The operations of one patch may copy, move and compare ten times as many, because a `copy` over the last one takes time and no room |
@@ -220,7 +220,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-7 | FORMA-518 | `packages/ag-ui/tests/tools/consent.test.ts` > "a tool with side effects does not run until the consent callback answers yes"; "only application code can grant a remembered scope"; "state or text from the stream cannot mark a call approved" | planned |
 | AS-7 | FORMA-517 | `crates/forma-ag-ui/tests/interrupts.rs` > "a_resume_for_an_interrupt_this_server_did_not_issue_is_refused"; "an_approval_is_accepted_once"; "the_server_runs_what_it_stored_not_what_came_back" | planned |
 | AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" | planned |
-| AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" | planned |
+| AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" | exists |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" | planned |
 | AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | proved |
 | AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused" | planned |
@@ -241,7 +241,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-17 | FORMA-520 | `crates/forma-ag-ui/tests/thread_store.rs` > "a_deleted_thread_replays_nothing"; "deleting_an_owner_removes_every_thread_of_theirs"; "an_idle_thread_expires"; "the_log_stays_under_its_bound_after_10_000_updates" | planned |
 | AS-18 | FORMA-473 | `packages/ag-ui/tests/state/json-patch-prototype.test.ts` > "a patch path through %s is refused and Object.prototype is unchanged" | planned |
 | AS-18 | FORMA-554 | upstream `error_responses.yaml` > `test_error_response_update_data_model_prototype_pollution` | planned |
-| AS-18 | FORMA-476 | `packages/a2ui/tests/engine/prototype-keys.test.ts` > "a data path, component id or surface id named %s is refused and Object.prototype is unchanged" | planned |
+| AS-18 | FORMA-476 | `packages/a2ui/tests/engine/prototype-keys.test.ts` > "a data path, component id or surface id named %s is refused and Object.prototype is unchanged" | exists |
 | AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | proved |
 | AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | proved |
 | AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" | planned |

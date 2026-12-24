@@ -31,8 +31,8 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 |---|---|
 | `@getforma/ag-ui` never imports `@getforma/a2ui`. Its base entry imports nothing. Only `@getforma/ag-ui/forma` imports `@getforma/core` | An import-graph test (FORMA-459; FORMA-473 extends it to `./forma`) |
 | `@getforma/a2ui/ag-ui` imports **types** from `@getforma/ag-ui` and nothing else. No other entry of `@getforma/a2ui` names `@getforma/ag-ui` | The same test, on the built files (FORMA-484) |
-| In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A lint rule per folder (FORMA-476, FORMA-486) |
-| `engine/` and `renderer/` import only reactive primitives from `@getforma/core`. Only `basic/` imports what draws (`h`, compiled output) | The same lint rule |
+| In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A test per folder: `packages/a2ui/tests/engine/boundaries.test.ts` (FORMA-476), which also compiles `engine/` without the DOM's types; FORMA-486 for `renderer/` |
+| `engine/` and `renderer/` import only reactive primitives from `@getforma/core`. Only `basic/` imports what draws (`h`, compiled output) | The same tests |
 | `forma-a2ui` may depend on `forma-ag-ui`. Never the reverse | Cargo features (sections 7 and 8) |
 
 `packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465).
@@ -228,9 +228,10 @@ All paths are under `packages/a2ui/src/`.
 | `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
 | `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath` | FORMA-476 |
-| `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `toWireError`; `DataModel` | FORMA-476 |
+| `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
+| `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
 | `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-479 adds `document`; FORMA-480 adds the version check |
-| `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476 |
+| `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Candidate`, `Environment` | FORMA-476 |
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
 | `engine/validation.ts` | `ValidationConfig` and the three presets | FORMA-477 |
@@ -249,7 +250,7 @@ All paths are under `packages/a2ui/src/`.
 ```ts
 // engine/processor.ts
 export interface ProcessorOptions<I = unknown> {
-  catalogs: readonly Catalog<I>[];          // in order of preference
+  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
   onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; false refuses it
@@ -275,7 +276,8 @@ export class SurfaceModel<I = unknown> {
   readonly catalogId: string | undefined;   readonly sendDataModel: boolean;  // catalogId is the surface default
   readonly environment: Environment;        // from ProcessorOptions, the same object for every surface
   readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof
-  component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives
+  component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
+  componentIds(): string[];                 // the components that have arrived; not tracked
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
   metadata(): Metadata | undefined;     // tracked
   dispatch(action: UserAction): void;
@@ -300,8 +302,8 @@ export interface ComponentModel<I = unknown> {
 
 **D7. The unit is the message. Each one is checked against a candidate, then committed.**
 
-1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
-2. **Candidate.** For the surface the message names, the processor builds what the surface would become: the incoming components laid over the stored ones, and for `createSurface` the inline data. Nothing the page can see is written.
+1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is copied, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
+2. **Candidate.** For the surface the message names, the processor builds what the surface would become: the incoming components laid over the stored ones, and for `createSurface` the inline data. Nothing the page can see is written. A `Candidate` holds the incoming components with their catalogs and looks a stored one up by id. It copies nothing, so many small messages cost time in proportion to their number.
 3. **Check.** `check.ts` checks each incoming component and each nested call against its own catalog. `topology.ts` checks the candidate graph. The caps are counted here. A problem ends the message.
 4. **Commit.** Only now is state written. A commit cannot fail on what the message holds.
 
@@ -309,12 +311,12 @@ export interface ComponentModel<I = unknown> {
 |---|---|
 | `updateComponents` with one bad component | No component of that message is stored. The surface keeps its last valid graph |
 | `createSurface` with inline data and components, one of them bad | No surface is made. A later message for that id reports `INTEGRITY_ERROR` |
-| `createSurface` that passes | The data is written first, one write per top-level key, then the components. Then `onSurfaceCreated` runs |
+| `createSurface` that passes | The data is the surface's first state. Then the components are written, and then `onSurfaceCreated` runs |
 | `updateDataModel` | One `DataModel.set`, which checks the whole path before it writes |
 | A list or a wrapper of several messages | Each is its own transaction, in order. A refused message is reported, and the next is checked against the state that exists. The whole call is one reactive batch, so the page never draws a state between two messages |
 | A listener of the application throws during a commit | The commit stands. The throw is reported with `origin: 'host'` |
 
-The unit is the message because the standard validates one message against one candidate graph (`a2ui_core.blueprint.md`, "Graph Validation Runs Before Mutation, Against a Candidate Graph"), and it requires the data before the components and one write per top-level key ("`createSurface` operation ordering"). A call is not one transaction: undoing data writes and deletions across messages would be a second mechanism, and after any refused message the bridge already asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
+The unit is the message because the standard validates one message against one candidate graph (`a2ui_core.blueprint.md`, "Graph Validation Runs Before Mutation, Against a Candidate Graph"), and it requires the data before the components ("`createSurface` operation ordering"). It also asks for one write per top-level key, so that no subscriber hears of a replaced root. Here nobody can subscribe before the data is in place, so there is nobody to tell and the data is laid down at once. A call is not one transaction: undoing data writes and deletions across messages would be a second mechanism, and after any refused message the bridge already asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
 
 ### 4.5 Validation settings
 
@@ -347,9 +349,12 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 | A message that breaks the protocol's schema; duplicate ids in one message; a parent or child the catalog does not allow | fixed | refused | refused | refused |
 | Depth or size beyond a cap | `maxDepth`, `engine/limits.ts` | refused | refused | refused |
 
+- Until FORMA-554 makes the processor follow a `ValidationConfig`, it does what the `PERMISSIVE_` column says about messages, and draws no conclusion from a component's table or the tree.
+- A message that carries a function call (`callRendererFunction`, `agentFunctionResponse`) is ignored with a warning until FORMA-523.
 - The rules in the row marked fixed have no field: no preset and no upstream case turns them off.
 - The table follows [PROFILE.md](PROFILE.md), "Validation, rule by rule". If the two differ, the profile wins and this table is corrected.
 - A conformance case takes its rules from [`conformance.json`](conformance.json) ([CONFORMANCE.md](CONFORMANCE.md), "Rules for a case with no mark"): its `strictMode`, else its suite's column. An unmarked `validate` case is strict. `strict` runs `STRICT_VALIDATION`, `permissive` runs `PERMISSIVE_VALIDATION`, and `streaming` runs `STRICT_VALIDATION` with a missing child, an unreachable component and a missing root allowed. A `validationConfig` on a case or a step is laid over `STRICT_VALIDATION`, through `ExecutionContext`.
+- The cap on components counts ids: those that were sent and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
 - The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components and expanded nodes in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked on the candidate, before memory grows.
 
 ### 4.6 The catalog object and the one checker
@@ -410,7 +415,12 @@ export interface Evaluation {
   readonly isUserActivated: boolean;         // true only inside an action's handler, for a trusted event
   readonly inAction: boolean;                // only then may a function write data
   budget: { steps: number; depth: number };
+  readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
+export function newBudget(): Evaluation['budget'];                          // full, from engine/limits.ts
+
+// engine/action.ts — undefined when the action ran here and nothing leaves the page
+export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined;   // throws A2uiError
 
 // engine/catalog.ts
 export interface FunctionEntry {
@@ -445,6 +455,17 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 A failure is always a report at level error. The binding that asked becomes `null` and the other bindings keep resolving. A failed action stops (`a2ui_protocol.md`, "Failure Propagation & Recovery Rules").
 
+A property may hold many bindings, such as the labels of `ChoicePicker.options`, and `resolveDynamic` walks them all. So the evaluation says what a failure does:
+
+| `Evaluation.failed` | Who | A binding that fails |
+|---|---|---|
+| Given | A property that is drawn. The renderer passes `error => surface.report(reportOf(error, componentId))` | Is handed to `failed` and stands for `null`. Every other binding of the property resolves |
+| Absent | An action, and everything inside a call | Throws |
+
+A call and its arguments are one binding: `resolveDynamic` takes `failed` away before it looks inside one, so `callFunction` always gets an evaluation that throws.
+
+A read gives the data model's own value, never a copy. `Json` is deeply readonly, so the compiler refuses most changes to it. It cannot refuse them after `Array.isArray`, which types the value as `any[]`: sort a copy.
+
 **D11. A function returns a value, not a stream, and runs synchronously.** None of the standard functions needs more, and a plain value is what lets the server's evaluator (FORMA-508) give the same answers.
 
 **D12. Reads stay fine-grained because every evaluation reads data through the `Read` it is given.** The renderer passes a `Read` that subscribes to each path as it is read and lets go of a path the next evaluation does not read. `FunctionContext.data.get` is that same `Read`, so a read deep inside nested calls is tracked too. A write tells the subscriptions at the written path, at its ancestors, and at each descendant whose value changed, and it visits no other subscription. So one data change runs only the bindings that read it.
@@ -461,10 +482,12 @@ export interface A2uiReport {
   origin: 'message' | 'renderer' | 'host';
   message: string;              // from a fixed table: ids and paths, never a data value or a thrown text
   surfaceId: string;            // "" when it belongs to no surface
-  path?: string; componentId?: string;   // path is a JSON Pointer into the message
+  path?: string; componentId?: string;   // path: a JSON Pointer into the body of the operation, such as /components/0/text; for DATA_ERROR the data path
   detail?: unknown;             // local only: the thrown value, for the inspector
 }
 export function toWireError(report: A2uiReport): RendererError | undefined;
+// for whoever catches: surface.report(reportOf(error, componentId)). An error that names a component keeps its own
+export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport, 'surfaceId'>;
 ```
 
 | Report | `level`, `origin` | Sent to the agent |
@@ -478,7 +501,7 @@ export function toWireError(report: A2uiReport): RendererError | undefined;
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
 - `toWireError` is the one rule for what is sent: `level` is error and `origin` is not host. The bridge queues what it returns for the next request ([BRIDGE.md](BRIDGE.md) 3.3).
-- A surface reports one `(componentId, code)` pair once, until that component is sent again.
+- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. A processor gives one warning once, and at most 100 in all.
 - A cycle refused by validation reports `RECURSION_LIMIT_EXCEEDED`, as upstream's case `test_batch_atomic_rollback_on_candidate_topology_cycle` expects. The drawn fallback reports `CYCLIC_REFERENCE`.
 
 ## 5. `@getforma/a2ui`: the renderer kernel
@@ -580,7 +603,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
 | `bridge/index.ts`, `bridge/carriage.ts` | `createSurfaceBridge`; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
-| `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
+| `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
 **D16. Four set files, one index.** Each set file exports one record of its components, for example `export const layout = { Row, Column, List, Card, Tabs, Modal }`. FORMA-486 writes the index and puts the proof's six components into their set files. If FORMA-478 has not landed, FORMA-486 also creates `basic/functions.ts` with an empty `functions` record, and FORMA-478 fills it. After that each component ticket edits only its own set file, so the four can be built at once. A component that grows past about 150 lines moves to `basic/<set>/<Name>.ts`.
 

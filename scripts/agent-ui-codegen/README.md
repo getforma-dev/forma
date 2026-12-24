@@ -6,7 +6,8 @@ A new upstream schema is then a regeneration, not a rewrite.
 ```bash
 node scripts/agent-ui-codegen/index.mjs            # write the generated files
 node scripts/agent-ui-codegen/index.mjs --check    # exit 1 if any would change
-node --test scripts/agent-ui-codegen.test.mjs      # the generator's own tests
+node scripts/agent-ui-codegen/a2ui-corpus.mjs      # write the A2UI test corpus. --check works here too
+node --test scripts/agent-ui-codegen.test.mjs scripts/agent-ui-codegen-a2ui.test.mjs
 ```
 
 The generator is plain Node with no dependency. The files it writes are committed.
@@ -24,11 +25,25 @@ From `spec/vendor/ag-ui/upstream/spec/1.0/schema.json` (AG-UI 1.0, 98 definition
 | `crates/forma-ag-ui/src/generated/types.rs` | serde types for what `Event`, `RunAgentInput` and `AgentCapabilities` reach |
 | `crates/forma-ag-ui/src/generated/schema.rs` | The same check table for Rust, as one table |
 | `crates/forma-ag-ui/src/generated/check.rs` | The Rust checker, copied from `check.rs` beside this file |
+| `crates/forma-ag-ui/src/generated/pattern.rs` | A matcher for each string pattern, copied from `pattern-ag-ui.rs` beside this file |
 | `crates/forma-ag-ui/src/generated/mod.rs` | The module list |
 | `crates/forma-ag-ui/tests/generated/typed.rs` | A test helper: read a definition by name through its type and write it back |
 
-Two files are written by hand and read the tables:
-`packages/shared/check.ts` (bundled into each npm package that uses it) and `check.rs` here (copied into each crate, because a published crate cannot reach outside its own folder).
+From the A2UI 1.0 schemas and the Basic Catalog under `spec/vendor/a2ui/upstream/` (`a2ui.mjs` lists them):
+
+| File | Holds |
+|---|---|
+| `packages/a2ui/src/generated/types.ts` | Types for the messages in both directions, the common types, the capabilities, the catalog document and the 14 error codes |
+| `packages/a2ui/src/generated/basic-types.ts` | Types for the Basic Catalog's 18 components and 14 functions |
+| `packages/a2ui/src/generated/schema.ts` | The check table for messages to the renderer, and for the common types any catalog is made of |
+| `packages/a2ui/src/generated/renderer-to-agent-schema.ts` | The rows for messages to the agent |
+| `packages/a2ui/src/generated/capabilities-schema.ts` | The rows for the capabilities and the catalog document |
+| `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog. Only `@getforma/a2ui/basic` may import it |
+| `crates/forma-a2ui/src/generated/`, `tests/generated/` | As for AG-UI. No Basic Catalog: a component is open data, checked against a catalog document at run time |
+| `spec/derived/a2ui-corpus.json` | Written by `a2ui-corpus.mjs`, for the Rust tests: the valid messages of the conformance suites, and one broken value for each rule of the raw schemas |
+
+Three files are written by hand and read the tables:
+`packages/shared/check.ts` (bundled into each npm package that uses it), and `check.rs` with a `pattern-*.rs` here (copied into each crate, because a published crate cannot reach outside its own folder).
 
 ## How it works
 
@@ -38,7 +53,7 @@ Two files are written by hand and read the tables:
 | Table | `checks.mjs` | Flattens the model into one table of check nodes for a list of root definitions |
 | TypeScript | `typescript.mjs` | Writes the types and the table in its short form |
 | Rust | `rust.mjs` | Writes the serde types and the table as a `static` |
-| Sources | `index.mjs` | Lists the schemas, the roots and the output folders |
+| Sources | `index.mjs`, `a2ui.mjs` | List the schemas, the roots and the output folders |
 
 ### Nothing is ignored without a decision
 
@@ -64,6 +79,33 @@ So does a `oneOf` that a value cannot decide. Every `oneOf` must be told apart b
 | `$ref` | `#/$defs/<name>` |
 | `$schema`, `$id`, `$anchor`, `title`, `description`, `default`, `contentEncoding` | Annotations. `description` becomes a one-line doc comment |
 
+### What only the A2UI schemas use
+
+A2UI composes its schemas in more ways. They are read only for a source that says it is `composed`. For any other they still stop the run.
+
+| Read | How |
+|---|---|
+| Several documents | A reference is matched by file name. The root of a document is a definition with a name from `a2ui.mjs` |
+| `additionalProperties: false`, or a schema | The object is closed, or every other property has that type |
+| `allOf` with inline parts, or with a union | What satisfies every part. A union member that cannot is dropped: a call from the agent must name a catalog, so `@index` is not one |
+| `oneOf` of objects told apart by which property is there | A union by key: `@path` or `@call`, `event` or `functionCall`, the six message kinds |
+| `oneOf` that only requires one name of several | The same object once with each name, as a union by key |
+| `minProperties` with `maxProperties` | Only when they equal the names each branch requires. Then the object is closed |
+| `anyOf` of single required names | At least one of them |
+| `propertyNames`, `patternProperties` | A pattern for the names of an object that describes none |
+| `not` on a string or a name | The pattern of everything else |
+
+`a2ui.mjs` also holds three lists. A pointer in one of them that no longer leads anywhere stops the run.
+
+| List | What for |
+|---|---|
+| `names` | Inline schemas that become a definition, so both languages have a name for them |
+| `annotations` | Keywords that only describe. `format` is one, as in JSON Schema 2020-12 itself |
+| `unread` | Constraints left out on purpose, each with its reason. Six belong to a catalog loader. Two say a `DateTimeInput` bound is a date or a time, which the component reads |
+
+A catalog leaves its component schemas open, because the message envelope adds `id` and the `@` properties and closes the result.
+The generator does what the envelope does: each component and function is written with the envelope's properties and closed, so a setting the catalog does not describe is an `unknown` issue.
+
 ## The check table
 
 A table is a list of nodes. A node names another by its position. The checker walks a value against a node and returns issues: a JSON Pointer, a kind and what was expected. It never decides what an issue means.
@@ -77,7 +119,23 @@ The reader of an AG-UI stream removes what is `unknown` and fails on the rest. A
 | A page loads what it uses | One table per list of roots. A page that reads events does not load the capabilities table |
 
 The node format is documented in `packages/shared/check.ts`. A page can build nodes at run time in the same format.
+A table can start with the rows of another: `[...A2UI_SCHEMA, ...]`. The A2UI tables do, so `CHILD` is the same place in all of them, and a page that declares a catalog of its own adds its rows the same way.
 Beside each table is the place of every definition in it, as a constant: `EVENT`, `RUN_AGENT_INPUT`. So a check is `check(AG_UI_SCHEMA, EVENT, value)`.
+
+### What a component's table says about a setting
+
+An engine walks a component's settings without knowing the component. The checker skips these marks. A reader stops at the first one it meets on the way down.
+
+| Mark on the node | The setting |
+|---|---|
+| `r: 'value'` | May be bound: a literal, `{"@path"}` or `{"@call"}`. Every union with a data binding in it has this mark |
+| `r: 'child'` | The id of one component |
+| `r: 'children'` | A list of ids, or a template `{componentId, path}` |
+| `r: 'action'` | An event for the agent, or a function call |
+| `r: 'checks'` | The list of check rules |
+| `w: 'media'` | Beside `r: 'value'`: the text is a URL in this context, from the standard's `x-a2ui-url-context` |
+
+A setting with no mark is plain data. Marks can sit deeper: the `child` of a tab is under `tabs`, then `i`, then `p`.
 
 ### Why tables and not generated functions
 
@@ -105,11 +163,19 @@ What a page loads now:
 
 | Module | Minified bytes | Gzip bytes |
 |---|---|---|
-| The checker, `packages/shared/check.ts` | 1,516 | 768 |
+| The checker, `packages/shared/check.ts` | 1,721 | 859 |
 | `schema.ts`: events and run input | 7,069 | 1,727 |
 | `capabilities-schema.ts` | 1,129 | 588 |
-| Checker with events and run input, one bundle | 8,576 | 2,470 |
-| Checker with all three, one bundle | 9,696 | 2,884 |
+| Checker with events and run input, one bundle | 8,781 | 2,560 |
+| Checker with all three, one bundle | 9,901 | 2,975 |
+| A2UI `schema.ts` | 2,235 | 816 |
+| A2UI `renderer-to-agent-schema.ts`, its own rows | 984 | 488 |
+| A2UI `capabilities-schema.ts`, its own rows | 1,109 | 610 |
+| A2UI `basic-schema.ts`, its own rows | 5,718 | 1,861 |
+| Checker with A2UI `schema.ts`, one bundle | 3,947 | 1,625 |
+| Checker with A2UI `schema.ts` and `basic-schema.ts`, one bundle | 9,444 | 3,159 |
+
+In the Basic Catalog's rows, the function calls take about 360 gzip bytes, the 59 icon names about 300, and the other lists of allowed values about 250.
 
 Splitting the capabilities into their own table costs 47 gzip bytes for a page that loads both and saves about 400 for a page that only reads events.
 
@@ -128,9 +194,11 @@ Splitting the capabilities into their own table costs 47 gzip bytes for a page t
 
 A serde type cannot carry a closed object, a range, a pattern or a shortest list, and these types are tolerant on purpose.
 So the crate has the same check table as the browser, and `check.rs` reads it.
+The A2UI table has no marks, and a number is a `serde_json::Number`, so `1` is written as `1`.
+A type that contains itself is boxed where the circle closes.
 Of the 84 invalid schema fixtures, the table refuses all 84 for the reason upstream records. The types alone refuse 58, among them every wrong type, every missing property and every null. The other 26 are unknown properties, unknown members and values, numbers out of range, pointers that do not match and an empty list.
 
-`check.rs` has no regular expression engine. Each pattern in a schema needs a matcher written for it there, and a pattern without one stops the run.
+There is no regular expression engine. Each pattern in a schema needs a matcher written for it in the source's `pattern-*.rs`, and a pattern without one stops the run.
 
 ## Adding a schema or a keyword
 

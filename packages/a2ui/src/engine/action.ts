@@ -1,0 +1,42 @@
+// What happens when a person uses a component: an event for the agent.
+import type { UserAction } from '../generated/types.js';
+import { resolveDynamic, type Evaluation } from './dynamic.js';
+import { A2uiError } from './errors.js';
+import { copyJson, isObject } from './json.js';
+
+/**
+ * The action to dispatch for a component's `action` property, with its context read from the data now. Undefined when
+ * the action ran here and nothing leaves the page.
+ *
+ * An action is an object whose one property is `event` or `functionCall`: an object that only has an `event` among
+ * other things is data. A context entry that stands for nothing is left out.
+ *
+ * Throws A2uiError: INVALID_ACTION for something that is no action, or the failure of the value that did not resolve.
+ */
+export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined {
+  const { surface } = evaluation;
+  const invalid = (problem: string): A2uiError => new A2uiError('INVALID_ACTION', `The action of component "${componentId}" ${problem}.`, { componentId });
+  if (!isObject(action) || Object.keys(action).length !== 1) throw invalid('must be an object with one property, event or functionCall');
+  if (isObject(action.functionCall)) throw new A2uiError('EXPRESSION_ERROR', `The action of component "${componentId}" calls a function, and this renderer has none.`, { componentId });
+
+  const { event } = action;
+  if (!isObject(event) || typeof event.name !== 'string') throw invalid('must have an event with a name');
+  const { name, context = {} } = event;
+  if (!isObject(context)) throw invalid('must have an object for its context');
+  // The standard's order: the context first, then the sentence. A sentence that is null or empty is left out.
+  const resolved = Object.fromEntries(Object.entries(context).map(([key, value]) => [key, resolveDynamic(value, evaluation)]));
+  const userMessage = resolveDynamic(event.userMessage, evaluation) ?? '';
+  if (typeof userMessage !== 'string') throw invalid('must have text for its userMessage');
+
+  const catalogId = surface.component(componentId).catalog()?.id;
+  return {
+    name,
+    ...(userMessage && { userMessage }),
+    surfaceId: surface.id,
+    sourceComponentId: componentId,
+    ...(catalogId !== undefined && catalogId !== surface.catalogId && { catalogId }),
+    timestamp: surface.environment.now().toISOString(),
+    // Copied without the members that are undefined.
+    context: copyJson(resolved) as Record<string, unknown>,
+  };
+}

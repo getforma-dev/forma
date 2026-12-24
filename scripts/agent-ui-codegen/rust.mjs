@@ -19,14 +19,26 @@
  * Verified by: crates/forma-ag-ui/tests/schema_fixtures.rs > "every_valid_fixture_is_accepted_and_survives_the_types"
  */
 
-/** Patterns `check.rs` has a matcher for. Any other pattern stops the run. */
-const PATTERNS = { '^(/([^/~]|~[01])*)*$': 'JsonPointer' };
+/** The patterns a crate's `pattern.rs` has a matcher for, one table for each hand-written file. Any other pattern stops the run. */
+const PATTERNS = {
+  'pattern-ag-ui.rs': { '^(/([^/~]|~[01])*)*$': 'JsonPointer' },
+  'pattern-a2ui.rs': {
+    '^[\\p{XID_Start}_][\\p{XID_Continue}]*$': 'Identifier',
+    '^[^@]': 'FunctionName',
+    '^(?!@([^@]|$))': 'NotReserved',
+    '^(?!Surface$)': 'NotSurface',
+    '^(?!(VALIDATION_FAILED|UNALLOWED_PARENT|UNALLOWED_CHILD)$)': 'NotValidation',
+    '^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))?(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$': 'Version',
+  },
+};
 
 const KEYWORDS = new Set(['as', 'break', 'const', 'continue', 'crate', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use', 'where', 'while', 'async', 'await', 'dyn', 'abstract', 'become', 'box', 'do', 'final', 'macro', 'override', 'priv', 'typeof', 'unsized', 'virtual', 'yield', 'try', 'gen']);
 
 const words = text => text.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
-const pascal = text => words(text).map(word => word[0].toUpperCase() + (word === word.toUpperCase() ? word.slice(1).toLowerCase() : word.slice(1))).join('');
-const snake = text => words(text).map(word => word.toLowerCase()).join('_');
+/** As `snake`, a name that starts with a digit gets a letter: `1.0` is `V1_0`. */
+const pascal = text => (/^\d/.test(text) ? `V${words(text).join('_')}` : words(text).map(word => word[0].toUpperCase() + (word === word.toUpperCase() ? word.slice(1).toLowerCase() : word.slice(1))).join(''));
+/** A name that starts with a digit, such as the protocol version `1.0`, gets a `v` in front. */
+const snake = text => words(text).map(word => word.toLowerCase()).join('_').replace(/^(?=\d)/, 'v');
 const screaming = text => snake(text).toUpperCase();
 const camel = text => text.replace(/_([a-z0-9])/g, (_, letter) => letter.toUpperCase());
 const string = text => JSON.stringify(text);
@@ -44,12 +56,13 @@ export function emitRustTypes(model, roots, { header, crate }) {
   // A closed object that is a member of a union by constant lets the union's constant be its serde tag.
   const memberOf = new Map();
   const noteUnion = type => {
-    if (type.kind !== 'union' || type.tag === undefined) return;
-    for (const variant of type.variants) {
-      if (variant.type.kind !== 'ref') throw new Error(`a union member that is not a definition has no Rust name (tag ${variant.tag})`);
-      const known = memberOf.get(variant.type.name);
-      if (known !== undefined && (known.tag !== type.tag || known.value !== variant.tag)) throw new Error(`${variant.type.name} is a member of two unions that tag it differently`);
-      memberOf.set(variant.type.name, { tag: type.tag, value: variant.tag });
+    if (type.kind !== 'union' || type.by !== 'tag') return;
+    for (const { tags: [tag, ...more], type: member } of type.variants) {
+      if (member.kind !== 'ref') throw new Error(`a union member that is not a definition has no Rust name (tag ${tag})`);
+      if (more.length > 0) continue; // which of its constants it holds is a field of its own
+      const known = memberOf.get(member.name);
+      if (known !== undefined && (known.tag !== type.tag || known.value !== tag)) throw new Error(`${member.name} is a member of two unions that tag it differently`);
+      memberOf.set(member.name, { tag: type.tag, value: tag });
     }
   };
   for (const definition of model.definitions) noteUnion(definition.type);
@@ -62,12 +75,12 @@ export function emitRustTypes(model, roots, { header, crate }) {
       case 'boolean': return { name: 'bool', defaults: true };
       case 'string': return { name: 'String', defaults: true };
       case 'integer': return { name: type.minimum >= 0 ? 'u64' : 'i64', defaults: true, whole: true };
-      case 'number': return { name: 'f64', defaults: true };
+      case 'number': helpers.add('Number'); return { name: 'Number', defaults: false }; // written as it was read: 1 stays 1
       case 'array': return { name: `Vec<${rustType(type.items, owner).name}>`, defaults: true };
       case 'object':
         if (model.properties(type).length === 0) {
           if (type.closed) throw new Error(`${owner}: a closed object with no property has no Rust type yet`);
-          return { name: 'BTreeMap<String, Value>', defaults: true };
+          return { name: `BTreeMap<String, ${type.rest === undefined ? 'Value' : rustType(type.rest, owner).name}>`, defaults: true };
         }
         return structure(owner, undefined, type);
       case 'values': return enumeration(owner, undefined, type);
@@ -76,10 +89,13 @@ export function emitRustTypes(model, roots, { header, crate }) {
     }
   }
 
+  /** A type as part of another by value. One that is still being written holds itself, so it is boxed. */
+  const held = type => (type.unfinished ? `Box<${type.name}>` : type.name);
+
   function declare(name) {
     if (!named.has(name)) {
       const { doc: text, type } = model.definitions.find(definition => definition.name === name);
-      named.set(name, { name, defaults: false }); // a definition that holds itself is not given a default
+      named.set(name, { name, defaults: false, unfinished: true }); // a definition that holds itself is not given a default
       const made = type.kind === 'object' && model.properties(type).length > 0 ? structure(name, text, type)
         : type.kind === 'values' ? enumeration(name, text, type)
         : type.kind === 'union' ? union(name, text, type)
@@ -109,13 +125,13 @@ export function emitRustTypes(model, roots, { header, crate }) {
       const identifier = KEYWORDS.has(snake(property.name)) ? `r#${snake(property.name)}` : snake(property.name);
       const attributes = [];
       if (camel(snake(property.name)) !== property.name) attributes.push(`rename = ${string(property.name)}`);
-      let rust = field.name;
+      let rust = held(field);
       if (property.required) {
         const reader = field.any && field.nonNull ? 'non_null' : field.whole ? 'whole' : undefined;
         if (reader !== undefined) { helpers.add(reader); attributes.push(`deserialize_with = "${reader}"`); }
         defaults &&= field.defaults;
       } else {
-        rust = `Option<${field.name}>`;
+        rust = `Option<${held(field)}>`;
         const reader = field.any && field.nonNull ? 'present_non_null' : field.whole ? 'present_whole' : 'present';
         helpers.add(reader);
         // A null that is data (an open value that allows it) is written; a null that only stands for "absent" never is.
@@ -126,7 +142,8 @@ export function emitRustTypes(model, roots, { header, crate }) {
       fields.push(`${doc(prose(property.doc, `The \`${property.name}\` property`), '    ')}${attributes.length > 0 ? `    #[serde(${attributes.join(', ')})]\n` : ''}    pub ${identifier}: ${rust},\n`);
     }
     if (!type.closed) {
-      fields.push(`${doc('Members this definition does not describe, kept as they arrived', '    ')}    #[serde(flatten)]\n    pub additional: BTreeMap<String, Value>,\n`);
+      const rest = type.rest === undefined ? 'Value' : rustType(type.rest, name).name;
+      fields.push(`${doc('Members this definition does not describe, kept as they arrived', '    ')}    #[serde(flatten)]\n    pub additional: BTreeMap<String, ${rest}>,\n`);
     }
     const container = ['rename_all = "camelCase"'];
     if (membership !== undefined) container.push(`tag = ${string(membership.tag)}`, `rename = ${string(membership.value)}`);
@@ -154,18 +171,71 @@ export function emitRustTypes(model, roots, { header, crate }) {
     const head = `${doc(prose(text, `The forms of \`${name}\``))}#[derive(Debug, Clone, PartialEq, Serialize)]\n#[serde(untagged)]\n`;
     const reader = body => `\nimpl<'de> Deserialize<'de> for ${name} {\n    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {\n${body}    }\n}\n`;
     helpers.add('member');
-    if (type.tag === undefined) {
-      const variants = type.variants.map(variant => ({ json: model.jsonType(variant.type), rust: rustType(variant.type, name + pascal(model.jsonType(variant.type))).name }));
+    if (type.by === 'type') {
+      const variants = type.variants.map(variant => {
+        const json = model.jsonType(variant.type);
+        const chosen = model.resolve(variant.type);
+        // The object forms are told apart by the property that is there, and are variants of this union too.
+        if (chosen.kind === 'union' && chosen.by === 'key' && variant.type.kind !== 'ref') {
+          const { declared, read } = keyed(chosen, name);
+          return { json, declared, arm: `Value::Object(object) => ${read('            ')}` };
+        }
+        const token = { boolean: 'Bool', string: 'String', number: 'Number', array: 'Array', object: 'Object' }[json];
+        const rust = held(rustType(variant.type, name + pascal(json)));
+        return {
+          json,
+          declared: [{ variant: pascal(json), rust, text: `${json === 'object' || json === 'array' ? 'An' : 'A'} ${json}` }],
+          arm: `value @ Value::${token}(_) => member(value).map(Self::${pascal(json)})`,
+        };
+      });
       const names = variants.map(variant => variant.json);
-      slot.code = `${head}pub enum ${name} {\n${variants.map(variant => `${doc(`${variant.json === 'object' || variant.json === 'array' ? 'An' : 'A'} ${variant.json}`, '    ')}    ${pascal(variant.json)}(${variant.rust}),\n`).join('')}}\n`
-        + reader(`        match Value::deserialize(deserializer)? {\n${variants.map(variant => `            value @ Value::${{ boolean: 'Bool', string: 'String', number: 'Number', array: 'Array', object: 'Object' }[variant.json]}(_) => member(value).map(Self::${pascal(variant.json)}),\n`).join('')}            _ => Err(D::Error::custom(${string(`expected ${names.join(' or ')}`)})),\n        }\n`);
+      slot.code = `${head}pub enum ${name} {\n${variants.flatMap(variant => variant.declared).map(written).join('')}}\n`
+        + reader(`        match Value::deserialize(deserializer)? {\n${variants.map(({ arm }) => `            ${arm},\n`).join('')}            _ => Err(D::Error::custom(${string(`expected ${names.join(' or ')}`)})),\n        }\n`);
+      return { name, defaults: false };
+    }
+    if (type.by === 'key') {
+      const { declared, read } = keyed(type, name, true);
+      slot.code = `${head}#[non_exhaustive]\n#[allow(clippy::large_enum_variant)] // members are read and written far more often than they are moved\npub enum ${name} {\n${declared.map(written).join('')}}\n`
+        + reader(`        let object = Map::deserialize(deserializer)?;\n        ${read('        ')}\n`);
       return { name, defaults: false };
     }
     helpers.add('tagged');
-    const variants = type.variants.map(variant => ({ tag: variant.tag, variant: pascal(variant.tag), rust: declare(variant.type.name).name }));
-    slot.code = `${head}#[non_exhaustive]\n#[allow(clippy::large_enum_variant)] // members are read and written far more often than they are moved\npub enum ${name} {\n${variants.map(variant => `${doc(`\`${variant.tag}\``, '    ')}    ${variant.variant}(${variant.rust}),\n`).join('')}${doc('A member this version does not know, kept as it arrived', '    ')}    Unknown(BTreeMap<String, Value>),\n}\n`
-      + reader(`        let (tag, value) = tagged(deserializer, ${string(type.tag)})?;\n        match tag.as_str() {\n${variants.map(variant => `            ${string(variant.tag)} => member(value).map(Self::${variant.variant}),\n`).join('')}            _ => member(value).map(Self::Unknown),\n        }\n`);
+    const variants = type.variants.map(({ tags, type: member }) => ({ tags, variant: tags.length === 1 ? pascal(tags[0]) : without(member.name, name), text: `\`${tags.join('` or `')}\``, rust: held(declare(member.name)) }));
+    const otherwise = type.otherwise === undefined
+      ? { variant: 'Unknown', text: 'A member this version does not know, kept as it arrived', rust: 'BTreeMap<String, Value>' }
+      : { variant: without(type.otherwise.name, name), text: 'Any other', rust: held(declare(type.otherwise.name)) };
+    slot.code = `${head}${type.otherwise === undefined ? '#[non_exhaustive]\n' : ''}#[allow(clippy::large_enum_variant)] // members are read and written far more often than they are moved\npub enum ${name} {\n${[...variants, otherwise].map(written).join('')}}\n`
+      + reader(`        let (tag, value) = tagged(deserializer, ${string(type.tag)})?;\n        match tag.as_str() {\n${variants.map(variant => `            ${variant.tags.map(string).join(' | ')} => member(value).map(Self::${variant.variant}),\n`).join('')}            _ => member(value).map(Self::${otherwise.variant}),\n        }\n`);
     return { name, defaults: false };
+  }
+
+  const written = ({ variant, rust, text }) => `${doc(text, '    ')}    ${variant}(${rust}),\n`;
+  /** A member's name less the last words it shares with its union: `CatalogFunctionCall` in `FunctionCall` is `Catalog`. */
+  const without = (name, owner) => {
+    const [own, shared] = [words(name), words(owner)];
+    while (own.length > 1 && own.at(-1) === shared.pop()) own.pop();
+    return own.join('');
+  };
+
+  /**
+   * The variants of a union by key, and the match that reads `object` as one of them.
+   * A union that stands alone keeps an object with none of the keys as `Unknown`: a newer
+   * message is such an object. One inside a union by JSON type refuses it.
+   */
+  function keyed(type, owner, alone = false) {
+    helpers.add('chosen');
+    const declared = type.variants.map(({ key, type: member }) => ({ key, variant: pascal(key), text: `The one with \`${key}\``, rust: held(rustType(member, owner + pascal(key))) }));
+    let last = `Err(D::Error::custom(${string(`expected an object with ${declared.map(({ key }) => key).join(' or ')}`)}))`;
+    if (type.otherwise !== undefined) {
+      declared.push({ variant: 'Object', text: 'Any other object', rust: rustType(type.otherwise, `${owner}Object`).name });
+      last = 'member(Value::Object(object)).map(Self::Object)';
+    } else if (alone) {
+      declared.push({ variant: 'Unknown', text: 'A member this version does not know, kept as it arrived', rust: 'BTreeMap<String, Value>' });
+      last = 'member(Value::Object(object)).map(Self::Unknown)';
+    }
+    const known = declared.filter(({ key }) => key !== undefined);
+    const read = indent => `match chosen(&object, &[${known.map(({ key }) => string(key)).join(', ')}])? {\n${known.map(({ key, variant }) => `${indent}    Some(${string(key)}) => member(Value::Object(object)).map(Self::${variant}),\n`).join('')}${indent}    _ => ${last},\n${indent}}`;
+    return { declared, read };
   }
 
   for (const root of roots) declare(root);
@@ -231,17 +301,27 @@ fn tagged<'de, D: Deserializer<'de>>(deserializer: D, tag: &'static str) -> Resu
     }
 }
 `,
+    chosen: `/// Which one of the properties that choose a member an object has. Two of them is an error.
+fn chosen<E: Error>(object: &Map<String, Value>, keys: &[&'static str]) -> Result<Option<&'static str>, E> {
+    let mut present = keys.iter().copied().filter(|key| object.contains_key(*key));
+    let first = present.next();
+    match present.next() {
+        None => Ok(first),
+        Some(second) => Err(E::custom(format_args!("\`{}\` and \`{second}\` cannot both be there", first.unwrap_or_default()))),
+    }
+}
+`,
     member: `/// Reads a value as the member a union chose, so an error names that member's own field.
 fn member<T: DeserializeOwned, E: Error>(value: Value) -> Result<T, E> {
     T::deserialize(value).map_err(E::custom)
 }
 `,
   };
-  for (const needs of [['present_whole', 'whole'], ['whole', 'Error'], ['non_null', 'Error'], ['present_non_null', 'Error'], ['tagged', 'Error'], ['member', 'Error']]) {
+  for (const needs of [['present_whole', 'whole'], ['whole', 'Error'], ['non_null', 'Error'], ['present_non_null', 'Error'], ['tagged', 'Error'], ['chosen', 'Error'], ['chosen', 'Map'], ['tagged', 'Map'], ['whole', 'Number'], ['member', 'Error']]) {
     if (helpers.has(needs[0])) helpers.add(needs[1]);
   }
   const de = ['DeserializeOwned', 'Error'].filter(name => name === 'Error' ? helpers.has('Error') : helpers.has('member'));
-  const json = [...(helpers.has('tagged') ? ['Map'] : []), ...(helpers.has('whole') ? ['Number'] : []), 'Value'];
+  const json = [...['Map', 'Number'].filter(name => helpers.has(name)), 'Value'];
   const types = `${header}
 use std::collections::BTreeMap;
 
@@ -275,7 +355,7 @@ function property(at) {
   return typeof at === 'string' ? `Property::Is(${string(at)})` : `Property::At(${at})`;
 }
 
-function row(source) {
+function row(source, patterns) {
   const fields = [];
   if (source.type !== undefined) fields.push(`kind: Some(JsonType::${pascal(source.type)})`);
   if (source.nonNull) fields.push('non_null: true');
@@ -289,24 +369,28 @@ function row(source) {
     fields.push(`${bound}: Some(${source[bound]}.0)`);
   }
   if (source.pattern !== undefined) {
-    if (!Object.hasOwn(PATTERNS, source.pattern)) throw new Error(`check.rs has no matcher for the pattern ${source.pattern}`);
-    fields.push(`pattern: Some(Pattern::${PATTERNS[source.pattern]})`);
+    if (!Object.hasOwn(PATTERNS[patterns], source.pattern)) throw new Error(`${patterns} has no matcher for the pattern ${source.pattern}`);
+    fields.push(`pattern: Some(Pattern::${PATTERNS[patterns][source.pattern]})`);
   }
   if (source.items !== undefined) fields.push(`items: Some(${source.items})`);
   if (source.minItems !== undefined) fields.push(`min_items: ${source.minItems}`);
   if (source.properties !== undefined) fields.push(`properties: &[${source.properties.map(([name, at]) => `(${string(name)}, ${property(at)})`).join(', ')}]`);
   if (source.required !== undefined) fields.push(`required: ${source.required}`);
   if (source.closed) fields.push('closed: true');
-  if (source.tag !== undefined) fields.push(`tag: Some(${string(source.tag)})`, `members: &[${source.variants.map(([tag, at]) => `(${string(tag)}, ${at})`).join(', ')}]`);
+  if (source.some !== undefined) throw new Error('the Rust table has no field for "one of these names is required"');
+  if (source.rest !== undefined) fields.push(`rest: Some(${source.rest})`);
+  if (source.tag !== undefined) fields.push(`tag: Some(${string(source.tag)})`);
+  if (Array.isArray(source.variants?.[0])) fields.push(`members: &[${source.variants.map(([tag, at]) => `(${string(tag)}, ${at})`).join(', ')}]`);
   else if (source.variants !== undefined) fields.push(`by_type: &[${source.variants.join(', ')}]`);
+  if (source.otherwise !== undefined) fields.push(`otherwise: Some(${source.otherwise})`);
   return `Node { ${[...fields, '..Node::ANY'].join(', ')} }`;
 }
 
 /** `schema.rs`: the check table, the place of each definition in it, and a lookup by name. */
-export function emitRustSchema({ nodes, definitions }, { header, standard }) {
+export function emitRustSchema({ nodes, definitions }, { header, standard, patterns }) {
   const namesAt = new Map();
   for (const [name, at] of definitions) namesAt.set(at, [...(namesAt.get(at) ?? []), name]);
-  const used = name => nodes.some(source => row(source).includes(`${name}::`));
+  const used = name => nodes.some(source => row(source, patterns).includes(`${name}::`));
   const imports = ['JsonType', 'Node', 'Pattern', 'Property'].filter(name => name === 'Node' || used(name));
   return `${header}
 use super::check::{${imports.join(', ')}};
@@ -314,7 +398,7 @@ use super::check::{${imports.join(', ')}};
 /// ${standard} as a table of check nodes, for [\`check\`](super::check::check).
 /// The comment on a row is its place and the definitions it stands for.
 pub static SCHEMA: &[Node] = &[
-${nodes.map((source, at) => `    /* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${row(source)},\n`).join('')}];
+${nodes.map((source, at) => `    /* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${row(source, patterns)},\n`).join('')}];
 
 ${[...definitions].map(([name, at]) => `/// The place of \`${name}\` in [\`SCHEMA\`].\npub const ${screaming(name)}: usize = ${at};\n`).join('')}
 /// The place of a definition in [\`SCHEMA\`], by the name the schema gives it.
@@ -328,11 +412,12 @@ ${[...definitions].map(([name]) => `        ${string(name)} => ${screaming(name)
 }
 
 /** `mod.rs`: the generated modules. The checker is formatted like hand-written code, because it is. */
-export function emitRustModule({ header, standard }) {
+export function emitRustModule({ header, standard, plural }) {
   return `${header}
-//! What the generator writes from the vendored ${standard} schema.
+//! What the generator writes from the vendored ${standard} ${plural ? 'schemas' : 'schema'}.
 
 pub mod check;
+mod pattern;
 /// The schema as a table of check nodes for [\`check::check\`], and the place of each definition in it.
 #[rustfmt::skip]
 pub mod schema;
