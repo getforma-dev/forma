@@ -120,8 +120,12 @@ function target(value: unknown, depth = 0): string | null {
   return null;
 }
 
+const CONFIG_DIR = '${configDir}';
+
 /** What a tsconfig.json, with what it extends, says of imports. */
 interface Aliases {
+  /** The folder of that tsconfig.json: what a leading `${configDir}` stands for, also in a config that it extends (BB-258). */
+  dir: string;
   paths?: Table;
   /** The folder of the config that holds `paths`: they are relative to it where there is no baseUrl. */
   pathsIn?: string;
@@ -196,24 +200,28 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
   };
 
   const configs = new Map<string, Aliases>();
-  const aliasesIn = (config: string, depth = 0): Aliases => {
-    const known = configs.get(config);
+  /** What a config says, read for the tsconfig.json of the folder `start`. */
+  const aliasesIn = (config: string, start = path.dirname(config), depth = 0): Aliases => {
+    const key = `${start}\0${config}`;
+    const known = configs.get(key);
     if (known) return known;
     const own = depth < EXTENDS_DEPTH ? table(config) : null;
-    const found: Aliases = { partial: own === null };
-    configs.set(config, found);
+    const found: Aliases = { dir: start, partial: own === null };
+    configs.set(key, found);
     const dir = path.dirname(config);
     for (const name of [own?.extends ?? []].flat()) {
       const base = typeof name === 'string' ? extended(dir, name) : null;
-      const from: Aliases = base === null ? { partial: true } : aliasesIn(base, depth + 1);
+      const from: Aliases = base === null ? { dir: start, partial: true } : aliasesIn(base, start, depth + 1);
       Object.assign(found, from, { partial: found.partial || from.partial });
     }
     const options = isTable(own?.compilerOptions) ? own.compilerOptions : {};
-    if (typeof options.baseUrl === 'string') found.baseUrl = path.resolve(dir, options.baseUrl);
+    if (typeof options.baseUrl === 'string') found.baseUrl = pathOf(found, dir, options.baseUrl);
     if (isTable(options.paths)) Object.assign(found, { paths: options.paths, pathsIn: dir });
     for (const name of ['verbatimModuleSyntax', 'importsNotUsedAsValues', 'preserveValueImports'] as const) if (name in options) found[name] = options[name];
     return found;
   };
+  /** The path that a config gives, from the folder `from` unless it is written with `${configDir}`. */
+  const pathOf = (aliases: Aliases, from: string, name: string) => (name.startsWith(CONFIG_DIR) ? path.join(aliases.dir, name.slice(CONFIG_DIR.length)) : path.resolve(from, name));
   /** The config that an `extends` names: by its path, or in a package. */
   const extended = (dir: string, name: string): string | null => {
     const [, pkg = '', rest = ''] = PACKAGE.exec(name) ?? [];
@@ -250,7 +258,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const alias = aliases?.paths ? matched(aliases.paths, specifier) : null;
     // An alias to declarations is TypeScript's alone.
     const targets = [alias?.value ?? []].flat().filter((name): name is string => typeof name === 'string' && !DECLARATIONS.test(name));
-    const bases = targets.map((name) => path.resolve(aliases!.baseUrl ?? aliases!.pathsIn!, name.replace('*', () => alias!.star)));
+    const bases = targets.map((name) => pathOf(aliases!, aliases!.baseUrl ?? aliases!.pathsIn!, name.replace('*', () => alias!.star)));
     if (aliases?.baseUrl !== undefined) bases.push(path.join(aliases.baseUrl, specifier));
     if (path.isAbsolute(specifier)) bases.push(specifier);
     for (const base of bases) {
