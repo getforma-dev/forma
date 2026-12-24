@@ -207,6 +207,28 @@ fn a_drawing_looks_at_one_million_values_and_no_more() {
     assert_eq!(judged.count(), 500);
 }
 
+/// They take a server time, and a page none. So only here do they count for more.
+#[test]
+fn a_long_path_and_a_long_text_of_a_template_count_as_more_values() {
+    let drawing =
+        Drawing::new(json!({ "text": "x".repeat(100_000), "large": "x".repeat(100_001) }));
+    let mut before = 0.0;
+    let mut costs = |value: &Value| {
+        drawing.draw(value);
+        let (_, values) = drawing.budget.used();
+        values - std::mem::replace(&mut before, values)
+    };
+    let path = |length: usize| json!({ "@path": format!("/{}", "p".repeat(length - 1)) });
+    assert_eq!(
+        [costs(&path(127)), costs(&path(128)), costs(&path(1_024))],
+        [1.0, 2.0, 9.0]
+    );
+    // The call, its argument, the one part and the binding in it.
+    assert_eq!(costs(&format("${/text}")), 4.0 + 100.0);
+    // One that is too long too, or many of them would take their time for nothing.
+    assert_eq!(costs(&format("${/large}")), 4.0 + 100.0);
+}
+
 #[test]
 fn the_lists_of_one_drawing_hold_ten_thousand_rows() {
     let rows = |count: usize| Value::from(vec![json!({ "id": 1 }); count]);

@@ -67,6 +67,10 @@ const MAX_PARTS: usize = 1_000;
 const MAX_OUTPUT: usize = 100_000;
 /// Units of a data path. A row repeats all of it.
 const MAX_PATH: usize = 1_024;
+// What takes a server longer than a page counts as more values here: one for so many bytes of a path, and for so many
+// characters that a template writes.
+const LONG_PATH: usize = 128;
+const LONG_TEXT: usize = 1_000;
 
 /// Where a value is worked out.
 #[derive(Debug, Clone, Copy)]
@@ -301,27 +305,33 @@ impl<'a> Run<'a> {
         if parts.count() > crate::check::MAX_DEPTH {
             return Ok(Resolved::Nothing);
         }
-        let segments = |path: &str| {
-            pointer::segments(path).map_err(|error| refused(format!("The path {path:?} {error}.")))
+        let around = if path.starts_with('/') {
+            ""
+        } else {
+            self.evaluation.path
         };
-        let mut place = Vec::new();
-        if !path.starts_with('/') {
-            place = segments(self.evaluation.path)?;
+        let own = if path == "." { "" } else { path };
+        // The page counts a long path among its subscriptions. Here it is work.
+        self.evaluation
+            .budget
+            .look_at((around.len() + own.len()) / LONG_PATH)?;
+        let wrong = |path: &str, error| refused(format!("The path {path:?} {error}."));
+        let around_it = pointer::names(around).map_err(|error| wrong(around, error))?;
+        let names = around_it.chain(pointer::names(own).map_err(|error| wrong(own, error))?);
+        let mut length = 0;
+        let mut found = Some(self.evaluation.data);
+        for name in names {
+            let name = name.map_err(|error| wrong(own, error))?;
+            length += 1 + units(&name) + name.matches(['~', '/']).count();
+            found = match found {
+                Some(Value::Array(items)) => index(&name).and_then(|index| items.get(index)),
+                Some(Value::Object(members)) => members.get(name.as_ref()),
+                _ => None,
+            };
         }
-        if path != "." {
-            place.extend(segments(path)?);
-        }
-        let length = |name: &String| 1 + units(name) + name.matches(['~', '/']).count();
-        if place.iter().map(length).sum::<usize>() > MAX_PATH {
+        if length > MAX_PATH {
             return Err(long().into());
         }
-        let found = place
-            .iter()
-            .try_fold(self.evaluation.data, |node, name| match node {
-                Value::Array(items) => items.get(index(name)?),
-                Value::Object(members) => members.get(name),
-                _ => None,
-            });
         Ok(found.map_or(Resolved::Nothing, Resolved::Json))
     }
 

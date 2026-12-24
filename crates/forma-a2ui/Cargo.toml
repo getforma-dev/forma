@@ -57,6 +57,10 @@ name = "surface_server"
 required-features = ["agui"]
 
 [[example]]
+name = "dearest_drawing"
+required-features = ["eval"]
+
+[[example]]
 name = "write_builders"
 required-features = ["build"]
 

@@ -170,6 +170,7 @@ fn a_binding_that_reaches_a_late_function_is_null() {
         "formatDate",
         "pluralize",
         "shout",
+        "email",
     ] {
         assert!(
             late.iter().any(|case| case["value"]["@call"] == name),

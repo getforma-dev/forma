@@ -174,10 +174,9 @@ fn rows(value: View<'_>, key: Option<&str>, fields: &[Field], budget: &Budget) -
             (Some(name), Some(field)) => read(entry.member(name), field, budget)?,
             (Some(_), None) => None,
         };
-        let Some(id) = id.filter(|id| !known.contains(id)) else {
+        let Some(id) = id.filter(|id| known.insert(View::Json(id).text().into_owned())) else {
             continue;
         };
-        known.insert(id.clone());
         let mut row = Map::new();
         row.insert(key.unwrap_or("key").to_owned(), id);
         members(entry, fields, key, budget, &mut row)?;

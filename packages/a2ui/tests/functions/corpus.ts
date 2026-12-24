@@ -19,7 +19,9 @@ export const corpus = read<{ locale: string; timeZone: string; basic: string; ow
 const grammar = read<{ seed: number; count: number; levels: number; start: string; scopes: [string, number | null][]; rules: Record<string, string[]> }>('spec/agent-ui/corpus/expressions/grammar.json');
 
 const document = catalogFromDocument(corpus.own);
-const own: Catalog = { ...document, functions: { ...document.functions, shout: { ...document.functions.shout as FunctionEntry, execute: ({ text }) => String(text).toUpperCase() } } };
+/** What the functions of the application's own catalog do. */
+const DOES: Record<string, NonNullable<FunctionEntry['execute']>> = { shout: ({ text }) => String(text).toUpperCase(), email: ({ text }) => `to ${String(text)}` };
+const own: Catalog = { ...document, functions: Object.fromEntries(Object.entries(document.functions).map(([name, entry]) => [name, { ...entry, ...(DOES[name] && { execute: DOES[name] }) }])) };
 const basic: Catalog = { ...catalogFromDocument(read(corpus.basic)), functions };
 
 /** A surface with the data of the corpus. */

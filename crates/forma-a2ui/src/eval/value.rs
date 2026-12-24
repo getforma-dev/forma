@@ -336,16 +336,30 @@ pub(super) fn is_space(character: char) -> bool {
 
 /// The length of a text in JavaScript: a character past U+FFFF counts two.
 pub(super) fn units(text: &str) -> usize {
-    // What goes on a character is no unit, and four bytes are two.
-    let units = |byte: &u8| usize::from(*byte & 0xc0 != 0x80) + usize::from(*byte >= 0xf0);
-    text.as_bytes().iter().map(units).sum()
+    units_up_to(text, usize::MAX)
 }
 
 /// Whether a text is longer than `most` units, without reading much more of it than that.
 pub(super) fn is_longer(text: &str, most: usize) -> bool {
-    // A unit is at most three bytes.
-    let end = most.saturating_mul(3);
-    text.len() > most && (text.len() > end || units(text) > most)
+    // A unit is at most three bytes, and at least one.
+    text.len() > most && (text.len() / 3 > most || units_up_to(text, most) > most)
+}
+
+/// The length, or one past `most` that is short of it.
+fn units_up_to(text: &str, most: usize) -> usize {
+    // What goes on a character is no unit, and four bytes are two. So many of them fit in a byte, which is fast to add.
+    let units_of = |bytes: &[u8]| {
+        let unit = |byte: &u8| u8::from(*byte & 0xc0 != 0x80) + u8::from(*byte >= 0xf0);
+        usize::from(bytes.iter().map(unit).sum::<u8>())
+    };
+    let mut units = 0;
+    for bytes in text.as_bytes().chunks(127) {
+        units += units_of(bytes);
+        if units > most {
+            break;
+        }
+    }
+    units
 }
 
 #[cfg(test)]

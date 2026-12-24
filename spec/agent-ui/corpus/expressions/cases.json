@@ -3,7 +3,7 @@
  "locale": "en-US",
  "timeZone": "UTC",
  "basic": "spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json",
- "own": {"catalogId": "https://example.com/catalogs/own/v1/catalog.json", "protocolVersion": "1.0", "components": {}, "functions": {"shout": {"type": "object", "returnType": "string", "properties": {"@call": {"const": "shout"}, "args": {"type": "object", "properties": {"text": {"$ref": "common_types.json#/$defs/DynamicString"}}, "required": ["text"], "additionalProperties": false}}, "required": ["@call", "args"]}, "ask": {"type": "object", "returnType": "string", "allowedCallers": "agentOnly", "properties": {"@call": {"const": "ask"}, "args": {"type": "object", "additionalProperties": false}}, "required": ["@call", "args"]}}},
+ "own": {"catalogId": "https://example.com/catalogs/own/v1/catalog.json", "protocolVersion": "1.0", "components": {}, "functions": {"shout": {"type": "object", "returnType": "string", "properties": {"@call": {"const": "shout"}, "args": {"type": "object", "properties": {"text": {"$ref": "common_types.json#/$defs/DynamicString"}}, "required": ["text"], "additionalProperties": false}}, "required": ["@call", "args"]}, "email": {"type": "object", "returnType": "string", "properties": {"@call": {"const": "email"}, "args": {"type": "object", "properties": {"text": {"$ref": "common_types.json#/$defs/DynamicString"}}, "required": ["text"], "additionalProperties": false}}, "required": ["@call", "args"]}, "ask": {"type": "object", "returnType": "string", "allowedCallers": "agentOnly", "properties": {"@call": {"const": "ask"}, "args": {"type": "object", "additionalProperties": false}}, "required": ["@call", "args"]}}},
  "data": {
   "": "empty name",
   "01": "zero one",
@@ -257,6 +257,7 @@
   {"name": "one in a template", "value": {"@call": "formatString", "args": {"value": "Total: ${formatNumber(value: 1)}"}}, "late": true, "expect": "Total: 1"},
   {"name": "one in an argument", "value": {"@call": "length", "args": {"value": {"@call": "formatNumber", "args": {"value": 1000}}, "min": 5, "max": 5}}, "late": true, "expect": {"valid": true}},
   {"name": "a function of an application's own catalog", "value": {"@call": "shout", "catalogId": "https://example.com/catalogs/own/v1/catalog.json", "args": {"text": "hi"}}, "late": true, "expect": "HI"},
+  {"name": "an application's own function with a name of the Basic Catalog", "value": {"@call": "email", "catalogId": "https://example.com/catalogs/own/v1/catalog.json", "args": {"text": "hi"}}, "late": true, "expect": "to hi"},
   {"name": "late before a failure after it", "value": {"@call": "and", "args": {"values": [{"@call": "not", "args": {"value": {"@call": "pluralize", "args": {"value": 1, "other": ""}}}}, {"@path": "/a~"}]}}, "late": true, "code": "DATA_ERROR"},
   {"name": "a failure before what is late", "value": {"@call": "and", "args": {"values": [{"@path": "/a~"}, {"@call": "not", "args": {"value": {"@call": "pluralize", "args": {"value": 1, "other": ""}}}}]}}, "code": "DATA_ERROR"}
  ],

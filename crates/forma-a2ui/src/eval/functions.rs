@@ -3,12 +3,13 @@
 
 use std::borrow::Cow;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::template::is_name;
 use super::value::{double, is_longer, is_space, units, View};
 use super::{
     is_binding, parse_template, pattern, Failure, Outcome, Part, Resolved, Run, Unresolved,
+    LONG_TEXT,
 };
 use crate::catalog::Catalog;
 use crate::check::holds_binding;
@@ -170,49 +171,13 @@ fn as_written(part: &Part) -> Value {
     }
 }
 
+fn failure(says: String) -> Unresolved {
+    Failure::expression(says).into()
+}
+
 impl<'a> Run<'a> {
     /// A call of the message.
     pub(super) fn call(&mut self, call: &'a Value) -> Outcome<Resolved<'a>> {
-        let (name, catalog) = self.admit(call)?;
-        self.own.enter()?;
-        let arguments = match call.get("args").and_then(Value::as_object) {
-            Some(arguments) => self.members(arguments)?,
-            None => Vec::new(),
-        };
-        let taken = call.get("args").is_some_and(holds_binding);
-        self.execute(name, catalog, arguments, taken)
-    }
-
-    /// A call inside a template.
-    pub(super) fn call_part(
-        &mut self,
-        name: &str,
-        arguments: &[(String, Part)],
-    ) -> Outcome<Resolved<'a>> {
-        let written = arguments
-            .iter()
-            .map(|(name, value)| (name.clone(), as_written(value)));
-        let written: Map<String, Value> = written.collect();
-        let call = json!({ "@call": name, "args": written });
-        let (name, catalog) = self.admit(&call)?;
-        self.own.enter()?;
-        self.evaluation.budget.look_at(arguments.len())?;
-        let mut resolved = Vec::with_capacity(arguments.len());
-        for (name, value) in arguments {
-            resolved.push((name.as_str(), self.resolve_part(value)?));
-        }
-        let taken = arguments
-            .iter()
-            .any(|(_, value)| matches!(value, Part::Path(_) | Part::Call(..)));
-        self.execute(name, catalog, resolved, taken)
-    }
-
-    /// Who may call, and with what: the rules of `callFunction` and `checkCall`, on the call as it is written.
-    ///
-    /// A function is late as soon as its catalog is found to have it, before its arguments are looked at.
-    fn admit(&self, call: &Value) -> Outcome<(&'static str, &'a Catalog)> {
-        self.evaluation.budget.look_at(0)?;
-        let failure = |says: String| Unresolved::from(Failure::expression(says));
         let written = &call["@call"];
         let name = written.as_str().unwrap_or_default();
         if !conforms(FUNCTION_CALL, call) || !is_name(name) {
@@ -221,19 +186,59 @@ impl<'a> Run<'a> {
             )));
         }
         let args = call.get("args").and_then(Value::as_object);
-        let names_are_right =
-            |args: &Map<String, Value>| !is_binding(args) && args.keys().all(|key| is_name(key));
-        if !args.is_none_or(names_are_right) {
+        if args.is_some_and(|args| is_binding(args) || !args.keys().all(|key| is_name(key))) {
             let says = format!("Function \"{name}\" must have an object of named arguments.");
             return Err(failure(says));
         }
-
         let named = call.get("catalogId").and_then(Value::as_str);
-        let catalog = self
-            .evaluation
-            .catalogs
-            .catalog(named.or(self.template_catalog));
-        let catalog = catalog.ok_or_else(|| {
+        let argument = |name: &str| args?.get(name).map(Cow::Borrowed);
+        let (name, catalog) = self.admit(name, named, argument)?;
+        self.own.enter()?;
+        let arguments = args.map(|args| self.members(args)).transpose()?;
+        let taken =
+            name == "formatString" && args.is_some_and(|args| args.values().any(holds_binding));
+        self.execute(name, catalog, arguments.unwrap_or_default(), taken)
+    }
+
+    /// A call inside a template, whose arguments have names that the parser let through.
+    pub(super) fn call_part(
+        &mut self,
+        name: &str,
+        arguments: &[(String, Part)],
+    ) -> Outcome<Resolved<'a>> {
+        if !is_name(name) {
+            return Err(failure(format!(
+                "Function \"{name}\" is not called rightly."
+            )));
+        }
+        let argument = |name: &str| {
+            let found = arguments.iter().find(|(known, _)| known == name);
+            found.map(|(_, value)| Cow::Owned(as_written(value)))
+        };
+        let (name, catalog) = self.admit(name, None, argument)?;
+        self.own.enter()?;
+        self.evaluation.budget.look_at(arguments.len())?;
+        let mut resolved = Vec::with_capacity(arguments.len());
+        for (name, value) in arguments {
+            resolved.push((name.as_str(), self.resolve_part(value)?));
+        }
+        let mut values = arguments.iter();
+        let taken = values.any(|(_, value)| matches!(value, Part::Path(_) | Part::Call(..)));
+        self.execute(name, catalog, resolved, taken)
+    }
+
+    /// Who may call, and with what: the rules of `callFunction` and `checkCall`. `argument` gives one as it is written.
+    ///
+    /// A function is late as soon as its catalog is found to have it, before its arguments are looked at.
+    fn admit<'w>(
+        &self,
+        name: &str,
+        named: Option<&str>,
+        argument: impl Fn(&str) -> Option<Cow<'w, Value>>,
+    ) -> Outcome<(&'static str, &'a Catalog)> {
+        self.evaluation.budget.look_at(0)?;
+        let catalog = named.or(self.template_catalog);
+        let catalog = self.evaluation.catalogs.catalog(catalog).ok_or_else(|| {
             let says = match named {
                 Some(id) => format!("Catalog not found: {id} (named by function \"{name}\")."),
                 None => format!("Function \"{name}\" names no catalog, and its surface has no default catalogId."),
@@ -263,18 +268,24 @@ impl<'a> Run<'a> {
             required,
             bounded,
         } = signature(name);
-        let has = |name: &str| args.is_some_and(|args| args.contains_key(name));
-        let fits = arguments[..required].iter().all(|(name, _)| has(name))
-            && (!bounded || has("min") || has("max"))
-            && arguments.iter().all(|(name, takes)| {
-                let value = args.and_then(|args| args.get(*name));
-                value.is_none_or(|value| takes.admits(value))
-            });
-        if fits {
+        let mut is_bounded = !bounded;
+        for (index, (name_of, takes)) in arguments.iter().enumerate() {
+            let value = argument(name_of);
+            let fits = match &value {
+                Some(value) => takes.admits(value),
+                None => index >= required,
+            };
+            if !fits {
+                let says = format!("Function \"{name}\" has a wrong argument: {name_of}.");
+                return Err(failure(says));
+            }
+            is_bounded |= index >= required && value.is_some();
+        }
+        if is_bounded {
             Ok((name, catalog))
         } else {
             Err(failure(format!(
-                "Function \"{name}\" has a wrong argument."
+                "Function \"{name}\" has neither min nor max."
             )))
         }
     }
@@ -411,11 +422,13 @@ impl<'a> Run<'a> {
             let text = self.text_of(part.view())?;
             // Without reading all of a text that is far too long.
             let room = self.own.room();
-            self.own.write(if is_longer(&text, room) {
+            let length = if is_longer(&text, room) {
                 room + 1
             } else {
                 units(&text)
-            })?;
+            };
+            self.evaluation.budget.look_at(length / LONG_TEXT)?;
+            self.own.write(length)?;
             written.push_str(&text);
         }
         Ok(written)
