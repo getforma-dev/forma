@@ -296,6 +296,7 @@ The standards define no credential, and the crates add none. An endpoint mounted
 5. **Any script already on the page** can call the shared `forma` mint ([docs/TRUSTED-TYPES.md](../../TRUSTED-TYPES.md)). The packages give no isolation from it.
 6. **Context values in an action are user input.** AS-10 proves the action was offered. It does not prove the values are honest.
 7. **An old browser on an open network.** Without `Sec-Fetch-Site`, the server compares `Origin` with `Host`, and it often cannot know whether TLS ended at a proxy. A forged `http` page of the same host then passes, unless the proxy sends `X-Forwarded-Proto`. HSTS closes it.
+8. **One event of small messages can hold the page for a minute.** The costliest message of about 100 bytes that we measured takes 9.3 ms on a surface near the caps, and nothing bounds how many of them one event brings. The reader gives the page a turn only between events. The numbers are in [ARCHITECTURE.md](ARCHITECTURE.md) 4.4. A cap on the work of one `processMessages` call would close it.
 
 ## 11. Decisions made in this document
 

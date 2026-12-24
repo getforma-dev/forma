@@ -392,9 +392,20 @@ export interface ComponentModel<I = unknown> {
 | A list or a wrapper of several messages | Each is its own transaction, in order. A refused message is reported, and the next is checked against the state that exists. The whole call is one reactive batch, so the page never draws a state between two messages |
 | A listener of the application throws during a commit | The commit stands. The throw is reported with `origin: 'host'` |
 
-**What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
+**What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update that is accepted costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
 
-That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap: about 1.5 ms a write on a surface of 9,801 nodes in nested lists. A write that brings no list costs nothing here.
+That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap, but it reads the list of every row at its full path, so a long path costs more. A write that brings no list costs nothing here.
+
+**A small message can still cost the whole surface, and no cap counts the messages of one call.** Nothing is kept from a message that is refused, so the next one like it costs the same again. Processor time for one message of about 100 bytes, on Node 24 and an Apple M-series:
+
+| Message | Surface | Time |
+|---|---|---|
+| An update that nests one level too deep: refused, after all is measured again | 9,500 components | 9.3 ms |
+| An update that takes 9,000 children from their parent, and is refused: they are taken out and put back | 9,001 components | 6.9 ms |
+| A write that brings a list | 9,801 nodes in nested lists, template paths of 1 part | 1.2 to 1.5 ms |
+| The same | the same, template paths of about 40 parts | 5.6 ms |
+
+One event of 1 MB holds thousands of these, and `processMessages` applies them without a pause: 7,500 of the first kind took 70 s. A cap on the messages of a call would have to let through the 4,002 that upstream's largest scaling case sends in one, so it would still leave most of a minute. What would bound it is a cap on the work of one call, counted in components and rows that are visited. That is not built ([SECURITY.md](SECURITY.md) section 10).
 
 **Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
 
@@ -466,7 +477,7 @@ export interface FunctionTable { readonly schema: Schema; readonly at: number } 
 // engine/check.ts — the only module that looks inside a table
 export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
 export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
-export function references(table: ComponentTable, component: Component): Reference[];    // in order
+export function references(table: ComponentTable, component: Component): Reference[];    // in order, each place once
 export function checkCall(call: { '@call'?: unknown; args?: unknown; catalogId?: unknown }, path: string, judge: Judge): { catalog: Catalog; entry: FunctionEntry } | undefined;
 export interface Judge {                     // a message collects what is said; a call that runs throws at the first
   readonly surfaceId: string; catalog(id: string | undefined): Catalog | undefined;    // without an id, the default
@@ -1042,7 +1053,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,630, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,640, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
 | `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |
