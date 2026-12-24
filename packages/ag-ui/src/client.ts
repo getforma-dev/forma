@@ -2,7 +2,7 @@ import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
 import { ReaderError, messageOf } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
-import { present } from './json.js';
+import { present, toJson } from './json.js';
 import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
@@ -89,7 +89,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     writer.begin();
     if (signal.aborted) return { status: 'truncated' };
     // As JSON has it: a member set to undefined is absent, and the store's own messages stay out of reach.
-    const input = buildInput(request, offers, value => enforceInput(JSON.parse(JSON.stringify(value)), limits.maxJsonDepth, writer.warn));
+    const input = buildInput(request, offers, value => enforceInput(JSON.parse(toJson(value) ?? 'null'), limits.maxJsonDepth, writer.warn));
     const { threadId, runId } = input;
     if (thread !== undefined && threadId !== thread) throw new MalformedEventError('request/threadId: this client serves another thread');
     if (sentIds.has(runId)) throw new MalformedEventError('request/runId: it was used before on this thread');

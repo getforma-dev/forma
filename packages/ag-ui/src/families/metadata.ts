@@ -1,6 +1,7 @@
 import { withCall } from '../messages.js';
 import type { Message } from '../generated/types.js';
 import { adopt } from '../json-patch.js';
+import { nestsDeeper } from '../json.js';
 import { keepWithin } from '../limits.js';
 import type { EventFamily } from '../store.js';
 import { isText } from './text.js';
@@ -13,6 +14,12 @@ const METADATA: EventFamily<undefined> = {
   reduce(event, { conversation, limits, warn }) {
     const { metadata: added } = event;
     if (!added) return;
+    // The next request carries it, around it the request, its messages and the message, and for a call its list and itself.
+    // An event has room for more, and then no request could be sent again.
+    if (nestsDeeper(added, limits.maxJsonDepth - ('toolCallId' in event && event.type !== 'TOOL_CALL_RESULT' ? 5 : 3))) {
+      warn(`metadata-too-deep:${event.type}`);
+      return;
+    }
     // Key by key, and never inside a value. A spread keeps a key such as `__proto__` a key.
     const merge = <T extends { metadata?: Message['metadata'] }>(item: T): T => {
       const metadata = { ...item.metadata, ...added };

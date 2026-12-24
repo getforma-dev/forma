@@ -16,7 +16,7 @@ test('the page-tool round trip of the reader holds against the Rust server', asy
     const report = JSON.parse(await text(child.stdout));
     const failures = report.testResults.flatMap(file => [file.message, ...file.assertionResults.flatMap(each => each.failureMessages)]).filter(Boolean);
     assert.deepEqual(failures, []);
-    assert.deepEqual([report.numPassedTests, report.numTotalTests], [2, 2]);
+    assert.deepEqual([report.numPassedTests, report.numTotalTests], [3, 3]);
   } finally {
     await server.stop();
   }

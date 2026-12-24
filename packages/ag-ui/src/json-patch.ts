@@ -99,7 +99,8 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
   const insert = (pointer: string, value: unknown, replacing = false): void => {
     const [holder, key] = locate(pointer, replacing ? 'change' : 'add');
     const size = measure(value);
-    if (nestsDeeper(value, limits.maxJsonDepth - pointer.split('/').length + 1)) throw new LimitError('maxJsonDepth', limits.maxJsonDepth);
+    // Less the level of the event or the request that carries the document.
+    if (nestsDeeper(value, limits.maxJsonDepth - pointer.split('/').length)) throw new LimitError('maxJsonDepth', limits.maxJsonDepth);
     const inserts = Array.isArray(holder) && !replacing;
     if (!inserts && Object.hasOwn(holder, key)) held -= count(holder[key]);
     grow(size);

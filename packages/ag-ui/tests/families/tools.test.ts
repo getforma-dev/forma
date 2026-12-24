@@ -162,6 +162,20 @@ describe('the calls that wait for the page', () => {
   });
 });
 
+it('a result whose parts nest deeper than a request can carry becomes text, so the conversation goes on', async () => {
+  const nested = (levels: number): unknown => (levels === 0 ? 1 : [nested(levels - 1)]);
+  // The list and the part are two levels. Around them stand the request, its messages and the message.
+  for (const [levels, warnings] of [[59, []], [60, ['content-too-deep:c']], [61, ['content-too-deep:c']]] as const) {
+    const content = [{ type: 'text', text: 'x', metadata: nested(levels) }];
+    const replay = replayFetch([STARTED, ...call('c', '1'), result('c', { content }), FINISHED], [STARTED, FINISHED]);
+    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: replay.fetch });
+    await client.run(REQUEST);
+    expect(client.store.warnings(), String(levels)).toEqual(warnings);
+    expect(await client.run({ ...REQUEST, runId: 'r2', messages: client.store.conversation() }), String(levels)).toEqual({ status: 'finished' });
+    expect(replay.requests[1]?.messages.at(-1)).toMatchObject({ content: warnings.length ? JSON.stringify(content) : content });
+  }
+});
+
 describe('a message snapshot between the events of a call', () => {
   const FAMILIES = [text(), tools(), snapshots()];
   const holding = (json: string) => ({ id: 'm', role: 'assistant', toolCalls: [made('c', json)] });

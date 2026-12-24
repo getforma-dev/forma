@@ -82,7 +82,7 @@ const TOOLS: EventFamily<ToolsState> = {
     checkItems(event, 'tool call', open, 'TOOL_CALL_START', 'toolCallId' in event && event.type !== 'TOOL_CALL_RESULT' ? event.toolCallId : undefined);
   },
   reduce(event, draft) {
-    const { conversation, state } = draft;
+    const { conversation, limits, state } = draft;
     switch (event.type) {
       case 'TOOL_CALL_START': {
         const { toolCallId: id, toolCallName, parentMessageId = id, subagentRunId } = event;
@@ -110,7 +110,13 @@ const TOOLS: EventFamily<ToolsState> = {
         draft.state = { ...state, calls: change(state.calls, [event.toolCallId], { open: false }) };
         return;
       case 'TOOL_CALL_RESULT': {
-        const { messageId: id, toolCallId, content, subagentRunId } = event;
+        const { messageId: id, toolCallId, subagentRunId } = event;
+        let { content } = event;
+        // In a request the parts stand two levels deeper than in this event, and one that nests too deep is never sent.
+        if (nestsDeeper(content, limits.maxJsonDepth - 3)) {
+          draft.warn(`content-too-deep:${toolCallId}`);
+          content = JSON.stringify(content);
+        }
         const answer = answerTo(conversation, toolCallId);
         // Kept, because the page may not have the whole history.
         if (!holderOf(conversation.all(), toolCallId)) draft.warn(`result-without-a-call:${toolCallId}`);

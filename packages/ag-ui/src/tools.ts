@@ -2,7 +2,7 @@ import { MAX_DEPTH, check, type Schema } from '../../shared/check.js';
 import { failedResult, resultOf, type ToolCallView } from './families/tools.js';
 import { AG_UI_SCHEMA, CONTENT_PART } from './generated/schema.js';
 import type { ContentPart, Message, Tool, ToolMessage } from './generated/types.js';
-import { isContainer, nestsDeeper, present } from './json.js';
+import { isContainer, nestsDeeper, present, toJson } from './json.js';
 import { readParameters } from './parameters.js';
 
 /** What running a tool does. Anything but `read-only` counts as side effects. */
@@ -57,6 +57,7 @@ export interface ToolRegistry {
   /**
    * Offers a tool. `run` gets arguments that hold to `tool.parameters`, or whatever the agent sent if there are none.
    * What it returns is the result: text as it is, a list of content parts as that, and anything else as JSON.
+   * A result that would bring the answers that wait past 1 MiB is not sent, and the call is answered as failed.
    * The arguments are frozen. A tool that is not `read-only` runs only once the person allowed the call, or under a scope.
    * Throws for a name that is taken, for `parameters` with a keyword that cannot be checked, and for a tool that has
    * to ask when there is no `consent`.
@@ -115,6 +116,11 @@ interface Taken {
 
 const MAX_RECORDS = 200;
 
+/** Half of what a request may be, for all the answers that wait. They go into every request until a run has started, so more would close the thread. */
+const MAX_RESULT_BYTES = 1_048_576;
+
+const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
+
 const notAllowed = (id: string): ToolMessage => failedResult(id, 'the person did not allow it');
 
 function freeze(value: unknown): void {
@@ -132,7 +138,7 @@ const areParts = (list: readonly unknown[]): list is ContentPart[] => list.lengt
 function contentOf(value: unknown): string | ContentPart[] {
   if (typeof value === 'string') return value;
   // A tool that gives nothing back is answered with the empty text.
-  const text = JSON.stringify(value) as string | undefined ?? '';
+  const text = toJson(value) ?? '';
   const copy: unknown = Array.isArray(value) && JSON.parse(text);
   return Array.isArray(copy) && areParts(copy) ? copy : text;
 }
@@ -256,6 +262,7 @@ export function createToolRegistry({ consent, askTogether = false }: ToolRegistr
         const last = taken.get(id);
         if (last !== own) return last?.ready;
         waiting.set(id, message);
+        if (message.error === undefined && bytesOf([...waiting.values()]) > MAX_RESULT_BYTES) waiting.set(id, failedResult(id, 'the result is too large'));
       });
       if (before) close(before);
       return own.ready;

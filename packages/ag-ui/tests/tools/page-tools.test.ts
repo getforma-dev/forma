@@ -109,6 +109,7 @@ describe('what a tool gives back', () => {
     ['nothing', undefined, ''],
     ['an object', { a: [1] }, '{"a":[1]}'],
     ['null', null, 'null'],
+    ['an object with half of a character, which a server could not parse', { a: '\u{1F600}'.slice(0, 1) }, '{"a":"\ufffd"}'],
     ['content parts', [{ type: 'text', text: 'see' }, FILE], [{ type: 'text', text: 'see' }, FILE]],
     ['an empty list', [], '[]'],
     ['a list that is no list of parts', [{ type: 'text', text: 'x' }, { type: 'invoice', total: 1 }], '[{"type":"text","text":"x"},{"type":"invoice","total":1}]'],
@@ -123,6 +124,30 @@ describe('what a tool gives back', () => {
     // And the next request takes it as it is.
     expect((await run()).status).toBe('finished');
     expect(answers(requests[1]?.messages)).toEqual([{ id: 'c-result', role: 'tool', toolCallId: 'c', content }]);
+  });
+
+  it('the answers that wait stay under 1 MiB together, and one that does not fit says so', async () => {
+    const most = 1_048_576;
+    // What stands around the text of one answer.
+    const around = JSON.stringify([{ id: 'c1-result', role: 'tool', toolCallId: 'c1', content: '' }]).length;
+    const sizes = async (...values: unknown[]) => {
+      const registry = createToolRegistry();
+      registry.register(PAY, () => values.shift(), 'read-only');
+      const calls = values.flatMap((_, index) => call(`c${index + 1}`, 'pay'));
+      const { run, answerAll, requests } = page(registry, [STARTED, ...calls, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
+      await run();
+      await answerAll();
+      expect([(await run()).status, registry.results(), (await run()).status]).toEqual(['finished', [], 'finished']);
+      return answers(requests[1]?.messages).map(({ content, error }) => error ?? content.length);
+    };
+    const tooLarge = 'the result is too large';
+    expect(await sizes('x'.repeat(most - around))).toEqual([most - around]);
+    expect(await sizes('x'.repeat(most - around + 1))).toEqual([tooLarge]);
+    // Bytes, as they are sent: three for each of these, and two for a quote.
+    expect(await sizes('\u20ac'.repeat(400_000))).toEqual([tooLarge]);
+    expect(await sizes('"'.repeat(600_000))).toEqual([tooLarge]);
+    expect(await sizes([{ type: 'image', source: { type: 'data', mimeType: 'image/png', value: 'A'.repeat(most) } }])).toEqual([tooLarge]);
+    expect(await sizes('x'.repeat(600_000), 'x'.repeat(600_000), 'small')).toEqual([600_000, tooLarge, 5]);
   });
 
   it('a result that looks like an event stays text', async () => {

@@ -56,10 +56,21 @@ describe('the run state', () => {
     expect([selectState(client.store), client.store.warnings()]).toEqual([{ a: 1 }, []]);
   });
 
+  it('a patched state is never too deep for the next request to carry', async () => {
+    const nested = (levels: number): unknown => (levels === 0 ? 0 : [nested(levels - 1)]);
+    const holders = Array.from({ length: 9 }, (_, index) => ({ op: 'add', path: '/a'.repeat(index + 1), value: {} }));
+    // Ten objects around the value, and the request around them.
+    for (const [levels, first] of [[53, 'finished'], [54, 'rejected']] as const) {
+      const replay = replayFetch([STARTED, delta(...holders, { op: 'add', path: '/a'.repeat(10), value: nested(levels) }), FINISHED], [STARTED, FINISHED]);
+      const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
+      expect([(await client.run(REQUEST)).status, (await client.run({ ...REQUEST, runId: 'r2' })).status], String(levels)).toEqual([first, 'finished']);
+    }
+  });
+
   it('a patch that passes a cap ends the run, and the state is what it was', async () => {
     const read = (limits: object, ...operations: unknown[]) => respond([frame(STARTED, snapshot({ a: [1, 2] }), delta(...operations), FINISHED)], { families: [state()], limits });
     const copy = { op: 'copy', from: '/a', path: '/b' };
-    for (const [limit, size, operations] of [['maxPatchOperations', 2, [copy, copy]], ['maxPatchedValues', 7, [copy]], ['maxJsonDepth', 4, [{ op: 'copy', from: '/a', path: '/a/0' }, { op: 'copy', from: '/a/0', path: '/a/0/0' }]]] as const) {
+    for (const [limit, size, operations] of [['maxPatchOperations', 2, [copy, copy]], ['maxPatchedValues', 7, [copy]], ['maxJsonDepth', 5, [{ op: 'copy', from: '/a', path: '/a/0' }, { op: 'copy', from: '/a/0', path: '/a/0/0' }]]] as const) {
       expect((await read({ [limit]: size }, ...operations)).result, limit).toEqual({ status: 'finished' });
       const over = await read({ [limit]: size - 1 }, ...operations);
       expect(over.result.failure, limit).toMatchObject({ kind: 'limit', limit });

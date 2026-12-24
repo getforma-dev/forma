@@ -193,14 +193,19 @@ function cutting(fetch, which, events, how) {
 /** What an application does for one message: sends it, runs the tools, approves what is asked, and tries again what failed. */
 async function converse(page, message) {
   let result = await page.run({ messages: [...page.store.conversation(), message] });
-  for (let tries = 0; tries < 12; tries++) {
+  const begun = performance.now();
+  for (let tries = 0; tries < 12;) {
     const pending = page.pending();
     if (result.status !== 'finished') {
-      // The server takes a moment to see that a connection is gone.
-      if (result.failure?.code === 'THREAD_BUSY') await new Promise(resolve => setTimeout(resolve, 20));
+      // The server takes a moment to see that a connection is gone. How long is no matter of tries.
+      if (result.failure?.code === 'THREAD_BUSY' && performance.now() - begun < LIMIT_MS) await new Promise(resolve => setTimeout(resolve, 20));
+      else tries++;
       result = await page.again();
-    } else if (page.open().length > 0) result = await page.run(resume(page.store, page.open().map(yes)));
-    else if (pending.length > 0) {
+    } else if (page.open().length > 0) {
+      tries++;
+      result = await page.run(resume(page.store, page.open().map(yes)));
+    } else if (pending.length > 0) {
+      tries++;
       await Promise.all(pending.map(page.registry.run));
       result = await page.run({ messages: page.store.conversation() });
     } else return;
@@ -233,6 +238,28 @@ test('a page that loses its connection at any point gets out by itself, and noth
       await own.stop();
     }
   }))));
+});
+
+test('what a cut left of a character does not close a conversation: in a message, and in an answer', async () => {
+  const half = '\u{1F600}'.slice(0, 1);
+  const page = openPage(line(server.origin, 'ben').fetch, 'halves');
+  const say = (id, content) => page.run({ messages: [...page.store.conversation(), words(id, content)] });
+  assert.deepEqual(await say('user-1', `hello ${half}`), { status: 'finished' });
+  assert.deepEqual(await say('user-2', 'delete the spring report'), { status: 'finished' });
+  assert.deepEqual(await page.run(resume(page.store, page.open().map(open => ({ ...yes(open), payload: { approved: true, note: half } })))), { status: 'finished' });
+  assert.equal(page.store.conversation().at(-1).content, 'The spring report is deleted.');
+  assert.deepEqual(await say('user-3', 'How long is this?'), { status: 'finished' });
+});
+
+test('a conversation too long for a request goes on with its latest messages', async () => {
+  const page = openPage(line(server.origin, 'ben').fetch, 'long');
+  const say = (messages, id, content) => page.run({ messages: [...messages, words(id, content)] });
+  for (const id of ['user-1', 'user-2']) assert.deepEqual(await say(page.store.conversation(), id, 'x'.repeat(900_000)), { status: 'finished' });
+  const whole = page.store.conversation();
+  // The server may close the connection before it has read all of it, and then there is no code.
+  assert.equal((await say(whole, 'user-3', 'y'.repeat(400_000))).status, 'rejected');
+  assert.deepEqual(await say([], 'user-3', 'How long is this?'), { status: 'finished' });
+  assert.equal(page.store.conversation().at(-1).content, `This conversation has ${whole.length + 1} messages.`);
 });
 
 test('a second tab is asked too, and the one whose answer comes second hears why and goes on', async () => {
