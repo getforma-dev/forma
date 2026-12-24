@@ -13,7 +13,7 @@
 //   4. the binary on a free loopback port: BIND and LOAD refusals before
 //      FORMA_LISTENING, BIND-201 warnings, CLI-008 off loopback;
 //   5. one GET per parameterless manifest route; non-200 (but a redirect
-//      elsewhere, 401 and 403: BB-123) and RENDER codes;
+//      elsewhere or with a cookie, 401 and 403: BB-123, BB-254) and RENDER codes;
 //   6. the tree stopped, the dist mode left behind stated, stale:true when an
 //      input changed while verify ran.
 // Every child runs under exec.ts: own process group, pidfile, watchdog,
@@ -1111,7 +1111,8 @@ export function serveOutcome(r: ServeResult, ctx: ResolveContext & { manifestFil
   const elsewhere = (r.elsewhere ?? []).map((e) => `${projectText(e.route, 80)} answered ${e.status}${e.to === null ? '' : ` to ${projectText(e.to, 80)}`}`);
   if (elsewhere.length) {
     const it = elsewhere.length === 1 ? 'that page' : 'those pages';
-    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify follows no redirect and is not signed in, so it did not see ${it}`));
+    const asks = r.elsewhere!.some((e) => e.withCookie) ? 'follows no redirect, is not signed in and keeps no cookie' : 'follows no redirect and is not signed in';
+    st.info.push(pagesLine(elsewhere, (names) => `pages: ${names}; verify ${asks}, so it did not see ${it}`));
   }
   const unasked = ctx.manifest ? parameterRoutes(ctx.manifest).map((route) => projectText(route, 80)) : [];
   if (unasked.length) {

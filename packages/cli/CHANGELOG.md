@@ -46,7 +46,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   template's does. Without it the placed page did not compile.
 - `forma verify full` reads the address of a redirect as UTF-8, as browsers do.
   It names an address with accents as the app sent it, and a page that
-  redirects to itself for ever is `VERIFY-004` there too.
+  redirects to itself for ever is `VERIFY-004` there too. A page that sets a
+  cookie on the first visit and redirects to itself is no finding any more: an
+  info line names it, since `verify` follows no redirect and keeps no cookie.
 - `forma check` names each package that npm links in from a folder outside the
   app, as `npm i ../../packages/fmt` does, and says that it was not checked.
   Before, it said "no findings" while the app's own `tsc` failed on that package.
